@@ -43,10 +43,13 @@ def write_stl(manifold, path: Path) -> trimesh.Trimesh:
 
 
 def base_parts(p: Params) -> dict:
-    """傾斜台。机に置く向きのまま。右手は左右を反転する。"""
-    left = assembly.base_world(p, "left")
-    right = assembly.base_world(p, "right").mirror((1.0, 0.0, 0.0))
-    return {"left_base": left, "right_base": right}
+    """傾斜台（銀）と別体フット（黒）。どちらも底面を z = 0 に置いた印刷向き。"""
+    return {
+        "left_base": shell.base_printable(p, assembly.layout(p, "left")),
+        "right_base": shell.base_printable(p, assembly.layout(p, "right")),
+        "left_foot": shell.foot_printable(p, assembly.layout(p, "left")),
+        "right_foot": shell.foot_printable(p, assembly.layout(p, "right")),
+    }
 
 
 def plate_parts(p: Params) -> dict:
@@ -69,6 +72,7 @@ def all_parts(p: Params) -> dict:
     out = {}
     out.update(plate_parts(p))
     out.update(base_parts(p))
+    out["right_ball_cup"] = parts.ball_cup(p)
     out["left_wheel"] = parts.wheel(p).translate((0.0, 0.0, p.wheel_len / 2.0))
     out.update(keycap_parts(p))
     out["fit_test"] = parts.fit_test(p)
@@ -82,13 +86,17 @@ def fit_problems(p: Params) -> list[str]:
         half = assembly.half(p, side, knurl=False)
         base = half["base"] + half["foot"]
         inside = half["plate"] + half["switch_lower"] + half["switch_pins"] + half["switch_leg"]
-        for extra in ("ball", "wheel"):
-            if extra in half:
-                inside += half[extra]
+        if "wheel" in half:
+            inside += half["wheel"]
         overlap = (base ^ inside).volume()
         if overlap > 0.05:
-            out.append(f"{side} の傾斜台が、プレートかスイッチ、球、ホイールと {overlap:.1f} mm³ 重なる"
+            out.append(f"{side} の傾斜台が、プレートかスイッチ、ホイールと {overlap:.1f} mm³ 重なる"
                        "（内側の壁を立てたときは margin_inner を増やす）")
+        if "ball_cup" in half:
+            for name, m in (("傾斜台", base), ("プレートとスイッチ", inside)):
+                ov = (half["ball_cup"] ^ m).volume()
+                if ov > 0.05:
+                    out.append(f"{side} のトラックボールカップが {name} と {ov:.1f} mm³ 重なる")
     return out
 
 

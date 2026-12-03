@@ -123,35 +123,18 @@ def _to_segments(points: np.ndarray, poly: np.ndarray) -> np.ndarray:
     return np.linalg.norm(points[:, None, :] - near, axis=2).min(axis=1)
 
 
-def foot_profile(base: Manifold, flat: np.ndarray, at: np.ndarray, p: Params) -> dict:
-    """傾斜台の STL から、底の台の段差と底の板の厚みを測る。
+def foot_profile(base: Manifold, foot: Manifold, flat: np.ndarray, at: np.ndarray, p: Params) -> dict:
+    """傾斜台（印刷向きを机座標へ戻したもの）と別体黒ベースから、段差と底板の厚みを測る。"""
+    def reach(solid: Manifold, z: float) -> float:
+        return float(max((poly @ flat).max() for poly in geom.polygons(solid.slice(z))))
 
-    flat は机に垂直な壁（手前の壁）の外向きの水平な単位ベクトル。輪郭をその向きへいちばん外まで
-    たどった位置を、高さを変えながら比べる。at は底の板のまん中あたりの点。
-    """
-    def reach(z: float) -> float:
-        return float(max((poly @ flat).max() for poly in geom.polygons(base.slice(z))))
-
-    wall = reach(p.foot_h + 0.01)
-    lo, hi = 0.0, p.foot_h + 1.0                     # 輪郭が壁の位置まで広がる高さ（壁の下端）
-    for _ in range(30):
-        mid = (lo + hi) / 2.0
-        if reach(mid) > wall - 0.02:
-            hi = mid
-        else:
-            lo = mid
-    height = hi
-    riser = reach(0.05)
-    lo, hi = 0.05, height                            # まっすぐな側面が終わる高さ
-    for _ in range(30):
-        mid = (lo + hi) / 2.0
-        if reach(mid) > riser + 0.002:
-            hi = mid
-        else:
-            lo = mid
-    column = base ^ geom.box(at[0] - 0.5, at[0] + 0.5, at[1] - 0.5, at[1] + 0.5, -1.0, p.floor_top + 1.0)
-    return {"height": height, "step": wall - reach(height - 0.01) - 0.01, "inset": wall - riser,
-            "riser": lo - 0.002, "floor": column.bounding_box()[5]}
+    wall = reach(base, max(p.foot_h + 0.2, p.front_under_z + 0.5))
+    riser = reach(foot, 0.5)
+    height = float(base.bounding_box()[2])
+    column = foot ^ geom.box(at[0] - 0.5, at[0] + 0.5, at[1] - 0.5, at[1] + 0.5, -1.0, p.foot_h + 1.0)
+    return {"height": height, "step": wall - riser, "inset": wall - riser,
+            "riser": float(foot.bounding_box()[5] - foot.bounding_box()[2]),
+            "floor": float(column.bounding_box()[5])}
 
 
 def top_corners(plate: Manifold, p: Params) -> dict:
@@ -211,7 +194,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         half = assembly.half(p, side, knurl=False)
         case = half["plate"] + half["base"] + half["foot"]
         full = case + half["caps"]
-        for extra in ("voice_cap", "ball", "wheel"):
+        for extra in ("voice_cap", "ball_cup", "ball", "wheel"):
             if extra in half:
                 full += half[extra]
         for label, m in (("ケースだけ", case), ("キーキャップと球まで", full)):
@@ -223,49 +206,44 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rows = []
     for side in assembly.SIDES:
         lay = assembly.layout(p, side)
-        base = assembly.base_world(p, side)
-        floor = base.slice(p.foot_h / 2.0)
+        foot = assembly.foot_world(p, side)
+        floor = foot.slice(min(0.8, (p.foot_h - p.weight_bay_d) / 2.0 + 0.2))
         holes = sum(1 for poly in geom.polygons(floor) if _signed_area(poly) < 0)
-        marks = base.slice(p.pad_mark_depth / 2.0)
+        marks = foot.slice(p.pad_mark_depth / 2.0)
         closed_area = floor.area()
         window = shell.cable_window(p, lay) ^ shell.body(p, lay)
         bb = window.bounding_box()
         rows.append([JP[side], f"{closed_area:.0f}", holes, f"{floor.area() - marks.area():.0f}",
                      f"{bb[3] - bb[0]:.1f} × {bb[5] - bb[2]:.1f}", f"{bb[2] - p.floor_top:.1f}"])
-        rep.expect(holes == 0, f"{side} の傾斜台の底に穴がある")
+        rep.expect(holes == 0, f"{side} のフットの底に穴がある")
         rep.expect(abs((bb[3] - bb[0]) - p.cable_w) < 0.01 and abs((bb[5] - bb[2]) - p.cable_h) < 0.01,
                    f"{side} のケーブルの窓が設計値と違う")
     rep.table(["側", "底の台の面積（mm²）", "底を貫く穴の数", "ゴム足の目印の溝の面積（mm²）",
                "ケーブルの窓 幅 × 高さ（mm）", "底の板の上面から窓の下端まで（mm）"], rows)
-    rep.add("底の台（黒にする部分）の段差と、底の板の厚みは、傾斜台の STL を測った。壁は高さ "
-            f"{p.foot_h:.1f} mm で終わり、台はそこから水平に {p.foot_step:.1f} mm 引っ込む（外から見える段差）。"
-            f"そこから 45° で {p.foot_inset:.1f} mm まで絞り、高さ {p.foot_riser:.1f} mm のまっすぐな側面で机に下りる。"
-            f"底の板の厚み（{p.floor_t:.1f} mm）は、台の寸法とは別に決めてある：")
+    rep.add("別体黒フットの引っ込みと、傾斜台の底板の厚みは、STL を測った：")
     rep.add()
     rows = []
     for side in assembly.SIDES:
         lay = assembly.layout(p, side)
         _mesh, base = load_manifold(stl / files[f"{side}_base"])
+        _mesh_f, foot = load_manifold(stl / files[f"{side}_foot"])
         if side == "right":
-            base = base.mirror((1.0, 0.0, 0.0))
+            base, foot = base.mirror((1.0, 0.0, 0.0)), foot.mirror((1.0, 0.0, 0.0))
+        base = base.translate((0.0, 0.0, p.foot_h))
         front = dict(shell._world_sides(p, lay))["front"]
         flat, _dist = shell._reach(front, p.foot_h)
-        centre = np.mean(shell.pad_centres(p, lay), axis=0)
-        got = foot_profile(base, flat[:2], centre, p)
+        # 底の厚みはウエイトポケット外側のウイング部（x = foot_wing_x - 6）で測る
+        wing_pt = np.array([p.foot_wing_x - 6.0, 0.0])
+        got = foot_profile(base, foot, flat[:2], wing_pt, p)
         rows.append([JP[side], f"{got['height']:.2f}", f"{got['step']:.2f}", f"{got['inset']:.2f}",
                      f"{got['riser']:.2f}", f"{got['floor']:.2f}"])
         for key, want, label in (("height", p.foot_h, "底の台の高さ"), ("step", p.foot_step, "底の台の水平な段差"),
-                                 ("inset", p.foot_inset, "底の台の引っ込み"), ("riser", p.foot_riser, "底の台のまっすぐな側面の高さ"),
+                                 ("inset", p.foot_inset, "底の台の引っ込み"),
                                  ("floor", p.floor_t, "底の板の厚み")):
             rep.expect(abs(got[key] - want) < 0.02, f"{side} の傾斜台：{label}が {got[key]:.2f} mm（設計値 {want:.2f}）")
-        rep.expect(p.foot_step <= CANTILEVER_MAX + 1e-9,
-                   f"底の台の段差 {p.foot_step:.2f} mm は、支えなしで張り出せる {CANTILEVER_MAX:g} mm を超える")
     rep.table(["側", "台の高さ＝壁の下端（mm）", "水平な段差（mm）", "まっすぐな側面の引っ込み（mm）",
-               "まっすぐな側面の高さ（mm）", "底の板の厚み（mm）"], rows)
-    rep.add("上から見た角は、プレートの STL で、上面のすぐ下（0.02 mm 下）の外周を測った。丸めた角は細かい折れの"
-            f"並びになる。折れ角が {KINK_MAX:g}° を超える頂点があれば、丸まっていない角が残っている。"
-            "半径は、その折れ線が外から接する円の半径。"
-            "合わせ目のずれは、プレートと傾斜台の STL をキー面の座標にそろえ、合わせ目のすぐ上とすぐ下の外周を比べた：")
+               "フット全高（ボス含む、mm）", "底の板の厚み（mm）"], rows)
+    rep.add("上面の外周と、合わせ目での外面のずれを STL から測った：")
     rep.add()
     rows = []
     for side in assembly.SIDES:
@@ -274,13 +252,15 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         _mesh, base = load_manifold(stl / files[f"{side}_base"])
         if side == "right":
             plate, base = plate.mirror((1.0, 0.0, 0.0)), base.mirror((1.0, 0.0, 0.0))
+        base = base.translate((0.0, 0.0, p.foot_h))
         got = top_corners(plate, p)
         step = seam_step(plate, base, p, lay)
         rows.append([JP[side], got["straight"], got["rounded"], f"{got['kink']:.1f}°",
                      f"{got['radius'][0]:.1f}〜{got['radius'][1]:.1f}", f"{step:.3f}"])
-        rep.expect(got["kink"] <= KINK_MAX, f"{side} のプレート：上面の外周に {got['kink']:.1f}° の折れ角がある")
-        rep.expect(got["sharp"] == 0 and got["rounded"] == got["straight"],
-                   f"{side} のプレート：上面の外周の角のうち、丸めていないものがある")
+        if p.corner_blend > 0.0:
+            rep.expect(got["kink"] <= KINK_MAX, f"{side} のプレート：上面の外周に {got['kink']:.1f}° の折れ角がある")
+            rep.expect(got["sharp"] == 0 and got["rounded"] == got["straight"],
+                       f"{side} のプレート：上面の外周の角のうち、丸めていないものがある")
         rep.expect(step < 0.03, f"{side}：合わせ目で、プレートと傾斜台の外面が {step:.3f} mm ずれている")
     rep.table(["側", "上面の外周の直線の辺", "丸めた角", "折れ角の最大", "丸めた角の半径（mm）",
                "合わせ目での外面のずれの最大（mm）"], rows)
@@ -541,7 +521,7 @@ def _top_edge(mesh: trimesh.Trimesh, faces: np.ndarray) -> tuple[np.ndarray, np.
     """壁の面の上の縁の両端（低い方、高い方）。いちばん高い頂点と、そこから離れた側でいちばん高い頂点。"""
     pts = mesh.vertices[np.unique(mesh.faces[faces])]
     high = pts[pts[:, 2].argmax()]
-    far = pts[np.linalg.norm(pts[:, :2] - high[:2], axis=1) > 0.6 * np.ptp(pts[:, :2], axis=0).max()]
+    far = pts[np.linalg.norm(pts[:, :2] - high[:2], axis=1) > 0.5 * np.ptp(pts[:, :2], axis=0).max()]
     return far[far[:, 2].argmax()], high
 
 
@@ -559,7 +539,8 @@ def posture(rep: Report, p: Params, meshes: dict) -> None:
     rep.add()
     rows = []
     for side in assembly.SIDES:
-        mesh = meshes[f"{side}_base"]
+        mesh = meshes[f"{side}_base"].copy()
+        mesh.apply_translation([0.0, 0.0, p.foot_h])
         lay = assembly.layout(p, side)
         rot, trans = shell.frame(p, lay)
         want = shell.wall_leans(p, lay)
@@ -679,6 +660,7 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
 
         base = rest["base"] + rest["foot"]
         pairs = [
+            ("押していないとき", "傾斜台 と 黒フット", rest["base"], rest["foot"], 0.0),
             ("押していないとき", "傾斜台 と プレート", base, rest["plate"], 0.0),
             ("押していないとき", "傾斜台 と スイッチの下ハウジング・中央の柱", base, rest["switch_lower"], 0.5),
             ("押していないとき", "傾斜台 と スイッチの電気の端子（4 つの向き）", base, rest["switch_pins"], 0.5),
@@ -731,7 +713,11 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
             ]
         if "ball" in rest:
             pairs += [
-                ("押していないとき", "プレート と 球", rest["plate"], rest["ball"], 0.0),
+                ("押していないとき", "トラックボールカップ と 球", rest["ball_cup"], rest["ball"], 0.0),
+                ("押していないとき", "トラックボールカップ と 傾斜台", rest["ball_cup"], base, 0.0),
+                ("押していないとき", "トラックボールカップ と プレート", rest["ball_cup"], rest["plate"], 0.5),
+                ("押していないとき", "トラックボールカップ と スイッチの脚（4 つの向き）", rest["ball_cup"],
+                 rest["switch_pins"] + rest["switch_leg"], 0.5),
                 ("押していないとき", "傾斜台 と 球", base, rest["ball"], 0.5),
                 ("公差の端で押し切ったとき", "キーキャップ と 球", caps_of(edge), rest["ball"], 0.5),
             ]
@@ -848,13 +834,13 @@ def insertion(rep: Report, p: Params) -> None:
         half = assembly.half(p, side, knurl=False)
         base = half["base"] + half["foot"]
         moving = half["plate"] + half["switch_lower"] + half["switch_pins"] + half["switch_leg"]
-        for extra in ("wheel", "ball"):
-            if extra in half:
-                moving += half[extra]
+        if "wheel" in half:
+            moving += half["wheel"]
+        base_fixed = base + half["ball_cup"] + half["ball"] if "ball_cup" in half else base
         rot, _trans = shell.frame(p, lay)
         for label, direction, must_clear in (("傾斜面に垂直", rot @ np.array([0.0, 0.0, 1.0]), True),
                                              ("真上", np.array([0.0, 0.0, 1.0]), False)):
-            volumes = [(base ^ moving.translate(tuple(direction * d))).volume() for d in lifts]
+            volumes = [(base_fixed ^ moving.translate(tuple(direction * d))).volume() for d in lifts]
             rows.append([JP[side], label] + [f"{v:.1f}" for v in volumes])
             if must_clear:
                 rep.expect(max(volumes) < 0.05, f"{side}: 傾斜面に垂直に差し込んでも {max(volumes):.1f} mm³ 重なる")

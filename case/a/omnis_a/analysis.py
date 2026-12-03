@@ -96,13 +96,15 @@ def stability(p: Params, side: str, support: str = "pads", spot: str = "centre")
     half = assembly.half(p, side, knurl=False)
     items = []
     for name, density in (("plate", PLA * FILL["plate"]), ("base", PLA * FILL["base"]),
-                          ("foot", PLA * FILL["foot"]), ("caps", PLA),
+                          ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("caps", PLA),
                           ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY)):
         if name in half:
             c, vol = centroid(half[name])
             items.append((vol * density, c))
     c, _ = centroid(half["switch_upper"])
     items.append((SWITCH_G * len(lay.keys), c))
+    if getattr(p, "weight_g", 0.0) > 0.0:
+        items.append((p.weight_g, shell.weight_centroid(p, lay)))
     mass = sum(m for m, _ in items)
     cg = sum(m * c for m, c in items) / mass
 

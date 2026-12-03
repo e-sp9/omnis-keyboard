@@ -44,8 +44,8 @@ PROCESS = "0.20mm Standard @BBL A1M"
 FILAMENT = "Bambu PLA Basic @BBL A1M"
 
 # 表に出す順（README の部品の番号と同じ）
-ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_wheel",
-         "fit_test", "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice")
+ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "right_foot",
+         "right_ball_cup", "left_wheel", "fit_test", "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice")
 
 
 def resolve(kind: str, name: str) -> dict:
