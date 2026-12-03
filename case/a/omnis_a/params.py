@@ -46,7 +46,7 @@ class Params:
     clear_floor: float = 1.4    # スイッチの下端と底の上面の間に残すすき間
 
     # ---- くびれ造形（Plan B：下膨れを消す 38° アンダーカット、全斜面 45° 以内）--------
-    cheek_under_z: float = 15.0    # 内側壁のくびれが始まる高さ（机座標 z。Ø 55 mm ボール窓のすぐ下）
+    cheek_under_z: float = 15.0    # 内側壁のくびれが始まる高さ（机座標 z）
     cheek_under_deg: float = 38.0  # 下へ向かって内側へ絞り込む角度（38° <= 45° でサポート不要）
     front_under_z: float = 0.0     # 手前壁は垂直に落としてプレート差し込み部と干渉しないようにする
     front_under_deg: float = 0.0

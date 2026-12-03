@@ -43,7 +43,7 @@ class Layout:
     v_front: float
     v_back: float
     outline: tuple[tuple[float, float], ...]   # 上面の輪郭。反時計回り
-    has_side_ball: bool                        # 右手：base の内側壁にトラックボールを埋め込む
+    has_side_ball: bool                        # 右手：手前内側の角のコーナーファセットにトラックボールを埋め込む
     wheel: tuple[float, float, float, float] | None   # 窓 (u0, u1, v0, v1)。左だけ
     lip: tuple[float, float, float, float] | None     # 仕切り (u0, u1, v0, v1)。付けるときだけ
 
