@@ -56,7 +56,14 @@ def support_polygon(p: Params, lay, support: str = "pads") -> tuple[np.ndarray, 
     pads     平らなゴム足を目印の位置に貼ったとき。支点はゴム足の縁
     centres  半球形のゴム足など、中心だけで机に触れるものを同じ位置に貼ったとき
     foot     ゴム足を貼らず、底の台をじかに机に置いたとき。支点は台の縁
+    seat     傾斜台を黒ベースに載せただけのとき、傾斜台が黒ベースの上面に載っている範囲。支点はその縁で、
+             高さは黒ベースの上面（戻す「浮く高さ」は負）
     """
+    if support == "seat":
+        bottom = shell.monolith(p, lay).slice(p.foot_h + 0.01)
+        top = geom.grow(shell.foot_outline(p, lay), -p.foot_bevel)
+        pts = np.concatenate(geom.polygons(bottom ^ top))
+        return hull(pts), -p.foot_h
     if support == "foot":
         return hull(geom.polygons(shell.foot_outline(p, lay))[0]), 0.0
     centres = np.array(shell.pad_centres(p, lay))
@@ -77,20 +84,24 @@ class Stability:
     landing: dict               # キーの名前 -> 押す力の向きが机に届く点が、支えの外に出る量（mm）
 
 
-def mass_and_cg(p: Params, side: str) -> tuple[float, np.ndarray]:
-    """片手ぶんの重さ（g）と重心（机の座標）。"""
+def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.ndarray]:
+    """片手ぶんの重さ（g）と重心（机の座標）。
+
+    loose = True は、傾斜台を黒ベースに載せただけ（固定しない）とき、黒ベースから浮き上がる側の重さ。
+    黒ベースと、黒ベースの溝に入れたウエイトを除く。
+    """
     lay = assembly.layout(p, side)
     half = assembly.half(p, side, knurl=False)
     items = []
     for name, density in (("plate", PLA * FILL["plate"]), ("base", PLA * FILL["base"]),
                           ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("caps", PLA),
                           ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY)):
-        if name in half:
+        if name in half and not (loose and name == "foot"):
             c, vol = centroid(half[name])
             items.append((vol * density, c))
     c, _ = centroid(half["switch_upper"])
     items.append((SWITCH_G * len(lay.keys), c))
-    if getattr(p, "weight_g", 0.0) > 0.0:
+    if getattr(p, "weight_g", 0.0) > 0.0 and not loose:
         items.append((p.weight_g, shell.weight_centroid(p, lay)))
     mass = sum(m for m, _ in items)
     return mass, sum(m * c for m, c in items) / mass
@@ -127,11 +138,14 @@ BALL_PUSHES = (("ファセットの法線に沿って球の頂点を押し込む
 
 
 def ball_push(p: Params, side: str, support: str = "pads") -> dict:
-    """右手の球を押したときの倒れにくさ。押し方の名前 -> (倒れ始める力 N, 支えの外に出る量 mm)。"""
+    """右手の球を押したときの倒れにくさ。押し方の名前 -> (倒れ始める力 N, 支えの外に出る量 mm)。
+
+    support = "seat" は、傾斜台を黒ベースに載せただけのとき（黒ベースとウエイトは動かない）。
+    """
     lay = assembly.layout(p, side)
     if not lay.has_side_ball:
         return {}
-    mass, cg = mass_and_cg(p, side)
+    mass, cg = mass_and_cg(p, side, loose=support == "seat")
     ground_poly, lift = support_polygon(p, lay, support)
     rot_cup, _origin = shell.ball_cup_frame(p, lay)
     c = shell.ball_centre(p)
@@ -160,7 +174,7 @@ def stability(p: Params, side: str, support: str = "pads", spot: str = "centre")
     if spot not in SPOTS:
         raise ValueError(spot)
     lay = assembly.layout(p, side)
-    mass, cg = mass_and_cg(p, side)
+    mass, cg = mass_and_cg(p, side, loose=support == "seat")
 
     ground_poly, lift = support_polygon(p, lay, support)
     rot, trans = shell.frame(p, lay)

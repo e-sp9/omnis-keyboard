@@ -337,8 +337,20 @@ def _lid(p: Params, lay: Layout) -> Plane:
     return Plane((0.0, 0.0, 1.0), p.top - p.seam + 1.0).moved(rot, trans)
 
 
+def require_facet_posture(p: Params) -> None:
+    """右手のコーナーファセット（銀モノリスの凸包、窓、カップ、黒ベース）は、決めた姿勢専用。
+
+    球の位置は机の座標で決めてあり、窓・カップ・支柱・通路の寸法もこの姿勢で確かめてある。ほかの姿勢では
+    形が閉じなかったり、カップと合わなかったりするので、作る前に止める。
+    """
+    if abs(p.tilt - p.tilt_nominal) > 1e-9 or abs(p.slope - p.slope_nominal) > 1e-9:
+        raise ValueError(f"右手のコーナーファセットは、左右 {p.tilt_nominal:g}°、前後 {p.slope_nominal:g}° の姿勢専用です"
+                         f"（いまは左右 {p.tilt:g}°、前後 {p.slope:g}°）")
+
+
 def facet_normal(p: Params, lay: Layout) -> np.ndarray:
     """コーナーファセットの外向きの法線（机の座標、右手は反転する前）。"""
+    require_facet_posture(p)
     sides = dict(_world_sides(p, lay))
     return geom.unit(sides["front"].n + sides["cheek"].n)
 
@@ -515,7 +527,19 @@ def corner_hull(p: Params, lay: Layout) -> Manifold:
 
 GENTLE = 45.0      # これより寝た（上を向いた）外面は、内側をそのまま抜くと 45° を超える天井になる
 SLAB_GAP = 0.5     # 空洞を凸な形に分けたとき、となりどうしを重ねる幅（mm）
-CUP_SLIDE = 25.0   # カップを窓からファセットの法線に沿って奥へ引く長さ。そこから真下へ底の開口を抜ける
+CUP_SLIDE = 25.0   # 通路の奥行き。プレートを外したあとなら、カップをここまで法線に沿って引き、真下へ底の開口を抜ける
+CUP_PULL = 4.0     # カップを外すとき、まず窓からファセットの法線に沿って奥へ引く長さ（爪が窓の縁から外れる）
+CUP_TILT = 35.0    # そこから下ろす向き。真下から、カップの奥の向き（法線の逆向きを水平にした向き）へ傾ける角度（度）
+CUP_PULL_RANGE = (2.0, 6.0)    # check.py が、プレートを付けたままでも通ることを確かめる、引く長さの範囲
+CUP_TILT_RANGE = (30.0, 45.0)  # 同じく、下ろす向きの範囲
+
+
+def cup_exit_direction(p: Params, lay: Layout, tilt: float) -> np.ndarray:
+    """カップを外すときに下ろす向き（机の座標の単位ベクトル）。真下から、カップの奥の向きへ tilt 度傾ける。"""
+    n_f = facet_normal(p, lay)
+    back = -geom.unit(np.array([n_f[0], n_f[1], 0.0]))
+    a = math.radians(tilt)
+    return np.array([0.0, 0.0, -math.cos(a)]) + math.sin(a) * back
 
 
 def _gentle_ceiling(v: np.ndarray, pl: Plane, inset: float, room: Manifold) -> Plane:
@@ -779,7 +803,7 @@ def _foot_lip(p: Params, lay: Layout) -> Manifold:
     return body_lip - geom.prism(inner, z0 - 0.2, z1 + 0.5)
 
 
-LOCK_GAP = 0.18          # 背面ロック支柱の上面と、カップの背面の輪のすき間（押し込んだときのガタ）
+LOCK_GAP = 0.32          # 背面ロック支柱の上面と、カップの背面の輪の設計すき間（刷り上がりの誤差を見込む）
 LOCK_ARC = (16.0, 40.0)  # 支柱が受ける背面の輪の範囲（真下から左右へ測った角度、度）
 LOCK_REACH = 7.0         # 支柱の足もとを、背面の輪の真下からファセット側へ広げる長さ（mm）
 
@@ -813,9 +837,9 @@ def _ball_lock_pillars(p: Params, lay: Layout) -> Manifold:
     """右黒ベースに一体成形する 2 本の背面ロック支柱（オーバーハング 0°）。
 
     カップの背面の輪（ボウルの後ろの端の平らな輪）の下の左右 2 か所から、黒ベースの上面を立ち上がる。
-    上面はファセットと平行な斜面で、背面の輪から LOCK_GAP だけ奥にある。親指で球を強く押し込んでも
-    カップは LOCK_GAP しか奥へ逃げない。上面は上を向いているので、銀ケースをカップごと真上へ
-    持ち上げれば、支柱に触れずに外せる。
+    上面はファセットと平行な斜面で、背面の輪から設計すき間 LOCK_GAP だけ奥にある。親指で球を強く
+    押し込むと、カップは LOCK_GAP だけ奥へ動いて支柱に当たり、そこで止まる。上面は上を向いているので、
+    銀ケースをカップごと真上へ持ち上げれば、支柱に触れずに外せる。
     """
     cav_lift = geom.prism(geom.grow(base_cavity_outline(p, lay), -(p.foot_lip_gap + 0.30)), p.foot_h - 0.5, 60.0)
     safe = _cavity_safe(p, lay, 0.30) ^ cav_lift

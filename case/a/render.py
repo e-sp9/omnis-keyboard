@@ -311,14 +311,14 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
     gap = 32.0
     wall = geom.box(-2000.0, 2000.0, 400.0, 410.0, 0.0, 2000.0)     # 背景の壁
     items = pair(p, gap)
-    # 寸法線は、描いた形そのものの外寸に合わせる。高さは、描いたキーキャップの上端（左）と、
-    # ケースの上端（右）。キーキャップはプレビュー用の形なので、印刷用のキャップより少し高い。
+    # 寸法線は、描いた形そのものの外寸に合わせる。高さは左右それぞれの上端で、左は左手の形すべて
+    # （キーキャップまで。プレビュー用のキャップは印刷用より少し高い）、右は右手のケース。
     lo, hi = _box(items, "left_", CASE)
-    _lo_all, hi_all = _box(items)
+    _lo_l, hi_l = _box(items, "left_")
     lo_r, hi_r = _box(items, "right_", CASE)
     font = _font(26)
     # 枠は、形と寸法線、数字が収まるように決める（背の高い姿勢では、既定の枠より広げる）
-    pad = 24.0 + max(font.getlength(f"{v:.1f} mm") for v in (hi_all[2], hi_r[2]))     # 寸法線から数字の端と余白まで（画素）
+    pad = 24.0 + max(font.getlength(f"{v:.1f} mm") for v in (hi_l[2], hi_r[2]))     # 寸法線から数字の端と余白まで（画素）
     size, width, centre_z = _fit((1500, 520), 290.0, 30.0,
                                  reach=lambda s: max(-lo[0], hi_r[0]) + 7.0 + pad / s,
                                  top=lambda s: hi[2] + 22.0 + 30.0 / s, bottom=lambda s: -7.0 - 42.0 / s)
@@ -332,7 +332,7 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
     draw = ImageDraw.Draw(img)
     _dimension(draw, px(lo[0], -7), px(hi[0], -7), f"{hi[0] - lo[0]:.1f} mm", font)
     _dimension(draw, px(lo_r[0], -7), px(hi_r[0], -7), f"{hi_r[0] - lo_r[0]:.1f} mm", font)
-    _dimension(draw, px(lo[0] - 7, 0), px(lo[0] - 7, hi_all[2]), f"{hi_all[2]:.1f} mm", font)
+    _dimension(draw, px(lo[0] - 7, 0), px(lo[0] - 7, hi_l[2]), f"{hi_l[2]:.1f} mm", font)
     _dimension(draw, px(hi_r[0] + 7, 0), px(hi_r[0] + 7, hi_r[2]), f"{hi_r[2]:.1f} mm", font, side="right")
     draw.text(px(lo[0] + 4, hi[2] + 22), f"tilt {p.tilt:g}° / slope {p.slope:g}°", fill=(40, 40, 40),
               font=_font(24), anchor="lm")

@@ -1,8 +1,11 @@
 """STL を stl/ に出す。
 
     .venv/bin/python build.py                      # すべての部品
-    .venv/bin/python build.py --tilt 20 --slope 0  # 傾斜台だけを別の姿勢で（left_base_tilt20_slope0.stl など）
+    .venv/bin/python build.py --tilt 20 --slope 0  # 傾斜台だけを別の姿勢で（版 A-5.3 では止まる。下を参照）
     .venv/bin/python build.py --set hole=14.2 --out ~/omnis-hole142   # 寸法を変えて別の場所へ
+
+版 A-5.3 の右手のコーナーファセット（銀モノリスの凸包、窓、カップ、黒ベース）は、左右 50°、前後 0° の
+姿勢専用なので、--tilt、--slope、--set tilt= などでほかの姿勢を選ぶと、STL を書く前に止まる。
 
 書き出した STL は読み直し、閉じた形でなければ止まる。作ったときの寸法のすべてと、形を作る
 コードの版は、STL と同じ場所の build.json に記録する。check.py、render.py、estimate.py は
@@ -130,6 +133,10 @@ def main() -> None:
         p = p.with_(tilt=args.tilt)
     if args.slope is not None:
         p = p.with_(slope=args.slope)
+    try:
+        shell.require_facet_posture(p)
+    except ValueError as err:
+        raise SystemExit(f"{err}。版 {MODEL} では、姿勢だけを変えた傾斜台は出せません。")
     try:
         assembly.layout(p, "left"), assembly.layout(p, "right")
     except RuntimeError as err:
