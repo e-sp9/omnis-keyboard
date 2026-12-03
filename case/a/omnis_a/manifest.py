@@ -199,7 +199,8 @@ def load_set(folder: Path, tilt: float | None = None, slope: float | None = None
     返すのは、プレートの一式の寸法、傾斜台の寸法（姿勢だけが違うことがある）、
     部品の名前 -> ファイルの名前。tilt や slope を渡すと、傾斜台はその姿勢で出したもの
     （left_base_tilt20_slope0.stl など）を使う。古い記録や別の版の部品が混じっていたら、
-    そう伝えて止まる。部品どうしの寸法が食い違っていても、組めないので止まる。
+    そう伝えて止まる。部品どうしの寸法が食い違っていても、組めないので止まる（左右の傾斜台と黒ベースの
+    4 つは、同じ寸法で作ってあるはず）。
     """
     tag = posture_tag(tilt, slope)
     files = {name: f"{name}{tag if name in BASES else ''}.stl" for name in PARTS}
@@ -212,6 +213,12 @@ def load_set(folder: Path, tilt: float | None = None, slope: float | None = None
     p = found["left_base"]
     if found["right_base"] != p:
         raise SystemExit("左右の傾斜台が別の寸法で作られています。build.py で出し直してください。")
+    for name in ("left_foot", "right_foot"):
+        # 黒ベースは傾斜台と同じ寸法で作る（build.py は傾斜台と黒ベースを一緒に出す）。別の寸法の黒ベースが
+        # 混じると、支柱や位置決めのリブが傾斜台と合わない
+        if found[name] != p:
+            raise SystemExit(f"{files[name]} は、{files['left_base']} と別の寸法（{describe(found[name])}）で"
+                             "作られています。build.py で一式を出し直してください。")
     if (tilt is not None and abs(p.tilt - tilt) > 1e-9) or (slope is not None and abs(p.slope - slope) > 1e-9):
         raise SystemExit(f"{files['left_base']} の記録の姿勢が、左右 {p.tilt:g}°、前後 {p.slope:g}° です。"
                          "build.py で出し直してください。")

@@ -351,7 +351,7 @@ def require_facet_posture(p: Params) -> None:
     球の位置は机の座標で決めてあり、窓・カップ・支柱・通路の寸法もこの姿勢で確かめてある。ほかの姿勢では
     形が閉じなかったり、カップと合わなかったりするので、作る前に止める。姿勢と、プレートの端面を決めた
     基準の姿勢（tilt_nominal、slope_nominal）の 4 つとも、数であることと、この固定の値であることを確かめる
-    （基準の姿勢を一緒に変えても通らない）。
+    （基準の姿勢を一緒に変えても通らない）。ファセットの向きも require_facet_angles で確かめる。
     """
     tilt, slope = FACET_POSTURE
     values = {"tilt": (p.tilt, tilt), "slope": (p.slope, slope),
@@ -360,6 +360,21 @@ def require_facet_posture(p: Params) -> None:
         if not math.isfinite(value) or abs(value - want) > 1e-9:
             raise ValueError(f"右手のコーナーファセットは、左右 {tilt:g}°、前後 {slope:g}° の姿勢専用です"
                              f"（{name} が {value:g}。{want:g} のはず）")
+    require_facet_angles(p)
+
+
+def require_facet_angles(p: Params) -> None:
+    """ファセットの向き（facet_yaw、facet_elev）が、形を作れる値かを確かめる。
+
+    facet_yaw は数であること。facet_elev は 0° より大きく 90° より小さいこと。0° では窓の屋根の上の平らな
+    屋根の位置が決まらず（法線の上向きの成分で割る）、90° ではファセットが水平になってカップの座標が
+    決まらないので、STL を書く前に止める。
+    """
+    if not math.isfinite(p.facet_yaw):
+        raise ValueError(f"右手のコーナーファセットの向き facet_yaw が数ではありません（{p.facet_yaw:g}）")
+    if not (math.isfinite(p.facet_elev) and 0.0 < p.facet_elev < 90.0):
+        raise ValueError("右手のコーナーファセットの仰角 facet_elev は 0° より大きく 90° より小さい数にしてください"
+                         f"（{p.facet_elev:g}）")
 
 
 def facet_normal(p: Params, lay: Layout) -> np.ndarray:
@@ -369,9 +384,6 @@ def facet_normal(p: Params, lay: Layout) -> np.ndarray:
     重力の向きはこの法線から決まるので、窓とカップを共通にする案どうしで、同じ式で求める。
     """
     require_facet_posture(p)
-    for name in ("facet_yaw", "facet_elev"):
-        if not math.isfinite(getattr(p, name)):
-            raise ValueError(f"右手のコーナーファセットの向き {name} が数ではありません")
     y, e = math.radians(p.facet_yaw), math.radians(p.facet_elev)
     return geom.unit(np.array([math.cos(e) * math.cos(y), -math.cos(e) * math.sin(y), math.sin(e)]))
 
@@ -832,18 +844,6 @@ def _clear_span(allowed: CrossSection, x0: float, x1: float, yc: float) -> tuple
             best = (y, lo)
         y = max(y, hi)
     return best if best is not None and best[1] - best[0] > 10.0 else None
-
-
-def weight_centroid(p: Params, lay: Layout) -> np.ndarray:
-    """ウエイト収納ポケットに収めたバランスウエイトの重心（机座標）。"""
-    bays = weight_bays(p, lay)
-    if not bays:
-        c = np.mean(geom.polygons(foot_outline(p, lay))[0], axis=0)
-        return np.array([float(c[0]), float(c[1]), p.foot_h / 2.0])
-    xs = [(b[0] + b[1]) / 2.0 for b in bays]
-    ys = [(b[2] + b[3]) / 2.0 for b in bays]
-    # 2〜3段積み想定で底面から約 4.5 mm の超低重心
-    return np.array([float(np.mean(xs)), float(np.mean(ys)), (p.foot_h - p.weight_bay_d) + 3.5])
 
 
 def _cavity_safe(p: Params, lay: Layout, inset: float) -> Manifold:

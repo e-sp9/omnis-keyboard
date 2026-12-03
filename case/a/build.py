@@ -6,6 +6,7 @@
 
 版 A-5.3 からの右手のコーナーファセット（銀モノリスの凸包、窓、カップ、黒ベース）は、左右 50°、前後 0° の
 姿勢専用なので、--tilt、--slope、--set tilt= などでほかの姿勢を選ぶと、STL を書く前に止まる。
+ファセットの仰角 facet_elev が 0° 以下か 90° 以上のとき、facet_yaw や facet_elev が数でないときも止まる。
 
 書き出した STL は読み直し、閉じた形でなければ止まる。作ったときの寸法のすべてと、形を作る
 コードの版は、STL と同じ場所の build.json に記録する。check.py、render.py、estimate.py は
@@ -133,6 +134,10 @@ def main() -> None:
         p = p.with_(tilt=args.tilt)
     if args.slope is not None:
         p = p.with_(slope=args.slope)
+    try:
+        shell.require_facet_angles(p)
+    except ValueError as err:
+        raise SystemExit(f"{err}。STL は書いていません。")
     try:
         shell.require_facet_posture(p)
     except ValueError as err:

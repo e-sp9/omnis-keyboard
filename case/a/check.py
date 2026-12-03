@@ -12,8 +12,8 @@
 プレートを差し込む向き、右手のトラックボール（ファセットの向き、銀ケース・プレート・カップがファセットの外面より外へ
 出ないか、銀ケースの外形が凸か、スカートの傾き、窓の枠、球の裏の余白、プレートとスイッチを付けたままのカップの
 着脱の道すじ、背面ロック支柱の設計すき間、窓の屋根の橋の裏のすき間、配線のすき間、球の逃げ、納める
-right_ball_cup.stl そのもので測る 3 点支持）、傾斜台の壁の厚み、支えなしで印刷できるか、倒れにくさ（傾斜台と
-黒ベースを固定したときと、載せただけのとき）。
+right_ball_cup.stl そのもので測る 3 点支持）、傾斜台の壁の厚み、支えなしで印刷できるか、ウエイトの積み方（溝の上の空き）、
+倒れにくさ（傾斜台と黒ベースを固定したときと、載せただけのとき。載せただけのときは実材の接触の範囲で測る）。
 どれかが設計値から外れていたら終了コード 1 で終わる。表は画面に出し、使い捨ての置き場にも書く。
 """
 
@@ -47,6 +47,7 @@ TOL = 1e-4              # 余裕を測るときの、測り方の細かさ（mm�
 GAP_TOL = 1e-3          # すき間を測るときの、形の座標の丸めぶん（mm）
 KINK_MAX = 10.0         # 上面の外周で許す折れ角（度）。丸めた角は、これより細かい折れの並びになる
 QUARTER_JP = ("奥", "外側", "手前", "内側")     # 挿す向き 0〜3 で、まん中寄りの端子が来る側
+SEAT_STANDS = ("right",)  # 黒ベースに載せただけで、重心が接触の範囲の内側にあることを確かめる側（左手は固定が前提）
 
 
 class Report:
@@ -1319,7 +1320,49 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
 # ---- 8. 倒れにくさ --------------------------------------------------------------
 
 def _force(value: float) -> str:
-    return "倒れない" if math.isinf(value) else f"{value:.1f} N（約 {value / 9.81e-3:.0f} gf）"
+    if math.isinf(value):
+        return "倒れない"
+    if value <= 0.0:
+        return "自重で傾く（固定が要る）"
+    return f"{value:.1f} N（約 {value / 9.81e-3:.0f} gf）"
+
+
+# ---- 7.5 ウエイトの積み方 -----------------------------------------------------------
+
+def weights(rep: Report, p: Params) -> None:
+    rep.add("## ウエイトの積み方")
+    rep.add()
+    rep.add(f"黒ベースの溝に、市販の {p.weight_unit_g:g} g のウエイト（幅 {p.weight_w:g} mm、長さ {p.weight_pitch:g} mm、"
+            f"厚み {p.weight_t:g} mm）を合わせて {p.weight_g:g} g 積む。溝の床から上の空きは、溝のまん中に 1 段ぶん並べた"
+            "ウエイトの外形を上へ伸ばし、組んだ傾斜台・カップ・球・プレート・スイッチ・ホイール・黒ベースのどれかに"
+            "当たるまでの高さ。積み方は、下の段から、どの列にも 1 段ずつ順に積み、積める段数に届いた列は飛ばす。"
+            "倒れにくさの計算は、この積み方の重心を使う。積んだ形がどの部品にも重ならないことも確かめた：")
+    rep.add()
+    rows = []
+    for side in assembly.SIDES:
+        half = assembly.half(p, side, knurl=False)
+        stack = analysis.weight_stack(p, side)
+        z_floor = p.foot_h - p.weight_bay_d
+        placed = None
+        for col in sorted(stack, key=lambda c: c.bay[0]):
+            for k, n in enumerate(col.layers):
+                box = analysis.weight_box(p, col.bay, n, z_floor + k * p.weight_t + 1e-3, z_floor + (k + 1) * p.weight_t)
+                placed = box if placed is None else placed + box
+        for col in sorted(stack, key=lambda c: c.bay[0]):
+            label = "内側の列" if col.bay[0] > min(c.bay[0] for c in stack) else "外側の列"
+            rows.append([JP[side], label, f"{col.bay[3] - col.bay[2]:.1f}", col.per_layer,
+                         f"{col.headroom:.2f}（{col.hit}）", col.max_layers,
+                         "、".join(str(n) for n in col.layers) or "なし", f"{col.pieces * p.weight_unit_g:g}"])
+        total = sum(c.pieces for c in stack) * p.weight_unit_g
+        overlap = 0.0
+        if placed is not None:
+            overlap = max((placed ^ half[name]).volume() for name, _jp in analysis.HEADROOM_PARTS if name in half)
+        rows.append([JP[side], "合計", "", "", "", "", f"重なり {overlap:.3f} mm³", f"{total:g}"])
+        rep.expect(abs(total - p.weight_g) < 1e-9,
+                   f"{side} の黒ベースの溝に、ウエイトを {total:g} g しか積めない（{p.weight_g:g} g のはず）")
+        rep.expect(overlap < 1e-3, f"{side} の積んだウエイトが、組んだ部品と {overlap:.3f} mm³ 重なる")
+    rep.table(["側", "列", "溝の長さ（mm）", "1 段の個数", "溝の床から上の空き（mm、当たる部品）", "積める段数",
+               "積み方（下の段からの個数）", "重さ（g）"], rows)
 
 
 def tipping(rep: Report, p: Params) -> None:
@@ -1329,6 +1372,7 @@ def tipping(rep: Report, p: Params) -> None:
     rep.add("どれだけ強く押しても倒れない。外側にあるときは、支えの縁を支点にして倒れ始める力を出した。")
     rep.add("押す位置がキーの中央からずれると、力の向きが机に届く点もずれる。キャップの端を押した場合は、下の別の表に書く。")
     rep.add("傾斜台と黒ベースは、両面テープなどで固定して一体になっているとした（黒ベースの溝のウエイトも一緒に動く）。"
+            f"ウエイト {p.weight_g:g} g は、上の「ウエイトの積み方」のとおり積んだ重心で計算した。"
             "載せただけのときの値は、この節の最後の表に書く。")
     count = "、".join(f"{JP[side]} {len(shell.pad_centres(p, assembly.layout(p, side)))} 枚" for side in assembly.SIDES)
     rep.add(f"支えは、黒ベースの底の目印（輪の溝）に貼った平らなゴム足（{count}、直径 {p.pad_d:g} mm、厚み {p.pad_h:g} mm）とした。"
@@ -1395,15 +1439,34 @@ def tipping(rep: Report, p: Params) -> None:
     rep.table(["支え", "左：支えの外に出る量（mm）", "左：倒れ始める力", "右：支えの外に出る量（mm）", "右：倒れ始める力"], rows)
 
     rep.add("傾斜台を黒ベースに載せただけ（固定しない）のとき。黒ベースとウエイトは机に残り、傾斜台から上（プレート、スイッチ、"
-            "キーキャップ、カップ、球）だけが、傾斜台が黒ベースの上面に載っている範囲の縁を支点にして浮き始める。"
-            "その力の概算（いちばん浮きやすいキー。各キーの中央を押した場合）：")
+            "キーキャップ、カップ、球）だけが、傾斜台の底が黒ベースの上面に触れている範囲の縁を支点にして浮き始める。"
+            f"触れている範囲は、傾斜台と黒ベースの実材を z = {p.foot_h:g} mm の上下 {analysis.SEAT_SLICE:g} mm で切った断面の"
+            "重なりで測った（傾斜台の底は壁の厚みの輪で、黒ベースの上面は外形から引っ込んでいるので、触れるのは一部だけ）。"
+            "重心がその範囲を囲む多角形の外にあると、押さなくても自重で傾く。浮き始める力は、いちばん浮きやすいキーの"
+            "中央を押した場合：")
     rep.add()
     rows = []
     for side in assembly.SIDES:
+        lay = assembly.layout(p, side)
+        contact = analysis.seat_contact(p, lay)
+        poly, _lift = analysis.support_polygon(p, lay, "seat")
+        mass, cg = analysis.mass_and_cg(p, side, loose=True)
+        margin = analysis.cg_margin(cg, poly)
         st = analysis.stability(p, side, "seat")
         worst = min(st.tip_force, key=st.tip_force.get)
-        rows.append([JP[side], f"{st.mass:.0f}", key_label(worst), _force(st.tip_force[worst])])
-    rep.table(["側", "浮き上がる側の重さの見積もり（g）", "いちばん浮きやすいキー", "浮き始める力"], rows)
+        pts = np.concatenate(geom.polygons(contact))
+        rows.append([JP[side], f"{contact.area():.0f}", f"{pts[:, 0].min():.1f}〜{pts[:, 0].max():.1f}",
+                     f"{pts[:, 1].min():.1f}〜{pts[:, 1].max():.1f}", f"{mass:.0f}", f"{cg[0]:.1f}, {cg[1]:.1f}",
+                     f"{margin:+.1f}", key_label(worst) if st.tip_force[worst] > 0 else "なし", _force(st.tip_force[worst])])
+        if side in SEAT_STANDS:
+            rep.expect(margin > 0.0, f"{side} の傾斜台は、黒ベースに載せただけでは、重心が接触の範囲の外にある"
+                                     f"（{margin:+.1f} mm）")
+    rep.table(["側", "触れている面積（mm²）", "触れている範囲 x（mm）", "触れている範囲 y（mm）",
+               "浮き上がる側の重さ（g）", "その重心 x, y（mm）", "重心から接触の範囲の縁まで（mm、内側が正）",
+               "いちばん浮きやすいキー", "浮き始める力"], rows)
+    rep.add("左手の傾斜台と黒ベースは A-5.2 から変えていない。左手は内側の壁の下の帯でしか触れず、重心がその外にあるので、"
+            "両面テープなどで固定して使う。右手は、固定しなくても名目の位置に座ることを確かめる。")
+    rep.add()
 
     rep.add("傾斜台だけを別の姿勢で作ったとき（プレートは同じ。左、ゴム足は上と同じ）：")
     rep.add()
@@ -1455,6 +1518,7 @@ def main() -> None:
     insertion(rep, p)
     trackball(rep, p, stl, files)
     printing(rep, meshes, files)
+    weights(rep, p)
     tipping(rep, p)
 
     rep.add("## 結果")

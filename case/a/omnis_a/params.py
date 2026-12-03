@@ -125,6 +125,10 @@ class Params:
     weight_bay_l: float = 64.0  # ポケット長さ（5 g 刻み 5 連 = 58 mm が余裕で収まる）
     weight_bay_d: float = 4.2   # ポケット深さ（底板 1.4 mm 残し。上は中空なので 2〜3 段積み可能）
     weight_g: float = 180.0     # 想定内蔵ウエイト重量（5g × 36個相当。安定性計算に使用）
+    weight_unit_g: float = 5.0  # ウエイト 1 個の重さ（市販の 5 g 貼り付けウエイト）
+    weight_w: float = 19.0      # ウエイト 1 個の幅
+    weight_t: float = 3.8       # ウエイト 1 個の厚み（積むときの 1 段の高さ）
+    weight_pitch: float = 11.6  # ウエイト 1 個の長さ（5 連で 58 mm）
     pad_d: float = 8.0
     pad_h: float = 0.8          # 極薄マイクロサクションシート／薄型ゴム足想定
     pad_edge: float = 0.6
@@ -176,7 +180,7 @@ class Params:
     ball_x: float = 76.5        # 球の中心（机の座標）
     ball_y: float = -14.0
     ball_z: float = 43.5        # 球の上端 71.0 mm
-    ball_prot: float = 15.0     # ファセット外面からの突出量（外面での球の断面 Ø 49.0 mm。カップの前面開口 Ø 49.6 mm で脱落防止）
+    ball_prot: float = 15.0     # ファセット外面からの突出量（外面での球の断面 Ø 49.0 mm。カップの前面開口は STL で Ø 49.9 mm、かかり約 2.5 mm）
     ball_gap: float = 0.25      # 球とカップ内面のすき間（ガタを抑えつつ滑らかに転がる精密クリアランス）
     ball_win_hw: float = 28.0   # 窓の半幅（カップ左右の黒い縁 3.0 mm）
     ball_win_knee: float = 10.8     # 切妻の肩の高さ

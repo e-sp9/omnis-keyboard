@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 from typing import Iterable, Sequence
 
@@ -66,17 +67,25 @@ def convex(planes: Iterable[Plane], bound: float = BIG) -> Manifold:
 def support_planes(points, tol: float = 1e-6, chunk: int = 20000) -> list[Plane]:
     """点の集まりを囲む凸包の面（外向きの半空間）を、3 点の組をすべて調べて求める。
 
-    Manifold.hull_points（QuickHull）は、同じ面に載る点の多い集まりで、いちばん外の点を落とした形を
-    返すことがある（右手の銀モノリスの凸包で、ファセットの枠の角が 4 mm 欠けた）。点が数十個なら、
-    すべての 3 点の組の面のうち、ほかの点がどれも内側（tol まで）にあるものを集めれば、確かな凸包になる。
-    向きと位置がほぼ同じ面（tol の 10 倍以内）は 1 枚にまとめる。3 点の組は chunk 個ずつ調べる。
+    Manifold.hull_points（QuickHull）は、同じ面に載る点の多い集まりで、いちばん外の点を落とした形や、
+    凸でない形を返すことがある（右手の銀モノリスの凸包で起きた）。点が数十個なら、すべての 3 点の組の面の
+    うち、ほかの点がどれも内側（tol まで）にあるものを集めれば、凸包の面がそろう。
+
+    同じ面から出た平面は、入力のどの点でも面からの距離の差が tol 以内のものだけを 1 枚にまとめる
+    （向きの差でまとめると、浅い稜をはさむ別の面まで消える）。3 点の組は chunk 個ずつ作って調べる。
+    点が一直線や 1 枚の平面に並ぶなど、面が 4 枚そろわないときは ValueError を出す（そのまま convex に渡すと、
+    大きな立方体が返る）。
     """
     pts = np.unique(np.round(np.asarray(points, dtype=float), 9), axis=0)
     n = len(pts)
-    tri = np.array([(a, b, c) for a in range(n) for b in range(a + 1, n) for c in range(b + 1, n)])
-    found = {1.0: [], -1.0: []}
-    for k in range(0, len(tri), chunk):
-        part = tri[k:k + chunk]
+    if n < 4:
+        raise ValueError(f"凸包を作るには 4 点以上が要ります（{n} 点）")
+    triples = itertools.combinations(range(n), 3)
+    found = {1.0: ([], []), -1.0: ([], [])}          # 向き -> (法線, 原点からの距離)
+    while True:
+        part = np.array(list(itertools.islice(triples, chunk)), dtype=int).reshape(-1, 3)
+        if len(part) == 0:
+            break
         a, b, c = pts[part[:, 0]], pts[part[:, 1]], pts[part[:, 2]]
         cross = np.cross(b - a, c - a)
         length = np.linalg.norm(cross, axis=1)
@@ -86,12 +95,20 @@ def support_planes(points, tol: float = 1e-6, chunk: int = 20000) -> list[Plane]
         side = pts @ normals.T - offsets
         for sign in (1.0, -1.0):
             ok = (sign * side).max(axis=0) <= tol
-            found[sign] += list(zip(sign * normals[ok], sign * offsets[ok]))
+            found[sign][0].append(sign * normals[ok])
+            found[sign][1].append(sign * offsets[ok])
     out: list[Plane] = []
+    kept = np.zeros((0, n))                             # 採った面の、入力の点ごとの距離
     for sign in (1.0, -1.0):
-        for nv, dv in found[sign]:
-            if not any(float(pl.n @ nv) > 1.0 - tol * 10.0 and abs(pl.d - dv) < tol * 10.0 for pl in out):
-                out.append(Plane(nv, dv))
+        normals, offsets = np.concatenate(found[sign][0]), np.concatenate(found[sign][1])
+        for nv, dv in zip(normals, offsets):
+            dist = pts @ nv - dv
+            if len(kept) and float(np.abs(kept - dist).max(axis=1).min()) <= tol:
+                continue
+            kept = np.vstack([kept, dist])
+            out.append(Plane(nv, dv))
+    if len(out) < 4:
+        raise ValueError(f"点が一直線か 1 枚の平面に並んでいて、凸包の面が {len(out)} 枚しかありません")
     return out
 
 
