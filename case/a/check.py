@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 import math
 import sys
 from pathlib import Path
@@ -890,6 +891,7 @@ SENSOR_MIN = 14.0       # 球の裏に要る、光学センサー基板を収め
 SENSOR_R = 10.0         # 余白を測る円柱の半径（mm）。幅 20 mm の基板が入るか
 NUB_PROBE = 0.08        # カップのボウルの面（球のすき間の外側）から、この深さより球の側へ出ている所を支持突起とみる（mm）
 NUB_REACH = (-0.10, 0.05)  # 支持突起の先と球の面の距離の範囲（mm、負は球に食い込む）。この範囲なら球に届いている
+NUB_ANGLE = 2.0         # 支持突起の先の向きと、設計の向きのずれの上限（度。球の面の上で約 1 mm）
 PLAY_MAX = 0.40         # 球を押し込んだとき、カップが奥へ動ける量の上限（mm）
 ROOF_GAP_MIN = 0.28     # 窓の屋根の橋の裏と、カップのベゼルの上の縁の縦のすき間の下限（mm）
 WIRE_NEAR = 10.0        # 球やカップの道すじから、この距離より近いスイッチを配線の注意として表に出す（mm）
@@ -988,7 +990,8 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
             "足した向き。ファセットは窓より広いので、合わせ目で切った傾斜台、ファセットの八角形の枠、枠から黒ベースへ下りる"
             "スカートの凸包を、右手の銀ケースにしてある（凹みのない凸多面体）。右手では、手前の壁、内側の壁（下の 38° の"
             "くびれを含む）と、その間の角が、ファセットへ向かう凸包の面に置き換わり、元の向きの面は残らない。"
-            "残るのは奥の壁、外側の壁、外側の手前と奥の角の面。")
+            "残るのは奥の壁（back）、外側の奥の斜めの壁（diag）、外側の壁（outer）と、外側の手前の角（outer-front）、"
+            "外側の奥の角（diag-outer）、内側の奥の角（cheek-back）の面。")
     rep.add()
     rows = [["球の中心（x, y, z）", f"{c[0]:.1f}, {c[1]:.1f}, {c[2]:.1f} mm"],
             ["球の中心と、手前壁・内側壁の面の距離（外側を正）",
@@ -1087,7 +1090,13 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     def worst(poses: list, block: Manifold) -> float:
         return max((block ^ moving.translate(tuple(v))).volume() for v in poses)
 
-    snap = [(t, (base ^ moving.translate(tuple(-n_f * t))).volume()) for t in (0.25, 0.5, 1.0, 1.5)]
+    # 爪が窓の縁を乗り越える所：0.01 mm 刻みで、爪ごと（重なりの最大）と、爪を除いたカップ（重なってはいけない）
+    lugs = geom.move(parts.ball_snap_detents(p, expand=0.3), rot_cup, origin)
+    rigid = (cup - lugs) + ball
+    snap_steps = np.arange(0.0, 1.5 + 1e-9, 0.01)
+    snap = [(t, (base ^ moving.translate(tuple(-n_f * t))).volume()) for t in snap_steps]
+    snap_t, snap_max = max(snap, key=lambda row: row[1])
+    snap_rigid = max((base ^ rigid.translate(tuple(-n_f * t))).volume() for t in snap_steps)
     main = sweep(shell.CUP_PULL, shell.CUP_TILT)
     main_base, main_upper = worst(main, base), worst(main, upper)
     corners = []
@@ -1111,6 +1120,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
         return hi
 
     play = travel(cup, foot, -n_f, 2.0)
+    push_lug = travel(cup, base, -n_f, 2.0)            # 押し込むと、まず爪が窓の縁の受け溝の奥の斜面に当たる
     # 窓の屋根の水平な橋の裏とベゼルの上の縁：橋の下だけを切り出して、カップを真上へ動かせる量を測る
     th, y_top = p.ball_win_top_half, parts.ball_window_top(p)
     column = geom.move(geom.box(-(th - 0.3), th - 0.3, y_top - 3.0, y_top + 3.0, -1.0, p.wall + 0.5), rot_cup, origin)
@@ -1119,11 +1129,14 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.add("カップ（球を入れたまま）の着脱の道すじと、外すとき・押したときの当たり。銀ケースを黒ベースから外した状態で、"
             f"カップを窓からファセットの法線に沿って {shell.CUP_PULL:g} mm 奥へ引き（爪が窓の縁から外れる）、そこから、真下から"
             f"カップの奥の向きへ {shell.CUP_TILT:g}° 傾けた向きに、銀ケースの底より下まで動かす。付けるときはこの逆。プレートと"
-            "スイッチ（端子と脚は 4 つの向き）を付けたまま、重なりを 0.5〜1 mm おきに測った。窓の手前 1.5 mm までの重なりは、"
-            "カップの左右の爪が窓の縁を乗り越える所（爪を載せた梁がたわんで逃げる）：")
+            "スイッチ（端子と脚は 4 つの向き）を付けたまま、法線に沿って引く所は 0.5 mm おき、下ろす所は 1 mm おきに"
+            f"重なりを測った。引く長さと角度を {shell.CUP_PULL_RANGE[0]:g} mm と {shell.CUP_PULL_RANGE[1]:g} mm、"
+            f"{shell.CUP_TILT_RANGE[0]:g}° と {shell.CUP_TILT_RANGE[1]:g}° に変えた 4 つの組み合わせも、下ろす所は 2 mm おきに測った。"
+            "窓の手前 1.5 mm までは、カップの左右の爪が窓の縁を乗り越える（爪を載せた梁がたわんで逃げる）：")
     rep.add()
-    rows = [["爪が窓の縁を乗り越える所の重なり（" + " / ".join(f"{t:g}" for t, _v in snap) + " mm 手前）",
-             " / ".join(f"{v:.2f} mm³" for _t, v in snap)],
+    rows = [["窓から 0〜1.5 mm 奥へ 0.01 mm 刻みで動かしたときの、爪と窓の縁の重なりの最大（爪を載せた梁がたわむ量）",
+             f"{snap_max:.2f} mm³（{snap_t:.2f} mm 奥）"],
+            ["同じ道すじで、爪を除いたカップと球が銀ケースと重なる体積の最大", f"{snap_rigid:.3f} mm³"],
             [f"{shell.CUP_PULL:g} mm 引いて {shell.CUP_TILT:g}° の向きに下ろす：銀ケースとの重なりの最大", f"{main_base:.3f} mm³"],
             [f"同じ道すじ：プレート・スイッチとの重なりの最大", f"{main_upper:.3f} mm³"]]
     for pull, tilt, vb, vu in corners:
@@ -1133,9 +1146,12 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
              [f"（参考）プレートを付けたまま同じ道すじ：プレート・スイッチとの重なりの最大", f"{straight_upper:.1f} mm³"],
              ["銀ケースをカップ・球ごと真上へ持ち上げたときの、黒フットとの重なり（" + "、".join(f"{d:g}" for d in lifts) + " mm）",
               " / ".join(f"{v:.2f}" for v in lift) + " mm³"],
-             ["球を押し込んだとき、カップのボウルの後ろの端の面が背面ロック支柱に当たるまでに動く量", f"{play:.2f} mm"],
+             ["球を押し込んだとき、爪が窓の縁の受け溝の奥の斜面に当たるまでに、カップが法線に沿って動く量", f"{push_lug:.2f} mm"],
+             ["さらに押し込んで爪を載せた梁がたわんだとき、カップのボウルの後ろの端の面が背面ロック支柱に当たるまでに動く量"
+              "（設計すき間）", f"{play:.2f} mm"],
              ["窓の屋根の水平な橋の裏と、カップのベゼルの上の縁の縦のすき間", f"{roof_gap:.2f} mm"]]
     rep.table(["確かめたこと", "結果"], rows)
+    rep.expect(snap_rigid < 0.05, f"爪を除いたカップが、窓に嵌めるときに銀ケースと {snap_rigid:.2f} mm³ 重なる")
     rep.expect(main_base < 0.05 and main_upper < 0.05,
                f"カップを外す道すじで、銀ケースと {main_base:.2f} mm³、プレート・スイッチと {main_upper:.2f} mm³ 重なる")
     for pull, tilt, vb, vu in corners:
@@ -1161,8 +1177,8 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     near.sort(key=lambda row: row[0])
     rep.add()
     rep.add("配線のすき間。スイッチの下ハウジングと端子・脚（4 つの向き）から、回る球と、上の着脱の道すじで動くカップ・球"
-            f"までのいちばん近い距離。{WIRE_NEAR:g} mm より近いスイッチだけを書く。スイッチの下に通す線は、この距離より"
-            "低く収める：")
+            f"までのいちばん近い距離。{WIRE_NEAR:g} mm より近いスイッチだけを書く。表の値は形から測ったすき間で、"
+            "スイッチの下に通す線は、線材やはんだの太りを見込んで、この値より小さい作業の上限に収める（README を参照）：")
     rep.add()
     rep.table(["キー", "球まで（mm）", "着脱の道すじのカップ・球まで（mm）"],
               [[key_label(key.name), f"{seated:.2f}", f"{path:.2f}"] for _m, key, seated, path in near])
@@ -1185,23 +1201,37 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.add()
     rep.add(f"カップの中の 3 点支持の突起。`{files['right_ball_cup']}` を読み、ボウルの面（球のすき間の外側）から "
             f"{NUB_PROBE:g} mm より球の側へ出ている所を、かたまりごとに数えた。それぞれの先（球の中心にいちばん近い所）の"
-            "向きと、球の面までの距離を測った。組んだ姿勢での重力の向きが、3 つの先の向きが作る錐の内側にあれば、球は 3 点に"
-            "載って落ち着く：")
+            "向きと、球の面までの距離を測り、設計の 3 つの向きと 1 対 1 に対応づけて（ずれの合計がいちばん小さい組み合わせ）、"
+            f"向きのずれが {NUB_ANGLE:g}° 以内かを見た。組んだ姿勢での重力の向きが、3 つの先の向きが作る錐の内側にあれば、"
+            "球は 3 点に載って落ち着く：")
     rep.add()
+    # 見つけた突起を、設計の 3 つの向きと 1 対 1 に対応づける（ずれの合計がいちばん小さい組み合わせ）
+    design = parts.nub_directions(down)
+
+    def angle(a: np.ndarray, b: np.ndarray) -> float:
+        return math.degrees(math.acos(float(np.clip(a @ b, -1.0, 1.0))))
+
+    pairs = []
+    if len(found) == 3:
+        best = min(itertools.permutations(range(3)),
+                   key=lambda order: sum(angle(found[j][0], design[i]) for i, j in enumerate(order)))
+        pairs = [(i, found[j], angle(found[j][0], design[i])) for i, j in enumerate(best)]
     rows = []
-    for i, (d, dist, vol) in enumerate(sorted(found, key=lambda f: math.atan2(f[0][1], f[0][0]))):
+    for i, (d, dist, vol), dev in pairs:
         el = math.degrees(math.asin(float(d[2])))
         az = math.degrees(math.atan2(float(d[1]), float(d[0])))
-        rows.append([i + 1, f"{az:.0f}°", f"{el:.1f}°", f"{dist - r_ball:+.3f}", f"{p.ball_d / 2.0 + p.ball_gap - dist:.2f}",
-                     f"{vol:.2f}"])
-    rep.table(["突起", "カップの面内の向き（x 軸から）", "奥への傾き", "先と球の面の距離（mm、負は食い込み）",
-               "ボウルの面からの出（mm）", "出ている所の体積（mm³）"], rows)
+        rows.append([i + 1, f"{az:.1f}°", f"{el:.1f}°", f"{dev:.2f}°（{math.radians(dev) * r_ball:.2f} mm）",
+                     f"{dist - r_ball:+.3f}", f"{p.ball_d / 2.0 + p.ball_gap - dist:.2f}", f"{vol:.2f}"])
+    rep.table(["突起", "カップの面内の向き（x 軸から）", "奥への傾き", "設計の向きとのずれ（球の面の上の長さ）",
+               "先と球の面の距離（mm、負は食い込み）", "ボウルの面からの出（mm）", "出ている所の体積（mm³）"], rows)
     margin = _in_cone(down, [d for d, _r, _v in found]) if len(found) == 3 else -math.inf
     rep.add(f"重力の向きは、カップの面内で {math.degrees(math.atan2(down[1], down[0])):.0f}°、奥へ "
             f"{math.degrees(math.asin(float(down[2]))):.1f}°。"
             + (f"3 点の錐の面までの余裕は {margin:.1f}°。" if len(found) == 3 else ""))
     rep.add()
     rep.expect(len(found) == 3, f"{files['right_ball_cup']} の支持突起が {len(found)} 個（3 個のはず）")
+    for i, _f, dev in pairs:
+        rep.expect(dev <= NUB_ANGLE, f"支持突起 {i + 1} の向きが設計から {dev:.1f}° ずれている（{NUB_ANGLE:g}° まで）")
     for d, dist, _v in found:
         rep.expect(NUB_REACH[0] <= dist - r_ball <= NUB_REACH[1],
                    f"支持突起の先が球の面から {dist - r_ball:+.3f} mm（{NUB_REACH[0]:+.2f}〜{NUB_REACH[1]:+.2f} mm のはず）")

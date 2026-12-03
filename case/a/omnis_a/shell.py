@@ -337,15 +337,24 @@ def _lid(p: Params, lay: Layout) -> Plane:
     return Plane((0.0, 0.0, 1.0), p.top - p.seam + 1.0).moved(rot, trans)
 
 
+FACET_POSTURE = (50.0, 0.0)    # 右手のコーナーファセットを決めた姿勢（左右、前後、度）
+
+
 def require_facet_posture(p: Params) -> None:
-    """右手のコーナーファセット（銀モノリスの凸包、窓、カップ、黒ベース）は、決めた姿勢専用。
+    """右手のコーナーファセット（銀モノリスの凸包、窓、カップ、黒ベース）は、FACET_POSTURE の姿勢専用。
 
     球の位置は机の座標で決めてあり、窓・カップ・支柱・通路の寸法もこの姿勢で確かめてある。ほかの姿勢では
-    形が閉じなかったり、カップと合わなかったりするので、作る前に止める。
+    形が閉じなかったり、カップと合わなかったりするので、作る前に止める。姿勢と、プレートの端面を決めた
+    基準の姿勢（tilt_nominal、slope_nominal）の 4 つとも、数であることと、この固定の値であることを確かめる
+    （基準の姿勢を一緒に変えても通らない）。
     """
-    if abs(p.tilt - p.tilt_nominal) > 1e-9 or abs(p.slope - p.slope_nominal) > 1e-9:
-        raise ValueError(f"右手のコーナーファセットは、左右 {p.tilt_nominal:g}°、前後 {p.slope_nominal:g}° の姿勢専用です"
-                         f"（いまは左右 {p.tilt:g}°、前後 {p.slope:g}°）")
+    tilt, slope = FACET_POSTURE
+    values = {"tilt": (p.tilt, tilt), "slope": (p.slope, slope),
+              "tilt_nominal": (p.tilt_nominal, tilt), "slope_nominal": (p.slope_nominal, slope)}
+    for name, (value, want) in values.items():
+        if not math.isfinite(value) or abs(value - want) > 1e-9:
+            raise ValueError(f"右手のコーナーファセットは、左右 {tilt:g}°、前後 {slope:g}° の姿勢専用です"
+                             f"（{name} が {value:g}。{want:g} のはず）")
 
 
 def facet_normal(p: Params, lay: Layout) -> np.ndarray:

@@ -279,8 +279,8 @@ def ball_cup_ring(p: Params) -> tuple[float, float]:
 
 SNAP_Y = (-11.5, -5.5)     # 爪のある範囲（カップの座標の y）。梁のまん中
 FLEX_Y = (-18.0, 1.0)      # 爪を載せる梁（弾性スリットの外側）の範囲。両端でカップにつながる
-FLEX_BEAM = 0.9            # 梁の厚み（mm）。0.4 mm ノズルの壁 2 本ぶん
-FLEX_SLOT = 1.0            # 梁の裏のスリットの幅（mm）
+FLEX_BEAM = 1.0            # 梁の厚み（机に平行に測る、mm）。フレアの斜面（垂直から 34°）に垂直に測っても 0.83 mm
+FLEX_SLOT = 0.9            # 梁の裏のスリットの幅（mm）。ボウルの空洞までの壁を 0.8 mm 以上残す
 
 
 def ball_bezel_section(p: Params) -> CrossSection:
@@ -382,7 +382,8 @@ def ball_cup(p: Params, down=(0.0, -1.0, 0.0), nubs: bool = True) -> Manifold:
     shell_body = bezel + ((flare + flange + cradle_outer) ^ roof) + ball_snap_detents(p, expand=0.0)
 
     # 3. 爪を載せる梁の裏の弾性スリット。外面（ベゼル、フレア、フランジ）から FLEX_BEAM の所を、外面に沿って
-    #    奥まで抜く。フレアの所では外へ広がる（垂直から 34°、支えなしで刷れる）ので、梁の厚みはどこでも同じ
+    #    フランジの奥の面まで抜く。フレアの所では外へ広がる（垂直から 34°、支えなしで刷れる）ので、梁の厚みは
+    #    どこでも同じ。フランジより奥（ボウル）には抜かない（抜くと、挿入口の切り口との間に薄い板が残る）
     w_bez = p.ball_win_hw - p.ball_cup_gap
     w_fl = p.ball_win_hw + flange_d
     flex_slots = None
@@ -393,7 +394,7 @@ def ball_cup(p: Params, down=(0.0, -1.0, 0.0), nubs: bool = True) -> Manifold:
             return geom.section([(x0, FLEX_Y[0]), (x1, FLEX_Y[0]), (x1, FLEX_Y[1]), (x0, FLEX_Y[1])])
         slot = (geom.prism(slot_cs(w_bez), -0.5, p.wall + 0.01)
                 + geom.loft(slot_cs(w_bez), p.wall, slot_cs(w_fl), z_flare)
-                + geom.prism(slot_cs(w_fl), z_flare - 0.01, z_flange_top + 1.0))
+                + geom.prism(slot_cs(w_fl), z_flare - 0.01, z_flange_top))
         flex_slots = slot if flex_slots is None else flex_slots + slot
 
     # 4. 球の空洞・前面の細いC面・背面 32° 斜め挿入口（55 mm 球が干渉 0 で出し入れ可能）・背面穴
