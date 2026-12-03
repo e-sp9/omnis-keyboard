@@ -1,17 +1,22 @@
 {
  "format": 2,
  "sets": {
-  "e6ec141f85": {
-   "model": "A-2.2",
+  "8a7e399e07": {
+   "model": "A-5.3",
    "params": {
-    "tilt": 7.0,
-    "slope": 18.0,
-    "tilt_nominal": 7.0,
-    "slope_nominal": 18.0,
-    "cheek_lean": 7.0,
-    "plug_kappa": 15.0,
-    "h_low": 12.0,
+    "tilt": 50.0,
+    "slope": 0.0,
+    "tilt_nominal": 50.0,
+    "slope_nominal": 0.0,
+    "cheek_lean": 30.0,
+    "outer_lean": 6.0,
+    "plug_kappa": 24.0,
+    "h_low": 14.0,
     "clear_floor": 1.4,
+    "cheek_under_z": 15.0,
+    "cheek_under_deg": 38.0,
+    "front_under_z": 0.0,
+    "front_under_deg": 0.0,
     "pitch": 17.0,
     "cap": 16.5,
     "rows": 3,
@@ -19,8 +24,8 @@
      -14.0,
      -8.0,
      0.0,
-     -3.0,
-     -2.0
+     -1.5,
+     -0.5
     ],
     "sw_body": 13.95,
     "sw_flange": 15.0,
@@ -46,85 +51,105 @@
     "clip_d": 0.8,
     "bezel": 4.5,
     "plate_t": 3.2,
-    "well_gap": 0.6,
-    "rim": 3.55,
-    "margin_outer": 3.9,
-    "margin_inner": 4.75,
-    "back_cut_u": 34.0,
-    "back_cut_v": 12.4,
-    "chamfer_top": 1.5,
-    "chamfer_soft": 0.35,
-    "chamfer_corner": 2.2,
-    "corner_blend": 10.0,
-    "wall": 2.4,
-    "well_chamfer": 0.4,
-    "seam": 2.2,
+    "well_gap": 0.35,
+    "well_step": 0.88,
+    "flange_gap": 0.25,
+    "rim": 2.25,
+    "margin_outer": 2.55,
+    "margin_inner": 4.45,
+    "back_cut_u": 30.0,
+    "back_cut_v": 10.5,
+    "chamfer_top": 0.85,
+    "chamfer_soft": 0.0,
+    "chamfer_corner": 1.6,
+    "corner_blend": 0.0,
+    "wall": 1.8,
+    "well_chamfer": 0.25,
+    "seam": 3.1,
     "seat_land": 0.4,
-    "plug_gap": 0.25,
-    "foot_h": 2.6,
-    "foot_inset": 1.2,
-    "foot_step": 0.6,
-    "floor_t": 2.2,
+    "plug_gap": 0.2,
+    "foot_h": 5.6,
+    "foot_inset": 1.5,
+    "foot_step": 1.5,
+    "foot_wing_x": 104.0,
+    "foot_bevel": 1.0,
+    "floor_t": 5.6,
+    "foot_lip_h": 1.4,
+    "foot_lip_w": 1.4,
+    "foot_lip_gap": 0.14,
+    "weight_bay_w": 20.4,
+    "weight_bay_l": 64.0,
+    "weight_bay_d": 4.2,
+    "weight_g": 180.0,
     "pad_d": 8.0,
-    "pad_h": 2.0,
+    "pad_h": 0.8,
     "pad_edge": 0.6,
     "pad_mark_w": 0.8,
     "pad_mark_depth": 0.4,
     "cable_w": 13.0,
     "cable_h": 7.0,
-    "cable_sill": 1.6,
-    "thumb_rot": 0.0,
+    "cable_sill": 2.0,
+    "space_rot": 5.0,
+    "enter_rot": -14.0,
+    "thumb2_rot": -6.0,
     "space_w": 1.75,
-    "enter_w": 1.25,
+    "enter_w": 1.5,
     "voice_cap": 14.0,
     "voice_sink": 1.8,
-    "voice_u": -1.0,
-    "v_front": -41.9,
+    "voice_u": -1.25,
+    "v_front": -40.35,
     "space_at": [
-     41.03,
-     -21.1
+     41.0,
+     -22.5
     ],
     "enter_at": [
-     37.17,
-     -21.1
+     61.5,
+     -25.0
     ],
     "thumb2_at": [
-     18.05,
-     -26.1
+     39.0,
+     -21.2
     ],
-    "ball_at": [
-     63.35,
-     -25.2
-    ],
-    "wheel_u1": 74.7,
-    "wheel_d": 10.0,
-    "wheel_len": 14.4,
-    "wheel_end": 2.5,
-    "wheel_rise": 2.0,
-    "wheel_pad": 0.5,
-    "wheel_pad_r": 1.5,
+    "wheel_v": -24.0,
+    "wheel_u1": 75.0,
+    "wheel_d": 10.4,
+    "wheel_len": 15.2,
+    "wheel_end": 0.6,
+    "wheel_rise": 3.2,
+    "wheel_pad": 0.4,
+    "wheel_pad_r": 1.4,
     "wheel_play": 0.2,
     "axle_d": 1.75,
-    "lip_h": 2.2,
+    "lip_h": 0.0,
     "lip_w": 2.0,
-    "pocket_r": 2.5,
-    "pocket_ring": 1.0,
-    "pocket_ring_depth": 0.7,
-    "ball_d": 25.0,
-    "ball_rise": 11.4,
-    "ball_gap": 0.6,
-    "ball_ring": 2.2,
-    "ball_ring_depth": 1.3,
-    "ball_seat_deg": 60.0,
+    "pocket_r": 1.2,
+    "pocket_ring": 0.5,
+    "pocket_ring_depth": 0.5,
+    "ball_d": 55.0,
+    "ball_x": 81.0,
+    "ball_y": -32.5,
+    "ball_z": 47.5,
+    "ball_prot": 17.8,
+    "ball_gap": 0.25,
+    "ball_win_hw": 29.6,
+    "ball_win_knee": 11.4,
+    "ball_win_top_half": 4.9,
+    "ball_win_slope": 0.87,
+    "ball_cup_gap": 0.22,
+    "ball_cup_roof_gap": 0.36,
+    "ball_snap": 0.22,
+    "ball_flange": 1.8,
+    "ball_chan_gap": 0.6,
+    "facet_skirt": 37.0,
     "layer": 0.2,
     "cap_skirt": 4.8,
     "cap_margin": 0.25,
-    "cap_top": 10.6,
-    "cap_taper": 1.7,
+    "cap_top": 12.0,
+    "cap_taper": 2.2,
     "cap_wall": 0.9,
     "cap_roof": 1.4,
     "cap_round": 1.6,
-    "voice_cap_h": 2.0,
+    "voice_cap_h": 2.8,
     "stem_post": 5.3,
     "stem_slot": [
      4.15,
@@ -136,44 +161,56 @@
  },
  "files": {
   "fit_test.stl": {
-   "set": "e6ec141f85",
+   "set": "8a7e399e07",
    "sha256": "313e511165654df0c2ee0f54b83ab48cd73f548e2e0346f6fe847b074f03604b"
   },
   "keycap_1u.stl": {
-   "set": "e6ec141f85",
-   "sha256": "1b0d374243d93f43f4ead4a582cf1ba11f8e497a56ec1028a730e2fbc4f0312b"
+   "set": "8a7e399e07",
+   "sha256": "15a8de2d45d9cc75afb74d55adb7db47ef44b592856e8ec0bd14a5af9aa9615d"
   },
   "keycap_enter.stl": {
-   "set": "e6ec141f85",
-   "sha256": "802b93fa3e11301d62e397a4b2b8fcba66f6db1c5472f697c409774cf3834c6f"
+   "set": "8a7e399e07",
+   "sha256": "4841a7692df4abacf5b62cadb3fb5b67decba2fbf7688f3b8e21845cf8bd061d"
   },
   "keycap_space.stl": {
-   "set": "e6ec141f85",
-   "sha256": "e228ba116b6bcb67a5cab0ef3a19fd4cba0011996dfec2d4c62c6efa075911cd"
+   "set": "8a7e399e07",
+   "sha256": "b842ad2c154b3f7d5e26a94f1ce7aba9d24e10024ed9640cff9d76095322e825"
   },
   "keycap_voice.stl": {
-   "set": "e6ec141f85",
-   "sha256": "b5f958139eba8dcaaf7a5f1092aee7426d4dfb946305984e1d523a69f0a0fcce"
+   "set": "8a7e399e07",
+   "sha256": "4c8bba8dc95706dda041be2ef62fabe552b2fa5c547f6288d2ac00a3b736de66"
   },
   "left_base.stl": {
-   "set": "e6ec141f85",
-   "sha256": "63876a24c26d514e66790791caf5b4bec0d0dae8b72adbc60fa7f5eaac9fa4d5"
+   "set": "8a7e399e07",
+   "sha256": "6ca3db56e50040af8696dc7145e96ce1a295722d3690241adb4c5d01d60d715a"
+  },
+  "left_foot.stl": {
+   "set": "8a7e399e07",
+   "sha256": "35d62c97732b4dd1c71c6d33b2cb6c9adaa068a54a4d6abc9440a365f709a254"
   },
   "left_plate.stl": {
-   "set": "e6ec141f85",
-   "sha256": "9635d602bbf687360fbdb7df82c3c5f0ee5157122e1365ec73a35da39d7bbd7f"
+   "set": "8a7e399e07",
+   "sha256": "9924a4d00ab963ea1722ef77a314b1de0f96606820035238d357db5a0e38cc54"
   },
   "left_wheel.stl": {
-   "set": "e6ec141f85",
-   "sha256": "7de39eb83829a5156cefec774a29271a3bf0bcf6a7630303b6f1863bb9073b0e"
+   "set": "8a7e399e07",
+   "sha256": "f7071ad9ccc3a2c662ec00898b865bf2ba63af849d89d0fa46640d43fb0ebdf3"
+  },
+  "right_ball_cup.stl": {
+   "set": "8a7e399e07",
+   "sha256": "483cfe765808421fd7e7a7318af9713c7c999894e1562a3326d1507424018879"
   },
   "right_base.stl": {
-   "set": "e6ec141f85",
-   "sha256": "2dbf65f4e8248f50727498d7e26e06f18c072535c641556d5726d12ce0ba0802"
+   "set": "8a7e399e07",
+   "sha256": "48c49f479aedbc81ba517e3336c1c45aa364d6ad4d2a73f761ae901160869d90"
+  },
+  "right_foot.stl": {
+   "set": "8a7e399e07",
+   "sha256": "1b29e5897516a3b991bb39f195929bbdaf1f8dd56cf578877d25ef2166ef6684"
   },
   "right_plate.stl": {
-   "set": "e6ec141f85",
-   "sha256": "280db07578524e832179b49515e4f0276cfc8679015d80116a1b19e231dbbb72"
+   "set": "8a7e399e07",
+   "sha256": "21882edbdfd6184ee3ae163025ef572cd11029f6d4a7e9f861307512dc36697a"
   }
  }
 }

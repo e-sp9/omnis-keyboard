@@ -23,9 +23,9 @@ from .params import DEFAULT, MODEL, Params
 
 NAME = "build.json"
 FORMAT = 2
-PARTS = ("left_plate", "right_plate", "left_base", "right_base", "left_wheel",
-         "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice", "fit_test")
-BASES = ("left_base", "right_base")
+PARTS = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "right_foot",
+         "right_ball_cup", "left_wheel", "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice", "fit_test")
+BASES = ("left_base", "right_base", "left_foot", "right_foot")
 
 
 # ---- 寸法と記録の行き来 -----------------------------------------------------------

@@ -1,8 +1,11 @@
 """STL を stl/ に出す。
 
     .venv/bin/python build.py                      # すべての部品
-    .venv/bin/python build.py --tilt 20 --slope 0  # 傾斜台だけを別の姿勢で（left_base_tilt20_slope0.stl など）
+    .venv/bin/python build.py --tilt 20 --slope 0  # 傾斜台だけを別の姿勢で（版 A-5.3 では止まる。下を参照）
     .venv/bin/python build.py --set hole=14.2 --out ~/omnis-hole142   # 寸法を変えて別の場所へ
+
+版 A-5.3 の右手のコーナーファセット（銀モノリスの凸包、窓、カップ、黒ベース）は、左右 50°、前後 0° の
+姿勢専用なので、--tilt、--slope、--set tilt= などでほかの姿勢を選ぶと、STL を書く前に止まる。
 
 書き出した STL は読み直し、閉じた形でなければ止まる。作ったときの寸法のすべてと、形を作る
 コードの版は、STL と同じ場所の build.json に記録する。check.py、render.py、estimate.py は
@@ -43,10 +46,13 @@ def write_stl(manifold, path: Path) -> trimesh.Trimesh:
 
 
 def base_parts(p: Params) -> dict:
-    """傾斜台。机に置く向きのまま。右手は左右を反転する。"""
-    left = assembly.base_world(p, "left")
-    right = assembly.base_world(p, "right").mirror((1.0, 0.0, 0.0))
-    return {"left_base": left, "right_base": right}
+    """傾斜台（銀）と別体フット（黒）。どちらも底面を z = 0 に置いた印刷向き。"""
+    return {
+        "left_base": shell.base_printable(p, assembly.layout(p, "left")),
+        "right_base": shell.base_printable(p, assembly.layout(p, "right")),
+        "left_foot": shell.foot_printable(p, assembly.layout(p, "left")),
+        "right_foot": shell.foot_printable(p, assembly.layout(p, "right")),
+    }
 
 
 def plate_parts(p: Params) -> dict:
@@ -69,6 +75,7 @@ def all_parts(p: Params) -> dict:
     out = {}
     out.update(plate_parts(p))
     out.update(base_parts(p))
+    out["right_ball_cup"] = shell.ball_cup(p, assembly.layout(p, "right"))
     out["left_wheel"] = parts.wheel(p).translate((0.0, 0.0, p.wheel_len / 2.0))
     out.update(keycap_parts(p))
     out["fit_test"] = parts.fit_test(p)
@@ -82,13 +89,17 @@ def fit_problems(p: Params) -> list[str]:
         half = assembly.half(p, side, knurl=False)
         base = half["base"] + half["foot"]
         inside = half["plate"] + half["switch_lower"] + half["switch_pins"] + half["switch_leg"]
-        for extra in ("ball", "wheel"):
-            if extra in half:
-                inside += half[extra]
+        if "wheel" in half:
+            inside += half["wheel"]
         overlap = (base ^ inside).volume()
         if overlap > 0.05:
-            out.append(f"{side} の傾斜台が、プレートかスイッチ、球、ホイールと {overlap:.1f} mm³ 重なる"
+            out.append(f"{side} の傾斜台が、プレートかスイッチ、ホイールと {overlap:.1f} mm³ 重なる"
                        "（内側の壁を立てたときは margin_inner を増やす）")
+        if "ball_cup" in half:
+            for name, m in (("傾斜台", base), ("プレートとスイッチ", inside)):
+                ov = (half["ball_cup"] ^ m).volume()
+                if ov > 0.05:
+                    out.append(f"{side} のトラックボールカップが {name} と {ov:.1f} mm³ 重なる")
     return out
 
 
@@ -122,6 +133,10 @@ def main() -> None:
         p = p.with_(tilt=args.tilt)
     if args.slope is not None:
         p = p.with_(slope=args.slope)
+    try:
+        shell.require_facet_posture(p)
+    except ValueError as err:
+        raise SystemExit(f"{err}。版 {MODEL} では、姿勢だけを変えた傾斜台は出せません。")
     try:
         assembly.layout(p, "left"), assembly.layout(p, "right")
     except RuntimeError as err:

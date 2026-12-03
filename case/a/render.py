@@ -73,9 +73,9 @@ REFERENCE = HERE / "reference" / "chamfer-inner-wheel.jpg"
 # 参考画像の手前の壁はカメラに正対していて、手前の壁の下端の線だけなら yaw = -1.6 で合う。
 # ただ、そうすると上面の角と壁の下端の角 6 点のずれ（二乗平均）が 18 画素から 32 画素に増えるので、
 # 3.0 のままにしてある（README の「参考画像との違い」）。
-HERO = dict(gap=34.0, yaw=3.0, elevation=21.0, distance=275.5, fov=50.4, target=(0.0, -0.2, 22.6),
+HERO = dict(gap=44.0, yaw=3.0, elevation=23.0, distance=355.0, fov=50.4, target=(0.0, 2.0, 38.0),
             size=(1500, 750), spp=512)
-SEAT = dict(HERO, elevation=48.0, distance=420.0, fov=36.0, target=(0.0, 2.0, 18.0), size=(1500, 900))
+SEAT = dict(HERO, elevation=46.0, distance=490.0, fov=38.0, target=(0.0, 4.0, 34.0), size=(1500, 900))
 
 MATERIALS = {
     "case": {"type": "principled", "base_color": {"type": "rgb", "value": [0.74, 0.73, 0.72]},
@@ -95,11 +95,11 @@ MATERIALS = {
 }
 
 GROUP_MATERIAL = {
-    "plate": "case", "base": "case", "foot": "foot", "caps": "caps", "voice_cap": "voice",
+    "plate": "case", "base": "case", "foot": "foot", "ball_cup": "caps", "caps": "caps", "voice_cap": "voice",
     "ball": "ball", "wheel": "wheel", "axle": "wheel", "switch_upper": "switch",
     "switch_lower": "switch", "switch_pins": "switch", "switch_leg": "switch", "stems": "switch",
 }
-SMOOTH = ("caps", "voice")      # 面で分けず、なめらかに描く材質（丸みのあるキーキャップ）
+SMOOTH = ()                     # すべて実STLのまま面で描く（キーキャップも印刷用STLと同じ形）
 
 
 # ---- Mitsuba -------------------------------------------------------------------
@@ -202,7 +202,7 @@ def pair(p: Params, gap: float, yaw: float = 0.0, look: bool = True) -> list[tup
     out = []
     for side in assembly.SIDES:
         half = assembly.half(p, side, look=look)
-        foot = geom.polygons(shell.foot_outline(p, assembly.layout(p, side)))[0]
+        foot = geom.polygons(shell.foot_main(p, assembly.layout(p, side)))[0]   # 傾斜台の下の黒ベース
         front = foot[foot[:, 1] < foot[:, 1].min() + 6.0]
         pivot = front[front[:, 0].argmax()]                 # 台の、内側の手前の角
         turn = geom.rot_z(-yaw)
@@ -311,14 +311,14 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
     gap = 32.0
     wall = geom.box(-2000.0, 2000.0, 400.0, 410.0, 0.0, 2000.0)     # 背景の壁
     items = pair(p, gap)
-    # 寸法線は、描いた形そのものの外寸に合わせる。高さは、描いたキーキャップの上端（左）と、
-    # ケースの上端（右）。キーキャップはプレビュー用の形なので、印刷用のキャップより少し高い。
+    # 寸法線は、描いた形そのものの外寸に合わせる。高さは左右それぞれの上端で、左は左手の形すべて
+    # （キーキャップまで。プレビュー用のキャップは印刷用より少し高い）、右は右手のケース。
     lo, hi = _box(items, "left_", CASE)
-    _lo_all, hi_all = _box(items)
-    _lo_r, hi_r = _box(items, "right_", CASE)
+    _lo_l, hi_l = _box(items, "left_")
+    lo_r, hi_r = _box(items, "right_", CASE)
     font = _font(26)
     # 枠は、形と寸法線、数字が収まるように決める（背の高い姿勢では、既定の枠より広げる）
-    pad = 24.0 + max(font.getlength(f"{v:.1f} mm") for v in (hi_all[2], hi_r[2]))     # 寸法線から数字の端と余白まで（画素）
+    pad = 24.0 + max(font.getlength(f"{v:.1f} mm") for v in (hi_l[2], hi_r[2]))     # 寸法線から数字の端と余白まで（画素）
     size, width, centre_z = _fit((1500, 520), 290.0, 30.0,
                                  reach=lambda s: max(-lo[0], hi_r[0]) + 7.0 + pad / s,
                                  top=lambda s: hi[2] + 22.0 + 30.0 / s, bottom=lambda s: -7.0 - 42.0 / s)
@@ -331,7 +331,8 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
 
     draw = ImageDraw.Draw(img)
     _dimension(draw, px(lo[0], -7), px(hi[0], -7), f"{hi[0] - lo[0]:.1f} mm", font)
-    _dimension(draw, px(lo[0] - 7, 0), px(lo[0] - 7, hi_all[2]), f"{hi_all[2]:.1f} mm", font)
+    _dimension(draw, px(lo_r[0], -7), px(hi_r[0], -7), f"{hi_r[0] - lo_r[0]:.1f} mm", font)
+    _dimension(draw, px(lo[0] - 7, 0), px(lo[0] - 7, hi_l[2]), f"{hi_l[2]:.1f} mm", font)
     _dimension(draw, px(hi_r[0] + 7, 0), px(hi_r[0] + 7, hi_r[2]), f"{hi_r[2]:.1f} mm", font, side="right")
     draw.text(px(lo[0] + 4, hi[2] + 22), f"tilt {p.tilt:g}° / slope {p.slope:g}°", fill=(40, 40, 40),
               font=_font(24), anchor="lm")
@@ -339,16 +340,15 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
 
 
 def side(p: Params, spp: int | None = None) -> Image.Image:
-    """左のケースを、内側の真横から見た図（平行投影）。奥行きと高さを書き込む。"""
-    half = assembly.half(p, "left", look=True)
-    items = [(f"left_{group}", GROUP_MATERIAL[group], m) for group, m in half.items()]
-    lo, hi = _box(items, "left_", CASE)          # 寸法線は、描いた形そのものの外寸に合わせる
+    """右のケースを、内側の真横から見た図（平行投影）。角のファセットのトラックボールと、奥行き・高さを示す。"""
+    half = assembly.half(p, "right", look=True)
+    items = [(f"right_{group}", GROUP_MATERIAL[group], m) for group, m in half.items()]
+    lo, hi = _box(items, "right_", CASE)
     _lo_all, hi_all = _box(items)
     mid_y = (lo[1] + hi[1]) / 2.0
     font = _font(26)
-    # 枠は、形と寸法線、数字が収まるように決める（背の高い姿勢では、既定の枠より上へ広げる）
-    pad = 24.0 + max(font.getlength(f"{v:.1f} mm") for v in (hi_all[2], hi[2]))       # 寸法線から数字の端と余白まで（画素）
-    size, width, centre_z = _fit((1500, 640), 190.0, 28.0,
+    pad = 24.0 + max(font.getlength(f"{v:.1f} mm") for v in (hi_all[2], hi[2]))
+    size, width, centre_z = _fit((1500, 680), 200.0, 36.0,
                                  reach=lambda s: (hi[1] - lo[1]) / 2.0 + 7.0 + pad / s,
                                  top=lambda s: hi_all[2] + 28.0 / s, bottom=lambda s: -7.0 - 42.0 / s)
     backdrop = ("backdrop", "desk", geom.box(-410.0, -400.0, -2000.0, 2000.0, 0.0, 2000.0))
@@ -356,7 +356,7 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
                 ortho_width=width)
     scale = size[0] / width
 
-    def px(y: float, z: float) -> tuple[float, float]:           # 奥（+y）が画面の右
+    def px(y: float, z: float) -> tuple[float, float]:
         return (size[0] / 2 + (y - mid_y) * scale, size[1] / 2 - (z - centre_z) * scale)
 
     draw = ImageDraw.Draw(img)
@@ -364,6 +364,18 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
     _dimension(draw, px(lo[1] - 7, 0), px(lo[1] - 7, hi_all[2]), f"{hi_all[2]:.1f} mm", font)
     _dimension(draw, px(hi[1] + 7, 0), px(hi[1] + 7, hi[2]), f"{hi[2]:.1f} mm", font, side="right")
     return img
+
+
+def right_detail(p: Params, spp: int | None = None) -> Image.Image:
+    """右手側だけを親指側の斜め手前からアップで描く（角のトラックボールと親指キーの位置関係の確認用）。"""
+    half = assembly.half(p, "right", look=True)
+    # 右手は X 反転（内側が -X、外側が +X）
+    items = [(f"right_{group}", GROUP_MATERIAL[group], m.mirror((1.0, 0.0, 0.0))) for group, m in half.items()]
+    lo, hi = _box(items)
+    cx, cy, cz = (lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0
+    target = (cx - 8.0, cy - 8.0, cz + 2.0)
+    origin = (cx - 175.0, cy - 165.0, cz + 110.0)
+    return shoot(items, origin, target, (1200, 900), spp or 256, fov=38.0)
 
 
 def _flat_plate(p: Params, side_name: str) -> list[tuple[str, str, object]]:
@@ -385,8 +397,6 @@ def _flat_plate(p: Params, side_name: str) -> list[tuple[str, str, object]]:
     if lay.wheel is not None:
         items.append(("wheel", "wheel", parts.wheel_in_place(p, lay).translate(lift)))
         items.append(("axle", "wheel", parts.axle_in_place(p, lay).translate(lift)))
-    else:
-        items.append(("ball", "ball", parts.ball_in_place(p, lay).translate(lift)))
     return items
 
 
@@ -411,24 +421,28 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
     """印刷する部品を、印刷する向きのまま並べる。番号は README の表と同じ。"""
     todo = build.all_parts(p)
     # (番号, 名前, 置く位置 x, y)
-    spots = [(1, "left_plate", -176, -82), (2, "right_plate", -64, -82),
-             (3, "left_base", -181, 26), (4, "right_base", -64, 26),
-             (5, "left_wheel", 62, -66), (6, "fit_test", 62, 30),
-             (7, "keycap_1u", 90, -70), (8, "keycap_space", 124, -70),
-             (9, "keycap_enter", 62, -22), (10, "keycap_voice", 102, -22)]
+    spots = [(1, "left_plate", -186, -86), (2, "right_plate", -66, -86),
+             (3, "left_base", -192, 22), (4, "right_base", -72, 22),
+             (5, "left_foot", -192, 204), (6, "right_foot", -72, 204),
+             (7, "right_ball_cup", 64, 180),
+             (8, "left_wheel", 64, -70), (9, "fit_test", 64, 30),
+             (10, "keycap_1u", 92, -74), (11, "keycap_space", 126, -74),
+             (12, "keycap_enter", 64, -22), (13, "keycap_voice", 104, -22)]
     items, labels = [], []
     for number, name, x, y in spots:
         m = todo[name]
         bb = m.bounding_box()
         m = m.translate((x - bb[0], y - bb[1], -bb[2]))
         material = "voice" if name == "keycap_voice" else "wheel" if name == "left_wheel" else \
-            "caps" if name.startswith("keycap") else "case"
+            "foot" if name.endswith("_foot") else "caps" if (name.startswith("keycap") or name == "right_ball_cup") else "case"
         items.append((name, "caps_flat" if material == "caps" else material, m))
-        labels.append((number, x + (bb[3] - bb[0]) / 2, y - 9.0))
-    target = (-10.0, 12.0, 18.0)
-    cfg = dict(elevation=56.0, distance=1000.0, target=target)
+        # 黒フットは背の高い傾斜台の奥に並ぶので、番号は奥の縁に書く（手前の縁に書くと傾斜台に重なる）
+        label_y = y + (bb[4] - bb[1]) + 9.0 if name.endswith("_foot") else y - 9.0
+        labels.append((number, x + (bb[3] - bb[0]) / 2, label_y))
+    target = (-12.0, 38.0, 22.0)
+    cfg = dict(elevation=56.0, distance=1180.0, target=target)
     origin = _orbit(cfg)
-    size, fov = (1500, 1000), 25.5
+    size, fov = (1500, 1080), 28.0
     img = shoot(items, origin, target, size, spp or 256, fov=fov, desk="bed", light=1.25)
     # 番号を、机の上の点をカメラに写した位置に書く
     eye, tgt = np.array(origin), np.array(target)
@@ -448,7 +462,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
 
 
 MATERIALS["caps_flat"] = MATERIALS["caps"]      # 印刷用のキャップ（角のある形）は面で分けて描く
-VIEWS = ("hero", "seat", "front", "side", "layout", "parts")
+VIEWS = ("hero", "right", "seat", "front", "side", "layout", "parts")
 
 
 def main() -> None:
@@ -485,6 +499,8 @@ def main() -> None:
             img = hero(p, args.spp)
             save(img, "hero.jpg")
             save(stack(reference, img), "compare.jpg")
+        elif name == "right":
+            save(right_detail(p, args.spp), "right.jpg")
         elif name == "seat":
             save(seat(p, args.spp), "seat.jpg")
         elif name == "front":

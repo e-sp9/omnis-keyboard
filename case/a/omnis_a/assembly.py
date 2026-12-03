@@ -28,28 +28,33 @@ def base_world(p: Params, side: str) -> Manifold:
     return shell.base(p, layout(p, side))
 
 
+@lru_cache(maxsize=16)
+def foot_world(p: Params, side: str) -> Manifold:
+    return shell.foot(p, layout(p, side))
+
+
+@lru_cache(maxsize=16)
+def ball_cup_world(p: Params, side: str) -> Manifold:
+    rot_cup, origin = shell.ball_cup_frame(p, layout(p, side))
+    return geom.move(shell.ball_cup(p, layout(p, side)), rot_cup, origin)
+
+
 def half(p: Params, side: str, press: float = 0.0, knurl: bool = True, tall: float = 0.0,
          look: bool = False) -> dict[str, Manifold]:
-    """片手ぶんの部品（机の座標、内側が +x）。
-
-    press はキーの押し込み量、tall はスイッチの上のハウジングの高さに足す量（公差の端を見るとき）。
-    look を渡すと、キーキャップをプレビュー用の丸みのある形にする（検査には使わない）。
-    スイッチの脚（switch_pins、switch_leg）は、挿せる 4 つの向きを重ねた形で返す。
-    """
+    """片手ぶんの部品（机の座標、内側が +x）。"""
     lay = layout(p, side)
 
     def world(m: Manifold) -> Manifold:
         return shell.to_world(p, lay, m)
 
-    out: dict[str, Manifold] = {"plate": world(plate_deck(p, side))}
-    base = base_world(p, side)
-    upper, lower = base.split_by_plane((0.0, 0.0, 1.0), p.foot_h)     # 壁の下端から下が、黒くする台
-    out["base"] = upper
-    out["foot"] = lower
+    out: dict[str, Manifold] = {
+        "plate": world(plate_deck(p, side)),
+        "base": base_world(p, side),
+        "foot": foot_world(p, side),
+    }
 
     caps = voice = sw_up = sw_low = sw_pins = sw_leg = stems = None
     sw_u, sw_l = parts.switch(p, tall)
-    # 脚は、挿せる 4 つの向きを重ねた形にする。どの向きに挿しても当たらないことを確かめるため
     mirror = side == "right"
     sw_p = geom.union_all(parts.legs(p, q, mirror)[0] for q in parts.QUARTERS)
     sw_g = geom.union_all(parts.legs(p, q, mirror)[1] for q in parts.QUARTERS)
@@ -71,19 +76,20 @@ def half(p: Params, side: str, press: float = 0.0, knurl: bool = True, tall: flo
     out["caps"] = world(caps)
     if voice is not None:
         out["voice_cap"] = world(voice)
-    # ハウジングは軸の通り道を抜いておく（軸とキーキャップの筒はそこを動く）
     bore = None
     for key in lay.keys:
         hole = parts.place_on_key(p, key, parts.stem(p).translate((0, 0, -3.0)))
         bore = hole if bore is None else bore + hole
     out["switch_upper"] = world(sw_up - bore)
-    out["switch_lower"] = world(sw_low)      # 下のハウジングと中央の柱
-    out["switch_pins"] = world(sw_pins)      # 電気の端子（4 つの向きを重ねた形）
-    out["switch_leg"] = world(sw_leg)        # 端子でない脚（同上）
+    out["switch_lower"] = world(sw_low)
+    out["switch_pins"] = world(sw_pins)
+    out["switch_leg"] = world(sw_leg)
     out["stems"] = world(stems)
     if lay.wheel is not None:
         out["wheel"] = world(parts.wheel_in_place(p, lay, knurl))
         out["axle"] = world(parts.axle_in_place(p, lay))
-    else:
-        out["ball"] = world(parts.ball_in_place(p, lay))
+    if lay.has_side_ball:
+        rot_cup, origin = shell.ball_cup_frame(p, lay)
+        out["ball_cup"] = ball_cup_world(p, side)
+        out["ball"] = geom.move(parts.ball_in_cup(p), rot_cup, origin)
     return out

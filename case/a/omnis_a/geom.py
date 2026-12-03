@@ -6,7 +6,7 @@ import math
 from typing import Iterable, Sequence
 
 import numpy as np
-from manifold3d import CrossSection, JoinType, Manifold
+from manifold3d import CrossSection, Error, JoinType, Manifold, Mesh
 
 BIG = 600.0   # 「十分に大きい」箱の半分の大きさ
 EPS = 0.02    # 面をぴったり重ねないための食い込み
@@ -153,3 +153,26 @@ def box(x0, x1, y0, y1, z0, z1) -> Manifold:
 
 def polygons(cs: CrossSection) -> list[np.ndarray]:
     return [np.asarray(p, dtype=float) for p in cs.to_polygons()]
+
+
+def weld(m: Manifold, tol: float = 1e-3) -> Manifold:
+    """tol より近い頂点を 1 つにまとめ、つぶれた三角形を捨てた形。
+
+    多くの面がほぼ 1 点で交わる所には、1e-4 mm ほど離れた頂点と細い三角形ができ、STL（単精度）に
+    書くと閉じた形でなくなる。まとめた結果が閉じた形にならなければ、元の形を返す。
+    """
+    mesh = m.to_mesh()
+    v = np.asarray(mesh.vert_properties)[:, :3].astype(float)
+    t = np.asarray(mesh.tri_verts)
+    key = np.round(v / tol).astype(np.int64)
+    uniq, inv = np.unique(key, axis=0, return_inverse=True)
+    inv = inv.reshape(-1)
+    merged = np.zeros((len(uniq), 3))
+    count = np.zeros(len(uniq))
+    np.add.at(merged, inv, v)
+    np.add.at(count, inv, 1.0)
+    merged /= count[:, None]
+    tri = inv[t]
+    tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])]
+    out = Manifold(Mesh(vert_properties=merged.astype(np.float32), tri_verts=tri.astype(np.uint32)))
+    return out if out.status() == Error.NoError and not out.is_empty() else m

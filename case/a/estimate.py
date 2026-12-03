@@ -6,7 +6,7 @@
     .venv/bin/python estimate.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 スライスするのは、STL と同じ場所の build.json（build.py が書く記録）に登録された一式の部品
-（10 個）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
+（13 個）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
 別の版で作ってある、build.py が書いたあとで中身が変わっている、のどれかなら、そう知らせて
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
@@ -44,8 +44,8 @@ PROCESS = "0.20mm Standard @BBL A1M"
 FILAMENT = "Bambu PLA Basic @BBL A1M"
 
 # 表に出す順（README の部品の番号と同じ）
-ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_wheel",
-         "fit_test", "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice")
+ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "right_foot",
+         "right_ball_cup", "left_wheel", "fit_test", "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice")
 
 
 def resolve(kind: str, name: str) -> dict:
