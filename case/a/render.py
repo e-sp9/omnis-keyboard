@@ -202,7 +202,7 @@ def pair(p: Params, gap: float, yaw: float = 0.0, look: bool = True) -> list[tup
     out = []
     for side in assembly.SIDES:
         half = assembly.half(p, side, look=look)
-        foot = geom.polygons(shell.foot_pieces(p, assembly.layout(p, side))[0])[0]   # 傾斜台の下の黒ベース
+        foot = geom.polygons(shell.foot_main(p, assembly.layout(p, side)))[0]   # 傾斜台の下の黒ベース
         front = foot[foot[:, 1] < foot[:, 1].min() + 6.0]
         pivot = front[front[:, 0].argmax()]                 # 台の、内側の手前の角
         turn = geom.rot_z(-yaw)
@@ -315,7 +315,7 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
     # ケースの上端（右）。キーキャップはプレビュー用の形なので、印刷用のキャップより少し高い。
     lo, hi = _box(items, "left_", CASE)
     _lo_all, hi_all = _box(items)
-    _lo_r, hi_r = _box(items, "right_", CASE)
+    lo_r, hi_r = _box(items, "right_", CASE)
     font = _font(26)
     # 枠は、形と寸法線、数字が収まるように決める（背の高い姿勢では、既定の枠より広げる）
     pad = 24.0 + max(font.getlength(f"{v:.1f} mm") for v in (hi_all[2], hi_r[2]))     # 寸法線から数字の端と余白まで（画素）
@@ -331,6 +331,7 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
 
     draw = ImageDraw.Draw(img)
     _dimension(draw, px(lo[0], -7), px(hi[0], -7), f"{hi[0] - lo[0]:.1f} mm", font)
+    _dimension(draw, px(lo_r[0], -7), px(hi_r[0], -7), f"{hi_r[0] - lo_r[0]:.1f} mm", font)
     _dimension(draw, px(lo[0] - 7, 0), px(lo[0] - 7, hi_all[2]), f"{hi_all[2]:.1f} mm", font)
     _dimension(draw, px(hi_r[0] + 7, 0), px(hi_r[0] + 7, hi_r[2]), f"{hi_r[2]:.1f} mm", font, side="right")
     draw.text(px(lo[0] + 4, hi[2] + 22), f"tilt {p.tilt:g}° / slope {p.slope:g}°", fill=(40, 40, 40),
@@ -339,7 +340,7 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
 
 
 def side(p: Params, spp: int | None = None) -> Image.Image:
-    """右のケースを、内側の真横から見た図（平行投影）。角のポッドのトラックボールと、奥行き・高さを示す。"""
+    """右のケースを、内側の真横から見た図（平行投影）。角のファセットのトラックボールと、奥行き・高さを示す。"""
     half = assembly.half(p, "right", look=True)
     items = [(f"right_{group}", GROUP_MATERIAL[group], m) for group, m in half.items()]
     lo, hi = _box(items, "right_", CASE)
@@ -422,8 +423,8 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
     # (番号, 名前, 置く位置 x, y)
     spots = [(1, "left_plate", -186, -86), (2, "right_plate", -66, -86),
              (3, "left_base", -192, 22), (4, "right_base", -72, 22),
-             (5, "left_foot", -192, 150), (6, "right_foot", -72, 150),
-             (7, "right_ball_cup", 64, 150),
+             (5, "left_foot", -192, 204), (6, "right_foot", -72, 204),
+             (7, "right_ball_cup", 64, 180),
              (8, "left_wheel", 64, -70), (9, "fit_test", 64, 30),
              (10, "keycap_1u", 92, -74), (11, "keycap_space", 126, -74),
              (12, "keycap_enter", 64, -22), (13, "keycap_voice", 104, -22)]

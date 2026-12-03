@@ -1,7 +1,8 @@
-"""外形、くびれ傾斜台（銀モノリス）、ウエイト内蔵薄型黒ベース（foot）、右手トラックボールのポッド。
+"""外形、くびれ傾斜台（銀モノリス）、ウエイト内蔵薄型黒ベース（foot）、右手トラックボールのコーナーファセット。
 
-版 A-5.3：右手の球を、手前壁と内側壁の角の 45° コーナーファセットへ移した。ファセットは角から張り出す
-八角形の筒（ポッド）の端面で、銀モノリスと一体に作る。黒ベースはポッドの下まで多角形に広げる。
+版 A-5.3：右手の球を、手前壁と内側壁の角の 45° コーナーファセットへ移した。右手の銀モノリスは、傾斜台・
+ファセットの八角形の枠・枠から黒ベースへ下りるスカートの凸包（凹みのない凸多面体）にする。黒ベースは、
+元の輪郭と凸包の影の凸包に広げ、角を C 面で落とす。
 
 版 A-5.0（Plan B）：
 - 50° チルトでもぽってり見えないよう、銀モノリスの内側壁下部を 38°、手前壁下部を 30° で
@@ -248,13 +249,18 @@ def seat_levels(p: Params) -> tuple[float, float]:
     return w_seam, w_seam - (p.wall - p.seat_land)
 
 
-def seat_solid(p: Params, lay: Layout) -> Manifold:
+def seat_cone(p: Params, lay: Layout) -> Manifold:
+    """プレートの座ぐりのうち、合わせ目から下の斜面の部分。"""
     outline = seam_outline(p, lay)
     w_seam, w_low = seat_levels(p)
-    above = geom.box(-geom.BIG, geom.BIG, -geom.BIG, geom.BIG, w_seam, w_seam + 60.0)
-    cone = geom.loft(geom.grow(outline, -(p.wall + SEAT_OVER)), w_low - SEAT_OVER,
+    return geom.loft(geom.grow(outline, -(p.wall + SEAT_OVER)), w_low - SEAT_OVER,
                      geom.grow(outline, -p.seat_land), w_seam + EPS)
-    return above + cone
+
+
+def seat_solid(p: Params, lay: Layout) -> Manifold:
+    w_seam, _w_low = seat_levels(p)
+    above = geom.box(-geom.BIG, geom.BIG, -geom.BIG, geom.BIG, w_seam, w_seam + 60.0)
+    return above + seat_cone(p, lay)
 
 
 def plug_solid(p: Params, lay: Layout, shrink: float = 0.0) -> Manifold:
@@ -317,16 +323,19 @@ def body(p: Params, lay: Layout) -> Manifold:
     return geom.convex(planes)
 
 
-# ---- 右手・手前内側の角のコーナーファセット（トラックボールのポッド）--------------------
+# ---- 右手・手前内側の角のコーナーファセット（凸多面体の銀モノリス）--------------------
 #
 # 版 A-5.3：球を手前壁と内側壁の角へ移した。角の法線（2 枚の壁の外向きの法線を足した向き。
 # 手前内側へ 45°、上向き約 21°）に垂直な平らな面（コーナーファセット）に窓を開け、カップを面一に
-# 嵌める。窓は幅 59 mm あり、角を削った面には収まらないので、角から張り出す八角形の筒（ポッド）を
-# 銀モノリスと一体に作り、その端面をファセットにする。筒はファセットの法線に沿って奥へ伸び、
-# 傾斜台に埋まる。筒の下は 41° の 2 枚の斜面（窓の八角形の下の角と同じ向き）で黒ベースへ下りる。
-# 筒の上は水平な天井（橋 10 mm 以内）と 44° の切妻で、外面の上端は傾斜台の上面の稜線より低い。
-# 筒の上の奥は、プレートとの合わせ目の pod_under_seam 下でキー面と平行に切り、プレートの縁へ細く
-# 尖って寄らないようにする。筒の奥は傾斜台に埋まった所で切る（pod_depth）。
+# 嵌める。窓は幅 59 mm あり、角を削った面には収まらないので、合わせ目で切った傾斜台、ファセットの
+# 八角形の枠、枠から黒ベースへ 37° で下りるスカートの凸包を右手の銀モノリスにする（凹みのない
+# 凸多面体）。中は凸包の外面を壁の厚みだけ内へ寄せて抜き、上は通路の切妻と水平な天井で抑える。
+
+def _lid(p: Params, lay: Layout) -> Plane:
+    """銀モノリスの上のふた（プレートとの合わせ目の 1 mm 上。そこから上は座ぐりで抜く）。"""
+    rot, trans = frame(p, lay)
+    return Plane((0.0, 0.0, 1.0), p.top - p.seam + 1.0).moved(rot, trans)
+
 
 def facet_normal(p: Params, lay: Layout) -> np.ndarray:
     """コーナーファセットの外向きの法線（机の座標、右手は反転する前）。"""
@@ -363,105 +372,230 @@ def ball_cup(p: Params, lay: Layout) -> Manifold:
     return parts.ball_cup(p, ball_cup_down(p, lay))
 
 
-def keel_angle(p: Params, lay: Layout) -> float:
-    """ポッドの下の斜面の、ファセット面内での向き（-y から測った角度、度）。
+def _cup_plane(rot_cup: np.ndarray, origin: np.ndarray, a, b: float) -> Plane:
+    """カップの座標の半空間 a·(x, y, z) <= b を、机の座標の面にする。"""
+    a = geom.unit(a)
+    n = rot_cup @ a
+    return Plane(n, b + float(n @ origin))
 
-    実オーバーハングが ball_keel になるように決める。面内で φ 傾いた斜面の外向きの法線は
-    下向きに by_z·cos φ だけ傾くので、sin(ball_keel) = by_z·cos φ。
+
+def channel_ceiling(p: Params, lay: Layout) -> float:
+    """カップを差し込む通路の水平な天井の高さ（机の座標）。窓の屋根の外の縁と同じ高さ。"""
+    rot_cup, origin = ball_cup_frame(p, lay)
+    return float(origin[2] + rot_cup[2, 1] * parts.ball_window_top(p))
+
+
+def _frame_limits(p: Params, lay: Layout, inset: float) -> list[tuple[tuple, float]]:
+    """ファセットの枠の外形（inset = 0）か、通路の内形（inset = p.wall）の、カップの座標の面内の半平面。
+
+    窓の左右と下はカップのフランジ、屋根側は窓の輪郭までカップがあるので、その外に通路のすき間と
+    壁の厚みを足す。屋根の上は、通路の水平な天井の上に壁の厚みを載せた高さ。
     """
     rot_cup, _origin = ball_cup_frame(p, lay)
     by_z = float(rot_cup[2, 1])
-    return math.degrees(math.acos(min(1.0, math.sin(math.radians(p.ball_keel)) / by_z)))
+    rim = p.ball_chan_gap + p.wall - inset
+    side = p.ball_win_hw + p.ball_flange + rim
+    gn, gd = parts.ball_window_gable(p)
+    h = math.sqrt(0.5)
+    keel = parts.ball_cup_keel(p, math.pi / 4.0)
+    top = parts.ball_window_top(p) + (p.wall - inset) / by_z
+    return [((1.0, 0.0), side), ((-1.0, 0.0), side), ((gn[0], gn[1]), gd + rim), ((-gn[0], gn[1]), gd + rim),
+            ((0.0, 1.0), top), ((0.0, -1.0), side), ((h, -h), keel + rim), ((-h, -h), keel + rim)]
 
 
-def pod_top(p: Params, lay: Layout) -> float:
-    """ポッドの外面の上端の高さ（机の座標）。窓の屋根の上に、通路のすき間と壁の厚みだけ載る。"""
+def facet_frame(p: Params, lay: Layout) -> np.ndarray:
+    """ファセットの枠の外形の頂点（机の座標）。窓と同じ向きの八角形。"""
     rot_cup, origin = ball_cup_frame(p, lay)
-    return float(origin[2] + rot_cup[2, 1] * parts.ball_window_top(p) + p.ball_chan_gap + p.wall)
+    planes = [Plane((a[0], a[1], 0.0), b) for a, b in _frame_limits(p, lay, 0.0)]
+    poly = geom.polygons(geom.convex(planes + [Plane((0, 0, 1), 1.0), Plane((0, 0, -1), 1.0)]).slice(0.0))[0]
+    return np.array([origin + rot_cup @ np.array([x, y, 0.0]) for x, y in poly])
 
 
-def _far_sides(p: Params, lay: Layout) -> list[tuple[str, Plane]]:
-    """ポッドを傾斜台の奥・外側に突き抜けさせないための、傾斜台の向こう側の壁。"""
-    skip = ("front", "cheek", "front-cheek")
-    return [(name, pl) for name, pl in _world_sides(p, lay) if name not in skip]
+def _skirt(p: Params, lay: Layout, frame: np.ndarray) -> np.ndarray:
+    """枠の頂点を、facet_skirt の実オーバーハングで奥へ寄せながら黒ベースの高さまで下ろした点。"""
+    n_f = facet_normal(p, lay)
+    inward = -geom.unit(np.array([n_f[0], n_f[1], 0.0]))
+    t = math.tan(math.radians(p.facet_skirt))
+    out = []
+    for q in frame:
+        drop = q[2] - p.foot_h
+        out.append(q + inward * t * drop - np.array([0.0, 0.0, drop]))
+    return np.array(out)
 
 
-def _lid(p: Params, lay: Layout) -> Plane:
-    """銀モノリスの上のふた（プレートとの合わせ目の 1 mm 上。そこから上は座ぐりで抜く）。"""
+def _roof_points(p: Params, lay: Layout, frame: np.ndarray) -> np.ndarray:
+    """枠の上の縁を、同じ高さのまま奥へ寄せた点。
+
+    窓の屋根の裏から奥へ続く通路の水平な天井（橋）の上に、壁の厚みを保つ平らな屋根を作る。
+    奥へ寄せる長さは、通路の切妻の頂点が天井の高さまで下がる所まで（とその 2 mm 先）。
+    """
+    rot_cup, origin = ball_cup_frame(p, lay)
+    n_f = facet_normal(p, lay)
+    gn, gd = parts.ball_window_gable(p)
+    apex = origin[2] + rot_cup[2, 1] * (gd + p.ball_chan_gap) * math.hypot(p.ball_win_slope, 1.0)
+    reach = (apex - channel_ceiling(p, lay)) / float(n_f[2]) * math.hypot(n_f[0], n_f[1]) + 2.0
+    inward = -geom.unit(np.array([n_f[0], n_f[1], 0.0]))
+    top = frame[frame[:, 2] > frame[:, 2].max() - 1e-6]
+    return top + inward * reach
+
+
+def _seam_plane(p: Params, lay: Layout) -> Plane:
     rot, trans = frame(p, lay)
-    return Plane((0.0, 0.0, 1.0), p.top - p.seam + 1.0).moved(rot, trans)
+    return Plane((0.0, 0.0, 1.0), p.top - p.seam).moved(rot, trans)
+
+
+def _tent_to_seam(p: Params, lay: Layout) -> Manifold:
+    """傾斜台の外形を、プレートとの合わせ目で切ったもの。"""
+    planes = ([pl for _n, pl in _world_sides(p, lay)] + [pl for _n, pl in _undercut_planes(p, lay)]
+              + [_seam_plane(p, lay), Plane((0.0, 0.0, -1.0), -p.foot_h)])
+    return geom.convex(planes)
+
+
+def skirt_plane(p: Params, lay: Layout) -> Plane:
+    """枠の下の縁から黒ベースへ、facet_skirt の実オーバーハングで奥へ寄りながら下りる面。"""
+    f = facet_frame(p, lay)
+    low = f[f[:, 2] < f[:, 2].min() + 1e-6]
+    n_f = facet_normal(p, lay)
+    ahead = geom.unit(np.array([n_f[0], n_f[1], 0.0]))
+    a = math.radians(p.facet_skirt)
+    n = math.cos(a) * ahead + np.array([0.0, 0.0, -math.sin(a)])
+    return Plane(n, float((low @ n).max()))
+
+
+def _raw_hull(p: Params, lay: Layout) -> Manifold:
+    tent = np.asarray(_tent_to_seam(p, lay).to_mesh().vert_properties)[:, :3]
+    f = facet_frame(p, lay)
+    pts = np.vstack([tent, f, _skirt(p, lay, f), _roof_points(p, lay, f)])
+    return Manifold.hull_points(pts) ^ geom.convex([_seam_plane(p, lay), Plane((0.0, 0.0, -1.0), -p.foot_h),
+                                                     skirt_plane(p, lay)])
 
 
 @lru_cache(maxsize=32)
-def pod_depth(p: Params, lay: Layout) -> float:
-    """ポッドを奥で切る深さ（カップの座標の z）。
+def hull_planes(p: Params, lay: Layout) -> tuple[tuple[str, Plane], ...]:
+    """右手の銀モノリス（凸包）の外面の平面。
 
-    ポッドの筒はファセットの法線に沿って奥へ伸び、傾斜台の中に埋まる。傾斜台の外へ出ている所の
-    いちばん奥より 3 mm 奥で切る（切り口は傾斜台の中に隠れ、外からは見えない）。
+    合わせ目で切った傾斜台の頂点、ファセットの枠の頂点、枠から黒ベースへ下ろしたスカートの頂点、
+    窓の屋根の上の平らな屋根の頂点を包む凸包から、向きと位置がほぼ同じ三角形（2° と 0.05 mm 以内）を
+    まとめて 1 枚の面にする（細い三角形のまま残すと、STL にしたとき閉じた形にならない）。
+    傾斜台の壁と同じ面には、その壁の名前を付ける（空洞を抜くときの壁の足し分をそろえるため）。
+    新しくできた面は "hull"、合わせ目と底は "seam" と "bottom"。
+    """
+    mesh = _raw_hull(p, lay).to_mesh()
+    v = np.asarray(mesh.vert_properties)[:, :3]
+    tri = np.asarray(mesh.tri_verts)
+    a, b, c = v[tri[:, 0]], v[tri[:, 1]], v[tri[:, 2]]
+    cross = np.cross(b - a, c - a)
+    area = np.linalg.norm(cross, axis=1)
+    named = [(name, pl) for name, pl in _world_sides(p, lay) + _undercut_planes(p, lay)]
+    named += [("seam", _seam_plane(p, lay)), ("bottom", Plane((0.0, 0.0, -1.0), -p.foot_h))]
+    out: list[tuple[str, Plane]] = []
+    for i in np.argsort(-area):
+        if area[i] < 1e-6:
+            continue
+        n = cross[i] / area[i]
+        d = float(n @ a[i])
+        if float((v @ n).max()) > d + 0.01:            # 細い三角形で向きがずれたもの（凸包の外面にならない）
+            continue
+        if any(float(pl.n @ n) > 0.9994 and abs(pl.d - float(pl.n @ a[i])) < 0.05 for _nm, pl in out):
+            continue
+        match = next(((nm, pl) for nm, pl in named if float(pl.n @ n) > 0.99999 and abs(pl.d - d) < 0.02), None)
+        out.append(match if match is not None else ("hull", Plane(n, d)))
+    return tuple(out)
+
+
+@lru_cache(maxsize=32)
+def corner_hull(p: Params, lay: Layout) -> Manifold:
+    """右手の銀モノリスの外形。傾斜台・ファセットの枠・スカートの凸包（凹みのない凸多面体）。
+
+    合わせ目より上と、黒ベースの上面より下には出ない。凸包なので、合わせ目での輪郭は傾斜台
+    （プレート）と同じになる。面は hull_planes でまとめたもの。
+    """
+    return geom.convex([pl for _name, pl in hull_planes(p, lay)])
+
+
+GENTLE = 45.0      # これより寝た（上を向いた）外面は、内側をそのまま抜くと 45° を超える天井になる
+SLAB_GAP = 0.5     # 空洞を凸な形に分けたとき、となりどうしを重ねる幅（mm）
+CUP_SLIDE = 25.0   # カップを窓からファセットの法線に沿って奥へ引く長さ。そこから真下へ底の開口を抜ける
+
+
+def _gentle_ceiling(v: np.ndarray, pl: Plane, inset: float, room: Manifold) -> Plane:
+    """ゆるい外面 pl の内側に置く、45° の天井。
+
+    外面のどの頂点でも外面から inset 以上離れる位置に置く。方位は 5° 刻みで探し、room（傾斜台の
+    空洞の外にある角の空洞）から削る体積がいちばん小さいものを選ぶ。外面と天井の間は
+    中まで詰まる。天井の下面は 45° なので、支えなしで印刷できる。
+    """
+    on = v[np.abs(v @ pl.n - pl.d) < 0.02] - inset * pl.n
+    best, best_cut = None, math.inf
+    for az in np.radians(np.arange(0.0, 360.0, 5.0)):
+        n = np.array([math.cos(az), math.sin(az), 1.0]) / math.sqrt(2.0)
+        ceiling = Plane(n, float((on @ n).min()))
+        cut = (room - geom.convex([ceiling])).volume()
+        if cut < best_cut:
+            best, best_cut = ceiling, cut
+    return best
+
+
+@lru_cache(maxsize=32)
+def _corner_pieces(p: Params, lay: Layout, inset: float) -> tuple[tuple[Plane, ...], ...]:
+    """角の空洞（inset = p.wall）を、凸な形に分けたものの面。
+
+    凸包の外面を壁の厚みだけ内へ寄せて抜く。上のほうのゆるい外面（GENTLE より寝た面）の内側は、
+    カップの通路（左右はカップのフランジの外まで、奥はカップを引く長さまで）では通路の切妻（44.9°）と
+    水平な天井で、そのほかでは 45° の天井で抑え、その上は中まで詰める。傾斜台の壁と同じ面は、傾斜台の空洞より
+    0.05 mm 内へ寄せて、2 つの空洞の面が重ならないようにする。
     """
     rot_cup, origin = ball_cup_frame(p, lay)
-    out = geom.convex(_pod_planes(p, lay, 0.0, clip=False)) - body(p, lay)
-    deepest = 0.0
-    for piece in out.decompose():
-        if piece.volume() < 1.0:                       # 同じ面どうしが重なる所にできる厚み 0 の切れ端
+    v = np.asarray(corner_hull(p, lay).to_mesh().vert_properties)[:, :3]
+    steep, soft = [], []
+    for name, pl in hull_planes(p, lay):
+        if name in ("seam", "bottom"):
             continue
-        v = np.asarray(piece.to_mesh().vert_properties)[:, :3]
-        deepest = max(deepest, float(((v - origin) @ rot_cup[:, 2]).max()))
-    return deepest + 3.0
+        shift = inset + (0.0 if name == "hull" else _wall_extra(name) + 0.05)
+        if pl.n[2] > math.sin(math.radians(GENTLE)):
+            soft.append((pl, shift))
+        else:
+            steep.append(pl.shifted(-shift))
+    base = steep + [Plane((0.0, 0.0, -1.0), -(p.foot_h - 2.0))]
+    room = geom.convex(base + [pl.shifted(-shift) for pl, shift in soft]) - _tent_cavity(p, lay)
+    gentle = [(pl.shifted(-shift), _gentle_ceiling(v, pl, shift, room)) for pl, shift in soft]
+    extra = inset - p.wall
+    channel = []
+    for a, b in _frame_limits(p, lay, p.wall):
+        if a[1] > 0.0 and abs(a[0]) > 0.0:                     # 切妻
+            channel.append(_cup_plane(rot_cup, origin, (a[0], a[1], 0.0), b - extra))
+    channel.append(Plane((0.0, 0.0, 1.0), channel_ceiling(p, lay) - extra))
+    side = p.ball_win_hw + p.ball_flange + p.ball_chan_gap
+    depth = parts.ball_cup_flange_top_z(p) + CUP_SLIDE + 4.0      # 通路の天井が要る深さ
+    lane = base + [g for g, _c in gentle] + channel + [
+        _cup_plane(rot_cup, origin, (1.0, 0.0, 0.0), side), _cup_plane(rot_cup, origin, (-1.0, 0.0, 0.0), side),
+        _cup_plane(rot_cup, origin, (0.0, 0.0, 1.0), depth)]
+    flank = base + [c for _g, c in gentle]
+    over = []                                                  # 通路の切妻より上（カップは通らない）
+    for g in channel[:2]:
+        over.append(flank + [Plane(-g.n, -(g.d - SLAB_GAP))])
+    pieces = [lane,
+              flank + [_cup_plane(rot_cup, origin, (-1.0, 0.0, 0.0), -(side - SLAB_GAP))],
+              flank + [_cup_plane(rot_cup, origin, (1.0, 0.0, 0.0), -(side - SLAB_GAP))],
+              flank + [_cup_plane(rot_cup, origin, (0.0, 0.0, -1.0), -(depth - SLAB_GAP))]] + over
+    return tuple(tuple(planes) for planes in pieces)
 
 
-def _pod_planes(p: Params, lay: Layout, inset: float, clip: bool = True) -> list[Plane]:
-    """ポッドの外形（inset = 0）か、壁の厚みだけ内へ引いた空洞（inset = p.wall）の面。"""
-    rot_cup, origin = ball_cup_frame(p, lay)
-
-    def cup(a, b: float) -> Plane:                     # カップの座標で a·(x, y, z) <= b
-        a = geom.unit(a)
-        n = rot_cup @ a
-        return Plane(n, b + float(n @ origin))
-
-    hw = p.ball_win_hw
-    rim = p.ball_chan_gap + p.wall                     # カップの外形から、ポッドの外面まで
-    gn, gd = parts.ball_window_gable(p)
-    phi = math.radians(keel_angle(p, lay))
-    keel = parts.ball_cup_keel(p, phi)
-    side = hw + p.ball_flange + rim
-    out = [
-        cup((0.0, 0.0, -1.0), -inset),                                   # ファセット
-        cup((1.0, 0.0, 0.0), side - inset),                              # 左右
-        cup((-1.0, 0.0, 0.0), side - inset),
-        cup((gn[0], gn[1], 0.0), gd + rim - inset),                      # 切妻
-        cup((-gn[0], gn[1], 0.0), gd + rim - inset),
-        cup((math.sin(phi), -math.cos(phi), 0.0), keel + rim - inset),   # 下の斜面
-        cup((-math.sin(phi), -math.cos(phi), 0.0), keel + rim - inset),
-        Plane((0.0, 0.0, 1.0), pod_top(p, lay) - inset),                 # 水平な上端
-        Plane((0.0, 0.0, -1.0), -(p.foot_h if inset <= 0.0 else p.foot_h - 2.0)),
-    ]
-    for name, pl in _far_sides(p, lay):
-        out.append(pl.shifted(-(inset + (_wall_extra(name) if inset > 0.0 else 0.0))))
-    out.append(_lid(p, lay).shifted(-inset))
-    # 上の奥はキー面と平行に、合わせ目の pod_under_seam 下で切る（プレートの縁へ細く尖って寄らない）
-    rot, trans = frame(p, lay)
-    out.append(Plane((0.0, 0.0, 1.0), p.top - p.seam - p.pod_under_seam - inset).moved(rot, trans))
-    if clip:
-        out.append(cup((0.0, 0.0, 1.0), pod_depth(p, lay)))                  # 奥の切り口（傾斜台の中）
-    return out
-
-
-def pod(p: Params, lay: Layout) -> Manifold:
-    """角から張り出すポッドの外形（中身の詰まった形）。"""
-    return geom.convex(_pod_planes(p, lay, 0.0))
-
-
-def pod_cavity(p: Params, lay: Layout) -> Manifold:
-    """ポッドの空洞。下は黒ベースへ開いていて、カップはここを通ってファセットの窓へ差し込む。"""
-    return geom.convex(_pod_planes(p, lay, p.wall))
+def corner_cavity(p: Params, lay: Layout) -> Manifold:
+    """角の空洞。下は黒ベースへ開いていて、カップはここを通ってファセットの窓へ差し込む。"""
+    return geom.union_all(geom.convex(planes) for planes in _corner_pieces(p, lay, p.wall))
 
 
 def ball_window(p: Params, lay: Layout) -> Manifold:
+    """ファセットの窓。屋根の水平なブリッジの裏は、印刷で橋として渡せるよう、机に水平にする。"""
     rot_cup, origin = ball_cup_frame(p, lay)
     cut = (geom.prism(parts.ball_arch_section(p, delta=0.0), -6.0, p.wall + 6.0)
            + parts.ball_snap_detents(p, expand=0.10))
-    return geom.move(cut, rot_cup, origin)
+    th, y_top = p.ball_win_top_half, parts.ball_window_top(p)
+    roof = geom.box(-th, th, y_top - 1.0, y_top + 6.0, -6.0, p.wall + 6.0)
+    cut = geom.move(cut, rot_cup, origin)
+    roof = geom.move(roof, rot_cup, origin) ^ geom.convex([Plane((0.0, 0.0, 1.0), channel_ceiling(p, lay))])
+    return cut + roof
 
 
 # ---- 薄型ウエイト内蔵黒ベース（foot）----------------------------------------------
@@ -479,11 +613,22 @@ def _tent_cavity(p: Params, lay: Layout) -> Manifold:
     return geom.convex(inner)
 
 
+def _shell_limit(p: Params, lay: Layout, inset: float) -> Manifold:
+    """右手の銀ケースの外面から、どこでも inset 以上内側にある領域（合わせ目の上と、底の下は開けておく）。"""
+    planes = [pl.shifted(-(inset + (0.0 if name == "hull" else _wall_extra(name))))
+              for name, pl in hull_planes(p, lay) if name not in ("seam", "bottom")]
+    return geom.convex(planes + [Plane((0.0, 0.0, -1.0), -(p.foot_h - 2.0))])
+
+
 def cavity(p: Params, lay: Layout) -> Manifold:
-    """銀モノリス内部の空洞。全外壁（くびれ面含む）から p.wall 内側に抜く。右手はポッドの空洞もつなぐ。"""
+    """銀モノリス内部の空洞。全外壁（くびれ面含む）から p.wall 内側に抜く。
+
+    右手は傾斜台の空洞と角の空洞をつなぎ、凸包の外面から壁の厚みより近い所を除く
+    （スカートの面が傾斜台の下の角を切る所でも、壁の厚みが保たれる）。
+    """
     m = _tent_cavity(p, lay)
     if lay.has_side_ball:
-        m += pod_cavity(p, lay)
+        m = (m + corner_cavity(p, lay)) ^ _shell_limit(p, lay, p.wall)
     return m
 
 
@@ -524,38 +669,31 @@ def _foot_main(p: Params, lay: Layout) -> CrossSection:
     return slab.slice(0.1).simplify(geom.TINY)
 
 
-def _foot_corner_wing(p: Params, lay: Layout) -> CrossSection:
-    """右手のポッドの下へ広げる黒ベースの輪郭（凸）。
+def foot_main(p: Params, lay: Layout) -> CrossSection:
+    """傾斜台の下の黒ベースの輪郭（左手と同じ形。右手は角の下まで広げる前の形）。"""
+    return _foot_main(p, lay)
 
-    ポッドを真上から見た影から、ほかの辺と同じ foot_inset だけ引っ込め、角を C 面で落とす。
+
+def _foot_corner(p: Params, lay: Layout) -> CrossSection:
+    """右手の黒ベースの輪郭（凸な多角形）。
+
+    傾斜台の下の黒ベースの輪郭と、銀モノリス（凸包）を真上から見た影をほかの辺と同じ foot_inset だけ
+    引っ込めた輪郭の凸包をとり、角を C 面で落とす。凹みのない多角形になる。
     """
-    shadow = pod(p, lay).project().simplify(geom.TINY)
-    inner = geom.grow(shadow, -(p.foot_inset + FOOT_CORNER))
-    wing = inner.offset(FOOT_CORNER, JoinType.Square).simplify(geom.TINY)
-    # ポッドは傾斜台の中を奥まで続くので、影は傾斜台の下の黒ベースと外側・奥の縁が重なる。
-    # 重なった縁は STL にすると閉じなくなるので、傾斜台の下の黒ベースのまん中を通り、ポッドの軸に
-    # 直角な線より手前内側だけを使う（切った縁は傾斜台の下の黒ベースの内側に隠れる）。
-    main = geom.polygons(_foot_main(p, lay))[0]
-    mid = (main.min(axis=0) + main.max(axis=0)) / 2.0
-    n_f = facet_normal(p, lay)
-    ahead = geom.unit(np.array([n_f[0], n_f[1]]))
-    side = np.array([-ahead[1], ahead[0]])
-    far = geom.BIG
-    keep = geom.section([mid - far * side, mid - far * side + far * ahead,           # 反時計回り
-                         mid + far * side + far * ahead, mid + far * side])
-    return (wing ^ keep).simplify(geom.TINY)
+    shadow = geom.grow(corner_hull(p, lay).project().simplify(geom.TINY), -p.foot_inset)
+    pts = np.concatenate(geom.polygons(_foot_main(p, lay)) + geom.polygons(shadow))
+    hull = CrossSection.hull_points(pts)
+    inner = geom.grow(hull, -FOOT_CORNER)
+    return inner.offset(FOOT_CORNER, JoinType.Square).simplify(geom.TINY)
 
 
 def foot_pieces(p: Params, lay: Layout) -> list[CrossSection]:
-    """黒ベースの輪郭を、凸な輪郭に分けたもの（上の縁の C 面を、それぞれに付ける）。"""
-    out = [_foot_main(p, lay)]
-    if lay.has_side_ball:
-        out.append(_foot_corner_wing(p, lay))
-    return out
+    """黒ベースの輪郭（凸）。右手は角の下まで広げた凸な多角形。"""
+    return [_foot_corner(p, lay) if lay.has_side_ball else _foot_main(p, lay)]
 
 
 def foot_outline(p: Params, lay: Layout) -> CrossSection:
-    """薄型黒ベースプレートの接地輪郭（z = 0）。右手は角のポッドの下まで多角形に広げる。"""
+    """薄型黒ベースプレートの接地輪郭（z = 0）。右手は角の凸包の影まで凸な多角形に広げる。"""
     return geom.union_all(foot_pieces(p, lay)).simplify(geom.TINY)
 
 
@@ -612,34 +750,32 @@ def _cavity_safe(p: Params, lay: Layout, inset: float) -> Manifold:
     inner.append(Plane((0.0, 0.0, -1.0), -(p.foot_h - 1.0)))
     m = geom.convex(inner)
     if lay.has_side_ball:
-        m += geom.convex(_pod_planes(p, lay, p.wall + inset))
+        m += geom.union_all(geom.convex(planes) for planes in _corner_pieces(p, lay, p.wall + inset))
+        m ^= _shell_limit(p, lay, p.wall + inset)
     return m
-
-
-def _cavity_pieces(p: Params, lay: Layout) -> list[Manifold]:
-    """空洞を凸な形に分けたもの（傾斜台の空洞と、右手はポッドの空洞）。"""
-    out = [_tent_cavity(p, lay)]
-    if lay.has_side_ball:
-        out.append(pod_cavity(p, lay))
-    return out
 
 
 def _foot_lip(p: Params, lay: Layout) -> Manifold:
     """黒ベース上面から立ち上がり、銀モノリス底面の空洞開口に面取り嵌合する位置決めリブ。
 
-    右手の開口はポッドのぶん凹んだ形になる。上の縁の C 面は、開口を凸な形に分けて、それぞれに付ける。
+    右手の開口は角の空洞のぶん凹んだ形になり、凸な形を前提にした錐台では C 面を作れない。右手は
+    C 面を 0.2 mm（印刷の 1 層）ずつの段で作る。
     """
     z0, z1 = p.foot_h - 0.2, p.foot_h + p.foot_lip_h
+    cav = cavity(p, lay)
+    open_cs = (cav.slice(p.foot_h + 0.05).simplify(geom.TINY) ^ cav.slice(z1)).simplify(geom.TINY)
+    outer = geom.grow(open_cs, -p.foot_lip_gap)
+    inner = geom.grow(open_cs, -(p.foot_lip_gap + p.foot_lip_w))
     cham = min(0.40, p.foot_lip_h * 0.35)
-    body_lip = opening = None
-    for cav in _cavity_pieces(p, lay):
-        open_cs = (cav.slice(p.foot_h + 0.05).simplify(geom.TINY) ^ cav.slice(z1)).simplify(geom.TINY)
-        outer = geom.grow(open_cs, -p.foot_lip_gap)
-        piece = (geom.prism(outer, z0, z1 - cham + EPS)
-                 + geom.loft(outer, z1 - cham, geom.grow(outer, -cham), z1))
-        body_lip = piece if body_lip is None else body_lip + piece
-        opening = open_cs if opening is None else opening + open_cs
-    inner = geom.grow(opening, -(p.foot_lip_gap + p.foot_lip_w))
+    if not lay.has_side_ball:
+        body_lip = (geom.prism(outer, z0, z1 - cham + EPS)
+                    + geom.loft(outer, z1 - cham, geom.grow(outer, -cham), z1))
+    else:
+        steps = max(1, round(cham / p.layer))
+        body_lip = geom.prism(outer, z0, z1 - cham + EPS)
+        for i in range(steps):
+            lo = z1 - cham + i * cham / steps
+            body_lip += geom.prism(geom.grow(outer, -(i + 1) * cham / steps), lo, lo + cham / steps + EPS)
     return body_lip - geom.prism(inner, z0 - 0.2, z1 + 0.5)
 
 
@@ -692,6 +828,11 @@ def _ball_lock_pillars(p: Params, lay: Layout) -> Manifold:
 
 
 def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
+    """ゴム足の中心。黒ベースの外形を囲む長方形の四隅に近い所に 1 枚ずつ。
+
+    右手は、手前内側の角が球のファセットに平行な辺になる。その辺の両端に 1 枚ずつ置き（片手 5 枚）、
+    球を押す力に対して、支えの縁がファセットの真下まで届くようにする。
+    """
     reach = geom.grow(foot_outline(p, lay), -(p.pad_d / 2.0 + p.pad_edge))
     pts = geom.polygons(reach)[0]
     lo, hi = pts.min(axis=0), pts.max(axis=0)
@@ -699,6 +840,14 @@ def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
     for corner in ((lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])):
         d = np.linalg.norm(pts - np.asarray(corner), axis=1)
         out.append(pts[int(d.argmin())])
+    if lay.has_side_ball:
+        ahead = geom.unit(facet_normal(p, lay)[:2])
+        edges = np.roll(pts, -1, axis=0) - pts
+        outward = np.stack([edges[:, 1], -edges[:, 0]], axis=1) / np.linalg.norm(edges, axis=1)[:, None]
+        if float(np.sum(pts[:, 0] * edges[:, 1] - pts[:, 1] * edges[:, 0])) < 0.0:     # 時計回りの輪郭
+            outward = -outward
+        i = int((outward @ ahead).argmax())
+        out[1:2] = [pts[i], pts[(i + 1) % len(pts)]]
     return out
 
 
@@ -748,21 +897,25 @@ def cable_window(p: Params, lay: Layout) -> Manifold:
 
 
 def monolith(p: Params, lay: Layout) -> Manifold:
-    """銀モノリスの外形（中身の詰まった形）。右手は角のポッドを足す。"""
-    m = body(p, lay)
+    """銀モノリスの外形（中身の詰まった形）。右手は、合わせ目で切った傾斜台を含む凸包。
+
+    合わせ目より上は、どちらの手もプレートの座ぐりで抜くので、右手は凸包だけでよい。
+    """
     if lay.has_side_ball:
-        m += pod(p, lay)
-    return m
+        return corner_hull(p, lay)
+    return body(p, lay)
 
 
 def base(p: Params, lay: Layout) -> Manifold:
     """銀モノリス傾斜台（z = foot_h から立ち上がる。下半分 38° くびれ付き、サポート不要）。"""
     m = monolith(p, lay)
     m -= cavity(p, lay)
-    m -= to_world(p, lay, seat_solid(p, lay))
+    # 右手の凸包は合わせ目で切ってあるので、合わせ目から上を抜く箱は要らない（同じ面どうしの引き算になる）
+    m -= to_world(p, lay, seat_cone(p, lay) if lay.has_side_ball else seat_solid(p, lay))
     m -= cable_window(p, lay)
     if lay.has_side_ball:
         m -= ball_window(p, lay)
+        m = geom.weld(m)
     return m
 
 
