@@ -195,10 +195,13 @@ def axle_in_place(p: Params, lay: Layout) -> Manifold:
     return geom.move(rod, geom.rot_y(90.0), np.array([a0, (v0 + v1) / 2.0, lay_mod.wheel_axis_w(p)]))
 
 
-# ---- サイドマウント・トラックボールカップ＆球（右手）--------------------------------
+# ---- コーナーファセットのトラックボールカップ＆球（右手）----------------------------
+#
+# カップの座標は x と y がファセットの面内（y は面内でいちばん上がる向き）、z がファセットの外面から
+# 奥へ向かう向き。印刷するときも同じ向き（z = 0 のベゼルの面を造形面に置く）。
 
 def ball_arch_section(p: Params, delta: float = 0.0) -> CrossSection:
-    """base 内側壁の八角形アーチ窓の断面。印刷時の実オーバーハングが 45° 以内・ブリッジ 10 mm 以内でサポート不要。"""
+    """ファセットの八角形アーチ窓の断面。印刷時の実オーバーハングが 45° 以内・ブリッジ 10 mm 以内でサポート不要。"""
     w = p.ball_win_hw + delta
     y_bot = -(p.ball_win_hw + delta)
     y_knee = p.ball_win_knee
@@ -219,6 +222,37 @@ def ball_arch_section(p: Params, delta: float = 0.0) -> CrossSection:
     return geom.section(pts)
 
 
+def ball_window_top(p: Params) -> float:
+    """窓の屋根（水平なブリッジ）の高さ（カップの座標の y）。"""
+    return p.ball_win_knee + p.ball_win_slope * (p.ball_win_hw - p.ball_win_top_half)
+
+
+def ball_window_gable(p: Params) -> tuple[np.ndarray, float]:
+    """窓の右側の切妻の線。外向きの単位法線 (x, y) と、原点からの距離（左側は x を反転）。"""
+    k = math.hypot(p.ball_win_slope, 1.0)
+    return (np.array([p.ball_win_slope, 1.0]) / k,
+            (p.ball_win_knee + p.ball_win_slope * p.ball_win_hw) / k)
+
+
+def _roof_section(p: Params) -> CrossSection:
+    """窓の屋根（切妻と水平なブリッジ）より下の領域。カップのフランジは屋根側では窓の輪郭で止める。"""
+    big = 4.0 * (p.ball_win_hw + 20.0)
+    th, y_top, s = p.ball_win_top_half, ball_window_top(p), p.ball_win_slope
+    y_far = y_top - s * (big - th)
+    return geom.section([(-big, -big), (big, -big), (big, y_far), (th, y_top), (-th, y_top), (-big, y_far)])
+
+
+def ball_cup_outline(p: Params) -> CrossSection:
+    """カップのいちばん外の輪郭（左右と下はフランジ、屋根側は窓の輪郭）。"""
+    return ball_arch_section(p, p.ball_flange) ^ _roof_section(p)
+
+
+def ball_cup_keel(p: Params, phi: float) -> float:
+    """面内で -y から φ（ラジアン）傾けた向きに、カップの輪郭がいちばん出る量。ポッドの下の斜面の位置を決める。"""
+    pts = np.concatenate(geom.polygons(ball_cup_outline(p)))
+    return float((np.abs(pts[:, 0]) * math.sin(phi) - pts[:, 1] * math.cos(phi)).max())
+
+
 def ball_cup_centre_z(p: Params) -> float:
     """カップの印刷座標（z = 0 が外面と面一）での球の中心 z。"""
     return p.ball_d / 2.0 - p.ball_prot
@@ -227,6 +261,20 @@ def ball_cup_centre_z(p: Params) -> float:
 def ball_cup_flange_top_z(p: Params) -> float:
     """カップの内側フランジ背面 z（右黒ベースの背面ロック支柱が当たる面）。"""
     return ball_cup_centre_z(p) + 0.8
+
+
+def ball_cup_back_z(p: Params) -> float:
+    """カップの背面の輪（ボウルの後ろの端の平らな面）の z。右黒ベースの背面ロック支柱がここを受ける。"""
+    return ball_cup_centre_z(p) + 0.5 * (p.ball_d / 2.0 + p.ball_gap)
+
+
+def ball_cup_ring(p: Params) -> tuple[float, float]:
+    """カップの背面の輪の内径と外径の半分（球の中心の軸から）。"""
+    r_hole = p.ball_d / 2.0 + p.ball_gap
+    dz = 0.5 * r_hole
+    r_in = math.sqrt(max(4.0, r_hole * r_hole - dz * dz))
+    r_out = max(r_in + 2.4, r_hole + 2.4 - dz * 0.85)
+    return r_in, r_out
 
 
 def ball_snap_detents(p: Params, expand: float = 0.0) -> Manifold:
@@ -252,12 +300,33 @@ def ball_snap_detents(p: Params, expand: float = 0.0) -> Manifold:
     return out
 
 
-def ball_cup(p: Params) -> Manifold:
-    """右手の base 内側壁へ内側からカチッと嵌め込む、サポート不要のスナップ式トラックボールカップ。
+NUB_R = 1.6
+# 3 点トライポッド支持突起の位置。重力の向き（カップの座標で、球の中心から見た方位と仰角）からのずれ（度）。
+# 1 点は重力の手前下、2 点は重力の奥で左右に開く。重力の向きが 3 点の作る球面三角形の内側に来るので、
+# 球は 3 点に安定して載る。どれも、背面の挿入口と背面穴が削らずに残るボウルの壁の中に置く。
+NUBS = ((0.0, -12.7), (32.0, 3.3), (-32.0, 3.3))
 
-    印刷向き：z = 0（外面ベゼル）を造形面にベタ置き。
+
+def nub_directions(down: np.ndarray) -> list[np.ndarray]:
+    """球の中心から見た、3 つの支持突起の向き（カップの座標の単位ベクトル）。"""
+    down = geom.unit(down)
+    az0 = math.atan2(down[1], down[0])
+    el0 = math.asin(max(-1.0, min(1.0, down[2])))
+    out = []
+    for daz, del_ in NUBS:
+        az, el = az0 + math.radians(daz), el0 + math.radians(del_)
+        out.append(np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)]))
+    return out
+
+
+def ball_cup(p: Params, down=(0.0, -1.0, 0.0), nubs: bool = True) -> Manifold:
+    """コーナーファセットの窓へ内側からカチッと嵌め込む、サポート不要のスナップ式トラックボールカップ。
+
+    印刷向き：z = 0（外面ベゼル）を造形面にベタ置き。down は、組んだ姿勢での重力の向き（カップの座標）。
+    nubs = False は、支持突起を付けない形（突起がボウルの壁に埋まっているかを確かめるのに使う）。
     - 両側面ベゼルの XY 弾性スリット付きスナップディテントが base 側の受け溝にカチッと掛かり、
-      さらに右黒ベース（foot）の背面ロック支柱がフランジ背面を剛性支持するため押し込みガタゼロ。
+      さらに右黒ベース（foot）の背面ロック支柱がフランジ背面を支えるため押し込みガタゼロ。
+    - フランジは左右と下だけ窓より外へ出す。屋根側は窓の輪郭で止め、ポッドの天井を低く抑える。
     - 前面開口は球径より狭い Ø 51.9 mm（かかり 1.53 mm）で脱落を防ぎ、背面 32° 挿入口から
       55 mm 球を干渉ゼロで着脱できる。下後ろボウル壁の 3 点トライポッド突起で滑らかに支持。
     """
@@ -266,8 +335,8 @@ def ball_cup(p: Params) -> Manifold:
     cz = ball_cup_centre_z(p)
     r_open = math.sqrt(max(0.0, r_hole * r_hole - cz * cz))
 
-    # 1. 外面ベゼル（base の壁厚ぶん面一で入る）＋ 42° フレア ＋ 内側当てフランジ
-    flange_d = 1.8
+    # 1. 外面ベゼル（base の壁厚ぶん面一で入る）＋ フレア ＋ 内側当てフランジ
+    flange_d = p.ball_flange
     z_flare = p.wall + 3.0
     z_flange_top = ball_cup_flange_top_z(p)
     bezel = geom.prism(ball_arch_section(p, -p.ball_cup_gap), 0.0, p.wall + 0.05)
@@ -276,18 +345,17 @@ def ball_cup(p: Params) -> Manifold:
     flange = geom.prism(ball_arch_section(p, flange_d), z_flare - 0.05, z_flange_top)
 
     # 2. 球の後下側を受けるボウル外殻（球径連動パラメトリック・フランジ輪郭内に収め張り出し 0）
-    dz_back = 0.50 * r_hole
-    z_back = cz + dz_back
+    z_back = ball_cup_back_z(p)
     r_cradle = r_hole + 2.4
-    r_back_hole = math.sqrt(max(4.0, r_hole * r_hole - dz_back * dz_back))
-    r_back_out = max(r_back_hole + 2.4, r_cradle - dz_back * 0.85)
+    r_back_hole, r_back_out = ball_cup_ring(p)
     bound = p.ball_win_hw + 14.0
 
     cradle_outer = Manifold.cylinder(max(0.5, cz - z_flare + 0.2), r_cradle, r_cradle, 64).translate((0.0, 0.0, z_flare - 0.1))
     cradle_outer += Manifold.cylinder(z_back - cz, r_cradle, r_back_out, 64).translate((0.0, 0.0, cz))
     cradle_outer ^= geom.prism(ball_arch_section(p, flange_d), z_flare - 0.2, z_back + 2.0)
     cradle_outer -= geom.box(-bound, bound, 2.0, bound, z_flange_top, z_back + 2.0)
-    shell_body = bezel + flare + flange + cradle_outer + ball_snap_detents(p, expand=0.0)
+    roof = geom.prism(_roof_section(p), -1.0, z_back + 3.0)
+    shell_body = bezel + ((flare + flange + cradle_outer) ^ roof) + ball_snap_detents(p, expand=0.0)
 
     # 3. スナップディテント背後の XY 弾性スリット（底面貫通でオーバーハング 0°・積層方向にしなやかに撓む）
     w_bez = p.ball_win_hw - p.ball_cup_gap
@@ -304,17 +372,18 @@ def ball_cup(p: Params) -> Manifold:
     back_hole = Manifold.cylinder(z_back + 2.0 - cz, r_back_hole, r_back_hole, 64).translate((0.0, 0.0, cz))
     cup = shell_body - (sphere_cut + front_bevel + entry_cyl + back_hole + flex_slots)
 
-    # 5. 3 点トライポッド支持突起（すべて下後ろボウル壁内に確実に埋まる 3 点配置）
-    nub_r = 1.6
-    nubs = None
-    for az_deg, el_deg in ((-90.0, 22.0), (-20.0, 15.0), (-160.0, 15.0)):
-        az, el = math.radians(az_deg), math.radians(el_deg)
-        d = np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)])
-        pt = np.array([0.0, 0.0, cz]) + (r_ball + nub_r - 0.02) * d
-        s = Manifold.sphere(nub_r, 32).translate(tuple(pt))
-        nubs = s if nubs is None else nubs + s
-    cup += (nubs ^ shell_body)
+    # 5. 3 点トライポッド支持突起（重力の向きを囲む 3 点。すべて下後ろのボウル壁の中に埋める）
+    if nubs:
+        cup += geom.union_all(ball_cup_nubs(p, down)) ^ shell_body
     return cup
+
+
+def ball_cup_nubs(p: Params, down=(0.0, -1.0, 0.0)) -> list[Manifold]:
+    """3 点トライポッド支持突起の球（カップの座標）。球に 0.02 mm だけ触れる位置に置く。"""
+    centre = np.array([0.0, 0.0, ball_cup_centre_z(p)])
+    reach = p.ball_d / 2.0 + NUB_R - 0.02
+    return [Manifold.sphere(NUB_R, 32).translate(tuple(centre + reach * d))
+            for d in nub_directions(np.asarray(down, dtype=float))]
 
 
 def ball_in_cup(p: Params, segments: int = 128) -> Manifold:

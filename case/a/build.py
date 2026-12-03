@@ -72,7 +72,7 @@ def all_parts(p: Params) -> dict:
     out = {}
     out.update(plate_parts(p))
     out.update(base_parts(p))
-    out["right_ball_cup"] = parts.ball_cup(p)
+    out["right_ball_cup"] = shell.ball_cup(p, assembly.layout(p, "right"))
     out["left_wheel"] = parts.wheel(p).translate((0.0, 0.0, p.wheel_len / 2.0))
     out.update(keycap_parts(p))
     out["fit_test"] = parts.fit_test(p)

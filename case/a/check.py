@@ -125,8 +125,10 @@ def _to_segments(points: np.ndarray, poly: np.ndarray) -> np.ndarray:
 
 def foot_profile(base: Manifold, foot: Manifold, flat: np.ndarray, at: np.ndarray, p: Params) -> dict:
     """傾斜台（印刷向きを机座標へ戻したもの）と別体黒ベースから、段差と底板の厚みを測る。"""
+    band = geom.box(5.0, 35.0, -geom.BIG, geom.BIG, -1.0, 60.0)    # 手前の壁の外側寄り（右手の角のポッドを避ける）
+
     def reach(solid: Manifold, z: float) -> float:
-        return float(max((poly @ flat).max() for poly in geom.polygons(solid.slice(z))))
+        return float(max((poly @ flat).max() for poly in geom.polygons((solid ^ band).slice(z))))
 
     wall = reach(base, max(p.foot_h + 0.2, p.front_under_z + 0.5))
     riser = reach(foot, 0.5)
@@ -220,7 +222,8 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
                    f"{side} のケーブルの窓が設計値と違う")
     rep.table(["側", "底の台の面積（mm²）", "底を貫く穴の数", "ゴム足の目印の溝の面積（mm²）",
                "ケーブルの窓 幅 × 高さ（mm）", "底の板の上面から窓の下端まで（mm）"], rows)
-    rep.add("別体黒フットの引っ込みと、傾斜台の底板の厚みは、STL を測った：")
+    rep.add("別体黒フットの引っ込みと、傾斜台の底板の厚みは、STL を測った（手前の段差は、右手の角のポッドを避けて"
+            "外側寄りの x = 5〜35 mm で測る）：")
     rep.add()
     rows = []
     for side in assembly.SIDES:
@@ -243,6 +246,20 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
             rep.expect(abs(got[key] - want) < 0.02, f"{side} の傾斜台：{label}が {got[key]:.2f} mm（設計値 {want:.2f}）")
     rep.table(["側", "台の高さ＝壁の下端（mm）", "水平な段差（mm）", "まっすぐな側面の引っ込み（mm）",
                "フット全高（ボス含む、mm）", "底の板の厚み（mm）"], rows)
+    rep.add("傾斜台（銀ケース）の壁の厚み。外形（右手は角のポッドを含む）と空洞のいちばん近い所の距離で、"
+            "窓・ケーブルの窓・プレートの座ぐりのように壁を貫く切り欠きと、底の縁（黒フットに載る面）、"
+            "上の縁（プレートの座ぐりの斜面）は除いた：")
+    rep.add()
+    rows = []
+    for side in assembly.SIDES:
+        lay = assembly.layout(p, side)
+        lid = shell._lid(p, lay).shifted(-p.wall)
+        keep = geom.convex([lid, geom.Plane((0.0, 0.0, -1.0), -(p.foot_h + 0.5))])
+        outside = geom.box(-60.0, 200.0, -150.0, 150.0, p.foot_h + 0.5, 120.0) - shell.monolith(p, lay)
+        thin = outside.min_gap(shell.cavity(p, lay) ^ keep, 5.0)
+        rows.append([JP[side], f"{thin:.2f}"])
+        rep.expect(thin >= p.wall - 0.01, f"{side} の傾斜台の壁が {thin:.2f} mm しかない（{p.wall:.1f} mm のはず）")
+    rep.table(["側", "壁のいちばん薄い所（mm）"], rows)
     rep.add("上面の外周と、合わせ目での外面のずれを STL から測った：")
     rep.add()
     rows = []
@@ -714,12 +731,19 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
         if "ball" in rest:
             pairs += [
                 ("押していないとき", "トラックボールカップ と 球", rest["ball_cup"], rest["ball"], 0.0),
-                ("押していないとき", "トラックボールカップ と 傾斜台", rest["ball_cup"], base, 0.0),
+                ("押していないとき", "トラックボールカップ と 傾斜台（銀）", rest["ball_cup"], rest["base"], 0.0),
+                ("押していないとき", "トラックボールカップ と 黒フット（背面ロック支柱）", rest["ball_cup"], rest["foot"],
+                 shell.LOCK_GAP),
                 ("押していないとき", "トラックボールカップ と プレート", rest["ball_cup"], rest["plate"], 0.5),
+                ("押していないとき", "トラックボールカップ と スイッチの下ハウジング", rest["ball_cup"], rest["switch_lower"], 0.5),
                 ("押していないとき", "トラックボールカップ と スイッチの脚（4 つの向き）", rest["ball_cup"],
                  rest["switch_pins"] + rest["switch_leg"], 0.5),
-                ("押していないとき", "傾斜台 と 球", base, rest["ball"], 0.5),
+                ("公差の端で押し切ったとき", "トラックボールカップ と キーキャップ", rest["ball_cup"], caps_of(edge), 0.5),
+                ("押していないとき", "傾斜台・黒フット と 球", base, rest["ball"], 0.5),
+                ("押していないとき", "プレート・スイッチ と 球", rest["plate"] + rest["switch_lower"]
+                 + rest["switch_pins"] + rest["switch_leg"], rest["ball"], 0.5),
                 ("公差の端で押し切ったとき", "キーキャップ と 球", caps_of(edge), rest["ball"], 0.5),
+                ("公差の端で押し切ったとき", "キーキャップ と 傾斜台（角のポッド）", caps_of(edge), rest["base"], 0.5),
             ]
         for state, label, a, b, need in pairs:
             overlap = (a ^ b).volume()
@@ -847,7 +871,218 @@ def insertion(rep: Report, p: Params) -> None:
     rep.table(["側", "離す向き"] + [f"{d:g} mm（mm³）" for d in lifts], rows)
 
 
-# ---- 6. 印刷 --------------------------------------------------------------------
+# ---- 6. 右手のトラックボール ------------------------------------------------------
+
+SENSOR_MIN = 14.0       # 球の裏に要る、光学センサー基板を収める余白（mm）
+SENSOR_R = 10.0         # 余白を測る円柱の半径（mm）。幅 20 mm の基板が入るか
+NUB_EMBED = 0.5         # 支持突起の球のうち、ボウルの壁の中に埋まっている割合の下限
+PLAY_MAX = 0.25         # 球を押し込んだとき、カップが奥へ動ける量の上限（mm）
+
+
+def _right_world(stl: Path, files: dict, p: Params) -> tuple[Manifold, Manifold, Manifold]:
+    """右手の傾斜台・黒フット・カップの STL を、組んだ位置（机の座標、反転する前）へ戻す。"""
+    lay = assembly.layout(p, "right")
+    _m, base = load_manifold(stl / files["right_base"])
+    _m, foot = load_manifold(stl / files["right_foot"])
+    _m, cup = load_manifold(stl / files["right_ball_cup"])
+    base = base.mirror((1.0, 0.0, 0.0)).translate((0.0, 0.0, p.foot_h))
+    foot = foot.mirror((1.0, 0.0, 0.0))
+    rot_cup, origin = shell.ball_cup_frame(p, lay)
+    return base, foot, geom.move(cup, rot_cup, origin)
+
+
+def _free_length(blocks: Manifold, start: np.ndarray, direction: np.ndarray, radius: float, limit: float = 150.0) -> float:
+    """start から direction へ伸ばした半径 radius の円柱が、blocks に触れずに伸びられる長さ（mm）。"""
+    d = geom.unit(direction)
+    # 円柱は z 軸向きに作り、z 軸を d へ回す
+    axis = np.cross([0.0, 0.0, 1.0], d)
+    if np.linalg.norm(axis) < 1e-9:
+        rot = np.eye(3)
+    else:
+        axis = geom.unit(axis)
+        ang = math.acos(float(np.clip(d[2], -1.0, 1.0)))
+        k = np.array([[0.0, -axis[2], axis[1]], [axis[2], 0.0, -axis[0]], [-axis[1], axis[0], 0.0]])
+        rot = np.eye(3) + math.sin(ang) * k + (1.0 - math.cos(ang)) * (k @ k)
+    lo, hi = 0.0, limit
+    for _ in range(22):
+        mid = (lo + hi) / 2.0
+        rod = geom.move(Manifold.cylinder(mid, radius, radius, 48), rot, start)
+        if (rod ^ blocks).volume() > 1e-4:
+            hi = mid
+        else:
+            lo = mid
+    return lo
+
+
+def _in_cone(down: np.ndarray, dirs: list) -> float:
+    """down が 3 つの向きの作る錐の内側にあれば、いちばん近い面までの角度（度、正）。外側なら負。"""
+    margin = math.inf
+    for i in range(3):
+        a, b, other = dirs[i], dirs[(i + 1) % 3], dirs[(i + 2) % 3]
+        n = geom.unit(np.cross(a, b))
+        if n @ other < 0.0:
+            n = -n
+        margin = min(margin, math.degrees(math.asin(float(np.clip(n @ geom.unit(down), -1.0, 1.0)))))
+    return margin
+
+
+def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
+    rep.add("## 右手のトラックボール（手前内側の角のコーナーファセット）")
+    rep.add()
+    lay = assembly.layout(p, "right")
+    sides = dict(shell._world_sides(p, lay))
+    n_f = shell.facet_normal(p, lay)
+    rot_cup, origin = shell.ball_cup_frame(p, lay)
+    c = shell.ball_centre(p)
+    r = p.ball_d / 2.0
+    half = assembly.half(p, "right", knurl=False)
+    base, foot, cup = _right_world(stl, files, p)
+    ball = half["ball"]
+    enter = lay.key("enter")
+    enter_top = float(shell.world_point(p, lay, (enter.u, enter.v, parts.cap_heights(p, enter)[1]))[2])
+    case_top = float(half["plate"].bounding_box()[5])
+    base_bb = base.bounding_box()
+    tent_bb = shell.body(p, lay).bounding_box()
+    to_front = math.degrees(math.acos(float(n_f @ sides["front"].n)))
+    to_cheek = math.degrees(math.acos(float(n_f @ sides["cheek"].n)))
+    rise = math.degrees(math.asin(float(n_f[2])))
+    turn = math.degrees(math.atan2(float(n_f[0]), float(-n_f[1])))
+    rep.add("球（直径 {:.0f} mm）は、手前壁と内側壁の角に設けた平らなコーナーファセットに、カップごと面一で嵌める。".format(p.ball_d)
+            + "座標は、右手を反転する前の机の座標（内側が +x、手前が -y）。ファセットの法線は、手前壁と内側壁の外向きの法線を"
+            "足した向き。ファセットは窓より広いので、角から張り出す八角形の筒（ポッド）の端面にしてある。")
+    rep.add()
+    rows = [["球の中心（x, y, z）", f"{c[0]:.1f}, {c[1]:.1f}, {c[2]:.1f} mm"],
+            ["球の上端の高さ", f"{c[2] + r:.1f} mm（Enter のキャップの天面 {enter_top:.1f} mm との差 {c[2] + r - enter_top:+.1f} mm）"],
+            ["ファセットの法線と、手前壁・内側壁の法線のなす角", f"{to_front:.1f}°、{to_cheek:.1f}°"],
+            ["ファセットの法線の向き", f"上から見て手前から内側へ {turn:.1f}°、水平から上へ {rise:.1f}°"],
+            ["ファセットの外面から球の中心まで", f"{parts.ball_cup_centre_z(p):.1f} mm（球の露出 {p.ball_prot:.1f} mm）"],
+            ["銀ケースのいちばん上（ポッドの上端、STL）", f"{base_bb[5]:.2f} mm（プレートの上面のいちばん上 {case_top:.2f} mm）"],
+            ["ポッドが手前壁より手前へ出る量", f"{tent_bb[1] - base_bb[1]:.1f} mm"],
+            ["ポッドが内側壁の下端より内側へ出る量", f"{base_bb[3] - tent_bb[3]:.1f} mm"]]
+    rep.table(["項目", "値"], rows)
+    rep.expect(abs(c[2] + r - enter_top) <= 3.0, f"球の上端が Enter の天面と {c[2] + r - enter_top:+.1f} mm ずれている（3 mm まで）")
+    rep.expect(abs(to_front - 45.0) < 0.5 and abs(to_cheek - 45.0) < 0.5,
+               f"ファセットの法線が手前壁・内側壁と {to_front:.1f}°・{to_cheek:.1f}° をなす（45° のはず）")
+    rep.expect(base_bb[5] <= case_top + 0.01,
+               f"右の銀ケース（ポッド）の上端 {base_bb[5]:.2f} mm が、プレートの上面 {case_top:.2f} mm より高い")
+
+    # ポッドの下の斜面と、ファセットの窓のまわりの枠
+    keel = []
+    tm = trimesh.Trimesh(vertices=np.asarray(base.to_mesh().vert_properties)[:, :3],
+                         faces=np.asarray(base.to_mesh().tri_verts), process=False)
+    phi = math.radians(shell.keel_angle(p, lay))
+    for sx in (1.0, -1.0):
+        want = rot_cup @ geom.unit(np.array([sx * math.sin(phi), -math.cos(phi), 0.0]))
+        sel = tm.face_normals @ want > 0.9999
+        if sel.any():
+            n = (tm.face_normals[sel] * tm.area_faces[sel][:, None]).sum(axis=0)
+            keel.append(math.degrees(math.asin(-n[2] / np.linalg.norm(n))))
+    rep.add()
+    local = geom.move(base, rot_cup.T, -rot_cup.T @ origin).slice(p.wall / 2.0)
+    polys = geom.polygons(local)
+    outer = max(polys, key=lambda poly: abs(_signed_area(poly)))
+    holes = [poly for poly in polys if _signed_area(poly) < 0]
+    window = max(holes, key=lambda poly: abs(_signed_area(poly))) if holes else None
+    frame = {}
+    if window is not None:
+        for label, pick in (("左右", lambda q: np.abs(q[:, 1]) < 6.0), ("屋根", lambda q: (np.abs(q[:, 0]) < 3.0) & (q[:, 1] > 0)),
+                            ("下", lambda q: (np.abs(q[:, 0]) < 3.0) & (q[:, 1] < 0))):
+            pts = window[pick(window)]
+            frame[label] = float(_to_segments(pts, outer).min()) if len(pts) else float("nan")
+        frame["いちばん細い所"] = float(min(_to_segments(window, outer).min(), _to_segments(outer, window).min()))
+    rep.add("ポッドの下の斜面（黒ベースへ下りる 2 枚）の実オーバーハングと、ファセットの窓のまわりの枠の幅"
+            f"（ファセットの壁の厚みの中ほど、外面から {p.wall / 2.0:.1f} mm で切った断面。カップの爪の受け溝を含む）を STL から測った：")
+    rep.add()
+    rep.table(["下の斜面の実オーバーハング", "窓の枠：左右", "窓の枠：屋根の上", "窓の枠：下", "窓の枠：いちばん細い所"],
+              [[" / ".join(f"{k:.1f}°" for k in keel)] + [f"{frame.get(k, float('nan')):.2f} mm" for k in ("左右", "屋根", "下", "いちばん細い所")]])
+    rep.expect(len(keel) == 2 and all(38.0 <= k <= 42.0 for k in keel),
+               f"ポッドの下の斜面が {', '.join(f'{k:.1f}°' for k in keel) or '見つからない'}（38〜42° のはず）")
+    rep.expect(window is not None and frame["いちばん細い所"] >= p.wall - 0.01,
+               f"ファセットの窓のまわりの枠が {frame.get('いちばん細い所', 0.0):.2f} mm しかない（{p.wall:.1f} mm 以上）")
+
+    # 球の裏の、光学センサー基板の余白
+    blocks = (base + foot + cup + half["plate"] + half["switch_lower"] + half["switch_pins"] + half["switch_leg"])
+    back = c - r * n_f
+    axis_len = _free_length(blocks, back, -n_f, 0.5)
+    rod_len = _free_length(blocks, back, -n_f, SENSOR_R)
+    rep.add()
+    rep.add("球の裏の余白。球のいちばん奥の点（中心からファセットの法線の逆向きへ半径ぶん）から、さらに同じ向きへ、"
+            "傾斜台・黒フット（背面ロック支柱を含む）・カップ・プレート・スイッチのどれかに触れるまでの長さを測った。"
+            f"光学センサー（PMW3360 や PMW3610 など）の基板を、球の裏に置くための空き：")
+    rep.add()
+    rep.table(["測り方", "触れるまでの長さ（mm）"],
+              [["中心の軸（太さ 1 mm の棒）", f"{axis_len:.1f}"],
+               [f"半径 {SENSOR_R:.0f} mm の円柱（幅 {2 * SENSOR_R:.0f} mm の基板が入る範囲）", f"{rod_len:.1f}"]])
+    rep.expect(rod_len >= SENSOR_MIN, f"球の裏の余白が {rod_len:.1f} mm しかない（{SENSOR_MIN:.0f} mm 以上要る）")
+
+    # カップの差し込み、持ち上げ、押し込み
+    moving = cup + ball
+    snap = [(t, (base ^ moving.translate(tuple(-n_f * t))).volume()) for t in (0.5, 1.0, 1.5)]
+    slide = max((base ^ moving.translate(tuple(-n_f * t))).volume() for t in np.arange(2.0, 40.01, 1.0))
+    inside = moving.translate(tuple(-n_f * 40.0))
+    drop, s = 0.0, 0.0
+    while inside.translate((0.0, 0.0, -s)).bounding_box()[5] > p.foot_h - 0.5:
+        s += 2.0
+        drop = max(drop, (base ^ inside.translate((0.0, 0.0, -s))).volume())
+    lifts = (0.5, 1.0, 2.0, 5.0, 10.0, 20.0)
+    lift = [((base + moving).translate((0.0, 0.0, d)) ^ foot).volume() for d in lifts]
+    lo, hi = 0.0, 2.0
+    for _ in range(24):
+        mid = (lo + hi) / 2.0
+        if (cup.translate(tuple(-n_f * mid)) ^ foot).volume() > 1e-6:
+            hi = mid
+        else:
+            lo = mid
+    play = hi
+    rep.add()
+    rep.add("カップ（球を入れたまま）を組む道すじと、外すとき・押したときの当たり。カップは銀ケースの底の開口から"
+            f"まっすぐ上へ入れ、ファセットの法線に沿って外へ {40:.0f} mm 押し出して窓に嵌める。この逆の道すじで、"
+            "重なりを 1〜2 mm おきに測った。窓の手前 1.5 mm までの重なりは、カップの左右の爪が窓の縁を乗り越える所"
+            "（弾性スリットで逃げる）：")
+    rep.add()
+    rep.table(["確かめたこと", "結果"],
+              [["爪が窓の縁を乗り越える所の重なり（0.5 / 1.0 / 1.5 mm 手前）", " / ".join(f"{v:.2f} mm³" for _t, v in snap)],
+               ["ファセットの法線に沿って 2〜40 mm 奥へ動かしたときの重なりの最大", f"{slide:.3f} mm³"],
+               ["そこから真下へ、銀ケースの底より下まで動かしたときの重なりの最大", f"{drop:.3f} mm³"],
+               ["銀ケースをカップ・球ごと真上へ持ち上げたときの、黒フットとの重なり（" + "、".join(f"{d:g}" for d in lifts) + " mm）",
+                " / ".join(f"{v:.2f}" for v in lift) + " mm³"],
+               ["球を押し込んだとき、カップが背面ロック支柱に当たるまでに動く量", f"{play:.2f} mm"]])
+    rep.expect(slide < 0.05 and drop < 0.05, f"カップを組む道すじで、銀ケースと {max(slide, drop):.2f} mm³ 重なる")
+    rep.expect(max(lift) < 0.05, f"銀ケースを真上へ持ち上げると、黒フットと {max(lift):.2f} mm³ 重なる")
+    rep.expect(play <= PLAY_MAX, f"球を押し込むと、カップが {play:.2f} mm 奥へ動く（{PLAY_MAX:.2f} mm まで）")
+
+    # 3 点支持
+    down = shell.ball_cup_down(p, lay)
+    dirs = parts.nub_directions(down)
+    margin = _in_cone(down, dirs)
+    bare = parts.ball_cup(p, down, nubs=False)
+    embed = [(n ^ bare).volume() / n.volume() for n in parts.ball_cup_nubs(p, down)]
+    rep.add()
+    rep.add("カップの中の 3 点支持の突起。組んだ姿勢での重力の向きが、3 つの突起の向きが作る錐の内側にあれば、球は 3 点に"
+            "載って落ち着く。「埋まり」は、突起の球のうち、ボウルの壁の中にある割合：")
+    rep.add()
+    rows = []
+    for i, (d, e) in enumerate(zip(dirs, embed)):
+        el = math.degrees(math.asin(float(d[2])))
+        az = math.degrees(math.atan2(float(d[1]), float(d[0])))
+        rows.append([i + 1, f"{az:.0f}°", f"{el:.1f}°", f"{e * 100:.0f}%"])
+    rep.table(["突起", "カップの面内の向き（x 軸から）", "奥への傾き", "埋まり"], rows)
+    rep.add(f"重力の向きは、カップの面内で {math.degrees(math.atan2(down[1], down[0])):.0f}°、奥へ "
+            f"{math.degrees(math.asin(float(down[2]))):.1f}°。3 点の錐の面までの余裕は {margin:.1f}°。")
+    rep.add()
+    rep.expect(margin > 2.0, f"重力の向きが 3 点支持の内側に入っていない（余裕 {margin:.1f}°）")
+    rep.expect(min(embed) >= NUB_EMBED, f"支持突起のボウルの壁への埋まりが {min(embed) * 100:.0f}% しかない")
+
+    rep.add("球を押したときの倒れにくさ（ゴム足は「倒れにくさの目安」と同じ）：")
+    rep.add()
+    rows = []
+    for label, (force, over) in analysis.ball_push(p, "right").items():
+        rows.append([label, f"{over:.1f}" if over > 0 else "内側", _force(force)])
+        rep.expect(force > 4.0, f"球を「{label}」と、{force:.1f} N で倒れ始める")
+    rep.table(["押し方", "力の向きが支えの外に出る量（mm）", "倒れ始める力"], rows)
+
+
+# ---- 7. 印刷 --------------------------------------------------------------------
 
 def printing(rep: Report, meshes: dict, files: dict) -> None:
     rep.add("## 支えなしで印刷できるか")
@@ -870,7 +1105,7 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
                "橋の長さの最大（mm）", "張り出しの最大（mm）"], rows)
 
 
-# ---- 7. 倒れにくさ --------------------------------------------------------------
+# ---- 8. 倒れにくさ --------------------------------------------------------------
 
 def _force(value: float) -> str:
     return "倒れない" if math.isinf(value) else f"{value:.1f} N（約 {value / 9.81e-3:.0f} gf）"
@@ -983,7 +1218,7 @@ def main() -> None:
     rep = Report()
     rep.add(f"確かめた場所は `{stl}`。寸法は `{manifest.NAME}` の記録から読んだ：モデルの版は {MODEL}、"
             f"プレートの一式は{manifest.describe(p_plate)}、傾斜台の姿勢は左右 {p.tilt:g}°、前後 {p.slope:g}°。")
-    rep.add(f"一式の指紋（部品 10 個の STL のハッシュをまとめたもの）は `{manifest.fingerprint(stl, files)}`。"
+    rep.add(f"一式の指紋（部品 {len(files)} 個の STL のハッシュをまとめたもの）は `{manifest.fingerprint(stl, files)}`。"
             "estimate.py の出力と同じなら、同じ一式を見ている。")
     rep.add()
     meshes = shapes(rep, stl, files, p_plate, p)
@@ -992,6 +1227,7 @@ def main() -> None:
     posture(rep, p, meshes)
     clearances(rep, p, stl, files)
     insertion(rep, p)
+    trackball(rep, p, stl, files)
     printing(rep, meshes, files)
     tipping(rep, p)
 

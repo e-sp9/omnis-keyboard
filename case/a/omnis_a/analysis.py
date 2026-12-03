@@ -58,7 +58,7 @@ def support_polygon(p: Params, lay, support: str = "pads") -> tuple[np.ndarray, 
     foot     ゴム足を貼らず、底の台をじかに机に置いたとき。支点は台の縁
     """
     if support == "foot":
-        return geom.polygons(shell.foot_outline(p, lay))[0], 0.0
+        return hull(geom.polygons(shell.foot_outline(p, lay))[0]), 0.0
     centres = np.array(shell.pad_centres(p, lay))
     if support == "centres":
         return hull(centres), p.pad_h
@@ -77,6 +77,73 @@ class Stability:
     landing: dict               # キーの名前 -> 押す力の向きが机に届く点が、支えの外に出る量（mm）
 
 
+def mass_and_cg(p: Params, side: str) -> tuple[float, np.ndarray]:
+    """片手ぶんの重さ（g）と重心（机の座標）。"""
+    lay = assembly.layout(p, side)
+    half = assembly.half(p, side, knurl=False)
+    items = []
+    for name, density in (("plate", PLA * FILL["plate"]), ("base", PLA * FILL["base"]),
+                          ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("caps", PLA),
+                          ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY)):
+        if name in half:
+            c, vol = centroid(half[name])
+            items.append((vol * density, c))
+    c, _ = centroid(half["switch_upper"])
+    items.append((SWITCH_G * len(lay.keys), c))
+    if getattr(p, "weight_g", 0.0) > 0.0:
+        items.append((p.weight_g, shell.weight_centroid(p, lay)))
+    mass = sum(m for m, _ in items)
+    return mass, sum(m * c for m, c in items) / mass
+
+
+def tip_force(point, push, mass: float, cg: np.ndarray, ground_poly: np.ndarray, lift: float) -> tuple[float, float]:
+    """point を push の向きに押したときに倒れ始める力（N）と、力の向きが支えの外に出る量（mm）。
+
+    力の向きを机（ゴム足の厚みぶん下）まで延ばした点が支えの内側なら、倒れない（inf, 0）。
+    外側なら、その外に出た縁を支点にして、力の縦の成分のモーメントが自重のモーメントを超える力を返す。
+    """
+    push = np.asarray(push, dtype=float)
+    if push[2] >= -1e-9:
+        return math.inf, 0.0
+    point = np.asarray(point, dtype=float)
+    ground = point + push * (-(point[2] + lift) / push[2])
+    best, beyond = math.inf, 0.0
+    for i in range(len(ground_poly)):
+        a, b = ground_poly[i], ground_poly[(i + 1) % len(ground_poly)]
+        edge = b - a
+        out = np.array([edge[1], -edge[0]]) / np.linalg.norm(edge)
+        over = float((ground[:2] - a) @ out)
+        if over > 1e-9:
+            arm = float(-((cg[:2] - a) @ out))
+            force = mass * 9.81e-3 * arm / (abs(push[2]) * over)
+            if force < best:
+                best, beyond = force, over
+    return best, beyond
+
+
+BALL_PUSHES = (("ファセットの法線に沿って球の頂点を押し込む", "normal"),
+               ("球のいちばん上を真下へ押す", "down"),
+               ("球の頂点を、ファセット面内で下へ転がす向きに押す", "slide"))
+
+
+def ball_push(p: Params, side: str, support: str = "pads") -> dict:
+    """右手の球を押したときの倒れにくさ。押し方の名前 -> (倒れ始める力 N, 支えの外に出る量 mm)。"""
+    lay = assembly.layout(p, side)
+    if not lay.has_side_ball:
+        return {}
+    mass, cg = mass_and_cg(p, side)
+    ground_poly, lift = support_polygon(p, lay, support)
+    rot_cup, _origin = shell.ball_cup_frame(p, lay)
+    c = shell.ball_centre(p)
+    r = p.ball_d / 2.0
+    n_f = shell.facet_normal(p, lay)
+    down_in_plane = -rot_cup[:, 1]
+    loads = {"normal": (c + r * n_f, -n_f),
+             "down": (c + np.array([0.0, 0.0, r]), np.array([0.0, 0.0, -1.0])),
+             "slide": (c + r * n_f, down_in_plane)}
+    return {label: tip_force(*loads[key], mass, cg, ground_poly, lift) for label, key in BALL_PUSHES}
+
+
 def stability(p: Params, side: str, support: str = "pads", spot: str = "centre") -> Stability:
     """キーを、キー面に垂直に押したときの倒れにくさ。
 
@@ -93,20 +160,7 @@ def stability(p: Params, side: str, support: str = "pads", spot: str = "centre")
     if spot not in SPOTS:
         raise ValueError(spot)
     lay = assembly.layout(p, side)
-    half = assembly.half(p, side, knurl=False)
-    items = []
-    for name, density in (("plate", PLA * FILL["plate"]), ("base", PLA * FILL["base"]),
-                          ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("caps", PLA),
-                          ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY)):
-        if name in half:
-            c, vol = centroid(half[name])
-            items.append((vol * density, c))
-    c, _ = centroid(half["switch_upper"])
-    items.append((SWITCH_G * len(lay.keys), c))
-    if getattr(p, "weight_g", 0.0) > 0.0:
-        items.append((p.weight_g, shell.weight_centroid(p, lay)))
-    mass = sum(m for m, _ in items)
-    cg = sum(m * c for m, c in items) / mass
+    mass, cg = mass_and_cg(p, side)
 
     ground_poly, lift = support_polygon(p, lay, support)
     rot, trans = shell.frame(p, lay)
@@ -127,17 +181,9 @@ def stability(p: Params, side: str, support: str = "pads", spot: str = "centre")
         for du, dv in offsets:
             du, dv, _ = geom.rot_z(key.rot) @ np.array([du, dv, 0.0])
             point = rot @ np.array([key.u + du, key.v + dv, z1 - key.sink]) + trans
-            ground = point + push * (-(point[2] + lift) / push[2])
-            for i in range(len(ground_poly)):
-                a, b = ground_poly[i], ground_poly[(i + 1) % len(ground_poly)]
-                edge = b - a
-                out = np.array([edge[1], -edge[0]]) / np.linalg.norm(edge)
-                over = float((ground[:2] - a) @ out)
-                if over > 1e-9:
-                    arm = float(-((cg[:2] - a) @ out))
-                    force = mass * 9.81e-3 * arm / (abs(push[2]) * over)
-                    if force < best:
-                        best, beyond = force, over
+            force, over = tip_force(point, push, mass, cg, ground_poly, lift)
+            if force < best:
+                best, beyond = force, over
         tip[key.name] = best
         landing[key.name] = beyond
     return Stability(mass, cg, (float(ground_poly[:, 0].min()), float(ground_poly[:, 0].max())), tip, landing)

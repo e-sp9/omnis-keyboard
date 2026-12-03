@@ -36,7 +36,7 @@ def foot_world(p: Params, side: str) -> Manifold:
 @lru_cache(maxsize=16)
 def ball_cup_world(p: Params, side: str) -> Manifold:
     rot_cup, origin = shell.ball_cup_frame(p, layout(p, side))
-    return geom.move(parts.ball_cup(p), rot_cup, origin)
+    return geom.move(shell.ball_cup(p, layout(p, side)), rot_cup, origin)
 
 
 def half(p: Params, side: str, press: float = 0.0, knurl: bool = True, tall: float = 0.0,

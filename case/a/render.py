@@ -202,7 +202,7 @@ def pair(p: Params, gap: float, yaw: float = 0.0, look: bool = True) -> list[tup
     out = []
     for side in assembly.SIDES:
         half = assembly.half(p, side, look=look)
-        foot = geom.polygons(shell.foot_outline(p, assembly.layout(p, side)))[0]
+        foot = geom.polygons(shell.foot_pieces(p, assembly.layout(p, side))[0])[0]   # 傾斜台の下の黒ベース
         front = foot[foot[:, 1] < foot[:, 1].min() + 6.0]
         pivot = front[front[:, 0].argmax()]                 # 台の、内側の手前の角
         turn = geom.rot_z(-yaw)
@@ -339,7 +339,7 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
 
 
 def side(p: Params, spp: int | None = None) -> Image.Image:
-    """右のケースを、内側の真横から見た図（平行投影）。内側壁のトラックボールと奥行き・高さを示す。"""
+    """右のケースを、内側の真横から見た図（平行投影）。角のポッドのトラックボールと、奥行き・高さを示す。"""
     half = assembly.half(p, "right", look=True)
     items = [(f"right_{group}", GROUP_MATERIAL[group], m) for group, m in half.items()]
     lo, hi = _box(items, "right_", CASE)
@@ -366,7 +366,7 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
 
 
 def right_detail(p: Params, spp: int | None = None) -> Image.Image:
-    """右手側だけを親指側の斜め手前からアップで描く（サイドボールと親指キーの位置関係の確認用）。"""
+    """右手側だけを親指側の斜め手前からアップで描く（角のトラックボールと親指キーの位置関係の確認用）。"""
     half = assembly.half(p, "right", look=True)
     # 右手は X 反転（内側が -X、外側が +X）
     items = [(f"right_{group}", GROUP_MATERIAL[group], m.mirror((1.0, 0.0, 0.0))) for group, m in half.items()]
@@ -421,9 +421,9 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
     todo = build.all_parts(p)
     # (番号, 名前, 置く位置 x, y)
     spots = [(1, "left_plate", -186, -86), (2, "right_plate", -66, -86),
-             (3, "left_base", -192, 22), (4, "right_base", -66, 22),
-             (5, "left_foot", -192, 148), (6, "right_foot", -66, 148),
-             (7, "right_ball_cup", 64, 132),
+             (3, "left_base", -192, 22), (4, "right_base", -72, 22),
+             (5, "left_foot", -192, 150), (6, "right_foot", -72, 150),
+             (7, "right_ball_cup", 64, 150),
              (8, "left_wheel", 64, -70), (9, "fit_test", 64, 30),
              (10, "keycap_1u", 92, -74), (11, "keycap_space", 126, -74),
              (12, "keycap_enter", 64, -22), (13, "keycap_voice", 104, -22)]
@@ -435,7 +435,9 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
         material = "voice" if name == "keycap_voice" else "wheel" if name == "left_wheel" else \
             "foot" if name.endswith("_foot") else "caps" if (name.startswith("keycap") or name == "right_ball_cup") else "case"
         items.append((name, "caps_flat" if material == "caps" else material, m))
-        labels.append((number, x + (bb[3] - bb[0]) / 2, y - 9.0))
+        # 黒フットは背の高い傾斜台の奥に並ぶので、番号は奥の縁に書く（手前の縁に書くと傾斜台に重なる）
+        label_y = y + (bb[4] - bb[1]) + 9.0 if name.endswith("_foot") else y - 9.0
+        labels.append((number, x + (bb[3] - bb[0]) / 2, label_y))
     target = (-12.0, 38.0, 22.0)
     cfg = dict(elevation=56.0, distance=1180.0, target=target)
     origin = _orbit(cfg)
