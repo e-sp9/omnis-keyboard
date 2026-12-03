@@ -340,7 +340,7 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
 
 
 def side(p: Params, spp: int | None = None) -> Image.Image:
-    """右のケースを、内側の真横から見た図（平行投影）。角のファセットのトラックボールと、奥行き・高さを示す。"""
+    """右のケースを、内側の真横から見た図（平行投影）。ファセットのトラックボールと、奥行き・高さを示す。"""
     half = assembly.half(p, "right", look=True)
     items = [(f"right_{group}", GROUP_MATERIAL[group], m) for group, m in half.items()]
     lo, hi = _box(items, "right_", CASE)
@@ -367,7 +367,7 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
 
 
 def right_detail(p: Params, spp: int | None = None) -> Image.Image:
-    """右手側だけを親指側の斜め手前からアップで描く（角のトラックボールと親指キーの位置関係の確認用）。"""
+    """右手側だけを親指側の斜め手前からアップで描く（ファセットのトラックボールと親指キーの位置関係の確認用）。"""
     half = assembly.half(p, "right", look=True)
     # 右手は X 反転（内側が -X、外側が +X）
     items = [(f"right_{group}", GROUP_MATERIAL[group], m.mirror((1.0, 0.0, 0.0))) for group, m in half.items()]

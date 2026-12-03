@@ -1,8 +1,12 @@
-"""外形、くびれ傾斜台（銀モノリス）、ウエイト内蔵薄型黒ベース（foot）、右手トラックボールのコーナーファセット。
+"""外形、くびれ傾斜台（銀モノリス）、ウエイト内蔵薄型黒ベース（foot）、右手トラックボールのファセット。
 
-版 A-5.3：右手の球を、手前壁と内側壁の角の 45° コーナーファセットへ移した。右手の銀モノリスは、傾斜台・
-ファセットの八角形の枠・枠から黒ベースへ下りるスカートの凸包（凹みのない凸多面体）にする。黒ベースは、
-元の輪郭と凸包の影の凸包に広げ、角を C 面で落とす。
+版 A-5.3.1-25deg（案 2）：右手の球を嵌める平らなファセットの向きを、facet_yaw と facet_elev で決める
+（内側から手前へ 25°、上へ 15°）。右手の銀モノリスは、傾斜台・ファセットの八角形の枠・枠から黒ベースへ
+下りるスカートの凸包を、ファセットの面で切った凸多面体にする（手前の壁より手前へ出ない）。右手の傾斜台の
+内側の壁は、高さ base_cheek_knee から下を base_cheek_lean まで立てて、凸包を詰める。黒ベースは、凸包を
+真上から見た影に合わせた凸な多角形にする。プレートと左手は A-5.3 と同じ。
+
+版 A-5.3：右手の球を、手前壁と内側壁の角の 45° コーナーファセットへ移した。
 
 版 A-5.0（Plan B）：
 - 50° チルトでもぽってり見えないよう、銀モノリスの内側壁下部を 38°、手前壁下部を 30° で
@@ -290,12 +294,42 @@ def _world_sides(p: Params, lay: Layout) -> list[tuple[str, Plane]]:
     return [(name, pl.moved(rot, trans)) for name, pl in walls(p, lay)]
 
 
-def _undercut_planes(p: Params, lay: Layout) -> list[tuple[str, Plane]]:
-    """Plan B のくびれ面（内側壁下部 38°・手前壁下部 30°）。どちらも 45° 以内でサポート不要。"""
-    sides = dict(_world_sides(p, lay))
+def cheek_low_plane(p: Params, lay: Layout) -> Plane:
+    """右手の傾斜台の、内側の壁の下のほうを立てた面（机の座標）。
+
+    プレートの内側の壁（cheek_lean で寝た面）の上の、高さ base_cheek_knee の線を通り、base_cheek_lean だけ
+    寝た面。この線（折れ目）より下では、内側の壁がこの面まで内へ寄る。合わせ目から折れ目までは、プレートの
+    内側の壁がそのまま続くので、プレートの差し込み部（cheek_lean より立てられない）とスイッチの脚の逃げが残る。
+    """
+    cheek = dict(_world_sides(p, lay))["cheek"]
+    flat, reach = _reach(cheek, p.base_cheek_knee)
+    a = math.radians(p.base_cheek_lean)
+    return Plane.through(math.cos(a) * flat + np.array([0.0, 0.0, math.sin(a)]),
+                         reach * flat + np.array([0.0, 0.0, p.base_cheek_knee]))
+
+
+def _base_sides(p: Params, lay: Layout) -> list[tuple[str, Plane]]:
+    """銀モノリス（傾斜台）の側面（机の座標）。
+
+    左手は _world_sides と同じ（プレートの側面がそのまま下へ続く）。右手は、内側の壁を高さ base_cheek_knee
+    で折り、その下を base_cheek_lean まで立てた面（cheek_low）を足す。プレートの形は変えない。
+    """
+    sides = _world_sides(p, lay)
+    if lay.has_side_ball:
+        sides = sides + [("cheek_low", cheek_low_plane(p, lay))]
+    return sides
+
+
+def _undercut_planes(p: Params, lay: Layout, nominal: bool = False) -> list[tuple[str, Plane]]:
+    """Plan B のくびれ面（内側壁下部 38°・手前壁下部 30°）。どちらも 45° 以内でサポート不要。
+
+    右手は、内側の壁の下のほうを立てた面（cheek_low）からくびれさせる。nominal = True なら、左手と同じ
+    傾斜台（プレートの壁がそのまま下へ続く形）のくびれ面。
+    """
+    sides = dict(_world_sides(p, lay) if nominal else _base_sides(p, lay))
     out: list[tuple[str, Plane]] = []
     if p.cheek_under_deg > 0.0 and p.cheek_under_z > p.foot_h + 1.0:
-        cheek = sides["cheek"]
+        cheek = sides.get("cheek_low", sides["cheek"])
         flat, reach = _reach(cheek, p.cheek_under_z)
         a = math.radians(p.cheek_under_deg)
         n = math.cos(a) * flat + np.array([0.0, 0.0, -math.sin(a)])
@@ -316,20 +350,20 @@ def wall_leans(p: Params, lay: Layout) -> dict[str, float]:
 
 
 def body(p: Params, lay: Layout) -> Manifold:
-    """銀モノリス本体（z = foot_h から上、くびれ面込み）。"""
+    """銀モノリス本体（z = foot_h から上、くびれ面込み）。左手の銀モノリス。右手では、比べるための元の傾斜台。"""
     planes = ([pl for _n, pl in _world_sides(p, lay)]
-              + [pl for _n, pl in _undercut_planes(p, lay)]
+              + [pl for _n, pl in _undercut_planes(p, lay, nominal=True)]
               + [_lid(p, lay), Plane((0.0, 0.0, -1.0), -p.foot_h)])
     return geom.convex(planes)
 
 
-# ---- 右手・手前内側の角のコーナーファセット（凸多面体の銀モノリス）--------------------
+# ---- 右手・内側の壁の手前寄りのファセット（凸多面体の銀モノリス）--------------------------
 #
-# 版 A-5.3：球を手前壁と内側壁の角へ移した。角の法線（2 枚の壁の外向きの法線を足した向き。
-# 手前内側へ 45°、上向き約 21°）に垂直な平らな面（コーナーファセット）に窓を開け、カップを面一に
-# 嵌める。窓は幅 59 mm あり、角を削った面には収まらないので、合わせ目で切った傾斜台、ファセットの
-# 八角形の枠、枠から黒ベースへ 37° で下りるスカートの凸包を右手の銀モノリスにする（凹みのない
-# 凸多面体）。中は凸包の外面を壁の厚みだけ内へ寄せて抜き、上は通路の切妻と水平な天井で抑える。
+# ファセットは、外向きの法線を facet_yaw（上から見て内側から手前へ）と facet_elev（水平から上へ）で
+# 決めた平らな面。ここに窓を開け、カップを面一に嵌める。窓は傾斜台の壁には収まらないので、合わせ目で
+# 切った傾斜台、ファセットの八角形の枠、枠から黒ベースへ 37° で下りるスカートの凸包を、ファセットの面で
+# 切ったものを右手の銀モノリスにする（凹みのない凸多面体。傾斜台の手前の内側の角はファセットの面より外へ
+# 出るので、そこで切る）。中は凸包の外面を壁の厚みだけ内へ寄せて抜き、上は通路の切妻と水平な天井で抑える。
 
 def _lid(p: Params, lay: Layout) -> Plane:
     """銀モノリスの上のふた（プレートとの合わせ目の 1 mm 上。そこから上は座ぐりで抜く）。"""
@@ -337,11 +371,11 @@ def _lid(p: Params, lay: Layout) -> Plane:
     return Plane((0.0, 0.0, 1.0), p.top - p.seam + 1.0).moved(rot, trans)
 
 
-FACET_POSTURE = (50.0, 0.0)    # 右手のコーナーファセットを決めた姿勢（左右、前後、度）
+FACET_POSTURE = (50.0, 0.0)    # 右手のファセットを決めた姿勢（左右、前後、度）
 
 
 def require_facet_posture(p: Params) -> None:
-    """右手のコーナーファセット（銀モノリスの凸包、窓、カップ、黒ベース）は、FACET_POSTURE の姿勢専用。
+    """右手のファセット（銀モノリスの凸包、窓、カップ、黒ベース）は、FACET_POSTURE の姿勢専用。
 
     球の位置は机の座標で決めてあり、窓・カップ・支柱・通路の寸法もこの姿勢で確かめてある。ほかの姿勢では
     形が閉じなかったり、カップと合わなかったりするので、作る前に止める。姿勢と、プレートの端面を決めた
@@ -353,15 +387,18 @@ def require_facet_posture(p: Params) -> None:
               "tilt_nominal": (p.tilt_nominal, tilt), "slope_nominal": (p.slope_nominal, slope)}
     for name, (value, want) in values.items():
         if not math.isfinite(value) or abs(value - want) > 1e-9:
-            raise ValueError(f"右手のコーナーファセットは、左右 {tilt:g}°、前後 {slope:g}° の姿勢専用です"
+            raise ValueError(f"右手のファセットは、左右 {tilt:g}°、前後 {slope:g}° の姿勢専用です"
                              f"（{name} が {value:g}。{want:g} のはず）")
 
 
 def facet_normal(p: Params, lay: Layout) -> np.ndarray:
-    """コーナーファセットの外向きの法線（机の座標、右手は反転する前）。"""
+    """ファセットの外向きの法線（机の座標、右手は反転する前）。
+
+    上から見て +x（内側）から -y（手前）へ facet_yaw、水平から上へ facet_elev 向く。
+    """
     require_facet_posture(p)
-    sides = dict(_world_sides(p, lay))
-    return geom.unit(sides["front"].n + sides["cheek"].n)
+    yaw, elev = math.radians(p.facet_yaw), math.radians(p.facet_elev)
+    return geom.unit(np.array([math.cos(elev) * math.cos(yaw), -math.cos(elev) * math.sin(yaw), math.sin(elev)]))
 
 
 def ball_centre(p: Params) -> np.ndarray:
@@ -383,7 +420,11 @@ def ball_cup_frame(p: Params, lay: Layout) -> tuple[np.ndarray, np.ndarray]:
 
 
 def ball_cup_down(p: Params, lay: Layout) -> np.ndarray:
-    """組んだ姿勢での重力の向き（カップの座標）。"""
+    """組んだ姿勢での重力の向き（カップの座標）。
+
+    向きはファセットの法線の仰角（facet_elev）だけで決まり、facet_yaw は効かない（facet_yaw を変えても、
+    right_ball_cup.stl はバイト単位で同じになる）。
+    """
     rot_cup, _origin = ball_cup_frame(p, lay)
     return rot_cup.T @ np.array([0.0, 0.0, -1.0])
 
@@ -406,21 +447,37 @@ def channel_ceiling(p: Params, lay: Layout) -> float:
     return float(origin[2] + rot_cup[2, 1] * parts.ball_window_top(p))
 
 
+BALL_ROOM = 0.5    # 球と、カップを差し込む通路の切妻の天井のすき間の下限（mm）
+
+
+def channel_gable(p: Params) -> float:
+    """通路の切妻の天井の、球の中心の軸からの距離（カップの座標の面内）。
+
+    カップの屋根の切妻から ball_chan_gap 離す。窓の切妻が球に近いと（勾配 0.98 の窓では、切妻の線が球の中心の
+    軸から 27.31 mm で、球の半径より 0.19 mm 内側を通る）、球の上の斜めの所がカップの屋根の切妻より外へ
+    わずかに出るので、球からも BALL_ROOM 以上離す。
+    """
+    _gn, gd = parts.ball_window_gable(p)
+    return max(gd + p.ball_chan_gap, p.ball_d / 2.0 + BALL_ROOM)
+
+
 def _frame_limits(p: Params, lay: Layout, inset: float) -> list[tuple[tuple, float]]:
     """ファセットの枠の外形（inset = 0）か、通路の内形（inset = p.wall）の、カップの座標の面内の半平面。
 
     窓の左右と下はカップのフランジ、屋根側は窓の輪郭までカップがあるので、その外に通路のすき間と
-    壁の厚みを足す。屋根の上は、通路の水平な天井の上に壁の厚みを載せた高さ。
+    壁の厚みを足す（切妻は channel_gable の外に壁の厚み）。屋根の上は、通路の水平な天井の上に壁の厚みを
+    載せた高さ。
     """
     rot_cup, _origin = ball_cup_frame(p, lay)
     by_z = float(rot_cup[2, 1])
     rim = p.ball_chan_gap + p.wall - inset
     side = p.ball_win_hw + p.ball_flange + rim
-    gn, gd = parts.ball_window_gable(p)
+    gn, _gd = parts.ball_window_gable(p)
+    gable = channel_gable(p) + p.wall - inset
     h = math.sqrt(0.5)
     keel = parts.ball_cup_keel(p, math.pi / 4.0)
     top = parts.ball_window_top(p) + (p.wall - inset) / by_z
-    return [((1.0, 0.0), side), ((-1.0, 0.0), side), ((gn[0], gn[1]), gd + rim), ((-gn[0], gn[1]), gd + rim),
+    return [((1.0, 0.0), side), ((-1.0, 0.0), side), ((gn[0], gn[1]), gable), ((-gn[0], gn[1]), gable),
             ((0.0, 1.0), top), ((0.0, -1.0), side), ((h, -h), keel + rim), ((-h, -h), keel + rim)]
 
 
@@ -452,12 +509,24 @@ def _roof_points(p: Params, lay: Layout, frame: np.ndarray) -> np.ndarray:
     """
     rot_cup, origin = ball_cup_frame(p, lay)
     n_f = facet_normal(p, lay)
-    gn, gd = parts.ball_window_gable(p)
-    apex = origin[2] + rot_cup[2, 1] * (gd + p.ball_chan_gap) * math.hypot(p.ball_win_slope, 1.0)
+    apex = origin[2] + rot_cup[2, 1] * channel_gable(p) * math.hypot(p.ball_win_slope, 1.0)
     reach = (apex - channel_ceiling(p, lay)) / float(n_f[2]) * math.hypot(n_f[0], n_f[1]) + 2.0
     inward = -geom.unit(np.array([n_f[0], n_f[1], 0.0]))
     top = frame[frame[:, 2] > frame[:, 2].max() - 1e-6]
-    return top + inward * reach
+    # 合わせ目の面より上へは出さない（出すと、凸包を合わせ目で切ったあとに、合わせ目の外の縁に沿う細い面が残る）
+    seam = _seam_plane(p, lay)
+    out = []
+    for q in top:
+        over = seam.value(q + inward * reach)
+        out.append(q + inward * (reach - max(0.0, over) / float(seam.n @ inward)))
+    return np.array(out)
+
+
+def facet_plane(p: Params, lay: Layout) -> Plane:
+    """ファセットの外面（外向きの法線はファセットの法線）。銀モノリスはこの面より外へ出さない。"""
+    _rot_cup, origin = ball_cup_frame(p, lay)
+    n_f = facet_normal(p, lay)
+    return Plane(n_f, float(n_f @ origin))
 
 
 def _seam_plane(p: Params, lay: Layout) -> Plane:
@@ -467,7 +536,7 @@ def _seam_plane(p: Params, lay: Layout) -> Plane:
 
 def _tent_to_seam(p: Params, lay: Layout) -> Manifold:
     """傾斜台の外形を、プレートとの合わせ目で切ったもの。"""
-    planes = ([pl for _n, pl in _world_sides(p, lay)] + [pl for _n, pl in _undercut_planes(p, lay)]
+    planes = ([pl for _n, pl in _base_sides(p, lay)] + [pl for _n, pl in _undercut_planes(p, lay)]
               + [_seam_plane(p, lay), Plane((0.0, 0.0, -1.0), -p.foot_h)])
     return geom.convex(planes)
 
@@ -488,7 +557,7 @@ def _raw_hull(p: Params, lay: Layout) -> Manifold:
     f = facet_frame(p, lay)
     pts = np.vstack([tent, f, _skirt(p, lay, f), _roof_points(p, lay, f)])
     return Manifold.hull_points(pts) ^ geom.convex([_seam_plane(p, lay), Plane((0.0, 0.0, -1.0), -p.foot_h),
-                                                     skirt_plane(p, lay)])
+                                                     skirt_plane(p, lay), facet_plane(p, lay)])
 
 
 @lru_cache(maxsize=32)
@@ -507,20 +576,34 @@ def hull_planes(p: Params, lay: Layout) -> tuple[tuple[str, Plane], ...]:
     a, b, c = v[tri[:, 0]], v[tri[:, 1]], v[tri[:, 2]]
     cross = np.cross(b - a, c - a)
     area = np.linalg.norm(cross, axis=1)
-    named = [(name, pl) for name, pl in _world_sides(p, lay) + _undercut_planes(p, lay)]
+    named = [(name, pl) for name, pl in _base_sides(p, lay) + _undercut_planes(p, lay)]
     named += [("seam", _seam_plane(p, lay)), ("bottom", Plane((0.0, 0.0, -1.0), -p.foot_h))]
     out: list[tuple[str, Plane]] = []
-    for i in np.argsort(-area):
-        if area[i] < 1e-6:
-            continue
-        n = cross[i] / area[i]
+    keep = area >= 1e-6
+    normals = np.zeros_like(cross)
+    normals[keep] = cross[keep] / area[keep][:, None]
+
+    def match_of(i: int):
+        d = float(normals[i] @ a[i])
+        return next(((nm, pl) for nm, pl in named if float(pl.n @ normals[i]) > 0.99999 and abs(pl.d - d) < 0.02), None)
+
+    # 傾斜台の壁と同じ面の三角形を先に取る（大きな三角形の面に、わずかに向きの違う壁の面がまとめられて消えると、
+    # 合わせ目でプレートとの段差になる）。そのあとは大きい三角形から
+    matches = {int(i): match_of(int(i)) for i in np.flatnonzero(keep)}
+    order = sorted(matches, key=lambda i: (matches[i] is None, -area[i]))
+    seam = _seam_plane(p, lay)
+    for i in order:
+        n = normals[i]
         d = float(n @ a[i])
         if float((v @ n).max()) > d + 0.01:            # 細い三角形で向きがずれたもの（凸包の外面にならない）
             continue
-        if any(float(pl.n @ n) > 0.9994 and abs(pl.d - float(pl.n @ a[i])) < 0.05 for _nm, pl in out):
+        # 合わせ目の上の頂点は動かさない（まとめると、その頂点の外を通る面が残り、合わせ目でプレートとの段差になる）
+        on_seam = [q for q in (a[i], b[i], c[i]) if abs(seam.value(q)) < 1e-6]
+        if any(float(pl.n @ n) > 0.9994 and abs(pl.d - float(pl.n @ a[i])) < 0.05
+               and all(pl.d - float(pl.n @ q) < 1e-3 for q in on_seam) for _nm, pl in out):
             continue
-        match = next(((nm, pl) for nm, pl in named if float(pl.n @ n) > 0.99999 and abs(pl.d - d) < 0.02), None)
-        out.append(match if match is not None else ("hull", Plane(n, d)))
+        # 新しい面は、凸包のどの頂点も外に残さない位置に置く（まとめて捨てた細い三角形の頂点を削らない）
+        out.append(matches[i] if matches[i] is not None else ("hull", Plane(n, float((v @ n).max()))))
     return tuple(out)
 
 
@@ -537,10 +620,10 @@ def corner_hull(p: Params, lay: Layout) -> Manifold:
 GENTLE = 45.0      # これより寝た（上を向いた）外面は、内側をそのまま抜くと 45° を超える天井になる
 SLAB_GAP = 0.5     # 空洞を凸な形に分けたとき、となりどうしを重ねる幅（mm）
 CUP_SLIDE = 25.0   # 通路の奥行き。プレートを外したあとなら、カップをここまで法線に沿って引き、真下へ底の開口を抜ける
-CUP_PULL = 4.0     # カップを外すとき、まず窓からファセットの法線に沿って奥へ引く長さ（爪が窓の縁から外れる）
-CUP_TILT = 35.0    # そこから下ろす向き。真下から、カップの奥の向き（法線の逆向きを水平にした向き）へ傾ける角度（度）
-CUP_PULL_RANGE = (2.0, 6.0)    # check.py が、プレートを付けたままでも通ることを確かめる、引く長さの範囲
-CUP_TILT_RANGE = (30.0, 45.0)  # 同じく、下ろす向きの範囲
+CUP_PULL = 2.0     # カップを外すとき、まず窓からファセットの法線に沿って奥へ引く長さ（ベゼルと爪が窓から抜ける）
+CUP_TILT = 32.0    # そこから下ろす向き。真下から、カップの奥の向き（法線の逆向きを水平にした向き）へ傾ける角度（度）
+CUP_PULL_RANGE = (2.0, 2.5)    # check.py が、プレートを付けたままでも通ることを確かめる、引く長さの範囲
+CUP_TILT_RANGE = (30.0, 35.0)  # 同じく、下ろす向きの範囲（法線に沿って引くほど、カップの上の縁が 5 列めの 1 段めのスイッチの脚へ寄る）
 
 
 def cup_exit_direction(p: Params, lay: Layout, tilt: float) -> np.ndarray:
@@ -555,7 +638,7 @@ def _gentle_ceiling(v: np.ndarray, pl: Plane, inset: float, room: Manifold) -> P
     """ゆるい外面 pl の内側に置く、45° の天井。
 
     外面のどの頂点でも外面から inset 以上離れる位置に置く。方位は 5° 刻みで探し、room（傾斜台の
-    空洞の外にある角の空洞）から削る体積がいちばん小さいものを選ぶ。外面と天井の間は
+    空洞の外にあるファセットの奥の空洞）から削る体積がいちばん小さいものを選ぶ。外面と天井の間は
     中まで詰まる。天井の下面は 45° なので、支えなしで印刷できる。
     """
     on = v[np.abs(v @ pl.n - pl.d) < 0.02] - inset * pl.n
@@ -571,10 +654,10 @@ def _gentle_ceiling(v: np.ndarray, pl: Plane, inset: float, room: Manifold) -> P
 
 @lru_cache(maxsize=32)
 def _corner_pieces(p: Params, lay: Layout, inset: float) -> tuple[tuple[Plane, ...], ...]:
-    """角の空洞（inset = p.wall）を、凸な形に分けたものの面。
+    """ファセットの奥の空洞（inset = p.wall）を、凸な形に分けたものの面。
 
     凸包の外面を壁の厚みだけ内へ寄せて抜く。上のほうのゆるい外面（GENTLE より寝た面）の内側は、
-    カップの通路（左右はカップのフランジの外まで、奥はカップを引く長さまで）では通路の切妻（44.9°）と
+    カップの通路（左右はカップのフランジの外まで、奥はカップを引く長さまで）では通路の切妻（窓の屋根と同じ勾配）と
     水平な天井で、そのほかでは 45° の天井で抑え、その上は中まで詰める。傾斜台の壁と同じ面は、傾斜台の空洞より
     0.05 mm 内へ寄せて、2 つの空洞の面が重ならないようにする。
     """
@@ -615,7 +698,7 @@ def _corner_pieces(p: Params, lay: Layout, inset: float) -> tuple[tuple[Plane, .
 
 
 def corner_cavity(p: Params, lay: Layout) -> Manifold:
-    """角の空洞。下は黒ベースへ開いていて、カップはここを通ってファセットの窓へ差し込む。"""
+    """ファセットの奥の空洞。下は黒ベースへ開いていて、カップはここを通ってファセットの窓へ差し込む。"""
     return geom.union_all(geom.convex(planes) for planes in _corner_pieces(p, lay, p.wall))
 
 
@@ -640,7 +723,7 @@ def _wall_extra(name: str) -> float:
 
 
 def _tent_cavity(p: Params, lay: Layout) -> Manifold:
-    all_walls = _world_sides(p, lay) + _undercut_planes(p, lay)
+    all_walls = _base_sides(p, lay) + _undercut_planes(p, lay)
     inner = [pl.shifted(-(p.wall + _wall_extra(name))) for name, pl in all_walls]
     inner.append(Plane((0.0, 0.0, -1.0), -(p.foot_h - 2.0)))
     return geom.convex(inner)
@@ -656,7 +739,7 @@ def _shell_limit(p: Params, lay: Layout, inset: float) -> Manifold:
 def cavity(p: Params, lay: Layout) -> Manifold:
     """銀モノリス内部の空洞。全外壁（くびれ面含む）から p.wall 内側に抜く。
 
-    右手は傾斜台の空洞と角の空洞をつなぎ、凸包の外面から壁の厚みより近い所を除く
+    右手は傾斜台の空洞とファセットの奥の空洞をつなぎ、凸包の外面から壁の厚みより近い所を除く
     （スカートの面が傾斜台の下の角を切る所でも、壁の厚みが保たれる）。
     """
     m = _tent_cavity(p, lay)
@@ -703,30 +786,30 @@ def _foot_main(p: Params, lay: Layout) -> CrossSection:
 
 
 def foot_main(p: Params, lay: Layout) -> CrossSection:
-    """傾斜台の下の黒ベースの輪郭（左手と同じ形。右手は角の下まで広げる前の形）。"""
+    """傾斜台の下の黒ベースの輪郭（左手の黒ベースの形。右手では、描くときに左右の間隔を合わせる基準の形にだけ使う）。"""
     return _foot_main(p, lay)
 
 
 def _foot_corner(p: Params, lay: Layout) -> CrossSection:
     """右手の黒ベースの輪郭（凸な多角形）。
 
-    傾斜台の下の黒ベースの輪郭と、銀モノリス（凸包）を真上から見た影をほかの辺と同じ foot_inset だけ
-    引っ込めた輪郭の凸包をとり、角を C 面で落とす。凹みのない多角形になる。
+    銀モノリス（凸包）を真上から見た影を、ほかの辺と同じ foot_inset だけ引っ込めた輪郭の凸包をとり、角を
+    C 面で落とす。左手のような内側へのウイング（foot_wing_x）は付けない（ファセットの面で切った手前の内側の角と、
+    内側の壁を立てた奥の内側の角で、銀モノリスより大きく外へ出てしまう）。凹みのない多角形になる。
     """
     shadow = geom.grow(corner_hull(p, lay).project().simplify(geom.TINY), -p.foot_inset)
-    pts = np.concatenate(geom.polygons(_foot_main(p, lay)) + geom.polygons(shadow))
-    hull = CrossSection.hull_points(pts)
+    hull = CrossSection.hull_points(np.concatenate(geom.polygons(shadow)))
     inner = geom.grow(hull, -FOOT_CORNER)
     return inner.offset(FOOT_CORNER, JoinType.Square).simplify(geom.TINY)
 
 
 def foot_pieces(p: Params, lay: Layout) -> list[CrossSection]:
-    """黒ベースの輪郭（凸）。右手は角の下まで広げた凸な多角形。"""
+    """黒ベースの輪郭（凸）。右手は銀モノリスの凸包の影に合わせた凸な多角形。"""
     return [_foot_corner(p, lay) if lay.has_side_ball else _foot_main(p, lay)]
 
 
 def foot_outline(p: Params, lay: Layout) -> CrossSection:
-    """薄型黒ベースプレートの接地輪郭（z = 0）。右手は角の凸包の影まで凸な多角形に広げる。"""
+    """薄型黒ベースプレートの接地輪郭（z = 0）。右手は銀モノリスの凸包の影に合わせた凸な多角形。"""
     return geom.union_all(foot_pieces(p, lay)).simplify(geom.TINY)
 
 
@@ -742,11 +825,13 @@ def weight_bays(p: Params, lay: Layout) -> list[tuple[float, float, float, float
     # 2 列を空洞の x 範囲へ並べる（重心を外側寄りにして 50° 転倒防止モーメントを高める）
     bay_w = min(p.weight_bay_w, (hi[0] - lo[0] - 2.4) / 2.0)
     x_right = min(hi[0] - 0.8, 72.0)
-    x_left = x_right - bay_w - 2.0 - bay_w
     yc = (lo[1] + hi[1]) / 2.0 - 2.0
     blocked = None
     if lay.has_side_ball:
         blocked = geom.grow(geom.union_all(lock_footprints(p, lay)), 1.2)
+        # 右手は、2 列とも背面ロック支柱の足もとより外側に並べ、どちらの列も長さいっぱいに取る
+        x_right = min(x_right, float(np.concatenate(geom.polygons(blocked))[:, 0].min()) - 0.1)
+    x_left = x_right - bay_w - 2.0 - bay_w
     bays = []
     for x0 in (x_left, x_right - bay_w):
         x1 = x0 + bay_w
@@ -756,12 +841,35 @@ def weight_bays(p: Params, lay: Layout) -> list[tuple[float, float, float, float
             strip -= blocked
         if strip.area() < 20.0:
             continue
-        spts = max(geom.polygons(strip), key=lambda poly: np.ptp(poly[:, 1]))
-        y_lo, y_hi = float(spts[:, 1].min()) + 0.8, float(spts[:, 1].max()) - 0.8
+        if lay.has_side_ball:
+            # 溝の幅いっぱいが空洞の内側に入り、支柱の足もとにかからない y の範囲のうち、いちばん長いもの
+            y_lo, y_hi = _full_width_run(strip, (x0 + x1) / 2.0, bay_w - 0.1)
+            y_lo, y_hi = y_lo + 0.8, y_hi - 0.8
+        else:
+            spts = max(geom.polygons(strip), key=lambda poly: np.ptp(poly[:, 1]))
+            y_lo, y_hi = float(spts[:, 1].min()) + 0.8, float(spts[:, 1].max()) - 0.8
         length = min(p.weight_bay_l, y_hi - y_lo)
+        if length < 10.0:
+            continue
         ym = (y_lo + y_hi) / 2.0
         bays.append((x0, x1, ym - length / 2.0, ym + length / 2.0))
     return bays
+
+
+def _full_width_run(region: CrossSection, xc: float, width: float, step: float = 0.25) -> tuple[float, float]:
+    """幅 width の帯（中心 x = xc）が region に幅いっぱい入る、y のいちばん長いひと続きの範囲。"""
+    pts = np.concatenate(geom.polygons(region))
+    ys = np.arange(float(pts[:, 1].min()), float(pts[:, 1].max()), step)
+    full = [(region ^ geom.rect(xc, y + step / 2.0, width, step)).area() >= width * step - 1e-3 for y in ys]
+    best, start = (0.0, 0.0), None
+    for i, ok in enumerate(full + [False]):
+        if ok and start is None:
+            start = i
+        elif not ok and start is not None:
+            if (i - start) * step > best[1] - best[0]:
+                best = (float(ys[start]), float(ys[start] + (i - start) * step))
+            start = None
+    return best
 
 
 def weight_centroid(p: Params, lay: Layout) -> np.ndarray:
@@ -778,7 +886,7 @@ def weight_centroid(p: Params, lay: Layout) -> np.ndarray:
 
 def _cavity_safe(p: Params, lay: Layout, inset: float) -> Manifold:
     """銀モノリス内部の空洞からさらに inset 内側へ引いた安全領域（黒ベースの嵌合リブ・支柱用）。"""
-    all_walls = _world_sides(p, lay) + _undercut_planes(p, lay)
+    all_walls = _base_sides(p, lay) + _undercut_planes(p, lay)
     inner = [pl.shifted(-(p.wall + _wall_extra(name) + inset)) for name, pl in all_walls]
     inner.append(Plane((0.0, 0.0, -1.0), -(p.foot_h - 1.0)))
     m = geom.convex(inner)
@@ -791,7 +899,7 @@ def _cavity_safe(p: Params, lay: Layout, inset: float) -> Manifold:
 def _foot_lip(p: Params, lay: Layout) -> Manifold:
     """黒ベース上面から立ち上がり、銀モノリス底面の空洞開口に面取り嵌合する位置決めリブ。
 
-    右手の開口は角の空洞のぶん凹んだ形になり、凸な形を前提にした錐台では C 面を作れない。右手は
+    右手の開口はファセットの奥の空洞のぶん凹んだ形になり、凸な形を前提にした錐台では C 面を作れない。右手は
     C 面を 0.2 mm（印刷の 1 層）ずつの段で作る。
     """
     z0, z1 = p.foot_h - 0.2, p.foot_h + p.foot_lip_h
@@ -863,8 +971,8 @@ def _ball_lock_pillars(p: Params, lay: Layout) -> Manifold:
 def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
     """ゴム足の中心。黒ベースの外形を囲む長方形の四隅に近い所に 1 枚ずつ。
 
-    右手は、手前内側の角が球のファセットに平行な辺になる。その辺の両端に 1 枚ずつ置き（片手 5 枚）、
-    球を押す力に対して、支えの縁がファセットの真下まで届くようにする。
+    右手は、黒ベースの辺のうち、外向きがファセットの法線にいちばん近い辺（ファセットの下の辺）の両端に
+    1 枚ずつ置き（片手 5 枚）、球を押す力に対して、支えの縁がファセットの真下まで届くようにする。
     """
     reach = geom.grow(foot_outline(p, lay), -(p.pad_d / 2.0 + p.pad_edge))
     pts = geom.polygons(reach)[0]
