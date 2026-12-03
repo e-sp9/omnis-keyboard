@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 import trimesh
-from manifold3d import Manifold, Mesh
+from manifold3d import CrossSection, Manifold, Mesh
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -229,7 +229,8 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
                "ケーブルの窓 幅 × 高さ（mm）", "底の板の上面から窓の下端まで（mm）"], rows)
     rep.add("別体黒フットの引っ込みと、傾斜台の底板の厚みは、STL を測った。段差は外側寄りの x = 5〜35 mm で、"
             "左手は手前の壁、右手は奥の壁で測る（右手の銀ケースと黒ベースは、ファセットのまわりの凸包に合わせた形になる）。"
-            "底の板の厚みは、ウエイトの溝の外側 8 mm で測る：")
+            f"設計値は、左手が {p.foot_inset:g} mm、右手が {p.seat_inset:g} mm（銀ケースの底の壁が黒ベースの平らな上面に"
+            "載るよう、右手だけ小さくした）。底の板の厚みは、ウエイトの溝の外側 8 mm で測る：")
     rep.add()
     rows = []
     for side in assembly.SIDES:
@@ -246,8 +247,10 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         got = foot_profile(base, foot, flat[:2], wing_pt, p)
         rows.append([JP[side], f"{got['height']:.2f}", f"{got['step']:.2f}", f"{got['inset']:.2f}",
                      f"{got['riser']:.2f}", f"{got['floor']:.2f}"])
-        for key, want, label in (("height", p.foot_h, "底の台の高さ"), ("step", p.foot_step, "底の台の水平な段差"),
-                                 ("inset", p.foot_inset, "底の台の引っ込み"),
+        inset = p.seat_inset if lay.has_side_ball else p.foot_inset
+        step = p.seat_inset if lay.has_side_ball else p.foot_step
+        for key, want, label in (("height", p.foot_h, "底の台の高さ"), ("step", step, "底の台の水平な段差"),
+                                 ("inset", inset, "底の台の引っ込み"),
                                  ("floor", p.floor_t, "底の板の厚み")):
             rep.expect(abs(got[key] - want) < 0.02, f"{side} の傾斜台：{label}が {got[key]:.2f} mm（設計値 {want:.2f}）")
     rep.table(["側", "台の高さ＝壁の下端（mm）", "水平な段差（mm）", "まっすぐな側面の引っ込み（mm）",
@@ -280,7 +283,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         got = top_corners(plate, p)
         step = seam_step(plate, base, p, lay)
         rows.append([JP[side], got["straight"], got["rounded"], f"{got['kink']:.1f}°",
-                     f"{got['radius'][0]:.1f}〜{got['radius'][1]:.1f}", f"{step:.3f}"])
+                     f"{got['radius'][0]:.1f}〜{got['radius'][1]:.1f}", f"{step:.4f}"])
         if p.corner_blend > 0.0:
             rep.expect(got["kink"] <= KINK_MAX, f"{side} のプレート：上面の外周に {got['kink']:.1f}° の折れ角がある")
             rep.expect(got["sharp"] == 0 and got["rounded"] == got["straight"],
@@ -1371,6 +1374,9 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     for label, (force, over) in analysis.ball_push(p, "right").items():
         rows.append([label, f"{over:.1f}" if over > 0 else "内側", _force(force), _force(loose[label][0])])
         rep.expect(force > 4.0, f"球を「{label}」と、{force:.1f} N で倒れ始める")
+        rep.expect(loose[label][0] > SEAT_MIN_FORCE,
+                   f"傾斜台を黒ベースに載せただけのとき、球を「{label}」と、{loose[label][0]:.1f} N で浮き始める"
+                   f"（{SEAT_MIN_FORCE:g} N より大きいはず）")
     rep.table(["押し方", "力の向きが支えの外に出る量（mm）", "倒れ始める力（固定したとき）",
                "浮き始める力（載せただけのとき）"], rows)
 
@@ -1401,10 +1407,37 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
 # ---- 8. 倒れにくさ --------------------------------------------------------------
 
 def _force(value: float) -> str:
-    return "倒れない" if math.isinf(value) else f"{value:.1f} N（約 {value / 9.81e-3:.0f} gf）"
+    if math.isinf(value):
+        return "倒れない"
+    if value <= 0.0:
+        return "自重で傾く（重心が支えの外）"
+    return f"{value:.1f} N（約 {value / 9.81e-3:.0f} gf）"
 
 
-def tipping(rep: Report, p: Params) -> None:
+SEAT_MIN_FORCE = 1.0     # 右手で、傾斜台を黒ベースに載せただけのときに浮き始める力の下限（N）
+SEAT_BEARING_MIN = 0.9   # 右手で、銀ケースの底の壁が黒ベースの平らな上面に載る幅の下限（mm）
+
+
+def seat_from_stl(stl: Path, files: dict, p: Params, side: str) -> tuple[Manifold, dict]:
+    """傾斜台と黒ベースの STL を組んだ位置に戻し、傾斜台の底の壁が黒ベースの平らな上面に載っている所を測る。
+
+    返すのは、載っている所の断面と、外側・手前・奥の壁の下で載っている幅（壁を横切る細い帯で測った長さ、mm）。
+    """
+    _m, base = load_manifold(stl / files[f"{side}_base"])
+    _m, foot = load_manifold(stl / files[f"{side}_foot"])
+    if side == "right":
+        base, foot = base.mirror((1.0, 0.0, 0.0)), foot.mirror((1.0, 0.0, 0.0))
+    base = base.translate((0.0, 0.0, p.foot_h))
+    contact = base.slice(p.foot_h + analysis.SEAT_PROBE) ^ foot.slice(p.foot_h - analysis.SEAT_PROBE)
+    widths = {}
+    for label, (a, b) in (("外側", ((-6.0, 0.0), (25.0, 0.0))), ("手前", ((30.0, -46.0), (30.0, -20.0))),
+                          ("奥", ((30.0, 50.0), (30.0, 20.0)))):
+        strip = geom.grow(CrossSection.hull_points(np.array([a, b, (b[0] + 1e-3, b[1] + 1e-3), (a[0] + 1e-3, a[1] + 1e-3)])), 0.025)
+        widths[label] = (contact ^ strip).area() / 0.05
+    return contact, widths
+
+
+def tipping(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.add("## 倒れにくさの目安")
     rep.add()
     rep.add("各キーの中央を、キー面に垂直に押したとする。押す力の向きを机まで延ばした点が支えの内側にあれば、")
@@ -1417,6 +1450,16 @@ def tipping(rep: Report, p: Params) -> None:
             "右手は、球のファセットに平行な黒ベースの辺の両端にも貼る。"
             f"ゴム足の縁は台の縁から {p.pad_edge:g} mm 内側に来る。ゴム足の厚みのぶんケースが浮き、"
             "力の向きが机に届く点はそのぶん、キー面が高い側へずれる。")
+    for side in assembly.SIDES:
+        centres = np.array(shell.pad_centres(p, assembly.layout(p, side)))
+        gaps = np.linalg.norm(centres[:, None] - centres[None], axis=2) + np.eye(len(centres)) * 1e9
+        rep.add(f"{JP[side]}のゴム足の中心（反転する前の机の座標）："
+                + "、".join(f"({c[0]:.1f}, {c[1]:.1f})" for c in centres)
+                + f"。中心どうしのいちばん近い間隔は {gaps.min():.1f} mm（ゴム足の縁と縁の間 {gaps.min() - p.pad_d:.1f} mm）。")
+        if side == "right":
+            rep.expect(len(centres) == 5 and gaps.min() - p.pad_d >= shell.PAD_GAP - 1e-6,
+                       f"右手のゴム足どうしの縁と縁の間が {gaps.min() - p.pad_d:.1f} mm しかない（{shell.PAD_GAP:g} mm 以上）")
+    rep.add()
     rep.add(f"重さは、印刷物を PLA（1.24 g/cm³）の体積に、スライスした重さとの比（プレート "
             f"{analysis.FILL['plate']}、傾斜台 {analysis.FILL['base']}）を掛け、スイッチを 1 個 "
             f"{analysis.SWITCH_G} g として見積もった。")
@@ -1477,15 +1520,45 @@ def tipping(rep: Report, p: Params) -> None:
     rep.table(["支え", "左：支えの外に出る量（mm）", "左：倒れ始める力", "右：支えの外に出る量（mm）", "右：倒れ始める力"], rows)
 
     rep.add("傾斜台を黒ベースに載せただけ（固定しない）のとき。黒ベースとウエイトは机に残り、傾斜台から上（プレート、スイッチ、"
-            "キーキャップ、カップ、球）だけが、傾斜台が黒ベースの上面に載っている範囲の縁を支点にして浮き始める。"
-            "その力の概算（いちばん浮きやすいキー。各キーの中央を押した場合）：")
+            "キーキャップ、カップ、球）だけが、傾斜台が黒ベースに載っている範囲の縁を支点にして浮き始める。載っている範囲は、"
+            "傾斜台と黒ベースの STL を組んだ位置に戻し、傾斜台の底の面のすぐ上と黒ベースの上面のすぐ下"
+            f"（z = {p.foot_h:g} mm から ±{analysis.SEAT_PROBE:g} mm）で切った断面の重なり（底の壁が黒ベースの平らな上面に"
+            "実際に載っている所）で測った。中身の詰まった外形では測らない。重心の余裕は、浮き上がる側の重心を真下へ"
+            "下ろした点が、載っている所を囲む多角形の内側に入っている量（負なら、押さなくても自重で傾く）。"
+            "外側・手前・奥の壁の下で載っている幅は、壁を横切る細い帯で測った（右手は外側 y = 0、手前と奥 x = 30 mm）：")
     rep.add()
     rows = []
     for side in assembly.SIDES:
+        lay = assembly.layout(p, side)
+        contact, widths = seat_from_stl(stl, files, p, side)
+        design = analysis.seat_contact(p, lay)
+        pts = np.concatenate(geom.polygons(contact)) if contact.area() > 0.0 else np.zeros((0, 2))
+        poly = analysis.hull(pts) if len(pts) >= 3 else None
+        mass, cg = analysis.mass_and_cg(p, side, loose=True)
+        margin = analysis.cg_margin(cg, poly) if poly is not None else -math.inf
         st = analysis.stability(p, side, "seat")
         worst = min(st.tip_force, key=st.tip_force.get)
-        rows.append([JP[side], f"{st.mass:.0f}", key_label(worst), _force(st.tip_force[worst])])
-    rep.table(["側", "浮き上がる側の重さの見積もり（g）", "いちばん浮きやすいキー", "浮き始める力"], rows)
+        span = (f"x {pts[:, 0].min():.1f}〜{pts[:, 0].max():.1f}、y {pts[:, 1].min():.1f}〜{pts[:, 1].max():.1f}"
+                if len(pts) else "なし")
+        rows.append([JP[side], f"{contact.area():.1f}", span, " / ".join(f"{widths[k]:.2f}" for k in ("外側", "手前", "奥")),
+                     f"{mass:.0f}", f"{margin:+.2f}", key_label(worst), _force(st.tip_force[worst])])
+        rep.expect(abs(contact.area() - design.area()) < 0.5,
+                   f"{side}: 傾斜台が黒ベースに載っている所の面積が、STL（{contact.area():.1f} mm²）と設計（{design.area():.1f} mm²）で違う")
+        if lay.has_side_ball:
+            rep.expect(margin > 0.0, f"右手の傾斜台を黒ベースに載せただけのとき、重心が支えの外にある（余裕 {margin:+.2f} mm）")
+            rep.expect(st.tip_force[worst] > SEAT_MIN_FORCE,
+                       f"右手の傾斜台を黒ベースに載せただけのとき、{key_label(worst)}を {st.tip_force[worst]:.1f} N で押すと浮き始める"
+                       f"（{SEAT_MIN_FORCE:g} N より大きいはず）")
+            for label, width in widths.items():
+                rep.expect(width >= SEAT_BEARING_MIN, f"右手の銀ケースの{label}の壁が、黒ベースの平らな上面に {width:.2f} mm しか載っていない"
+                                                      f"（{SEAT_BEARING_MIN:g} mm 以上）")
+    rep.table(["側", "載っている所の面積（STL、mm²）", "載っている所の範囲（反転する前の机の座標、mm）",
+               "外側 / 手前 / 奥の壁の下で載っている幅（mm）", "浮き上がる側の重さの見積もり（g）", "重心の余裕（mm）",
+               "いちばん浮きやすいキー", "浮き始める力（各キーの中央）"], rows)
+    rep.add(f"左手は版 A-5.3 から変えていない（STL もバイト単位で同じ）。左手の黒ベースは引っ込み {p.foot_inset:g} mm と上縁の C 面 "
+            f"{p.foot_bevel:g} mm のため、外側・手前・奥の銀ケースの底の壁が平らな上面に載らず、内側のくびれの下だけで載る。"
+            "左手は、両面テープなどで傾斜台と黒ベースを固定して使う。")
+    rep.add()
 
     rep.add("傾斜台だけを別の姿勢で作ったとき（プレートは同じ。左、ゴム足は上と同じ）：")
     rep.add()
@@ -1537,7 +1610,7 @@ def main() -> None:
     insertion(rep, p)
     trackball(rep, p, stl, files)
     printing(rep, meshes, files)
-    tipping(rep, p)
+    tipping(rep, p, stl, files)
 
     rep.add("## 結果")
     rep.add()

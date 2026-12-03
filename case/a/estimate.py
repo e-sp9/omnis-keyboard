@@ -139,7 +139,7 @@ def main() -> None:
     print(f"BambuStudio {version} / {MACHINE} / {PROCESS} / {FILAMENT}")
     print(f"見積もる一式: `{stl}`（モデルの版 {MODEL}、姿勢は左右 {p.tilt:g}°、前後 {p.slope:g}°、一式の指紋 `{mark}`）")
     print()
-    print("| ファイル | 印刷時間 | 重さ（g） | フィラメント（m） | サポート |")
+    print("| ファイル | 印刷時間 | 重さ（g） | フィラメント（m） | サポートの設定 |")
     print("| --- | --- | --- | --- | --- |")
     results, failed, seconds, grams = {}, [], 0, 0.0
     for name in todo:
@@ -152,10 +152,13 @@ def main() -> None:
             continue
         seconds += 60 * round(r["seconds"] / 60.0)     # 表に出す値どうしで合計が合うように丸めてから足す
         grams += round(r["grams"], 1)
-        support = {"false": "なし", "true": "あり"}.get(r["support"], r["support"])
+        support = {"false": "切ってある", "true": "入れてある"}.get(r["support"], r["support"])
         print(f"| `{file}` | {clock(r['seconds'])} | {r['grams']:.1f} | {r['meters']:.2f} | {support} |")
     total = "合計" if not failed else f"合計（見積もれた {len(todo) - len(failed)} 個ぶん）"
     print(f"| {total} | {clock(seconds)} | {grams:.1f} | | |")
+    print(f"\n「サポートの設定」は、3MF に記録されたスライスの設定（support_used。プロセスの enable_support を写したもの）で、"
+          f"{PROCESS} では切ってある。サポートの線が出ないことを示すものではなく、支えなしで刷れるかは、check.py の"
+          "「支えなしで印刷できるか」（下向きの斜面の角度、橋の長さ、張り出し）で確かめる。")
     if not args.only:
         out_json.parent.mkdir(parents=True, exist_ok=True)
         out_json.write_text(json.dumps({"bambustudio": version, "machine": MACHINE, "process": PROCESS,

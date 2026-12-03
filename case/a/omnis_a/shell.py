@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 from functools import lru_cache
@@ -391,12 +392,26 @@ def require_facet_posture(p: Params) -> None:
                              f"（{name} が {value:g}。{want:g} のはず）")
 
 
+def require_facet_angles(p: Params) -> None:
+    """ファセットの向き（facet_yaw、facet_elev）が数で、形を作れる範囲にあることを確かめる。
+
+    facet_yaw は −90° より大きく 90° より小さい（ファセットが内側 +x を向く）。facet_elev は 0° より大きく
+    90° より小さい（真横や真上を向くと、カップの座標の向きが決まらない）。
+    """
+    yaw, elev = p.facet_yaw, p.facet_elev
+    if not (math.isfinite(yaw) and -90.0 < yaw < 90.0):
+        raise ValueError(f"facet_yaw は −90° より大きく 90° より小さい数にしてください（{yaw:g}。ファセットは内側 +x を向く）")
+    if not (math.isfinite(elev) and 0.0 < elev < 90.0):
+        raise ValueError(f"facet_elev は 0° より大きく 90° より小さい数にしてください（{elev:g}）")
+
+
 def facet_normal(p: Params, lay: Layout) -> np.ndarray:
     """ファセットの外向きの法線（机の座標、右手は反転する前）。
 
     上から見て +x（内側）から -y（手前）へ facet_yaw、水平から上へ facet_elev 向く。
     """
     require_facet_posture(p)
+    require_facet_angles(p)
     yaw, elev = math.radians(p.facet_yaw), math.radians(p.facet_elev)
     return geom.unit(np.array([math.cos(elev) * math.cos(yaw), -math.cos(elev) * math.sin(yaw), math.sin(elev)]))
 
@@ -793,11 +808,13 @@ def foot_main(p: Params, lay: Layout) -> CrossSection:
 def _foot_corner(p: Params, lay: Layout) -> CrossSection:
     """右手の黒ベースの輪郭（凸な多角形）。
 
-    銀モノリス（凸包）を真上から見た影を、ほかの辺と同じ foot_inset だけ引っ込めた輪郭の凸包をとり、角を
-    C 面で落とす。左手のような内側へのウイング（foot_wing_x）は付けない（ファセットの面で切った手前の内側の角と、
-    内側の壁を立てた奥の内側の角で、銀モノリスより大きく外へ出てしまう）。凹みのない多角形になる。
+    銀モノリス（凸包）を真上から見た影を seat_inset だけ引っ込めた輪郭の凸包をとり、角を C 面で落とす。
+    上縁の C 面（seat_bevel）と合わせても、銀モノリスの底の壁（厚み wall）がどの辺でも黒ベースの平らな上面に
+    載る（左手の foot_inset と foot_bevel では、壁が C 面の上に浮く）。左手のような内側へのウイング
+    （foot_wing_x）は付けない（ファセットの面で切った手前の内側の角と、内側の壁を立てた奥の内側の角で、
+    銀モノリスより大きく外へ出てしまう）。凹みのない多角形になる。
     """
-    shadow = geom.grow(corner_hull(p, lay).project().simplify(geom.TINY), -p.foot_inset)
+    shadow = geom.grow(corner_hull(p, lay).project().simplify(geom.TINY), -p.seat_inset)
     hull = CrossSection.hull_points(np.concatenate(geom.polygons(shadow)))
     inner = geom.grow(hull, -FOOT_CORNER)
     return inner.offset(FOOT_CORNER, JoinType.Square).simplify(geom.TINY)
@@ -968,28 +985,46 @@ def _ball_lock_pillars(p: Params, lay: Layout) -> Manifold:
     return out
 
 
-def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
-    """ゴム足の中心。黒ベースの外形を囲む長方形の四隅に近い所に 1 枚ずつ。
+PAD_GAP = 5.0    # 右手のゴム足どうしの縁と縁の間に残すすき間の下限（mm）
 
-    右手は、黒ベースの辺のうち、外向きがファセットの法線にいちばん近い辺（ファセットの下の辺）の両端に
-    1 枚ずつ置き（片手 5 枚）、球を押す力に対して、支えの縁がファセットの真下まで届くようにする。
+
+def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
+    """ゴム足の中心。
+
+    左手は、黒ベースの外形を囲む長方形の四隅に近い所に 1 枚ずつ。右手は 5 枚で、まず黒ベースの辺のうち、
+    外向きがファセットの法線にいちばん近い辺（ファセットの下の辺）の両端に 1 枚ずつ置き、球を押す力に対して、
+    支えの縁がファセットの真下まで届くようにする。残りの 3 枚は、ゴム足の中心が置ける輪郭の頂点から、5 枚が
+    作る支えの多角形がいちばん広くなる組を選ぶ。どの 2 枚も、縁と縁の間を PAD_GAP 以上空ける。
     """
     reach = geom.grow(foot_outline(p, lay), -(p.pad_d / 2.0 + p.pad_edge))
     pts = geom.polygons(reach)[0]
-    lo, hi = pts.min(axis=0), pts.max(axis=0)
-    out = []
-    for corner in ((lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])):
-        d = np.linalg.norm(pts - np.asarray(corner), axis=1)
-        out.append(pts[int(d.argmin())])
-    if lay.has_side_ball:
-        ahead = geom.unit(facet_normal(p, lay)[:2])
-        edges = np.roll(pts, -1, axis=0) - pts
-        outward = np.stack([edges[:, 1], -edges[:, 0]], axis=1) / np.linalg.norm(edges, axis=1)[:, None]
-        if float(np.sum(pts[:, 0] * edges[:, 1] - pts[:, 1] * edges[:, 0])) < 0.0:     # 時計回りの輪郭
-            outward = -outward
-        i = int((outward @ ahead).argmax())
-        out[1:2] = [pts[i], pts[(i + 1) % len(pts)]]
-    return out
+    if not lay.has_side_ball:
+        lo, hi = pts.min(axis=0), pts.max(axis=0)
+        out = []
+        for corner in ((lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])):
+            d = np.linalg.norm(pts - np.asarray(corner), axis=1)
+            out.append(pts[int(d.argmin())])
+        return out
+    ahead = geom.unit(facet_normal(p, lay)[:2])
+    edges = np.roll(pts, -1, axis=0) - pts
+    outward = np.stack([edges[:, 1], -edges[:, 0]], axis=1) / np.linalg.norm(edges, axis=1)[:, None]
+    if float(np.sum(pts[:, 0] * edges[:, 1] - pts[:, 1] * edges[:, 0])) < 0.0:     # 時計回りの輪郭
+        outward = -outward
+    i = int((outward @ ahead).argmax())
+    fixed = [i, (i + 1) % len(pts)]
+    need = p.pad_d + PAD_GAP
+    best, best_area = None, -1.0
+    for combo in itertools.combinations([k for k in range(len(pts)) if k not in fixed], 3):
+        chosen = pts[fixed + list(combo)]
+        gaps = np.linalg.norm(chosen[:, None] - chosen[None], axis=2) + np.eye(len(chosen)) * 1e9
+        if gaps.min() < need:
+            continue
+        area = CrossSection.hull_points(chosen).area()
+        if area > best_area:
+            best, best_area = chosen, area
+    if best is None:
+        raise RuntimeError(f"右手のゴム足 5 枚を、縁と縁の間を {PAD_GAP:g} mm 以上空けて置けません")
+    return [q for q in best]
 
 
 def pad_marks(p: Params, lay: Layout) -> Manifold:
@@ -1005,7 +1040,7 @@ def pad_marks(p: Params, lay: Layout) -> Manifold:
 
 def foot(p: Params, lay: Layout) -> Manifold:
     """薄型ウエイト内蔵黒ベース（印刷向きも同じ。底面完全フラット、上面にウエイト溝＋位置決めリブ＋右ボールロック支柱）。"""
-    b = p.foot_bevel
+    b = p.seat_bevel if lay.has_side_ball else p.foot_bevel
     slab = None
     for outline in foot_pieces(p, lay):
         piece = geom.prism(outline, 0.0, p.foot_h - b)

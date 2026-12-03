@@ -138,6 +138,10 @@ def main() -> None:
     except ValueError as err:
         raise SystemExit(f"{err}。版 {MODEL} では、姿勢だけを変えた傾斜台は出せません。")
     try:
+        shell.require_facet_angles(p)
+    except ValueError as err:
+        raise SystemExit(f"右手のファセットの向きが不正です：{err}")
+    try:
         assembly.layout(p, "left"), assembly.layout(p, "right")
     except RuntimeError as err:
         raise SystemExit(f"この寸法では配置できません: {err}")

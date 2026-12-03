@@ -212,6 +212,10 @@ def load_set(folder: Path, tilt: float | None = None, slope: float | None = None
     p = found["left_base"]
     if found["right_base"] != p:
         raise SystemExit("左右の傾斜台が別の寸法で作られています。build.py で出し直してください。")
+    for name in ("left_foot", "right_foot"):
+        if found[name] != p:
+            raise SystemExit(f"{files[name]} は、傾斜台（{files['left_base']}）と別の寸法（{describe(found[name])}）で"
+                             "作られています。黒ベースは傾斜台と同じ寸法で出し直してください。")
     if (tilt is not None and abs(p.tilt - tilt) > 1e-9) or (slope is not None and abs(p.slope - slope) > 1e-9):
         raise SystemExit(f"{files['left_base']} の記録の姿勢が、左右 {p.tilt:g}°、前後 {p.slope:g}° です。"
                          "build.py で出し直してください。")

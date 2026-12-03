@@ -116,6 +116,10 @@ class Params:
     foot_step: float = 1.5
     foot_wing_x: float = 104.0  # 内側へ張り出す薄型ベース端（机座標 x。50° 転倒防止の支点）
     foot_bevel: float = 1.0     # 黒ベース上縁のシャープな 45° C面
+    # 右手の黒ベースだけは、銀モノリスの底の壁（厚み 1.8 mm）がどの辺でも黒ベースの平らな上面に 1.0 mm 載るよう、
+    # 引っ込みと上縁の C 面を小さくする（0.4 + 0.4 = 0.8 mm。左手は foot_inset + foot_bevel = 2.5 mm で、壁が載らない）
+    seat_inset: float = 0.4     # 右手の黒ベースを、銀モノリスを真上から見た影から引っ込める量
+    seat_bevel: float = 0.4     # 右手の黒ベースの上縁の 45° C 面（0.2 mm の層 2 枚）
     floor_t: float = 5.6        # 底板全体の厚み
     foot_lip_h: float = 1.4     # 銀モノリス底開口の内側へ嵌る面取り付き位置決めリブの高さ
     foot_lip_w: float = 1.4     # 位置決めリブの幅
@@ -177,7 +181,7 @@ class Params:
     ball_x: float = 76.5        # 球の中心（机の座標）
     ball_y: float = -2.0
     ball_z: float = 43.5        # 球の上端 71.0 mm
-    ball_prot: float = 15.0     # ファセット外面からの突出量（前面開口 Ø 49.0 mm）
+    ball_prot: float = 15.0     # ファセット外面からの突出量（外面での球の直径 Ø 49.0 mm。カップの前面開口は STL 実測で約 Ø 49.9 mm）
     ball_gap: float = 0.25      # 球とカップ内面のすき間（ガタを抑えつつ滑らかに転がる精密クリアランス）
     ball_win_hw: float = 28.0   # 窓の半幅
     ball_win_knee: float = 10.8     # 切妻の肩の高さ

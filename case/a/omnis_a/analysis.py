@@ -50,19 +50,40 @@ def hull(points: np.ndarray) -> np.ndarray:
     return np.array(half(pts) + half(reversed(pts)), dtype=float)
 
 
+SEAT_PROBE = 1e-3    # 傾斜台の底の面と黒ベースの上面を切る高さを、z = foot_h からずらす量（mm）
+
+
+def seat_contact(p: Params, lay):
+    """傾斜台を黒ベースに載せたとき、傾斜台の底の壁と黒ベースの平らな上面が重なる所（机の座標の断面）。
+
+    中身の詰まった外形ではなく、空洞を抜いた傾斜台の実際の壁と、上縁の C 面の内側の黒ベースの上面で測る。
+    """
+    base, foot = assembly.base_world(p, lay.side), assembly.foot_world(p, lay.side)
+    return base.slice(p.foot_h + SEAT_PROBE) ^ foot.slice(p.foot_h - SEAT_PROBE)
+
+
+def cg_margin(cg: np.ndarray, poly: np.ndarray) -> float:
+    """重心を真下へ下ろした点が、支えの多角形（反時計回り）の内側に入っている量（mm、外なら負）。"""
+    margin = math.inf
+    for i in range(len(poly)):
+        a, b = poly[i], poly[(i + 1) % len(poly)]
+        edge = b - a
+        out = np.array([edge[1], -edge[0]]) / np.linalg.norm(edge)
+        margin = min(margin, -float((np.asarray(cg)[:2] - a) @ out))
+    return margin
+
+
 def support_polygon(p: Params, lay, support: str = "pads") -> tuple[np.ndarray, float]:
     """机に触れている範囲を囲む多角形と、ケースが机から浮く高さ。
 
     pads     平らなゴム足を目印の位置に貼ったとき。支点はゴム足の縁
     centres  半球形のゴム足など、中心だけで机に触れるものを同じ位置に貼ったとき
     foot     ゴム足を貼らず、底の台をじかに机に置いたとき。支点は台の縁
-    seat     傾斜台を黒ベースに載せただけのとき、傾斜台が黒ベースの上面に載っている範囲。支点はその縁で、
-             高さは黒ベースの上面（戻す「浮く高さ」は負）
+    seat     傾斜台を黒ベースに載せただけのとき、傾斜台の底の壁が黒ベースの平らな上面に実際に載っている所
+             （seat_contact）を囲む多角形。支点はその縁で、高さは黒ベースの上面（戻す「浮く高さ」は負）
     """
     if support == "seat":
-        bottom = shell.monolith(p, lay).slice(p.foot_h + 0.01)
-        top = geom.grow(shell.foot_outline(p, lay), -p.foot_bevel)
-        pts = np.concatenate(geom.polygons(bottom ^ top))
+        pts = np.concatenate(geom.polygons(seat_contact(p, lay)))
         return hull(pts), -p.foot_h
     if support == "foot":
         return hull(geom.polygons(shell.foot_outline(p, lay))[0]), 0.0
@@ -112,7 +133,10 @@ def tip_force(point, push, mass: float, cg: np.ndarray, ground_poly: np.ndarray,
 
     力の向きを机（ゴム足の厚みぶん下）まで延ばした点が支えの内側なら、倒れない（inf, 0）。
     外側なら、その外に出た縁を支点にして、力の縦の成分のモーメントが自重のモーメントを超える力を返す。
+    重心が支えの外にあるときは、押さなくても自重で傾くので 0 を返す。
     """
+    if cg_margin(cg, ground_poly) <= 0.0:
+        return 0.0, 0.0
     push = np.asarray(push, dtype=float)
     if push[2] >= -1e-9:
         return math.inf, 0.0
