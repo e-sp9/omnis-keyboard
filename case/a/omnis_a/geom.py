@@ -63,6 +63,74 @@ def convex(planes: Iterable[Plane], bound: float = BIG) -> Manifold:
     return m
 
 
+def support_planes(points, tol: float = 1e-6, chunk: int = 20000) -> list[Plane]:
+    """点の集まりを囲む凸包の面（外向きの半空間）を、3 点の組をすべて調べて求める。
+
+    Manifold.hull_points（QuickHull）は、同じ面に載る点の多い集まりで、いちばん外の点を落とした形を
+    返すことがある（右手の銀モノリスの凸包で、ファセットの枠の角が 4 mm 欠けた）。点が数十個なら、
+    すべての 3 点の組の面のうち、ほかの点がどれも内側（tol まで）にあるものを集めれば、確かな凸包になる。
+    向きと位置がほぼ同じ面（tol の 10 倍以内）は 1 枚にまとめる。3 点の組は chunk 個ずつ調べる。
+    """
+    pts = np.unique(np.round(np.asarray(points, dtype=float), 9), axis=0)
+    n = len(pts)
+    tri = np.array([(a, b, c) for a in range(n) for b in range(a + 1, n) for c in range(b + 1, n)])
+    found = {1.0: [], -1.0: []}
+    for k in range(0, len(tri), chunk):
+        part = tri[k:k + chunk]
+        a, b, c = pts[part[:, 0]], pts[part[:, 1]], pts[part[:, 2]]
+        cross = np.cross(b - a, c - a)
+        length = np.linalg.norm(cross, axis=1)
+        keep = length > 1e-9
+        normals = cross[keep] / length[keep][:, None]
+        offsets = np.einsum("ij,ij->i", normals, a[keep])
+        side = pts @ normals.T - offsets
+        for sign in (1.0, -1.0):
+            ok = (sign * side).max(axis=0) <= tol
+            found[sign] += list(zip(sign * normals[ok], sign * offsets[ok]))
+    out: list[Plane] = []
+    for sign in (1.0, -1.0):
+        for nv, dv in found[sign]:
+            if not any(float(pl.n @ nv) > 1.0 - tol * 10.0 and abs(pl.d - dv) < tol * 10.0 for pl in out):
+                out.append(Plane(nv, dv))
+    return out
+
+
+def point_hull(points, tol: float = 1e-6) -> Manifold:
+    """点の集まりの凸包。Manifold.hull_points の結果の外に残った点があれば、作り直す。
+
+    点が多い（STL の頂点など）ときに使う。作り直すときは、いろいろな向き（球面上に 4000 方向）で
+    いちばん外にある点と、外に残った点だけで support_planes を求め、すべての点が内側（tol まで）に
+    入るまで、外に残った点を足して繰り返す。
+    """
+    pts = np.asarray(points, dtype=float)
+    m = Manifold.hull_points(pts)
+
+    def outside_of(planes_n: np.ndarray, planes_d: np.ndarray) -> np.ndarray:
+        return pts[(pts @ planes_n.T - planes_d).max(axis=1) > tol]
+
+    mesh = m.to_mesh()
+    v = np.asarray(mesh.vert_properties)[:, :3].astype(float)
+    t = np.asarray(mesh.tri_verts)
+    cross = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+    length = np.linalg.norm(cross, axis=1)
+    ok = length > 1e-9
+    normals = cross[ok] / length[ok][:, None]
+    if len(outside_of(normals, np.einsum("ij,ij->i", normals, v[t[ok, 0]]))) == 0:
+        return m
+    k = np.arange(4000) + 0.5
+    phi = np.arccos(1.0 - 2.0 * k / 4000.0)
+    theta = math.pi * (1.0 + math.sqrt(5.0)) * k
+    dirs = np.stack([np.cos(theta) * np.sin(phi), np.sin(theta) * np.sin(phi), np.cos(phi)], axis=1)
+    cand = pts[np.unique((pts @ dirs.T).argmax(axis=0))]
+    for _ in range(6):
+        planes = support_planes(cand, tol)
+        rest = outside_of(np.array([pl.n for pl in planes]), np.array([pl.d for pl in planes]))
+        if len(rest) == 0:
+            return convex(planes)
+        cand = np.vstack([cand, rest])
+    raise RuntimeError("凸包を作れませんでした")
+
+
 def affine(rot: np.ndarray, trans: np.ndarray) -> np.ndarray:
     m = np.zeros((3, 4))
     m[:, :3] = rot

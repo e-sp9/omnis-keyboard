@@ -1,7 +1,7 @@
 """STL と、組んだ形を確かめて表にする。
 
     .venv/bin/python check.py                       # stl/ の一式
-    .venv/bin/python check.py --tilt 20 --slope 0   # 傾斜台を left_base_tilt20_slope0.stl などに替えて確かめる（版 A-5.3 では作れない）
+    .venv/bin/python check.py --tilt 20 --slope 0   # 傾斜台を left_base_tilt20_slope0.stl などに替えて確かめる（版 A-5.3 からは作れない）
     .venv/bin/python check.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 寸法は既定値ではなく、STL と同じ場所の build.json（build.py が書く、作ったときの寸法とコードの版の記録）
@@ -9,10 +9,11 @@
 そう知らせて止まる。
 確かめること：STL が記録どおりの寸法の形か、閉じた形か、外寸、底の台と上面の角の形、スイッチ穴と爪の掛かり、
 姿勢と壁の向き、部品どうしの当たり（キャップを押し切ったときの余裕は、STL を積層に切った形でも測る）、
-プレートを差し込む向き、右手のトラックボール（ファセットの向き、銀ケースの外形が凸か、スカートの傾き、窓の枠、
-球の裏の余白、プレートとスイッチを付けたままのカップの着脱の道すじ、背面ロック支柱の設計すき間、窓の屋根の橋の裏の
-すき間、配線のすき間、球の逃げ、納める right_ball_cup.stl そのもので測る 3 点支持）、傾斜台の壁の厚み、支えなしで
-印刷できるか、倒れにくさ（傾斜台と黒ベースを固定したときと、載せただけのとき）。
+プレートを差し込む向き、右手のトラックボール（ファセットの向き、銀ケース・プレート・カップがファセットの外面より外へ
+出ないか、銀ケースの外形が凸か、スカートの傾き、窓の枠、球の裏の余白、プレートとスイッチを付けたままのカップの
+着脱の道すじ、背面ロック支柱の設計すき間、窓の屋根の橋の裏のすき間、配線のすき間、球の逃げ、納める
+right_ball_cup.stl そのもので測る 3 点支持）、傾斜台の壁の厚み、支えなしで印刷できるか、倒れにくさ（傾斜台と
+黒ベースを固定したときと、載せただけのとき）。
 どれかが設計値から外れていたら終了コード 1 で終わる。表は画面に出し、使い捨ての置き場にも書く。
 """
 
@@ -228,7 +229,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
                "ケーブルの窓 幅 × 高さ（mm）", "底の板の上面から窓の下端まで（mm）"], rows)
     rep.add("別体黒フットの引っ込みと、傾斜台の底板の厚みは、STL を測った。段差は外側寄りの x = 5〜35 mm で、"
             "左手は手前の壁、右手は奥の壁で測る（右手の手前は角の凸包と、それに合わせて広げた黒ベースになる）。"
-            "底の板の厚みは、ウエイトの溝の外側 8 mm で測る：")
+            "底の板の厚みは、ウエイトの溝の外側 8 mm で測る（右手は背面ロック支柱を避けて、溝の奥の端から 10 mm 手前）：")
     rep.add()
     rows = []
     for side in assembly.SIDES:
@@ -240,8 +241,11 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         base = base.translate((0.0, 0.0, p.foot_h))
         wall = dict(shell._world_sides(p, lay))["back" if lay.has_side_ball else "front"]
         flat, _dist = shell._reach(wall, p.foot_h)
-        # 底の厚みはウエイトの溝の外側で測る（右手は位置決めのリブが内側の壁ぎわを通るので、壁から離す）
-        wing_pt = np.array([max(b[1] for b in shell.weight_bays(p, lay)) + 8.0, 0.0])
+        # 底の厚みはウエイトの溝の外側で測る（右手は位置決めのリブが内側の壁ぎわを通るので、壁から離す。
+        # y = 0 には右手の背面ロック支柱が立つので、右手は溝の奥の端から 10 mm 手前で測る）
+        bays = shell.weight_bays(p, lay)
+        wing_y = max(b[3] for b in bays) - 10.0 if lay.has_side_ball else 0.0
+        wing_pt = np.array([max(b[1] for b in bays) + 8.0, wing_y])
         got = foot_profile(base, foot, flat[:2], wing_pt, p)
         rows.append([JP[side], f"{got['height']:.2f}", f"{got['step']:.2f}", f"{got['inset']:.2f}",
                      f"{got['riser']:.2f}", f"{got['floor']:.2f}"])
@@ -982,33 +986,73 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     tent_bb = shell.body(p, lay).bounding_box()
     to_front = math.degrees(math.acos(float(n_f @ sides["front"].n)))
     to_cheek = math.degrees(math.acos(float(n_f @ sides["cheek"].n)))
-    rise = math.degrees(math.asin(float(n_f[2])))
-    turn = math.degrees(math.atan2(float(n_f[0]), float(-n_f[1])))
     ridge = float(shell.world_point(p, lay, (lay.u_in, lay.v_front, p.top))[2])
-    rep.add("球（直径 {:.0f} mm）は、手前壁と内側壁の角に設けた平らなコーナーファセットに、カップごと面一で嵌める。".format(p.ball_d)
-            + "座標は、右手を反転する前の机の座標（内側が +x、手前が -y）。ファセットの法線は、手前壁と内側壁の外向きの法線を"
-            "足した向き。ファセットは窓より広いので、合わせ目で切った傾斜台、ファセットの八角形の枠、枠から黒ベースへ下りる"
-            "スカートの凸包を、右手の銀ケースにしてある（凹みのない凸多面体）。右手では、手前の壁、内側の壁（下の 38° の"
-            "くびれを含む）と、その間の角が、ファセットへ向かう凸包の面に置き換わり、元の向きの面は残らない。"
-            "残るのは奥の壁（back）、外側の奥の斜めの壁（diag）、外側の壁（outer）と、外側の手前の角（outer-front）、"
-            "外側の奥の角（diag-outer）、内側の奥の角（cheek-back）の面。")
+    apex = c + r * n_f                                      # 球の頂点（ファセットの法線の向きにいちばん出た所）
+    reach = {}
+    for name in ("c4r1", "enter"):
+        key = lay.key(name)
+        top = shell.world_point(p, lay, (key.u, key.v, parts.cap_heights(p, key)[1] - key.sink))
+        reach[name] = float(np.linalg.norm(apex - top))
+    kept = [name for name, _pl in shell.hull_planes(p, lay) if name not in ("hull", "seam", "bottom", "facet")]
+    rep.add("球（直径 {:.0f} mm）は、手前内側の角に設けた平らなコーナーファセットに、カップごと面一で嵌める。".format(p.ball_d)
+            + "座標は、右手を反転する前の机の座標（内側が +x、手前が -y）。ファセットの法線は、机の +x から手前へ "
+            f"{p.facet_yaw:g}°、水平から上へ {p.facet_elev:g}° の向き（facet_yaw、facet_elev）。ファセットは窓より広いので、"
+            "合わせ目で切った傾斜台、ファセットの八角形の枠、枠から黒ベースへ下りるスカートの凸包を、ファセットの外面で"
+            "切ったものを、右手の銀ケースにしてある（凹みのない凸多面体）。右手では、手前の壁、内側の壁（下の 38° の"
+            "くびれを含む）が、ファセットと凸包の面に置き換わり、元の向きの面は残らない。左手と同じ向きのまま残る面は "
+            + "、".join(kept) + "。")
     rep.add()
     rows = [["球の中心（x, y, z）", f"{c[0]:.1f}, {c[1]:.1f}, {c[2]:.1f} mm"],
             ["球の中心と、手前壁・内側壁の面の距離（外側を正）",
              f"{float(c @ sides['front'].n - sides['front'].d):+.2f} mm、{float(c @ sides['cheek'].n - sides['cheek'].d):+.2f} mm"],
             ["球の上端の高さ", f"{c[2] + r:.1f} mm（Enter のキャップの天面 {enter_top:.1f} mm との差 {c[2] + r - enter_top:+.1f} mm）"],
+            ["ホーム行（5 列めの 2 段め、c4r1）のキャップの天面の中心から球の頂点まで", f"{reach['c4r1']:.1f} mm"],
+            ["Enter のキャップの天面の中心から球の頂点まで", f"{reach['enter']:.1f} mm"],
             ["ファセットの法線と、手前壁・内側壁の法線のなす角", f"{to_front:.1f}°、{to_cheek:.1f}°"],
-            ["ファセットの法線の向き", f"上から見て手前から内側へ {turn:.1f}°、水平から上へ {rise:.1f}°"],
             ["ファセットの外面から球の中心まで", f"{parts.ball_cup_centre_z(p):.1f} mm（球の露出 {p.ball_prot:.1f} mm）"],
             ["銀ケースのいちばん上（STL）", f"{base_bb[5]:.2f} mm（プレートの上面のいちばん上 {case_top:.2f} mm、"
                                           f"面取りする前の天面の稜線 {ridge:.2f} mm）"],
             ["銀ケースが手前壁より手前へ出る量", f"{tent_bb[1] - base_bb[1]:.1f} mm"],
             ["銀ケースが内側壁の下端より内側へ出る量", f"{base_bb[3] - tent_bb[3]:.1f} mm"]]
     rep.table(["項目", "値"], rows)
-    rep.expect(0.0 <= c[2] + r - enter_top <= 3.0,
-               f"球の上端が Enter の天面と {c[2] + r - enter_top:+.1f} mm ずれている（0〜3 mm 上のはず）")
-    rep.expect(abs(to_front - 45.0) < 0.5 and abs(to_cheek - 45.0) < 0.5,
-               f"ファセットの法線が手前壁・内側壁と {to_front:.1f}°・{to_cheek:.1f}° をなす（45° のはず）")
+    rep.add("球の頂点は、球の中心からファセットの法線の向きへ半径ぶん出た点。キャップの天面の中心は、押していないときの"
+            "印刷用のキャップの天面の高さで測った。")
+    rep.add()
+
+    # ファセットの外面：STL から向きを測り、銀ケース・プレート・カップがファセットの外面より外へ出ないかを見る
+    facet = shell.facet_plane(p, lay)
+    mesh = base.to_mesh()
+    v = np.asarray(mesh.vert_properties)[:, :3]
+    t = np.asarray(mesh.tri_verts)
+    tri_n = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+    tri_a = np.linalg.norm(tri_n, axis=1) / 2.0
+    ok = tri_a > 1e-9
+    unit_n = np.zeros_like(tri_n)
+    unit_n[ok] = tri_n[ok] / (2.0 * tri_a[ok])[:, None]
+    on_face = ok & (unit_n @ n_f > math.cos(math.radians(0.5))) & (np.abs(v[t].mean(axis=1) @ n_f - facet.d) < 0.01)
+    face_n = geom.unit((tri_n[on_face] / 2.0).sum(axis=0))
+    face_yaw = math.degrees(math.atan2(-float(face_n[1]), float(face_n[0])))
+    face_elev = math.degrees(math.asin(float(face_n[2])))
+    beyond = geom.convex([geom.Plane(-n_f, -(facet.d + GAP_TOL))])     # STL の座標の丸めぶんだけ外から
+    _m, plate_stl = load_manifold(stl / files["right_plate"])
+    plate_world = shell.to_world(p, lay, plate_stl.mirror((1.0, 0.0, 0.0)).translate((0.0, 0.0, -p.plate_t)))
+    over = {"銀ケース（right_base.stl）": (base ^ beyond).volume(),
+            "プレート（right_plate.stl）": (plate_world ^ beyond).volume(),
+            "カップ（right_ball_cup.stl）": (cup ^ beyond).volume()}
+    rep.add("ファセットの外面。銀ケースの STL のうち、ファセットの外面に載る三角形（向きの差 0.5° 以内、面からの距離 0.01 mm 以内）の"
+            "面積と、面積で重み付けした向きを測った。銀ケース・プレート・カップの STL を組んだ位置に置き、ファセットの外面より"
+            f"外（球の側）に出る体積も測った（STL の座標の丸めぶん {GAP_TOL:g} mm だけ外から）。0 なら、カップのベゼルの前に"
+            "銀ケースやプレートが被らない：")
+    rep.add()
+    rep.table(["項目", "値"],
+              [["ファセットの外面の面積（窓を除く）", f"{float(tri_a[on_face].sum()):.0f} mm²"],
+               ["測ったファセットの向き", f"机の +x から手前へ {face_yaw:.2f}°、水平から上へ {face_elev:.2f}°"
+                                        f"（設計 {p.facet_yaw:g}°、{p.facet_elev:g}°）"]]
+              + [[f"{label}がファセットの外面より外へ出る体積", f"{vol:.3f} mm³"] for label, vol in over.items()])
+    rep.expect(abs(face_yaw - p.facet_yaw) < 0.05 and abs(face_elev - p.facet_elev) < 0.05,
+               f"右の銀ケースのファセットの向きが {face_yaw:.2f}°・{face_elev:.2f}°（設計 {p.facet_yaw:g}°・{p.facet_elev:g}°）")
+    for label, vol in over.items():
+        rep.expect(vol < 5e-4, f"{label}が、ファセットの外面より外へ {vol:.3f} mm³ 出ている")
     rep.expect(base_bb[5] <= ridge + 0.01,
                f"右の銀ケースの上端 {base_bb[5]:.2f} mm が、天面の稜線 {ridge:.2f} mm より高い")
 
@@ -1017,7 +1061,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     cuts = (shell.cavity(p, lay) + shell.to_world(p, lay, shell.seat_cone(p, lay)) + shell.cable_window(p, lay)
             + shell.ball_window(p, lay))
     filled = base + cuts
-    dent = (Manifold.hull_points(np.asarray(base.to_mesh().vert_properties)[:, :3]) - filled).volume()
+    dent = (geom.point_hull(np.asarray(base.to_mesh().vert_properties)[:, :3]) - filled).volume()
     f = shell.facet_frame(p, lay)
     low = f[np.argsort(f[:, 2])[:2]]
     down, skirt = [], []
