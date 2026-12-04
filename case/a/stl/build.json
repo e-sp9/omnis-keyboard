@@ -1,7 +1,7 @@
 {
  "format": 2,
  "sets": {
-  "21f9554d4c": {
+  "b3e8f6d8b4": {
    "model": "A-5.3.2-25deg",
    "params": {
     "tilt": 50.0,
@@ -141,7 +141,7 @@
     "ball_win_slope": 0.98,
     "ball_cup_gap": 0.22,
     "ball_cup_roof_gap": 0.36,
-    "ball_snap": 0.5,
+    "ball_snap": 0.45,
     "ball_flange": 1.8,
     "ball_chan_gap": 0.6,
     "facet_skirt": 37.0,
@@ -167,55 +167,55 @@
  },
  "files": {
   "fit_test.stl": {
-   "set": "21f9554d4c",
+   "set": "b3e8f6d8b4",
    "sha256": "313e511165654df0c2ee0f54b83ab48cd73f548e2e0346f6fe847b074f03604b"
   },
   "keycap_1u.stl": {
-   "set": "21f9554d4c",
+   "set": "b3e8f6d8b4",
    "sha256": "15a8de2d45d9cc75afb74d55adb7db47ef44b592856e8ec0bd14a5af9aa9615d"
   },
   "keycap_enter.stl": {
-   "set": "21f9554d4c",
+   "set": "b3e8f6d8b4",
    "sha256": "4841a7692df4abacf5b62cadb3fb5b67decba2fbf7688f3b8e21845cf8bd061d"
   },
   "keycap_space.stl": {
-   "set": "21f9554d4c",
+   "set": "b3e8f6d8b4",
    "sha256": "b842ad2c154b3f7d5e26a94f1ce7aba9d24e10024ed9640cff9d76095322e825"
   },
   "keycap_voice.stl": {
-   "set": "21f9554d4c",
+   "set": "b3e8f6d8b4",
    "sha256": "4c8bba8dc95706dda041be2ef62fabe552b2fa5c547f6288d2ac00a3b736de66"
   },
   "left_base.stl": {
-   "set": "21f9554d4c",
+   "set": "b3e8f6d8b4",
    "sha256": "6ca3db56e50040af8696dc7145e96ce1a295722d3690241adb4c5d01d60d715a"
   },
   "left_foot.stl": {
-   "set": "21f9554d4c",
+   "set": "b3e8f6d8b4",
    "sha256": "35d62c97732b4dd1c71c6d33b2cb6c9adaa068a54a4d6abc9440a365f709a254"
   },
   "left_plate.stl": {
-   "set": "21f9554d4c",
+   "set": "b3e8f6d8b4",
    "sha256": "9924a4d00ab963ea1722ef77a314b1de0f96606820035238d357db5a0e38cc54"
   },
   "left_wheel.stl": {
-   "set": "21f9554d4c",
+   "set": "b3e8f6d8b4",
    "sha256": "f7071ad9ccc3a2c662ec00898b865bf2ba63af849d89d0fa46640d43fb0ebdf3"
   },
   "right_ball_cup.stl": {
-   "set": "21f9554d4c",
-   "sha256": "87179689ec4f2a597b6c6649d3c462594b83d2aed4c30e86ef22eff1c4c6bcf1"
+   "set": "b3e8f6d8b4",
+   "sha256": "f6720574d5b11e59d282377351e0bb5ade83b02d3b63399159abcc596dc76b63"
   },
   "right_base.stl": {
-   "set": "21f9554d4c",
-   "sha256": "215cbfe08248c9254f80f39690f459723c07ba161a34e97be65679b39ee41d66"
+   "set": "b3e8f6d8b4",
+   "sha256": "2b52c8dc6045f14a68c3b49e532f28a3c9cba001222210e5da916855df5ca834"
   },
   "right_foot.stl": {
-   "set": "21f9554d4c",
+   "set": "b3e8f6d8b4",
    "sha256": "d33f1d19af4e69ee6f8ebfc8e8c7efb26b0c69d31a6b5f3a49bae56e8de5b202"
   },
   "right_plate.stl": {
-   "set": "21f9554d4c",
+   "set": "b3e8f6d8b4",
    "sha256": "21882edbdfd6184ee3ae163025ef572cd11029f6d4a7e9f861307512dc36697a"
   }
  }
