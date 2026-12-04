@@ -1,12 +1,10 @@
 """Measured fit, installation and rearward stops for the right-hand mock assembly."""
 
 from itertools import combinations
-import math
 
 import numpy as np
-from manifold3d import Manifold
 
-from . import analysis, assembly, fixtures as f, geom, parts, shell
+from . import alignment, analysis, assembly, fixtures as f, geom, parts, shell
 
 
 def stack_solid(p):
@@ -37,7 +35,7 @@ def pose_parts(p, stl, files, read):
     h["battery"] = (
         solid("right_aa_mock").rotate((90, 0, 0)).translate((x, y + length / 2, p.aa_floor + d / 2))
     )
-    pin = solid("right_lock_pin")
+    pin = solid("right_lock_pin").mirror((1, 0, 0))
     pins = [pin.rotate((0, 0, a)).translate((x, y, p.foot_h + 2)) for x, y, a in f.pin_sites(p, lay)]
     # Same printed pin also traps the sensor board in its guide.
     h["card_pin"] = f.optical_world(p, f.sensor_pin_pose(p, pin))
@@ -47,9 +45,7 @@ def pose_parts(p, stl, files, read):
     # the union of all four possible pin orientations against the bare shell.
     legs = parts.legs(p, 0, True)
     for i, name in enumerate(("switch_pins", "switch_leg")):
-        h[name] = shell.to_world(
-            p, lay, geom.union_all([parts.place_on_key(p, k, legs[i]) for k in lay.keys])
-        )
+        h[name] = shell.to_world(p, lay, geom.union_all([f.on_board_key(p, k, legs[i]) for k in lay.keys]))
     h["weights"] = stack_solid(p)
     h["wire"] = f.wire_envelope(p, lay)
     return h
@@ -91,9 +87,7 @@ def section_stiffness(post, height, direction, force, modulus, root):
             cross = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
             area += sum(cross) / 2
             moment += np.sum((a + b) * cross[:, None], axis=0) / 6
-            second += (
-                np.einsum("i,ij,ik->jk", cross, a, a) / 12 + np.einsum("i,ij,ik->jk", cross, b, b) / 12
-            )
+            second += np.einsum("i,ij,ik->jk", cross, a, a) / 12 + np.einsum("i,ij,ik->jk", cross, b, b) / 12
             mixed = np.einsum("i,ij,ik->jk", cross, a, b) / 24
             second += mixed + mixed.T
             pts.extend(a)
@@ -132,11 +126,12 @@ def inspect(rep, p, stl, files, read, alternate=None):
             rows.append([a, b, f"{v:.3f}", f"{h[a].min_gap(h[b], 150):.3f}"])
     for a, b in (("wire", "weights"), ("wire", "battery"), ("wire", "sensor_chip")):
         rows.append([a, b, "0.000", f"{h[a].min_gap(h[b], 150):.3f}"])
+    alignment.boards(rep, p, lay, h, read(stl / files["right_main_pcb_mock"])[1])
     # Check every real, rotated pin position in the delivered mesh.
     deck, deck_origin = shell.frame(p, lay)
     for key in lay.keys:
         for x, y in [(0, 0), *parts.TERMINALS, parts.LEG]:
-            uv = geom.rot_z(key.rot) @ np.array([-x, y, 0.0])
+            uv = geom.rot_z(key.rot + f.key_turn(p, key)) @ np.array([-x, y, 0.0])
             q = deck_origin + deck @ np.array([key.u + uv[0], key.v + uv[1], f.main_datum(p) + 0.1])
             hits = h["main_pcb"].ray_cast(tuple(q), tuple(q - deck[:, 2] * (p.pcb_t + 0.2)))
             rep.expect(not hits, f"{key.name} の脚穴 {x}, {y} が基板を貫通")
@@ -166,15 +161,15 @@ def inspect(rep, p, stl, files, read, alternate=None):
     ]
     pin_block = upper + lower + pcb_set + plate_set
     for i, (x, y, a) in enumerate(f.pin_sites(p, lay)):
-        pin = f.pin_print(p).rotate((0, 0, a)).translate((x, y, p.foot_h + 2))
+        pin = f.pin_print(p, released=True).rotate((0, 0, a)).translate((x, y, p.foot_h + 2))
         moves.append((f"ケース固定ピン{i + 1}を抜く", pin, pin_block, geom.rot_z(a)[:, 1], 12))
     opt, _ = f.optical_frame(p)
     moves.append(
         (
             "光学基板のピンを抜く",
-            h["card_pin"],
+            f.optical_world(p, f.sensor_pin_pose(p, f.pin_print(p, released=True))),
             h["foot"] + h["ball_pcb"] + h["sensor_chip"] + h["battery"] + h["weights"],
-            -opt[:, 1],
+            opt[:, 0],
             13,
         )
     )
@@ -190,18 +185,9 @@ def inspect(rep, p, stl, files, read, alternate=None):
         f"- 銀ケースの浮きはピン下面まで {shell_lift:.3f} mm、ピン上面から黒ベースまで {pin_lift:.3f} mm。"
     )
     rep.expect(shell_lift + pin_lift < 0.15, "前後のピンを通した後の浮き")
-    rows = []
-    # Entire circumference of a 30° cone, plus straight and the old loading port.
-    for angle, azimuths in ((0, [0]), (15, range(0, 360, 30)), (30, range(0, 360, 15)), (32, [90])):
-        bounds = []
-        for az in np.radians(azimuths):
-            a = math.radians(angle)
-            d = r @ np.array([math.sin(a) * math.cos(az), math.sin(a) * math.sin(az), math.cos(a)])
-            # Isolate the holding capacity of the rear stop, even if another contact acts first.
-            bounds.append(first_hit(h["ball"], h["foot"], lambda m, t: m.translate(tuple(d * t))))
-        rows.append([angle, len(bounds), f"{min(bounds):.3f}", f"{max(bounds):.3f}"])
-        rep.expect(max(bounds) < 0.28, f"球の奥方向 {angle}° で {max(bounds):.3f} mm")
-    rep.table(["押す角度 °", "方位数", "最小の移動 mm", "最大の移動 mm"], rows)
+    alignment.retention(rep, p, lay, h, upper, lower)
+    alignment.accessories(rep, p, lay, h)
+
     local = lambda body: geom.move(body, r.T, -r.T @ o)
     pivot = np.array([0.0, -p.ball_win_hw, p.wall])
 
@@ -258,7 +244,7 @@ def inspect(rep, p, stl, files, read, alternate=None):
                 f"- {label}。水平偏角±{angle:g}°、片側15 N、外周0.8 mm、E={p.compression_modulus:g} MPa。変位 {deflect:.3f} mm、最大曲げひずみ {100 * strain:.3f}%。"
             )
             rep.expect(
-                deflect < 0.65 and strain < 0.015,
+                deflect < 0.65 and strain <= 0.005,
                 f"{label}の15 N曲げ {deflect:.3f} mm / {100 * strain:.3f}%",
             )
     if alternate:

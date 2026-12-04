@@ -29,7 +29,10 @@ def board_plane(p):
 def sensor_print(p):
     """Back face on the bed. The recessed optical axis remains visible through the window."""
     w, h = p.sensor_wh
-    board = patch(0, 0, w, h, 0, p.pcb_t)
+    outline = geom.rect(0, 0, w, h) - geom.section(
+        [(-w / 2 - 1, h / 2 + 1), (-w / 2 - 1, h / 2 - 4), (4 - w / 2, h / 2 + 1)]
+    )
+    board = geom.prism(outline, 0, p.pcb_t)
     lens = patch(0, 0, *p.lens_wh, p.pcb_t - 0.05, p.pcb_t + p.lens_height)
     cw, ch, ct = p.sensor_connector
     connector = patch(0, (h - ch) / 2, cw, ch, p.pcb_t - 0.05, p.pcb_t + ct)
@@ -52,9 +55,7 @@ def package_print(p):
 
 def package_world(p, printed):
     t = p.sensor_package[2]
-    return optical_world(
-        p, printed.rotate((90, 0, 0)).translate((0, board_plane(p) + p.pcb_t + t, p.ball_z))
-    )
+    return optical_world(p, printed.rotate((90, 0, 0)).translate((0, board_plane(p) + p.pcb_t + t, p.ball_z)))
 
 
 def sensor_world(p, printed):
@@ -64,72 +65,87 @@ def sensor_world(p, printed):
 
 
 def sensor_pin_pose(p, pin):
-    # Withdraw toward the empty ball seat after lifting the case. The full
-    # 180 g weight stack can stay in the foot during sensor service.
-    y = board_plane(p) - 4.0
-    return pin.rotate((0, 0, 180)).translate((p.sensor_wh[0] / 2 - 1.3, y, p.ball_z - 4.5))
+    # Key enters through the outside of the right rail, parallel to the card.
+    return pin.rotate((0, 0, -90)).translate(
+        (
+            p.sensor_wh[0] / 2 + p.card_pin_head_offset,
+            board_plane(p) - p.card_pin_front_offset,
+            p.ball_z + p.card_pin_z,
+        )
+    )
 
 
 def sensor_pin_local(p, gap=0):
-    shaft = sensor_pin_pose(p, pin_print(p, gap))
-    if not gap:
-        return shaft
-    # Recess open to the outside of the cheek for fingertip access to the head.
-    x = p.sensor_wh[0] / 2 - 1.3
-    y = board_plane(p) - 4.0
-    z = p.ball_z - 4.5
-    left = x - 3.7 - gap
-    width = 11.8
-    profile = geom.section(
-        [
-            (left, z - gap),
-            (left + width, z - gap),
-            (left + width, z + 3.2 + gap + width),
-            (left, z + 3.2 + gap),
-        ]
-    )
-    mouth = geom.prism(profile, 0, 14).rotate((90, 0, 0)).translate((0, y + 0.15 + gap, 0))
-    passage = Manifold.batch_hull([shaft, shaft.translate((0, -13, 0))])
-    return passage + mouth
+    return sensor_pin_pose(p, pin_print(p, gap))
+
+
+def stop_centres(p):
+    d = p.ball_d / 2 + p.stop_gap + p.rib_radius
+    return [
+        (d * math.sin(a), d * math.cos(a))
+        for a in np.radians([-p.rib_angle - p.sensor_yaw_offset, p.rib_angle - p.sensor_yaw_offset])
+    ]
+
+
+def foot_gusset(p, body):
+    # Grow the root outward at 45 degrees, preserving the full loaded section.
+    z = p.foot_h
+    cross = body.slice(z + 0.02)
+    if cross.is_empty():
+        return body
+    levels = [(z - p.weight_bay_d - 0.24, p.root_flare), (z, p.root_flare), (z + p.root_flare, 0)]
+    rings = [geom.prism(geom.grow(cross, g, True) if g else cross, h, h + 0.01) for h, g in levels]
+    return body + Manifold.batch_hull(rings[:2]) + Manifold.batch_hull(rings[1:])
+
+
+def cell_clearance(p, lay):
+    return geom.union_all([geom.box(*b, p.foot_h - p.weight_bay_d, 80) for b in shell.weight_bays(p, lay)])
 
 
 def optical_stand(p):
-    """Two solid cheeks straddle the optical window. Vertical faces release straight upwards."""
     w, h = p.sensor_wh
-    r, g = p.ball_d / 2, p.card_gap
+    g = p.card_gap
     y = board_plane(p)
+    rear = y + p.pcb_t + g + p.stand_back_wall
     bottom = p.foot_h - p.weight_bay_d - 0.25
-    edge = max(p.lens_wh[0], p.sensor_connector[0]) / 2 + 0.6
-    front = math.sqrt((r + p.stop_gap) ** 2 - edge**2)
+    top = p.ball_z + p.rail_top
     low = p.ball_z - h / 2
-    back = y + p.pcb_t + g + 3.4
-    # The rail ends below the card's top edge, leaving a finger grip.
     sides = []
-    for sign in (-1, 1):
+    for x, cy in stop_centres(p):
+        sign = math.copysign(1, x)
+        edge = p.lens_wh[0] / 2 + 0.6
         a, b = sorted((sign * edge, sign * (w / 2 + g + 2.4)))
-        cheek = geom.box(a, b, front, back, bottom, p.ball_z + 2)
-        gusset = Manifold.hull_points(
-            np.array(
-                [
-                    (x, yy, zz)
-                    for x in (a, b)
-                    for yy, zz in ((front + 0.1, bottom), (front - 9, bottom), (front + 0.1, low))
-                ]
-            )
-        )
-        cheek += gusset
-        a, b = sorted((sign * (edge - 0.1), sign * (w / 2 + g)))
-        slot = geom.box(a, b, y - g, y + p.pcb_t + g, low, p.ball_z + h)
+        r = p.rib_radius
+        rib = CrossSection.circle(r, 96).translate((x, cy))
+        plan = rib + geom.rect(x, (cy + rear) / 2, 2 * r, rear - cy)
+        plan += geom.rect((a + b) / 2, (cy + 2 + rear) / 2, b - a, rear - cy - 2)
+        # Keep the smooth rib full diameter throughout the ±3 mm running band.
+        stand = geom.prism(plan, bottom, top)
+        stand = foot_gusset(p, stand)
+        lead = geom.convex([geom.Plane.through((0, -1, 1), (x, cy - r, top - p.lead_chamfer))])
+        stand ^= lead
+        a, b = sorted((sign * (edge - 0.15), sign * (w / 2 + g)))
+        slot = geom.box(a, b, y - g, y + p.pcb_t + g, low, top + 2)
         keeper = p.sensor_package[0] / 2 - 1
         ka, kb = sorted((sign * keeper, sign * (edge + 0.2)))
-        lip = geom.box(ka, kb, y + p.pcb_t + p.sensor_package[2] + g, back, bottom, p.ball_z + 2)
-        sides.append(cheek - slot + lip)
-    return optical_world(p, geom.union_all(sides) - sensor_pin_local(p, 0.18))
+        lip = geom.box(ka, kb, y + p.pcb_t + p.sensor_package[2] + g, rear, bottom, top)
+        sides.append(stand - slot + lip)
+    # Open the back half of the side keyway into the card slot above the pin.
+    # This eliminates a suspended sliver where the gable previously met the slot.
+    throat = geom.box(0, w, y - p.card_pin_front_offset - 0.30, y + g, p.ball_z + p.card_pin_z + 1.6, top + 1)
+    stand = optical_world(p, geom.union_all(sides) - sensor_pin_local(p, 0.18) - throat)
+    from . import assembly
+
+    deck, origin = shell.frame(p, assembly.layout(p, "right"))
+    below = geom.Plane.through(
+        deck[:, 2], origin + deck[:, 2] * (main_datum(p) - p.pcb_t - p.socket_size[2] - 0.5)
+    )
+    return (stand ^ geom.convex([below])) - cell_clearance(p, assembly.layout(p, "right"))
 
 
 def cup_ears(p):
     z0, z1 = parts.ball_cup_flange_top_z(p), parts.ball_cup_back_z(p)
-    ears = [geom.box(x - 2.1, x + 2.1, 2.5, 9.5, z0 - 0.15, z1) for x in (-27.7, 27.7)]
+    ears = [geom.box(x - 2.1, x + 2.1, *p.cup_ear_y, z0 - 0.15, z1) for x in (-p.cup_ear_x, p.cup_ear_x)]
     return geom.union_all(ears) - parts.bowl_cutters(p)
 
 
@@ -142,8 +158,8 @@ def cup_towers(p, lay):
     for sx in (-1, 1):
         points = [
             origin + rot @ np.array([sx * x, y, z])
-            for x in (24.8, 30.7)
-            for y in (2.5, 9.5)
+            for x in p.cup_post_span
+            for y in p.cup_ear_y
             for z in (top, top + 10)
         ]
         footprint = CrossSection.hull_points(np.array(points)[:, :2])
@@ -154,20 +170,32 @@ def cup_towers(p, lay):
         below = geom.Plane.through(
             deck[:, 2], trans + deck[:, 2] * (main_datum(p) - p.pcb_t - p.socket_size[2] - 0.6)
         )
-        upper = post ^ safe ^ geom.convex([below])
+        # Widen the lower shank to resist off-axis bending, tapering back to
+        # the original envelope below the ear. An upper bevel leads the ear in.
+        mid = p.ball_z - 12
+        wide = geom.grow(footprint, 2.4, True)
+        post += Manifold.batch_hull(
+            [geom.prism(wide, p.foot_h - 1, mid), geom.prism(footprint, mid + 5, mid + 5.05)]
+        )
+        post = foot_gusset(p, post)
+        top_z = (post ^ safe ^ geom.convex([below])).bounding_box()[5]
+        # n·q <= n·origin-top at the ear; additional diagonal cut on the upper edge.
+        diag = n + np.array([0.0, 0.0, 1.0])
+        bevel = geom.Plane(diag, (n @ origin - top + top_z - p.lead_chamfer) / np.linalg.norm(diag))
+        upper = post ^ safe ^ geom.convex([below, bevel])
         # Extend the load-bearing section through the floor of any weight channel.
         root = geom.prism(upper.slice(p.foot_h + 0.02), p.foot_h - p.weight_bay_d - 0.25, p.foot_h + 0.05)
         out.append(upper + root)
-    return geom.union_all(out)
+    return geom.union_all(out) - cell_clearance(p, lay)
 
 
 def board_seats(p, lay):
     # Gussets grow inwards from the front/rear walls. The three top faces are
     # coplanar with the underside of the bare board.
     rot, origin = shell.frame(p, lay)
-    w = main_datum(p) - p.pcb_t - 0.015
+    w = main_datum(p) - p.pcb_t - p.board_seat_gap
     seats = []
-    for u, inner, outer in ((22.5, 38.5, 45), (59.5, 39.7, 45), (53, -34, -43)):
+    for u, inner, outer in p.board_seat_sites:
         points = []
         for i in (-1.15, 1.15):
             for v, drop in ((inner, 0), (outer, 0), (outer, abs(outer - inner) * 1.8 + 1)):
@@ -190,6 +218,14 @@ def switch_holes(p):
     return cs + CrossSection.circle(p.pcb_leg_d / 2, 24).translate((-x, y))
 
 
+def key_turn(p, key):
+    return 180.0 if key.name in p.pcb_flip_keys else 0.0
+
+
+def on_board_key(p, key, solid):
+    return parts.place_on_key(p, key, solid.rotate((0, 0, key_turn(p, key))))
+
+
 def main_board(p, lay):
     top = main_datum(p)
     bottom = top - p.pcb_t
@@ -200,13 +236,41 @@ def main_board(p, lay):
             + [geom.rect_corners(*p.mcu_uv, p.mcu_size[0] + 2, p.mcu_size[1] + 2)]
         )
     )
-    holes = geom.union_all([switch_holes(p).rotate(k.rot).translate((k.u, k.v)) for k in lay.keys])
+    holes = geom.union_all(
+        [switch_holes(p).rotate(k.rot + key_turn(p, k)).translate((k.u, k.v)) for k in lay.keys]
+    )
     rot, origin = shell.frame(p, lay)
     inside = geom.move(shell.cavity(p, lay), rot.T, -rot.T @ origin)
-    allowable = geom.grow(inside.slice(bottom) ^ inside.slice(top), -0.90)
-    board = geom.prism((outline ^ allowable) - holes, bottom, top)
+    allowable = geom.grow(inside.slice(bottom) ^ inside.slice(top) ^ inside.slice(top + 1.15), -0.90)
+    outline = geom.grow(outline, 1.7, True) ^ allowable
+    outline += geom.grow(holes, 0.98, True)
+    lands = geom.move(socket_envelopes(p, lay), rot.T, -rot.T @ origin).project()
+    outline += geom.grow(lands, 0.43, True)
+    # Respect the narrowest part of the entire insertion opening.
+    walls = geom.move(shell.base(p, lay), rot.T, -rot.T @ origin)
+    rim = (walls ^ geom.box(-160, 160, -120, 120, bottom + 0.04, p.top + 1)).project()
+    outline -= geom.grow(rim, 0.16, True)
+    board = geom.prism(outline - holes, bottom, top)
+    # Paired raised chevrons on the component face identify reversed keys.
+    for key in lay.keys:
+        if key_turn(p, key):
+            arrow = geom.section(
+                [(-1, -0.65), (0, 0.55), (1, -0.65), (0.55, -0.95), (0, -0.30), (-0.55, -0.95)][::-1]
+            )
+            board += geom.prism(
+                arrow.rotate(180).translate((key.u, key.v + 3.6)), bottom - 0.40, bottom + 0.02
+            )
     for u, v, w, h, d in [(*p.mcu_uv, *p.mcu_size), p.main_fpc, p.power_switch, p.reset_switch]:
         board += patch(u, v, w, h, bottom - d, bottom + 0.02)
+    # Two guides on the component side keep the service loop away from the switch tails.
+    centre = np.array([p.main_fpc[0] - p.wire_loop_radius, p.wire_fold_v])
+    for radius, start, end in p.wire_guides:
+        posts = []
+        for a in np.deg2rad(np.linspace(start, end, 8)):
+            xy = centre + radius * np.array([np.cos(a), np.sin(a)])
+            posts.append(CrossSection.circle(p.wire_guide_radius, 32).translate(xy))
+        guide = CrossSection.batch_hull(posts)
+        board += geom.prism(guide, p.wire_fold_w - 1, bottom + 0.02)
     return board
 
 
@@ -243,7 +307,7 @@ def socket_envelopes(p, lay):
         housing += geom.prism(circle, z - 0.1, z + collar_h)
         hole = CrossSection.circle(bore / 2, 32).translate((x, y))
         housing -= geom.prism(hole, z - h - 0.1, z + collar_h + 0.1)
-    return shell.to_world(p, lay, geom.union_all([parts.place_on_key(p, k, housing) for k in lay.keys]))
+    return shell.to_world(p, lay, geom.union_all([on_board_key(p, k, housing) for k in lay.keys]))
 
 
 def aa_print(p):
@@ -268,50 +332,141 @@ def accessory_gauges(p, lay):
     return aa, usb - mouth
 
 
-def wire_path(p, lay):
-    frame, origin = optical_frame(p)
-    start = origin + frame @ np.array(
-        (0.0, board_plane(p) - p.sensor_connector[2] / 2, p.ball_z + p.sensor_wh[1] / 2)
+def cubic(a, b, c, d):
+    t = np.linspace(0, 1, 25)[:, None]
+    return (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t**3 * d
+
+
+def wire_path(p, lay, lift=0.0):
+    # The cable leaves the sensor connector sideways. In deck coordinates the
+    # two tangential bends join one constant-radius half circle.
+    deck, org = shell.frame(p, lay)
+    optical, o = optical_frame(p)
+    cw, ch, ct = p.sensor_connector
+    start = o + optical @ np.array([cw / 2, board_plane(p) - ct / 2, p.ball_z + (p.sensor_wh[1] - ch) / 2])
+    a = deck.T @ (start - org)
+    direction = deck.T @ optical[:, 0]
+    u, v, w, d, h = p.main_fpc
+    end = np.array([u, v + d / 2, main_datum(p) - p.pcb_t - h + 1.0 + lift])
+    radius = p.wire_loop_radius
+    left = np.array([u - 2 * radius, p.wire_fold_v, p.wire_fold_w])
+    right = left + np.array([2 * radius, 0, 0])
+    Y = np.array([0.0, 1.0, 0.0])
+    if lift:
+        # Same cable held by hand after lifting the board off the guides.
+        _, mid, handle, lead_length, first_handle, last_handle = next(
+            row for row in p.wire_service if row[0] == lift
+        )
+        mid = np.array(mid)
+        handle = np.array(handle)
+        lead = a + direction * lead_length
+        points = np.vstack(
+            [
+                np.linspace(a, lead, 10)[:-1],
+                cubic(lead, lead + direction * first_handle, mid - handle, mid)[:-1],
+                cubic(mid, mid + handle, end + last_handle * Y, end),
+            ]
+        )
+        return org + points @ deck.T
+    angle = np.linspace(math.pi, 0, 41)
+    arc = left + np.column_stack([radius * (1 + np.cos(angle)), radius * np.sin(angle), np.zeros_like(angle)])
+    lead = a + direction * p.wire_lead
+    path = np.vstack(
+        [
+            np.linspace(a, lead, 12)[:-1],
+            cubic(lead, lead + direction * p.wire_tangent, left - 7 * Y, left)[:-1],
+            arc[:-1],
+            cubic(right, right - 8 * Y, end + 8 * Y, end),
+        ]
     )
+    return org + path @ deck.T
+
+
+def wire_envelope(p, lay, path=None):
+    from manifold3d import Mesh
+
+    points = wire_path(p, lay) if path is None else path
+    t = np.gradient(points, axis=0)
+    t /= np.linalg.norm(t, axis=1)[:, None]
+    u = geom.unit(np.cross(t[0], [0, 0, 1]))
+    rings = []
+    sides = 24
+    a = np.arange(sides) * 2 * math.pi / sides
+    for pos, d in zip(points, t):
+        u = geom.unit(u - d * (u @ d))
+        v = np.cross(d, u)
+        rings.extend(pos + p.wire_d / 2 * (np.cos(a)[:, None] * u + np.sin(a)[:, None] * v))
+    faces = []
+    for k in range(len(points) - 1):
+        for i in range(sides):
+            j = (i + 1) % sides
+            A = k * sides + i
+            B = k * sides + j
+            faces.extend([[A, B, B + sides], [A, B + sides, A + sides]])
+    for i in range(1, sides - 1):
+        faces.extend([[0, i + 1, i], [(len(points) - 1) * sides + j for j in (0, i, i + 1)]])
+    tube = Manifold(Mesh(np.asarray(rings, dtype=np.float32), np.asarray(faces, dtype=np.uint32)))
+    # Exact tangent planes at the two port mouths remove polygon end overshoot.
     deck, _ = shell.frame(p, lay)
-    end = shell.world_point(p, lay, (*p.main_fpc[:2], main_datum(p) - p.pcb_t - p.main_fpc[-1]))
-    return np.array([start, start + (0, 0, 3.5), end - 4 * deck[:, 2], end])
+    topcut = geom.convex([geom.Plane.through(-optical_frame(p)[0][:, 0], points[0])])
+    endcut = geom.convex([geom.Plane.through(deck[:, 1], points[-1])])
+    for cut, pt in ((topcut, points[0]), (endcut, points[-1])):
+        tube -= cut ^ Manifold.cube((2.1, 2.1, 2.1), True).translate(tuple(pt))
+    return tube
 
 
-def wire_envelope(p, lay):
-    path = wire_path(p, lay)
-    nodes = [Manifold.sphere(p.wire_d / 2, 32).translate(tuple(q)) for q in path]
-    # Each span bounds a round harness, including its outside bend radius.
-    deck, _ = shell.frame(p, lay)
-    # Square-cut cable ends at the two connector faces.
-    cut_start = geom.convex([geom.Plane.through((0, 0, -1), path[0])])
-    # Clip only the endpoint segments; other segments can cross the planes.
-    first = Manifold.batch_hull(nodes[:2]) ^ cut_start
-    last = Manifold.batch_hull(nodes[-2:]) ^ geom.convex([geom.Plane.through(deck[:, 2], path[-1])])
-    return first + Manifold.batch_hull(nodes[1:3]) + last
+def pin_bump(p, gap=0):
+    # The short, steeper withdrawal flank bears inside a matching recess.
+    x = 2.5
+    y = -7.7
+    cs = geom.section(
+        [
+            (x - 0.1, y - 0.9 - gap),
+            (x + p.pin_detent + gap, y - 0.10),
+            (x + p.pin_detent + gap, y + 0.12),
+            (x - 0.1, y + 0.67 + gap),
+        ]
+    )
+    return geom.prism(cs, -gap, 1.8 + gap)
 
 
-def pin_print(p, gap=0):
+def pin_print(p, gap=0, released=False):
     # Flat bottom, peaked roof for support-free matching horizontal passages.
     hw = 2.5 + gap
     profile = geom.section([(-hw, -gap), (hw, -gap), (hw, 2 + gap), (0, 4.5 + 2 * gap), (-hw, 2 + gap)])
     shaft = geom.prism(profile, -0.1, 10.0 + gap).rotate((90, 0, 0))
-    head = geom.box(-3.7, 3.7, -0.15, 2, 0, 3.2)
+    head = geom.box(-3.7, 3.7, -0.15, p.pin_head_len, 0, 3.2)
     if gap:
-        return shaft
+        return shaft + pin_bump(p, gap)
     nose = geom.convex(
         [geom.Plane.through((0, -1, -1), (0, -9, 0)), geom.Plane.through((0, -1, 1), (0, -9, 4.5))]
     )
-    return (shaft ^ nose) + head
+    slot_x = hw - p.pin_flex_t - 0.4
+    slot = geom.rect(slot_x, -6.1, 0.8, 10.0) + CrossSection.circle(0.4, 40).translate((slot_x, -1.1))
+    arm = (shaft ^ nose) - geom.prism(slot, -1, 6)
+    return arm + head if released else arm + head + pin_bump(p)
 
 
 def pin_sites(p, lay):
-    return [(33.0, lay.v_back + 0.25, 0.0), (50.0, -43.8, 180.0)]
+    return p.pin_sites_xy
+
+
+def pin_projection(p, site, case):
+    x, y, angle = site
+    axis = geom.rot_z(angle)[:, 1]
+    distances = []
+    for side in (-3.9, 3.9):
+        q = np.array([x + side, y, p.foot_h + 3.5])
+        hit = case.ray_cast(q + axis * 8, q - axis * 17)[0].position
+        distances.append(p.pin_head_len - (np.array(hit) - q) @ axis)
+    return min(distances), max(distances)
 
 
 def pins(p, lay, gap=0, dz=0):
-    z = p.foot_h + 2.0 + dz
-    return [pin_print(p, gap).rotate((0, 0, a)).translate((x, y, z)) for x, y, a in pin_sites(p, lay)]
+    key = pin_print(p, gap).translate((0, 0, dz))
+    if gap:
+        key += pin_bump(p, gap)
+    return [key.rotate((0, 0, a)).translate((x, y, p.foot_h + 2)) for x, y, a in pin_sites(p, lay)]
 
 
 def pin_bosses(p, lay):

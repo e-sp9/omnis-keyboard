@@ -36,7 +36,7 @@ def values_of(p: Params) -> dict:
     out = {}
     for name in Params.__dataclass_fields__:
         value = getattr(p, name)
-        out[name] = list(value) if isinstance(value, tuple) else value
+        out[name] = json.loads(json.dumps(value)) if isinstance(value, tuple) else value
     return out
 
 
@@ -59,7 +59,11 @@ def params_from(values: dict, where: str = NAME) -> Params:
     for name in fields:
         current = getattr(DEFAULT, name)
         value = values[name]
-        kw[name] = tuple(float(v) for v in value) if isinstance(current, tuple) else type(current)(value)
+
+        def freeze(v):
+            return tuple(freeze(item) for item in v) if isinstance(v, (list, tuple)) else v
+
+        kw[name] = freeze(value) if isinstance(current, tuple) else type(current)(value)
     return Params(**kw)
 
 
@@ -68,7 +72,9 @@ def describe(p: Params) -> str:
     diff = overrides(p)
     if not diff:
         return "既定値のまま"
-    return "、".join(f"{k}={','.join(f'{x:g}' for x in v) if isinstance(v, list) else v}" for k, v in diff.items())
+    return "、".join(
+        f"{k}={json.dumps(v, ensure_ascii=False) if isinstance(v, list) else v}" for k, v in diff.items()
+    )
 
 
 def digest(path: Path) -> str:

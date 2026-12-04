@@ -20,9 +20,18 @@ BALL_DENSITY = 1.35e-3
 FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 # Effective densities from the A-5.3.3 single-part Bambu slices, including
 # startup extrusion. Distribute each mass uniformly within its solid for CG.
-RIGHT_FILL = {"plate": .6125, "base": .8065, "foot": .5187, "ball_cup": .6859,
-              "caps": 1.0561, "main_pcb": .9158, "ball_pcb": .9675,
-              "lock_pins": 1.0682, "battery": .4026, "sensor_chip": 1.1679}
+RIGHT_FILL = {
+    "plate": 0.612463,
+    "base": 0.806452,
+    "foot": 0.517667,
+    "ball_cup": 0.685919,
+    "caps": 1.0561,
+    "main_pcb": 0.918246,
+    "ball_pcb": 0.960590,
+    "lock_pins": 1.261483,
+    "battery": 0.402591,
+    "sensor_chip": 1.167896,
+}
 
 
 def centroid(manifold) -> tuple[np.ndarray, float]:
@@ -166,7 +175,7 @@ def weight_stack(p: Params, side: str) -> tuple[WeightColumn, ...]:
     cols = []
     bays = shell.weight_bays(p, lay)
 
-    for bay in bays:
+    for index, bay in enumerate(bays):
         per_layer = int((bay[3] - bay[2]+1e-6) / p.weight_pitch)
         lo, hi = 0.0, 80.0
         for _ in range(30):
@@ -178,7 +187,10 @@ def weight_stack(p: Params, side: str) -> tuple[WeightColumn, ...]:
                 lo = mid
         probe = weight_box(p, bay, per_layer, z_floor + 1e-3, z_floor + hi + 0.05)
         hit = next((jp for name, jp in HEADROOM_PARTS if name in half and (probe ^ half[name]).volume() > 1e-6), "なし")
-        cols.append([bay, per_layer, lo, hit, int(lo / p.weight_t + 1e-9), []])
+        cap = int(lo / p.weight_t + 1e-9)
+        if side == "right":
+            cap = min(cap, p.weight_cells[index][3])
+        cols.append([bay, per_layer, lo, hit, cap, []])
     left = round(p.weight_g / p.weight_unit_g)
     level = 0
     while left > 0 and any(level < c[4] for c in cols):

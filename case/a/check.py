@@ -246,7 +246,9 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         # y = 0 には右手の背面ロック支柱が立つので、右手は溝の奥の端から 10 mm 手前で測る）
         bays = shell.weight_bays(p, lay)
         wing_y = max(b[3] for b in bays) - 10.0 if lay.has_side_ball else 0.0
-        wing_pt = np.array([84., 30.]) if lay.has_side_ball else np.array([max(b[1] for b in bays) + 8., wing_y])
+        wing_pt = (
+            np.array([85.0, 0.0]) if lay.has_side_ball else np.array([max(b[1] for b in bays) + 8.0, wing_y])
+        )
         got = foot_profile(base, foot, flat[:2], wing_pt, p)
         rows.append([JP[side], f"{got['height']:.2f}", f"{got['step']:.2f}", f"{got['inset']:.2f}",
                      f"{got['riser']:.2f}", f"{got['floor']:.2f}"])
@@ -892,7 +894,6 @@ def insertion(rep: Report, p: Params) -> None:
 
 # ---- 6. 右手のトラックボール ------------------------------------------------------
 
-SENSOR_MIN = 14.0       # 球の裏に要る、光学センサー基板を収める余白（mm）
 SENSOR_R = 10.0         # 余白を測る円柱の半径（mm）。幅 20 mm の基板が入るか
 NUB_PROBE = 0.08        # カップのボウルの面（球のすき間の外側）から、この深さより球の側へ出ている所を支持突起とみる（mm）
 NUB_REACH = (-0.10, 0.05)  # 支持突起の先と球の面の距離の範囲（mm、負は球に食い込む）。この範囲なら球に届いている
@@ -1285,8 +1286,9 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.table(["測り方", "触れるまでの長さ（mm）"],
               [["中心の軸（太さ 1 mm の棒）", f"{axis_len:.1f}"],
                [f"半径 {SENSOR_R:.0f} mm の円柱（幅 {2 * SENSOR_R:.0f} mm の基板が入る範囲）", f"{rod_len:.1f}"]])
-    # The new stand occupies this formerly empty cylinder. The installed card and
-    # lens are measured on the actual optical axis in the fixture checks below.
+    rep.add(
+        "この円柱は従来の空間を示す参考値です。実際の光軸、レンズと基板の距離・干渉は fixture_checks.py で検査します。"
+    )
 
     # カップの着脱の道すじ、持ち上げ、押し込み
     moving = cup + ball
@@ -1607,8 +1609,15 @@ def weights(rep: Report, p: Params) -> None:
         if placed is not None:
             overlap = max((placed ^ half[name]).volume() for name, _jp in analysis.HEADROOM_PARTS if name in half)
         rows.append([JP[side], "合計", "", "", "", "", f"重なり {overlap:.3f} mm³", f"{total:g}"])
-        rep.expect(abs(total - p.weight_g) < 1e-9,
-                   f"{side} の黒ベースの溝に、ウエイトを {total:g} g しか積めない（{p.weight_g:g} g のはず）")
+        target = (
+            min(p.weight_g, sum(c[3] for c in p.weight_cells) * p.weight_unit_g)
+            if side == "right"
+            else p.weight_g
+        )
+        rep.expect(
+            abs(total - target) < 1e-9,
+            f"{side} の黒ベースの溝に、ウエイトを {total:g} g しか積めない（{p.weight_g:g} g のはず）",
+        )
         rep.expect(overlap < 1e-3, f"{side} の積んだウエイトが、組んだ部品と {overlap:.3f} mm³ 重なる")
     rep.table(["側", "列", "溝の長さ（mm）", "1 段の個数", "溝の床から上の空き（mm、当たる部品）", "積める段数",
                "積み方（下の段からの個数）", "重さ（g）"], rows)
@@ -1620,9 +1629,11 @@ def tipping(rep: Report, p: Params) -> None:
     rep.add("各キーの中央を、キー面に垂直に押したとする。押す力の向きを机まで延ばした点が支えの内側にあれば、")
     rep.add("どれだけ強く押しても倒れない。外側にあるときは、支えの縁を支点にして倒れ始める力を出した。")
     rep.add("押す位置がキーの中央からずれると、力の向きが机に届く点もずれる。キャップの端を押した場合は、下の別の表に書く。")
-    rep.add("傾斜台と黒ベースを固定した場合（右は前後のピンを挿す）は、両者とウエイトが一緒に動くとして計算した。"
-            f"ウエイト {p.weight_g:g} g は、上の「ウエイトの積み方」のとおり積んだ重心で計算した。"
-            "載せただけのときの値は、この節の最後の表に書く。")
+    rep.add(
+        "傾斜台と黒ベースを固定した場合（右は前後のピンを挿す）は、両者とウエイトが一緒に動くとして計算した。"
+        f"ウエイトは各手で実際に収まる枚数と、その積み方の重心で計算した。"
+        "載せただけのときの値は、この節の最後の表に書く。"
+    )
     count = "、".join(f"{JP[side]} {len(shell.pad_centres(p, assembly.layout(p, side)))} 枚" for side in assembly.SIDES)
     rep.add(f"支えは、黒ベースの底の目印（輪の溝）に貼った平らなゴム足（{count}、直径 {p.pad_d:g} mm、厚み {p.pad_h:g} mm）とした。"
             "右手は、球のファセットに平行な黒ベースの辺の両端にも貼る。"

@@ -58,9 +58,7 @@ def _segments(archive, wanted):
                         centre = pos + np.array([args["I"], args["J"]])
                         a, b = np.arctan2(*(pos - centre)[::-1]), np.arctan2(*(end - centre)[::-1])
                         sweep = (
-                            (b - a) % (2 * math.pi)
-                            if line.startswith("G3 ")
-                            else -((a - b) % (2 * math.pi))
+                            (b - a) % (2 * math.pi) if line.startswith("G3 ") else -((a - b) % (2 * math.pi))
                         )
                         n = max(1, math.ceil(abs(sweep) / 0.075))
                         theta = a + np.linspace(0, sweep, n + 1)
@@ -92,7 +90,7 @@ def _clear(lines, probes):
     return round(min(free), 3)
 
 
-def _walls(lines, a, b):
+def _walls(lines, a, b, end_radius=0.0):
     """Count distinct perimeter centres crossing the specified finite section."""
     a, b = np.array(a), np.array(b)
     ray = b - a
@@ -108,7 +106,22 @@ def _walls(lines, a, b):
         t, u = cross(start - a, seg) / den, cross(start - a, ray) / den
         if 0 <= t <= 1 and 0 <= u <= 1:
             hits.append(round(t, 4))
-    return len(set(hits))
+        elif end_radius:
+            # A seam can leave a narrow break in the *centreline*. Count a
+            # real deposited road end only when its rounded cap covers the ray.
+            length = np.linalg.norm(ray)
+            for pt in (start, end):
+                t = float((pt - a) @ ray) / length**2
+                if 0 <= t <= 1 and np.linalg.norm(pt - a - t * ray) < end_radius:
+                    hits.append(t)
+    if not end_radius:
+        return len(set(hits))
+    # Joining segments of the same road must count once.
+    distinct = []
+    for distance in sorted(t * np.linalg.norm(ray) for t in hits):
+        if not distinct or distance - distinct[-1] >= 0.30:
+            distinct.append(distance)
+    return len(distinct)
 
 
 def inspect(archive, name, p):
@@ -117,17 +130,39 @@ def inspect(archive, name, p):
     where = o + r @ np.array([p.ball_win_hw + 0.22, -7.4, 1.4])
     base_z = round(round((where[2] - p.foot_h) / p.layer) * p.layer, 3)
     pin_z = round(p.foot_h + 3.0, 1)
-    card_z = round(p.ball_z - 3.5, 1)
-    layers, support = _segments(archive, {0.2, 0.6, 1.0, 2.0, 3.0, 20.0, base_z, pin_z, card_z})
+    card_z = round(round((p.ball_z + p.card_pin_z + 1) / p.layer) * p.layer, 2)
+    band = (
+        np.round(np.arange(p.ball_z - 3 - p.layer / 2, p.ball_z + 3 + p.layer, p.layer), 2)
+        if name == "right_foot"
+        else ()
+    )
+    layers, support = _segments(archive, {0.2, 0.6, 1.0, 2.0, 3.0, 20.0, base_z, pin_z, card_z, *band})
     out = {"support_lines": support}
     first = layers[0.2]
     if name == "right_main_pcb_mock":
         probes = []
         for k in lay.keys:
-            ca, sa = math.cos(math.radians(k.rot)), math.sin(math.radians(k.rot))
+            ca, sa = (
+                math.cos(math.radians(k.rot + fixtures.key_turn(p, k))),
+                math.sin(math.radians(k.rot + fixtures.key_turn(p, k))),
+            )
             for x, y in [(0, 0), *parts.TERMINALS, parts.LEG]:
                 probes.append(np.array([k.u - x * ca - y * sa, k.v - x * sa + y * ca]))
         out["first_layer_free_radius_mm"] = _clear(first, probes)
+        from .alignment import signed_area
+
+        perimeter = max(fixtures.main_print(p, lay).slice(0.1).to_polygons(), key=signed_area)
+        seg = np.roll(perimeter, -1, axis=0) - perimeter
+        denom = np.maximum(1e-12, np.sum(seg * seg, axis=1))
+        counts = []
+        for q in probes:
+            t = np.clip(np.sum((q - perimeter) * seg, axis=1) / denom, 0, 1)
+            points = perimeter + t[:, None] * seg
+            edge = points[np.argmin(np.linalg.norm(points - q, axis=1))]
+            counts.append(
+                _walls(first, q, edge + 0.15 * (edge - q) / np.linalg.norm(edge - q), end_radius=0.09)
+            )
+        out["hole_edge_perimeters"] = min(counts)
     if name in ("right_ball_pcb_mock", "right_sensor_mock"):
         out["first_layer_free_radius_mm"] = _clear(first, [np.zeros(2)])
     if name == "right_ball_cup":
@@ -140,15 +175,37 @@ def inspect(archive, name, p):
     if name == "right_foot":
         rot, orig = fixtures.optical_frame(p)
         world = lambda x, y: ((orig + rot @ np.array([x, y, 20])) * [-1, 1, 1])[:2]
-        y = fixtures.board_plane(p) + 0.6
-        w = p.sensor_wh[0] / 2 + p.card_gap + 2.4
+        y = fixtures.board_plane(p) + p.pcb_t + p.card_gap + p.stand_back_wall
+        w = p.sensor_wh[0] / 2 - 2.0
         out["stand_perimeters"] = min(
-            _walls(layers[20.0], world(s * (w - 1.15), y), world(s * (w + 0.04), y)) for s in (-1, 1)
+            _walls(layers[20.0], world(s * w, y + 0.1), world(s * w, y - 1.2)) for s in (-1, 1)
         )
-        probes = [
-            np.array([-x, y - 7 * math.cos(math.radians(a))]) for x, y, a in fixtures.pin_sites(p, lay)
-        ]
+        probes = [np.array([-x, y - 7 * math.cos(math.radians(a))]) for x, y, a in fixtures.pin_sites(p, lay)]
         out["case_pin_free_radius_mm"] = _clear(layers[pin_z], probes)
+        counts = []
+        unsupported = 0
+        for cx, cy in fixtures.stop_centres(p):
+            n = np.array([cx, cy]) / math.hypot(cx, cy)
+            front = np.array([cx, cy]) - p.rib_radius * n
+            q = world(*front)
+            inward = world(*(front + n)) - q
+            for previous, z in zip(band, band[1:]):
+                counts.append(_walls(layers[z], q - 0.1 * inward, q + 1.15 * inward))
+                # Sample every road at <=0.2 mm around the load-bearing rounded nose.
+                near = [
+                    (a, b, w, k)
+                    for a, b, w, k in layers[previous]
+                    if np.linalg.norm((a + b) / 2 - q) < 5
+                    or min(np.linalg.norm(a - q), np.linalg.norm(b - q)) < 4
+                ]
+                for a, b, width, kind in layers[z]:
+                    if np.linalg.norm((a + b) / 2 - q) > 3:
+                        continue
+                    for sample in np.linspace(a, b, 1 + max(1, math.ceil(np.linalg.norm(a - b) / 0.2))):
+                        if np.linalg.norm(sample - q) < 1.15 and _clear(near, [sample]) > width / 2 - 0.04:
+                            unsupported += 1
+        out["rib_band_perimeters"] = min(counts)
+        out["unsupported_rib_roads"] = unsupported
         counts = []
         # For each upper cup support, cross its longest outer edge at midspan,
         # from outside the contour to the inside of the second perimeter.
@@ -159,15 +216,15 @@ def inspect(archive, name, p):
             dx, dy = edges[i]
             inward = np.array([-dy, dx]) / np.linalg.norm(edges[i])
             mid = poly[i] + edges[i] / 2
-            counts.append(_walls(layers[20.0], mid - .1*inward, mid + 1.05*inward))
+            counts.append(_walls(layers[20.0], mid - 0.1 * inward, mid + 1.05 * inward))
         out["cup_tower_perimeters"] = min(counts)
         probes = [
-            world(p.sensor_wh[0] / 2 - 1.3, y)
-            for y in (fixtures.board_plane(p) - 1, fixtures.board_plane(p) + p.pcb_t + 1)
+            world(x, fixtures.board_plane(p) - p.card_pin_front_offset)
+            for x in (p.sensor_wh[0] / 2 + 0.9, p.sensor_wh[0] / 2 + 1.6)
         ]
         out["card_pin_free_radius_mm"] = _clear(layers[card_z], probes)
     if name == "right_lock_pin":
-        out["pin_perimeters"] = _walls(first, (2.55, -4), (1.35, -4))
+        out["pin_perimeters"] = _walls(first, (-2.55, -4), (-1.35, -4))
     if name == "right_base":
         # Horizontal traverse at fixed G-code layer, through the material behind the groove.
         tests = []

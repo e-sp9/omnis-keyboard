@@ -210,14 +210,14 @@ class Params:
     socket_pin_pitch_y: float = 2.2
     socket_xy: tuple[float, ...] = (-2.5, 4.85)
     mcu_size: tuple[float, ...] = (21.0, 17.8, 4.0)
-    mcu_uv: tuple[float, ...] = (13.0, -29.0)
-    main_fpc: tuple[float, ...] = (58.0, 14.0, 7.5, 3.0, 2.0)
+    mcu_uv: tuple[float, ...] = (15.0, -29.0)
+    main_fpc: tuple[float, ...] = (65.4, 11.0, 7.5, 3.0, 4.0)
     power_switch: tuple[float, ...] = (28.0, -33.0, 6.0, 3.0, 2.4)
     reset_switch: tuple[float, ...] = (28.0, -27.0, 4.0, 3.0, 2.0)
     aa_size: tuple[float, ...] = (14.5, 50.5)
-    aa_xy: tuple[float, ...] = (22.0, 6.0)
+    aa_xy: tuple[float, ...] = (22.0, 9.5)
     aa_floor: float = 1.8
-    sensor_yaw_offset: float = 20.0
+    sensor_yaw_offset: float = 5.0
     usb_size: tuple[float, ...] = (9.2, 8.5, 3.4)
     sensor_wh: tuple[float, ...] = (20.0, 18.0)
     sensor_window: tuple[float, ...] = (4.0, 4.0)
@@ -228,11 +228,55 @@ class Params:
     working_distance: float = 2.4
     sensor_connector: tuple[float, ...] = (7.0, 2.8, 2.0)
     card_gap: float = 0.12
-    stop_gap: float = 0.12
+    stop_gap: float = 0.275
+    rib_radius: float = 1.8
+    rib_angle: float = 22.0
+    lead_chamfer: float = 1.2
+    rail_top: float = 5.0
+    root_flare: float = 4.0
+    cup_ear_x: float = 27.7
+    cup_ear_y: tuple[float, ...] = (2.5, 9.5)
+    cup_post_span: tuple[float, ...] = (24.8, 30.7)
+    pcb_flip_keys: tuple[str, ...] = ("c0r0", "c0r1", "c0r2", "c2r2", "c3r0")
+    board_seat_sites: tuple = ((22.5, 38.5, 45), (59.5, 39.7, 45), (53, -34, -43))
+    weight_cells: tuple = (
+        (42, 23, True, 9),
+        (59, 31, True, 8),
+        (78, 35, False, 7),
+        (58, -1, True, 4),
+        (25, -29, False, 2),
+    )
+    weight_wall: float = 1.2
+    aa_contacts: tuple[float, ...] = (3.5, 3.5)
+    pin_detent: float = 0.38
+    pin_flex_t: float = 0.90
+    pin_head_len: float = 1.2
+    pin_sites_xy: tuple = ((33.0, 45.10, 0.0), (50.0, -43.8, 180.0))
+    card_pin_head_offset: float = 3.4
+    card_pin_front_offset: float = 1.15
+    stand_back_wall: float = 5.0
+    board_seat_gap: float = 0.015
+    right_lip_gap: float = 0.11
+    weight_wall_fraction: float = 0.64
+    weight_edge_gap: float = 0.35
+    card_pin_z: float = -6.8
     cheek_gap: float = 0.14
     case_pin_bore_lift: float = 0.14   # Leave 0.04 below the case pin
-    foot_pin_bore_drop: float = 0.27   # Leave 0.09 above its roof
-    wire_d: float = 3.0
+    foot_pin_bore_drop: float = 0.27  # Leave 0.09 above its roof
+    wire_d: float = 1.8
+    wire_loop_radius: float = 6.7
+    wire_fold_v: float = 32.7
+    wire_fold_w: float = -18.0
+    wire_lead: float = 7.8
+    wire_guide_radius: float = 1.1
+    wire_guides: tuple = ((4.3, 115.0, 150.0), (9.1, 65.0, 65.0))
+    # 束を手で支えた代表姿勢。持ち上げ量、折り返し点・接線（基板座標）、各端の長さ。
+    wire_service: tuple = (
+        (5, (64.07, 35.76, -8.27), (11.13, -3.0, 4.18), 11.51, 21.75, 6.04),
+        (15, (61.96, 35.21, -2.28), (10.02, -0.74, 4.14), 11.51, 14.84, 10.61),
+        (25, (53.81, 30.54, 1.00), (-0.94, -5.91, 6.23), 11.51, 12.53, 7.77),
+    )
+    wire_tangent: float = 8.0
     compression_modulus: float = 2000.0    # N/mm², assumed effective PLA wall modulus
     layer: float = 0.2
     # ---- キーキャップ（印刷用の実形状＝プレビューでもこのまま使う）------------------

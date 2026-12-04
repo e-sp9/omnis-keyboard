@@ -806,11 +806,12 @@ def weight_bays(p: Params, lay: Layout) -> list[tuple[float, float, float, float
     x_left = x_right - bay_w - 2.0 - bay_w
     if lay.has_side_ball:
         # Individual cells stop a loose stack entering either PCB or a support tower.
-        cells = ((64,34,False), (43,23.5,True), (43,-8,True), (28,-30,False))
+        cells = p.weight_cells
         bays = []
-        for x,y,turned in cells:
+        for x, y, turned, _ in cells:
             w,h = (p.weight_pitch,p.weight_w) if turned else (p.weight_w,p.weight_pitch)
-            bays.append((x-w/2-.35,x+w/2+.35,y-h/2-.35,y+h/2+.35))
+            g = p.weight_edge_gap
+            bays.append((x - w / 2 - g, x + w / 2 + g, y - h / 2 - g, y + h / 2 + g))
         return bays
     yc = (lo[1] + hi[1]) / 2.0 - 2.0
     bays = []
@@ -851,8 +852,9 @@ def _foot_lip(p: Params, lay: Layout) -> Manifold:
     z0, z1 = p.foot_h - 0.2, p.foot_h + p.foot_lip_h
     cav = cavity(p, lay)
     open_cs = (cav.slice(p.foot_h + 0.05).simplify(geom.TINY) ^ cav.slice(z1)).simplify(geom.TINY)
-    outer = geom.grow(open_cs, -p.foot_lip_gap)
-    inner = geom.grow(open_cs, -(p.foot_lip_gap + p.foot_lip_w))
+    gap = p.right_lip_gap if lay.has_side_ball else p.foot_lip_gap
+    outer = geom.grow(open_cs, -gap)
+    inner = geom.grow(open_cs, -(gap + p.foot_lip_w))
     cham = min(0.40, p.foot_lip_h * 0.35)
     if not lay.has_side_ball:
         body_lip = (geom.prism(outer, z0, z1 - cham + EPS)
@@ -969,15 +971,24 @@ def foot(p: Params, lay: Layout) -> Manifold:
     for x0, x1, y0, y1 in weight_bays(p, lay):
         m -= geom.box(x0, x1, y0, y1, z_floor, p.foot_h + p.foot_lip_h + 1.0)
     if lay.has_side_ball:
+        # fixtures が座標変換に shell を使うので、相互 import を避ける。
         from . import fixtures
         pillars = _ball_lock_pillars(p, lay)
         roots = geom.prism(pillars.slice(p.foot_h+.02), z_floor-.25, p.foot_h+.05)
-        m += pillars + roots + fixtures.foot_fixtures(p, lay)
+        m += (pillars + roots + fixtures.foot_fixtures(p, lay)) - fixtures.cell_clearance(p, lay)
+        for bay, cell in zip(weight_bays(p, lay), p.weight_cells):
+            x0, x1, y0, y1 = bay
+            inner = geom.rect((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0)
+            ring = geom.grow(inner, p.weight_wall) - inner
+            m += geom.prism(ring, z_floor - 0.03, z_floor + p.weight_wall_fraction * cell[3] * p.weight_t)
         aa, _ = fixtures.accessory_gauges(p, lay)
         ax, ay = p.aa_xy
         ad, length = p.aa_size
         m += geom.prism(geom.rect(ax, ay, ad+2.8, length+2.8), p.foot_h-.2, p.foot_h+1.8)
-        m -= aa.minkowski_sum(Manifold.cube((.36,.36,.36), True))
+        minus, plus = p.aa_contacts
+        electrode = Manifold.batch_hull([aa.translate((0, -minus, 0)), aa.translate((0, plus, 0))])
+        m -= fixtures.cell_clearance(p, lay)
+        m -= electrode.minkowski_sum(Manifold.cube((0.36, 0.36, 0.36), True))
         m = geom.weld(m)
     m -= pad_marks(p, lay)
     return m
@@ -1018,6 +1029,7 @@ def base(p: Params, lay: Layout) -> Manifold:
     m -= to_world(p, lay, seat)
     m -= cable_window(p, lay)
     if lay.has_side_ball:
+        # 基板とピンの座標は fixtures 側で shell から求める。
         from . import fixtures
         m += fixtures.board_seats(p, lay)
         m -= ball_window(p, lay) + geom.union_all(fixtures.pins(p, lay, .18, p.case_pin_bore_lift))

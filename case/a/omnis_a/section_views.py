@@ -133,6 +133,7 @@ def render(p, stl, files, out, read):
     opt, _ = fixtures.optical_frame(p)
     vertical = np.array([0.0, 0.0, 1.0])
     back = geom.unit(np.r_[r[:2, 2], 0.0])
+    face_x = geom.unit(np.cross(back, vertical))
     for name, title, axes, bounds in (
         (
             "section_horizontal",
@@ -142,7 +143,9 @@ def render(p, stl, files, out, read):
         ),
         ("section_vertical", "球中心とファセット法線を通る垂直断面", (back, vertical), (-40, -47, 82, 48)),
     ):
-        im = sheet(title, "右手・反転前の設計座標。左図は実断面、右図は光軸を通る別の垂直断面です。")
+        im = sheet(
+            title, "右手・反転前の設計座標。左は全体の実断面。右は球の背後を球中心の高さで拡大しています。"
+        )
         px = slice_scene(im, h, c, axes, (52, 172, 863, 741), bounds)
         a = px((0, 0))
         ImageDraw.Draw(im).ellipse((a[0] - 4, a[1] - 4, a[0] + 4, a[1] + 4), fill=INK)
@@ -154,9 +157,9 @@ def render(p, stl, files, out, read):
         else:
             dash(im, px((0, -p.ball_z)), a)
             words(im, (64, 745), f"床から球中心まで  {p.ball_z:.1f} mm", 20)
-        words(im, (920, 169), "光学窓とレンズ基準面", 26)
-        inset = slice_scene(im, h, c, (opt[:, 1], vertical), (912, 225, 1448, 528), (18, -12, 41, 12))
-        dash(im, inset((18, 0)), inset((40.2, 0)))
+        words(im, (920, 169), "丸リブと球の接触部（水平断面）", 24)
+        slice_scene(im, h, c, (face_x, back), (912, 215, 1448, 495), (-16, 22, 16, 38))
+        words(im, (920, 520), f"R {p.rib_radius:g} mm　左右±{p.rib_angle:g}°　すき間 {p.stop_gap:.3f} mm", 18)
         words(im, (920, 552), f"球面 → レンズ   {p.working_distance:.1f} mm", 24)
         words(im, (920, 602), f"球面 → 基板       {p.working_distance + p.lens_height:.1f} mm", 24)
         words(im, (920, 659), f"光軸は水平。奥向き法線から平面上で{p.sensor_yaw_offset:g}°。", 17)
@@ -172,9 +175,12 @@ def render(p, stl, files, out, read):
     for i, (scene, label) in enumerate(((old, "A-5.3.2"), (h, "A-5.3.3"))):
         left = 52 + 715 * i
         words(im, (left, 148), label, 27)
-        slice_scene(im, scene, c, (opt[:, 0], opt[:, 1]), (left, 206, left + 685, 450), (-36, -9, 36, 45))
+        slice_scene(im, scene, c, (face_x, back), (left, 206, left + 685, 450), (-17, 19, 17, 39))
         words(
-            im, (left, 456), "32°挿入口へ 3.88 mm" if i == 0 else "32°挿入口へ 0.13 mmで背面受けに接触", 22
+            im,
+            (left, 456),
+            "32°挿入口へ 3.88 mm" if i == 0 else "左右対称の丸リブ、球との公称すき間0.275 mm",
+            22,
         )
         slice_scene(
             im, scene, o + r[:, 1] * 6, (r[:, 0], r[:, 2]), (left, 515, left + 685, 692), (-38, 0, 38, 34)
@@ -218,12 +224,12 @@ def render(p, stl, files, out, read):
         (814, 232, 1443, 682),
         (1.15, 0.15, -0.9),
     )
-    words(cut, (805, 160), "プレート裏面から見た17キーと基板間配線", 23)
+    words(cut, (805, 160), "透視　仮基板の裏から見た17キーと配線", 23)
     legend(cut)
     cut.save(out / "internal_cutaway.png")
     im = sheet(
         "配線経路とウエイトの位置",
-        "配線は外径3 mmのリード線を想定。右は一番奥のウエイトと光学側のコネクタを通る付近を描いた図です。",
+        "外径1.8 mmの線束を、基板裏のガイドに沿って折り返します。右はウエイトと配線の位置関係です。",
     )
     cable = h["wire"]
     bounds = cable.bounding_box()
@@ -233,7 +239,12 @@ def render(p, stl, files, out, read):
     scene = [(k, h[k] ^ region) for k in ("main_pcb", "ball_pcb", "sensor_chip", "sockets", "wire")]
     projection(im, scene, (60, 245, 730, 640), (-1.1, -0.7, -0.45))
     words(im, (55, 165), "コネクタ間の拡大図", 26)
-    words(im, (55, 678), "配線の外周からスイッチの脚まで 2.57 mm", 21)
+    words(
+        im,
+        (55, 678),
+        f"線束からスイッチの脚まで {min(cable.min_gap(h[k], 60) for k in ('switch_leg', 'switch_pins')):.2f} mm",
+        21,
+    )
     projection(
         im,
         [(k, h[k]) for k in ("foot", "weights", "battery", "ball_pcb", "wire")],
@@ -241,7 +252,12 @@ def render(p, stl, files, out, read):
         (-0.55, 0.80, 1.1),
     )
     words(im, (802, 165), "黒ベースを上から見る", 26)
-    words(im, (802, 678), "ウエイトは4か所に計36枚。配線まで 13.91 mm", 21)
+    words(
+        im,
+        (802, 678),
+        f"ウエイト{len(p.weight_cells)}か所・{sum(k[3] for k in p.weight_cells)}枚。線束まで {h['weights'].min_gap(cable, 80):.2f} mm",
+        21,
+    )
     legend(im)
     im.save(out / "wiring_weights.png")
     im = sheet(
@@ -288,17 +304,40 @@ def projection(im, scene, box, eye):
         )
         col = np.frombuffer(bytes.fromhex(COLOURS[k][0][1:]), dtype=np.uint8)
         uv = pts @ np.column_stack((ex, ey))
-        for t, d, factor in zip(uv[faces[good]], tris[good].mean(axis=1) @ ez, shade):
+        for t, d, factor in zip(uv[faces[good]], tris[good] @ ez, shade):
             mesh.append((d, t, tuple((col * factor).astype(int))))
     xyz = np.concatenate([row[1] for row in mesh])
     lo, hi = xyz.min(axis=0), xyz.max(axis=0)
     x0, y0, x1, y1 = box
     scale = min((x1 - x0) / (hi[0] - lo[0]), (y1 - y0) / (hi[1] - lo[1]))
     mid = (hi + lo) / 2
-    draw = ImageDraw.Draw(im)
-    for _, tri, color in sorted(mesh, key=lambda row: row[0]):
-        xy = (tri - mid) * [scale, -scale] + [(x0 + x1) / 2, (y0 + y1) / 2]
-        draw.polygon([tuple(v) for v in xy], fill=color)
+    # Interpolate depth inside each projected face. Sorting by a triangle's
+    # centre gives stripes where a long planar face crosses a curved object.
+    image = np.asarray(im.crop(box)).copy()
+    depth = np.full(image.shape[:2], -np.inf)
+    for z, tri, color in mesh:
+        xy = (tri - mid) * [scale, -scale] + [(x1 - x0) / 2, (y1 - y0) / 2]
+        low = np.maximum(0, np.floor(xy.min(axis=0)).astype(int))
+        high = np.minimum([x1 - x0, y1 - y0], np.ceil(xy.max(axis=0)).astype(int) + 1)
+        if np.any(low >= high):
+            continue
+        a, b, c = xy
+        e = b - a
+        f = c - a
+        den = e[0] * f[1] - e[1] * f[0]
+        if abs(den) < 1e-9:
+            continue
+        yy, xx = np.ogrid[low[1] : high[1], low[0] : high[0]]
+        x = xx + 0.5 - a[0]
+        y = yy + 0.5 - a[1]
+        u = (x * f[1] - y * f[0]) / den
+        v = (y * e[0] - x * e[1]) / den
+        d = z[0] + u * (z[1] - z[0]) + v * (z[2] - z[0])
+        region = np.s_[low[1] : high[1], low[0] : high[0]]
+        visible = (u >= -1e-8) & (v >= -1e-8) & (u + v <= 1.00000001) & (d > depth[region])
+        depth[region][visible] = d[visible]
+        image[region][visible] = color
+    im.paste(Image.fromarray(image), (x0, y0))
 
 
 def exploded(h, out):

@@ -84,7 +84,7 @@ def all_parts(p: Params) -> dict:
     lay = assembly.layout(p, "right")
     out["right_main_pcb_mock"] = fixtures.main_print(p, lay)
     out["right_ball_pcb_mock"] = fixtures.sensor_print(p)
-    out["right_lock_pin"] = fixtures.pin_print(p)
+    out["right_lock_pin"] = fixtures.pin_print(p).mirror((1, 0, 0))
     out["right_aa_mock"] = fixtures.aa_print(p)
     out["right_sensor_mock"] = fixtures.package_print(p)
     return out
