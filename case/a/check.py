@@ -953,22 +953,29 @@ FLEX_WALL_MIN = 0.8     # カップの弾性スリットとボウルの空洞の
 
 
 def flex_voids(p: Params) -> tuple[Manifold, Manifold]:
-    """カップの座標での、爪の梁の裏の弾性スリット（左右）と、球を入れるボウルの空洞（球の空洞、背面の挿入口、背面の穴）。
+    """カップの座標での、爪の片持ちの梁の裏の弾性スリットと上端の切れ目（左右）と、球を入れるボウルの空洞
+    （球の空洞、背面の挿入口、背面の穴）。
 
-    parts.ball_cup が抜く形と同じ寸法で作り直す。
+    parts.ball_cup が抜く形と同じ寸法・同じ式で作り直す。
     """
     r_hole = p.ball_d / 2.0 + p.ball_gap
     cz = parts.ball_cup_centre_z(p)
     z_flare = p.wall + 3.0
+    z_top = parts.ball_cup_flange_top_z(p)
     w_bez, w_fl = p.ball_win_hw - p.ball_cup_gap, p.ball_win_hw + p.ball_flange
+    y_tip = parts.FLEX_Y[1] + parts.FLEX_TIP_CUT
     slots = None
     for sx in (-1.0, 1.0):
-        def slot_cs(edge: float):
-            a, b = sx * (edge - parts.FLEX_BEAM - parts.FLEX_SLOT), sx * (edge - parts.FLEX_BEAM)
-            return geom.section([(min(a, b), parts.FLEX_Y[0]), (max(a, b), parts.FLEX_Y[0]),
-                                 (max(a, b), parts.FLEX_Y[1]), (min(a, b), parts.FLEX_Y[1])])
-        slot = (geom.prism(slot_cs(w_bez), -0.5, p.wall + 0.01) + geom.loft(slot_cs(w_bez), p.wall, slot_cs(w_fl), z_flare)
-                + geom.prism(slot_cs(w_fl), z_flare - 0.01, parts.ball_cup_flange_top_z(p)))
+        def sweep(make_cs) -> Manifold:
+            return (geom.prism(make_cs(w_bez), -0.5, p.wall + 0.01) + geom.loft(make_cs(w_bez), p.wall, make_cs(w_fl), z_flare)
+                    + geom.prism(make_cs(w_fl), z_flare - 0.01, z_top))
+
+        def box_cs(a: float, b: float, y0: float, y1: float):
+            return geom.section([(min(a, b), y0), (max(a, b), y0), (max(a, b), y1), (min(a, b), y1)])
+
+        slot = (sweep(lambda e: box_cs(sx * (e - parts.FLEX_BEAM - parts.FLEX_SLOT), sx * (e - parts.FLEX_BEAM),
+                                       parts.FLEX_Y[0], y_tip))
+                + sweep(lambda e: box_cs(sx * (e - parts.FLEX_BEAM - parts.FLEX_SLOT), sx * (e + 1.0), parts.FLEX_Y[1], y_tip)))
         slots = slot if slots is None else slots + slot
     bowl = Manifold.sphere(r_hole, 96).translate((0.0, 0.0, cz))
     bowl += geom.move(Manifold.cylinder(45.0, r_hole, r_hole, 64), geom.rot_x(-parts.ENTRY_DEG), np.array([0.0, 0.0, cz]))
@@ -994,6 +1001,75 @@ def nub_contacts(cup_local: Manifold, p: Params) -> list[tuple[np.ndarray, float
         i = int(r.argmin())
         out.append((v[i] / r[i], float(r[i]), piece.volume()))
     return out
+
+
+TILT_DEGS = (2.0, 4.0)       # 傾きの保持を確かめる角度（度）
+TILT_STEP = 0.25             # 傾ける角度の刻み（度）
+TILT_HOLD_MIN = 0.3          # その傾きで、爪が受け溝の肩から外れるのに要る梁のたわみの下限（mm）
+FIRST_LAYER_OPEN = 0.3       # スライスした 1 層めで、スリットと切れ目が開いて残る幅の下限（mm）
+
+
+def _axis_rotation(axis: np.ndarray, angle: float) -> np.ndarray:
+    k = np.array([[0.0, -axis[2], axis[1]], [axis[2], 0.0, -axis[0]], [-axis[1], axis[0], 0.0]])
+    return np.eye(3) + math.sin(angle) * k + (1.0 - math.cos(angle)) * (k @ k)
+
+
+def first_layer_slits(stl: Path, files: dict, p: Params) -> tuple[float, float, float] | None:
+    """estimate.py が同じ一式をスライスした 3MF から、カップの 1 層めの押し出しの線を読み、梁の裏のスリットと上端の
+    切れ目の、まん中の線からいちばん近い押し出しの線のまん中までの距離（左右の小さいほう）と、1 層めの線幅を返す。
+
+    使い捨ての置き場の estimate.json の指紋がこの一式と違うか、3MF がなければ None。G-code の座標は、1 層めの
+    押し出しの線の外接長方形のまん中を、STL の z = 層の半分の断面の外接長方形のまん中に合わせて戻す。
+    """
+    import json
+    import re
+    import zipfile
+    summary, threemf = workdir.scratch("estimate.json"), workdir.scratch("estimate", f"{Path(files['right_ball_cup']).stem}.3mf")
+    try:
+        if json.loads(summary.read_text()).get("fingerprint") != manifest.fingerprint(stl, files) or not threemf.exists():
+            return None
+        with zipfile.ZipFile(threemf) as z:
+            gcode = z.read("Metadata/plate_1.gcode").decode(errors="replace").splitlines()
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+        return None
+    width = next((float(line.split("=")[1]) for line in gcode if line.startswith("; initial_layer_line_width")), 0.5)
+    segs, x, y, layer = [], None, None, 0
+    for line in gcode:
+        if line.startswith("; layer num/total_layer_count:"):
+            layer = int(line.split(":")[1].split("/")[0])
+            if layer > 1:
+                break
+        if layer != 1 or not line.startswith(("G1 ", "G0 ")):
+            continue
+        m = dict(re.findall(r"([XYE])(-?[\d.]+)", line.split(";")[0]))
+        nx, ny = float(m.get("X", x if x is not None else 0.0)), float(m.get("Y", y if y is not None else 0.0))
+        if float(m.get("E", 0.0)) > 0.0 and x is not None and ("X" in m or "Y" in m):
+            segs.append((x, y, nx, ny))
+        x, y = nx, ny
+    if not segs:
+        return None
+    segs = np.asarray(segs)
+    _m, cup = load_manifold(stl / files["right_ball_cup"])
+    section = np.concatenate(geom.polygons(cup.slice(p.layer / 2.0)))
+    ends = np.concatenate([segs[:, :2], segs[:, 2:]])
+    shift = (section.min(0) + section.max(0)) / 2.0 - (ends.min(0) + ends.max(0)) / 2.0
+    a, b = segs[:, :2] + shift, segs[:, 2:] + shift
+    e = b - a
+
+    def nearest(q: np.ndarray) -> float:
+        t = np.clip(((q - a) * e).sum(1) / np.maximum((e * e).sum(1), 1e-12), 0.0, 1.0)
+        return float(np.linalg.norm(a + t[:, None] * e - q, axis=1).min())
+
+    w = p.ball_win_hw - p.ball_cup_gap
+    y_tip = parts.FLEX_Y[1] + parts.FLEX_TIP_CUT / 2.0
+    slit = tip = math.inf
+    for sx in (-1.0, 1.0):
+        xc = sx * (w - parts.FLEX_BEAM - parts.FLEX_SLOT / 2.0)
+        for yy in np.arange(parts.FLEX_Y[0] + 0.3, parts.FLEX_Y[1] + parts.FLEX_TIP_CUT - 0.3, 0.1):
+            slit = min(slit, nearest(np.array([xc, yy])))
+        for xx in np.arange(w - parts.FLEX_BEAM - parts.FLEX_SLOT / 2.0, w + 0.05, 0.1):
+            tip = min(tip, nearest(np.array([sx * xx, y_tip])))
+    return slit, tip, width
 
 
 def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
@@ -1366,6 +1442,75 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
                                            f"（{FLEX_WALL_MIN:g} mm 以上）")
     rep.expect(in_slot < 0.01, f"{files['right_ball_cup']} の弾性スリットの中に {in_slot:.3f} mm³ の肉がある")
 
+    # 爪の向き：手前のリードインと奥の肩が、カップを差し込む向き（カップの座標の z）となす角
+    lug = max(geom.move(parts.ball_snap_detents(p), np.eye(3), np.zeros(3)).decompose(), key=lambda m: m.bounding_box()[3])
+    lv = np.asarray(lug.to_mesh().vert_properties)[:, :3]
+    x_in, x_out = lv[:, 0].min(), lv[:, 0].max()
+    z_in, z_out = lv[np.abs(lv[:, 0] - x_in) < 1e-6, 2], lv[np.abs(lv[:, 0] - x_out) < 1e-6, 2]
+    lead = math.degrees(math.atan2(x_out - x_in, z_out.min() - z_in.min()))
+    shoulder = math.degrees(math.atan2(x_out - x_in, z_in.max() - z_out.max()))
+    rep.add(f"爪（のこぎり歯）の面の向き。手前のリードイン（カップを窓へ押し込むと窓の縁に当たる面）は、差し込む向きから "
+            f"{lead:.1f}°、奥の肩（カップが内へ引かれると受け溝の肩に当たる面）は {shoulder:.1f}° 傾く。肩の傾きに摩擦角を足して "
+            "90° を超えると、軸の向きに引くだけでは抜けない（摩擦係数 0.3 なら摩擦角 16.7°）。")
+    rep.add()
+    rep.expect(shoulder > lead + 10.0, f"爪の奥の肩（{shoulder:.1f}°）が、手前のリードイン（{lead:.1f}°）より急になっていない")
+
+    # 傾きの保持：球の重さでカップの上が内へ傾いたとき、爪が受け溝の肩に掛かるか（窓の下の縁を軸に回す）
+    axis_pt = origin + rot_cup @ np.array([0.0, -p.ball_win_hw, p.wall])
+    axis_dir = geom.unit(rot_cup @ np.array([1.0, 0.0, 0.0]))
+    lugs_w = geom.move(parts.ball_snap_detents(p), rot_cup, origin)
+    rest_w = cup - lugs_w
+    def escape_need(deg: float) -> tuple[float, float, float]:
+        """カップを deg 度回したときの、爪と肩の重なり、爪が外れるのに要る梁のたわみ（左右の小さいほう）、爪を除いた
+        カップと銀ケースの重なり。"""
+        rot = _axis_rotation(axis_dir, math.radians(deg))
+        moved = lambda m: geom.move(m.translate(tuple(-axis_pt)), rot, axis_pt)
+        need = []
+        for one in moved(lugs_w).decompose():
+            centre = np.asarray(one.to_mesh().vert_properties)[:, :3].mean(axis=0)
+            inward = -math.copysign(1.0, float((centre - origin) @ (rot_cup @ [1.0, 0.0, 0.0]))) * (rot_cup @ np.array([1.0, 0.0, 0.0]))
+            lo, hi = 0.0, 1.5
+            for _ in range(16):
+                mid = (lo + hi) / 2.0
+                if (base ^ one.translate(tuple(inward * mid))).volume() > 1e-4:
+                    lo = mid
+                else:
+                    hi = mid
+            need.append(hi if lo > 0.0 or (base ^ one).volume() > 1e-4 else 0.0)
+        return (base ^ moved(lugs_w)).volume(), min(need), (base ^ moved(rest_w)).volume()
+
+    sweep = {round(d, 2): escape_need(d) for d in np.arange(TILT_STEP, max(TILT_DEGS) + 1e-9, TILT_STEP)}
+    rows = []
+    for deg in TILT_DEGS:
+        upto = [v for a, v in sweep.items() if a <= deg + 1e-9]
+        need_max = max(v[1] for v in upto)
+        rows.append([f"+{deg:g}°", f"{sweep[round(deg, 2)][0]:.2f}", f"{sweep[round(deg, 2)][1]:.2f}", f"{need_max:.2f}",
+                     f"{max(v[2] for v in upto):.3f}"])
+        rep.expect(need_max >= TILT_HOLD_MIN, f"カップを {deg:g}° まで内へ傾ける間に、爪の梁が {need_max:.2f} mm たわむだけで"
+                                              f"受け溝の肩から外れる（{TILT_HOLD_MIN:g} mm 以上のはず）")
+    rep.add("傾きの保持。球の重さ（重心はファセットの外面から奥へ "
+            f"{parts.ball_cup_centre_z(p):.1f} mm）で、カップの上の縁が内へ倒れる向きに、窓の下の縁（ファセットの壁の奥の面）を"
+            f"軸にカップだけを回した（{TILT_STEP:g}° おき）。爪が受け溝の肩に食い込む体積と、爪が肩から外れるのに要る梁のたわみ"
+            "（爪を内へ寄せて肩と重ならなくなる量）を測った。その角度まで傾ける間のたわみの最大が爪の掛かり（ball_snap）に"
+            "近いほど、梁を押し縮めないかぎり傾かない：")
+    rep.add()
+    rep.table(["傾き", "その角度での爪と受け溝の肩の重なり（mm³）", "その角度で爪が外れるのに要るたわみ（mm）",
+               "その角度まで傾ける間に要るたわみの最大（mm、左右の小さいほう）", "爪を除いたカップと銀ケースの重なりの最大（mm³）"], rows)
+
+    # 1 層め：スライスした G-code で、梁の裏のスリットと上端の切れ目が開いているか
+    gap = first_layer_slits(stl, files, p)
+    if gap is None:
+        rep.add("スライスした G-code の 1 層めのスリットは、この一式の estimate.py の結果がないので見ていない"
+                "（estimate.py を流したあとに check.py をもう一度流すと見る）。")
+    else:
+        slit, tip, width = gap
+        rep.add(f"スライスした G-code（estimate.py の 3MF、1 層めの線幅 {width:g} mm）の 1 層めで、梁の裏のスリットのまん中の線から"
+                f"いちばん近い押し出しの線のまん中までは {slit:.2f} mm（スリットが開いて残る幅の見込み {2 * (slit - width / 2):.2f} mm）、"
+                f"上端の切れ目では {tip:.2f} mm（同じく {2 * (tip - width / 2):.2f} mm）。")
+        rep.expect(slit - width / 2 >= FIRST_LAYER_OPEN / 2 and tip - width / 2 >= FIRST_LAYER_OPEN / 2,
+                   f"1 層めで、カップのスリットか切れ目が {FIRST_LAYER_OPEN:g} mm より狭くなる")
+    rep.add()
+
     rep.add("球を押したときの倒れにくさ（ゴム足と、傾斜台を黒ベースに固定する前提は「倒れにくさの目安」と同じ）。"
             "右の列は、傾斜台を黒ベースに載せただけのとき、傾斜台が黒ベースから浮き始める力の概算：")
     rep.add()
@@ -1416,6 +1561,7 @@ def _force(value: float) -> str:
 
 SEAT_MIN_FORCE = 1.0     # 右手で、傾斜台を黒ベースに載せただけのときに浮き始める力の下限（N）
 SEAT_BEARING_MIN = 0.9   # 右手で、銀ケースの底の壁が黒ベースの平らな上面に載る幅の下限（mm）
+STRIP_W = 0.05           # 載る幅を測る帯の幅（mm）。帯の面積をこの幅で割る
 
 
 def seat_from_stl(stl: Path, files: dict, p: Params, side: str) -> tuple[Manifold, dict]:
@@ -1432,8 +1578,10 @@ def seat_from_stl(stl: Path, files: dict, p: Params, side: str) -> tuple[Manifol
     widths = {}
     for label, (a, b) in (("外側", ((-6.0, 0.0), (25.0, 0.0))), ("手前", ((30.0, -46.0), (30.0, -20.0))),
                           ("奥", ((30.0, 50.0), (30.0, 20.0)))):
-        strip = geom.grow(CrossSection.hull_points(np.array([a, b, (b[0] + 1e-3, b[1] + 1e-3), (a[0] + 1e-3, a[1] + 1e-3)])), 0.025)
-        widths[label] = (contact ^ strip).area() / 0.05
+        a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+        across = geom.unit(np.array([b[1] - a[1], a[0] - b[0]])) * (STRIP_W / 2.0)    # 帯の幅の半分（測線に垂直）
+        strip = CrossSection.hull_points(np.array([a - across, b - across, b + across, a + across]))
+        widths[label] = (contact ^ strip).area() / STRIP_W
     return contact, widths
 
 

@@ -938,7 +938,8 @@ def _foot_lip(p: Params, lay: Layout) -> Manifold:
 
 
 LOCK_GAP = 0.32          # 背面ロック支柱の上面と、カップの背面の輪の設計すき間（刷り上がりの誤差を見込む）
-LOCK_ARC = (16.0, 40.0)  # 支柱が受ける背面の輪の範囲（真下から左右へ測った角度、度）
+LOCK_ARC = (16.0, 50.0)  # 支柱が受ける背面の輪の範囲（真下から左右へ測った角度、度）。背面の輪の中ほどまで受ける
+LOCK_SEGMENTS = 12       # 支柱の足もとを輪に沿わせる区間の数
 LOCK_REACH = 7.0         # 支柱の足もとを、背面の輪の真下からファセット側へ広げる長さ（mm）
 
 
@@ -950,7 +951,11 @@ def lock_plane(p: Params, lay: Layout) -> Plane:
 
 
 def lock_footprints(p: Params, lay: Layout) -> list[CrossSection]:
-    """背面ロック支柱の足もと（机の上から見た輪郭）。カップの背面の輪の下の左右 2 か所。"""
+    """背面ロック支柱の足もと（机の上から見た輪郭）。カップの背面の輪の下の左右 2 か所。
+
+    輪に沿う弧を LOCK_SEGMENTS 個の短い区間に分け、区間ごとの凸包をつなぐ。弧全体の凸包にすると、内側の弦が
+    輪の内側（球の側）へたるみ、支柱が球に近づく。
+    """
     rot_cup, origin = ball_cup_frame(p, lay)
     n_f = facet_normal(p, lay)
     ahead = geom.unit(np.array([n_f[0], n_f[1], 0.0]))[:2]
@@ -958,12 +963,15 @@ def lock_footprints(p: Params, lay: Layout) -> list[CrossSection]:
     z_ring = parts.ball_cup_back_z(p) + LOCK_GAP
     out = []
     for sx in (-1.0, 1.0):
-        pts = []
-        for a in np.radians(np.linspace(LOCK_ARC[0], LOCK_ARC[1], 7)):
-            for r in (r_in + 1.0, r_out + 0.6):     # 内側は弦が球へ寄らないよう 1 mm 外から
+        rows = []
+        for a in np.radians(np.linspace(LOCK_ARC[0], LOCK_ARC[1], LOCK_SEGMENTS + 1)):
+            pts = []
+            for r in (r_in + 1.0, r_out + 0.6):     # 内側は球へ寄らないよう 1 mm 外から
                 w = origin + rot_cup @ np.array([sx * r * math.sin(a), -r * math.cos(a), z_ring])
                 pts += [w[:2], w[:2] + LOCK_REACH * ahead]
-        out.append(CrossSection.hull_points(np.asarray(pts, dtype=float)))
+            rows.append(pts)
+        out.append(geom.union_all(CrossSection.hull_points(np.asarray(a_pts + b_pts, dtype=float))
+                                  for a_pts, b_pts in zip(rows[:-1], rows[1:])).simplify(geom.TINY))
     return out
 
 
