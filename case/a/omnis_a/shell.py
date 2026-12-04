@@ -804,46 +804,30 @@ def weight_bays(p: Params, lay: Layout) -> list[tuple[float, float, float, float
     bay_w = min(p.weight_bay_w, (hi[0] - lo[0] - 2.4) / 2.0)
     x_right = min(hi[0] - 0.8, 72.0)
     x_left = x_right - bay_w - 2.0 - bay_w
-    yc = (lo[1] + hi[1]) / 2.0 - 2.0
-    blocked = None
     if lay.has_side_ball:
-        blocked = geom.grow(geom.union_all(lock_footprints(p, lay)), 1.2)
+        # Individual cells stop a loose stack entering either PCB or a support tower.
+        cells = ((64,34,False), (43,23.5,True), (43,-8,True), (28,-30,False))
+        bays = []
+        for x,y,turned in cells:
+            w,h = (p.weight_pitch,p.weight_w) if turned else (p.weight_w,p.weight_pitch)
+            bays.append((x-w/2-.35,x+w/2+.35,y-h/2-.35,y+h/2+.35))
+        return bays
+    yc = (lo[1] + hi[1]) / 2.0 - 2.0
     bays = []
     for x0 in (x_left, x_right - bay_w):
         x1 = x0 + bay_w
-        if blocked is not None:
-            span = _clear_span(open_cs - blocked, x0, x1, yc)
-            if span is None:
-                continue
-            y_lo, y_hi = span[0] + 0.8, span[1] - 0.8
-        else:
-            # その列で空洞内に収まる y 範囲を求める
-            strip = open_cs ^ geom.rect((x0 + x1) / 2.0, yc, bay_w - 0.1, 200.0)
-            if strip.area() < 20.0:
-                continue
-            spts = max(geom.polygons(strip), key=lambda poly: np.ptp(poly[:, 1]))
-            y_lo, y_hi = float(spts[:, 1].min()) + 0.8, float(spts[:, 1].max()) - 0.8
+        strip = open_cs ^ geom.rect((x0 + x1) / 2.0, yc, bay_w - 0.1, 200.0)
+        if strip.area() < 20.0:
+            continue
+        spts = max(geom.polygons(strip), key=lambda poly: np.ptp(poly[:, 1]))
+        y_lo, y_hi = float(spts[:, 1].min()) + 0.8, float(spts[:, 1].max()) - 0.8
         length = min(p.weight_bay_l, y_hi - y_lo)
         ym = (y_lo + y_hi) / 2.0
         bays.append((x0, x1, ym - length / 2.0, ym + length / 2.0))
     return bays
 
 
-def _clear_span(allowed: CrossSection, x0: float, x1: float, yc: float) -> tuple[float, float] | None:
-    """幅 x0〜x1 の列のうち、列の幅いっぱいが allowed に入る、いちばん長い y の範囲。
 
-    右手は、背面ロック支柱の足もとが列の幅の途中にかかるので、列の帯から支柱を除いた形の y の広がりでは
-    なく、列の幅いっぱいが空く範囲で溝を置く（溝が支柱を切って、支柱が黒ベースから離れないように）。
-    """
-    column = geom.rect((x0 + x1) / 2.0, yc, x1 - x0, 200.0)
-    bad = column - allowed
-    cuts = sorted((float(poly[:, 1].min()), float(poly[:, 1].max())) for poly in geom.polygons(bad))
-    best, y = None, yc - 100.0
-    for lo, hi in cuts + [(yc + 100.0, yc + 100.0)]:
-        if lo > y and (best is None or lo - y > best[1] - best[0]):
-            best = (y, lo)
-        y = max(y, hi)
-    return best if best is not None and best[1] - best[0] > 10.0 else None
 
 
 def _cavity_safe(p: Params, lay: Layout, inset: float) -> Manifold:
@@ -882,7 +866,7 @@ def _foot_lip(p: Params, lay: Layout) -> Manifold:
     return body_lip - geom.prism(inner, z0 - 0.2, z1 + 0.5)
 
 
-LOCK_GAP = 0.32          # 背面ロック支柱の上面と、カップの背面の輪の設計すき間（刷り上がりの誤差を見込む）
+LOCK_GAP = 0.14          # 法線方向、下側の輪と支柱の間
 LOCK_ARC = (16.0, 50.0)  # 支柱が受ける背面の輪の範囲（真下から左右へ測った角度、度）。A-5.3.2 で 40° から 50° へ上げた
 LOCK_REACH = 7.0         # 支柱の足もとを、背面の輪の真下からファセット側へ広げる長さ（mm）
 LOCK_BALL_GAP = 0.8      # 支柱と回る球の面のすき間（mm）。これより近い所は削る
@@ -980,12 +964,21 @@ def foot(p: Params, lay: Layout) -> Manifold:
             piece += geom.loft(outline, p.foot_h - b, geom.grow(outline, -b), p.foot_h)
         slab = piece if slab is None else slab + piece
     m = slab + _foot_lip(p, lay)
-    if lay.has_side_ball:
-        m += _ball_lock_pillars(p, lay)
     # 上面開きウエイトポケット（底板 p.foot_h - p.weight_bay_d = 1.4 mm 残し、ブリッジゼロ）
     z_floor = p.foot_h - p.weight_bay_d
     for x0, x1, y0, y1 in weight_bays(p, lay):
         m -= geom.box(x0, x1, y0, y1, z_floor, p.foot_h + p.foot_lip_h + 1.0)
+    if lay.has_side_ball:
+        from . import fixtures
+        pillars = _ball_lock_pillars(p, lay)
+        roots = geom.prism(pillars.slice(p.foot_h+.02), z_floor-.25, p.foot_h+.05)
+        m += pillars + roots + fixtures.foot_fixtures(p, lay)
+        aa, _ = fixtures.accessory_gauges(p, lay)
+        ax, ay = p.aa_xy
+        ad, length = p.aa_size
+        m += geom.prism(geom.rect(ax, ay, ad+2.8, length+2.8), p.foot_h-.2, p.foot_h+1.8)
+        m -= aa.minkowski_sum(Manifold.cube((.36,.36,.36), True))
+        m = geom.weld(m)
     m -= pad_marks(p, lay)
     return m
 
@@ -1019,10 +1012,15 @@ def base(p: Params, lay: Layout) -> Manifold:
     m = monolith(p, lay)
     m -= cavity(p, lay)
     # 右手の凸包は合わせ目で切ってあるので、合わせ目から上を抜く箱は要らない（同じ面どうしの引き算になる）
-    m -= to_world(p, lay, seat_cone(p, lay) if lay.has_side_ball else seat_solid(p, lay))
+    seat = seat_solid(p, lay)
+    if lay.has_side_ball:
+        seat = seat.translate((0.,0.,-.008))  # Clearance at the shared float32 seam.
+    m -= to_world(p, lay, seat)
     m -= cable_window(p, lay)
     if lay.has_side_ball:
-        m -= ball_window(p, lay)
+        from . import fixtures
+        m += fixtures.board_seats(p, lay)
+        m -= ball_window(p, lay) + geom.union_all(fixtures.pins(p, lay, .18, p.case_pin_bore_lift))
         m = geom.weld(m)
     return m
 

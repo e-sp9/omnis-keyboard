@@ -1,8 +1,8 @@
 {
  "format": 2,
  "sets": {
-  "c749459227": {
-   "model": "A-5.3.2-35deg",
+  "cb61a4866d": {
+   "model": "A-5.3.3-35deg",
    "params": {
     "tilt": 50.0,
     "slope": 0.0,
@@ -147,6 +147,109 @@
     "ball_flange": 1.8,
     "ball_chan_gap": 0.6,
     "facet_skirt": 37.0,
+    "pcb_t": 1.6,
+    "pcb_key_width": 16.0,
+    "pcb_plate_gap": 0.15,
+    "pcb_post_d": 5.2,
+    "pcb_pin_d": 3.25,
+    "pcb_leg_d": 2.2,
+    "socket_size": [
+     13.3,
+     6.9,
+     1.9
+    ],
+    "socket_housing_w": 10.1,
+    "socket_tab": [
+     1.9,
+     0.55
+    ],
+    "socket_collar": [
+     2.95,
+     1.35,
+     1.9
+    ],
+    "socket_pin_pitch_y": 2.2,
+    "socket_xy": [
+     -2.5,
+     4.85
+    ],
+    "mcu_size": [
+     21.0,
+     17.8,
+     4.0
+    ],
+    "mcu_uv": [
+     13.0,
+     -29.0
+    ],
+    "main_fpc": [
+     58.0,
+     14.0,
+     7.5,
+     3.0,
+     2.0
+    ],
+    "power_switch": [
+     28.0,
+     -33.0,
+     6.0,
+     3.0,
+     2.4
+    ],
+    "reset_switch": [
+     28.0,
+     -27.0,
+     4.0,
+     3.0,
+     2.0
+    ],
+    "aa_size": [
+     14.5,
+     50.5
+    ],
+    "aa_xy": [
+     22.0,
+     6.0
+    ],
+    "aa_floor": 1.8,
+    "sensor_yaw_offset": 20.0,
+    "usb_size": [
+     9.2,
+     8.5,
+     3.4
+    ],
+    "sensor_wh": [
+     20.0,
+     18.0
+    ],
+    "sensor_window": [
+     4.0,
+     4.0
+    ],
+    "lens_wh": [
+     10.0,
+     10.0
+    ],
+    "lens_height": 3.4,
+    "sensor_package": [
+     10.9,
+     16.2,
+     1.65
+    ],
+    "package_tongue": 1.2,
+    "working_distance": 2.4,
+    "sensor_connector": [
+     7.0,
+     2.8,
+     2.0
+    ],
+    "card_gap": 0.12,
+    "stop_gap": 0.12,
+    "cheek_gap": 0.14,
+    "case_pin_bore_lift": 0.14,
+    "foot_pin_bore_drop": 0.27,
+    "wire_d": 3.0,
+    "compression_modulus": 2000.0,
     "layer": 0.2,
     "cap_skirt": 4.8,
     "cap_margin": 0.25,
@@ -167,56 +270,76 @@
  },
  "files": {
   "fit_test.stl": {
-   "set": "c749459227",
+   "set": "cb61a4866d",
    "sha256": "313e511165654df0c2ee0f54b83ab48cd73f548e2e0346f6fe847b074f03604b"
   },
   "keycap_1u.stl": {
-   "set": "c749459227",
+   "set": "cb61a4866d",
    "sha256": "15a8de2d45d9cc75afb74d55adb7db47ef44b592856e8ec0bd14a5af9aa9615d"
   },
   "keycap_enter.stl": {
-   "set": "c749459227",
+   "set": "cb61a4866d",
    "sha256": "4841a7692df4abacf5b62cadb3fb5b67decba2fbf7688f3b8e21845cf8bd061d"
   },
   "keycap_space.stl": {
-   "set": "c749459227",
+   "set": "cb61a4866d",
    "sha256": "b842ad2c154b3f7d5e26a94f1ce7aba9d24e10024ed9640cff9d76095322e825"
   },
   "keycap_voice.stl": {
-   "set": "c749459227",
+   "set": "cb61a4866d",
    "sha256": "4c8bba8dc95706dda041be2ef62fabe552b2fa5c547f6288d2ac00a3b736de66"
   },
   "left_base.stl": {
-   "set": "c749459227",
+   "set": "cb61a4866d",
    "sha256": "6ca3db56e50040af8696dc7145e96ce1a295722d3690241adb4c5d01d60d715a"
   },
   "left_foot.stl": {
-   "set": "c749459227",
+   "set": "cb61a4866d",
    "sha256": "35d62c97732b4dd1c71c6d33b2cb6c9adaa068a54a4d6abc9440a365f709a254"
   },
   "left_plate.stl": {
-   "set": "c749459227",
+   "set": "cb61a4866d",
    "sha256": "9924a4d00ab963ea1722ef77a314b1de0f96606820035238d357db5a0e38cc54"
   },
   "left_wheel.stl": {
-   "set": "c749459227",
+   "set": "cb61a4866d",
    "sha256": "f7071ad9ccc3a2c662ec00898b865bf2ba63af849d89d0fa46640d43fb0ebdf3"
   },
+  "right_aa_mock.stl": {
+   "set": "cb61a4866d",
+   "sha256": "0bf85f9afa3fed3bd2378b672968f805aeea011cb992505fbe786d03103ab4d4"
+  },
   "right_ball_cup.stl": {
-   "set": "c749459227",
-   "sha256": "f6720574d5b11e59d282377351e0bb5ade83b02d3b63399159abcc596dc76b63"
+   "set": "cb61a4866d",
+   "sha256": "91d3e172edca395b6f508693313f74115c445a80fd99177e025d47a3927a79c0"
+  },
+  "right_ball_pcb_mock.stl": {
+   "set": "cb61a4866d",
+   "sha256": "9e2cf3a948dea16301a5e0cefd3528bdbc4b0e9243018700e3639133e34c498a"
   },
   "right_base.stl": {
-   "set": "c749459227",
-   "sha256": "0fa73290e1366fd2521ec42bd1030ba41d273eb6cab365c128cc5a9d06b017bd"
+   "set": "cb61a4866d",
+   "sha256": "fff51791e40a4974d7c9fbc4f211f870c19f4d8f9e5f163c5ee73b1c805cd951"
   },
   "right_foot.stl": {
-   "set": "c749459227",
-   "sha256": "3724674215c58ca7552cb5257a12582f63321f5459773c35aa9b95322a40a479"
+   "set": "cb61a4866d",
+   "sha256": "16935f02d2fafe87312a40c88c1b43d71f753a50ab7b097b90f8be70e2483bed"
+  },
+  "right_lock_pin.stl": {
+   "set": "cb61a4866d",
+   "sha256": "df2f23214dc315dfa9c39d5878abe5b4a7a0d7a5f9f79c460af5f95b6121bc2e"
+  },
+  "right_main_pcb_mock.stl": {
+   "set": "cb61a4866d",
+   "sha256": "ff3afc6feeaa93d860d67bd04d671d9a2e73ad80158dd6a46b97dc276ebc3a1e"
   },
   "right_plate.stl": {
-   "set": "c749459227",
+   "set": "cb61a4866d",
    "sha256": "21882edbdfd6184ee3ae163025ef572cd11029f6d4a7e9f861307512dc36697a"
+  },
+  "right_sensor_mock.stl": {
+   "set": "cb61a4866d",
+   "sha256": "001667f9c96608e9c67fcad5a4a24da4bf965eb01d349304c1ea0697356be628"
   }
  }
 }

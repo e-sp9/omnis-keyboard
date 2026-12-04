@@ -35,7 +35,7 @@ from dataclasses import dataclass, replace
 #   A-5.3.2-35deg  案 1 の試し刷りで、球の重さでカップが内側へ外れた。爪の梁を下端だけでつながる片持ちにし、
 #          爪を出 0.45 mm ののこぎり歯にして梁の上端寄りに短く置いた（爪の下の端が引っ込むまでに、梁の上端が
 #          スリットに当たらない）。窓の半幅を 28.4 mm に広げ、背面ロック支柱を背面の輪の 50° まで伸ばした
-MODEL = "A-5.3.2-35deg"
+MODEL = "A-5.3.3-35deg"
 
 
 @dataclass(frozen=True)
@@ -196,8 +196,46 @@ class Params:
     ball_chan_gap: float = 0.6      # カップと、角の空洞のカップを差し込む通路のすき間（切妻の天井と左右）
     facet_skirt: float = 37.0       # ファセットの枠の下から黒ベースへ下りるスカートの実オーバーハング角（度）
 
-    # ---- キーキャップ（印刷用の実形状＝プレビューでもこのまま使う）------------------
+    # ---- 仮基板、部品外形、背面固定（長さは mm）---------------------------------
+    pcb_t: float = 1.6
+    pcb_key_width: float = 16.0
+    pcb_plate_gap: float = 0.15
+    pcb_post_d: float = 5.2
+    pcb_pin_d: float = 3.25     # Ø2.90 socket collars, switch pattern from the existing deck
+    pcb_leg_d: float = 2.2
+    socket_size: tuple[float, ...] = (13.3, 6.9, 1.9)  # CPG135001S30 including both contacts
+    socket_housing_w: float = 10.1
+    socket_tab: tuple[float, ...] = (1.9, .55)
+    socket_collar: tuple[float, ...] = (2.95, 1.35, 1.90)
+    socket_pin_pitch_y: float = 2.2
+    socket_xy: tuple[float, ...] = (-2.5, 4.85)
+    mcu_size: tuple[float, ...] = (21.0, 17.8, 4.0)
+    mcu_uv: tuple[float, ...] = (13.0, -29.0)
+    main_fpc: tuple[float, ...] = (58.0, 14.0, 7.5, 3.0, 2.0)
+    power_switch: tuple[float, ...] = (28.0, -33.0, 6.0, 3.0, 2.4)
+    reset_switch: tuple[float, ...] = (28.0, -27.0, 4.0, 3.0, 2.0)
+    aa_size: tuple[float, ...] = (14.5, 50.5)
+    aa_xy: tuple[float, ...] = (22.0, 6.0)
+    aa_floor: float = 1.8
+    sensor_yaw_offset: float = 20.0
+    usb_size: tuple[float, ...] = (9.2, 8.5, 3.4)
+    sensor_wh: tuple[float, ...] = (20.0, 18.0)
+    sensor_window: tuple[float, ...] = (4.0, 4.0)
+    lens_wh: tuple[float, ...] = (10.0, 10.0)
+    lens_height: float = 3.4
+    sensor_package: tuple[float, ...] = (10.9, 16.2, 1.65)
+    package_tongue: float = 1.2
+    working_distance: float = 2.4
+    sensor_connector: tuple[float, ...] = (7.0, 2.8, 2.0)
+    card_gap: float = 0.12
+    stop_gap: float = 0.12
+    cheek_gap: float = 0.14
+    case_pin_bore_lift: float = 0.14   # Leave 0.04 below the case pin
+    foot_pin_bore_drop: float = 0.27   # Leave 0.09 above its roof
+    wire_d: float = 3.0
+    compression_modulus: float = 2000.0    # N/mm², assumed effective PLA wall modulus
     layer: float = 0.2
+    # ---- キーキャップ（印刷用の実形状＝プレビューでもこのまま使う）------------------
     cap_skirt: float = 4.8
     cap_margin: float = 0.25
     cap_top: float = 12.0

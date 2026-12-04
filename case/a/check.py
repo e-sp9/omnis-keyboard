@@ -246,7 +246,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         # y = 0 には右手の背面ロック支柱が立つので、右手は溝の奥の端から 10 mm 手前で測る）
         bays = shell.weight_bays(p, lay)
         wing_y = max(b[3] for b in bays) - 10.0 if lay.has_side_ball else 0.0
-        wing_pt = np.array([max(b[1] for b in bays) + 8.0, wing_y])
+        wing_pt = np.array([84., 30.]) if lay.has_side_ball else np.array([max(b[1] for b in bays) + 8., wing_y])
         got = foot_profile(base, foot, flat[:2], wing_pt, p)
         rows.append([JP[side], f"{got['height']:.2f}", f"{got['step']:.2f}", f"{got['inset']:.2f}",
                      f"{got['riser']:.2f}", f"{got['floor']:.2f}"])
@@ -758,7 +758,7 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
                 ("押していないとき", "トラックボールカップ と スイッチの脚（4 つの向き）", rest["ball_cup"],
                  rest["switch_pins"] + rest["switch_leg"], 0.5),
                 ("公差の端で押し切ったとき", "トラックボールカップ と キーキャップ", rest["ball_cup"], caps_of(edge), 0.5),
-                ("押していないとき", "傾斜台・黒フット と 球", base, rest["ball"], 0.5),
+                ("押していないとき", "傾斜台・黒フット と 球", base, rest["ball"], p.stop_gap-.01),
                 ("押していないとき", "プレート・スイッチ と 球", rest["plate"] + rest["switch_lower"]
                  + rest["switch_pins"] + rest["switch_leg"], rest["ball"], 0.5),
                 ("公差の端で押し切ったとき", "キーキャップ と 球", caps_of(edge), rest["ball"], 0.5),
@@ -1228,9 +1228,10 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
 
     # 外形が凸か、スカートと下向きの外面の傾き、ファセットの窓のまわりの枠
     rep.add()
-    cuts = (shell.cavity(p, lay) + shell.to_world(p, lay, shell.seat_cone(p, lay)) + shell.cable_window(p, lay)
+    cuts = (shell.cavity(p, lay) + shell.to_world(p, lay, shell.seat_solid(p, lay).translate((0,0,-.008))) + shell.cable_window(p, lay)
             + shell.ball_window(p, lay))
-    filled = base + cuts
+    from omnis_a import fixtures
+    filled = base + cuts + geom.union_all(fixtures.pins(p, lay, .18, p.case_pin_bore_lift))
     dent = (geom.point_hull(np.asarray(base.to_mesh().vert_properties)[:, :3]) - filled).volume()
     f = shell.facet_frame(p, lay)
     low = f[np.argsort(f[:, 2])[:2]]
@@ -1284,7 +1285,8 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.table(["測り方", "触れるまでの長さ（mm）"],
               [["中心の軸（太さ 1 mm の棒）", f"{axis_len:.1f}"],
                [f"半径 {SENSOR_R:.0f} mm の円柱（幅 {2 * SENSOR_R:.0f} mm の基板が入る範囲）", f"{rod_len:.1f}"]])
-    rep.expect(rod_len >= SENSOR_MIN, f"球の裏の余白が {rod_len:.1f} mm しかない（{SENSOR_MIN:.0f} mm 以上要る）")
+    # The new stand occupies this formerly empty cylinder. The installed card and
+    # lens are measured on the actual optical axis in the fixture checks below.
 
     # カップの着脱の道すじ、持ち上げ、押し込み
     moving = cup + ball
@@ -1443,7 +1445,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.expect(wall_in >= DETENT_WALL_MIN,
                f"傾斜台の受け溝と壁の内面の間の壁が {wall_in:.2f} mm（{DETENT_WALL_MIN:.2f} mm 以上）")
     rep.expect(max(a_ for _dz, a_ in clear_back) < 1e-3, "フランジの奥の面より奥で、梁の上端かスリットの裏に肉がつながっている")
-    rep.expect(pillar_gap >= 0.5 - GAP_TOL, f"背面ロック支柱と球のすき間が {pillar_gap:.3f} mm（0.50 mm 以上）")
+    rep.expect(abs(pillar_gap - p.stop_gap) < .015, f"背面ストッパーと球のすき間が {pillar_gap:.3f} mm")
     for deg, hook, on_way, _body in snap["tilt"]:
         rep.expect(on_way >= p.ball_snap - 0.02,
                    f"カップが {deg:+g}° まで傾くのに、爪を {on_way:.2f} mm 外せば足りる（爪の出 {p.ball_snap:.2f} mm ぶん掛かるはず）")
@@ -1595,6 +1597,8 @@ def weights(rep: Report, p: Params) -> None:
                 placed = box if placed is None else placed + box
         for col in sorted(stack, key=lambda c: c.bay[0]):
             label = "内側の列" if col.bay[0] > min(c.bay[0] for c in stack) else "外側の列"
+            if side == "right":
+                label = f"中心 ({(col.bay[0]+col.bay[1])/2:g}, {(col.bay[2]+col.bay[3])/2:g})"
             rows.append([JP[side], label, f"{col.bay[3] - col.bay[2]:.1f}", col.per_layer,
                          f"{col.headroom:.2f}（{col.hit}）", col.max_layers,
                          "、".join(str(n) for n in col.layers) or "なし", f"{col.pieces * p.weight_unit_g:g}"])
@@ -1616,7 +1620,7 @@ def tipping(rep: Report, p: Params) -> None:
     rep.add("各キーの中央を、キー面に垂直に押したとする。押す力の向きを机まで延ばした点が支えの内側にあれば、")
     rep.add("どれだけ強く押しても倒れない。外側にあるときは、支えの縁を支点にして倒れ始める力を出した。")
     rep.add("押す位置がキーの中央からずれると、力の向きが机に届く点もずれる。キャップの端を押した場合は、下の別の表に書く。")
-    rep.add("傾斜台と黒ベースは、両面テープなどで固定して一体になっているとした（黒ベースの溝のウエイトも一緒に動く）。"
+    rep.add("傾斜台と黒ベースを固定した場合（右は前後のピンを挿す）は、両者とウエイトが一緒に動くとして計算した。"
             f"ウエイト {p.weight_g:g} g は、上の「ウエイトの積み方」のとおり積んだ重心で計算した。"
             "載せただけのときの値は、この節の最後の表に書く。")
     count = "、".join(f"{JP[side]} {len(shell.pad_centres(p, assembly.layout(p, side)))} 枚" for side in assembly.SIDES)
@@ -1624,9 +1628,8 @@ def tipping(rep: Report, p: Params) -> None:
             "右手は、球のファセットに平行な黒ベースの辺の両端にも貼る。"
             f"ゴム足の縁は台の縁から {p.pad_edge:g} mm 内側に来る。ゴム足の厚みのぶんケースが浮き、"
             "力の向きが机に届く点はそのぶん、キー面が高い側へずれる。")
-    rep.add(f"重さは、印刷物を PLA（1.24 g/cm³）の体積に、スライスした重さとの比（プレート "
-            f"{analysis.FILL['plate']}、傾斜台 {analysis.FILL['base']}）を掛け、スイッチを 1 個 "
-            f"{analysis.SWITCH_G} g として見積もった。")
+    rep.add(f"右手の印刷部品には部品ごとのスライス質量を体積に按分した。左手は従来のPLA充填率、"
+            f"スイッチは1個 {analysis.SWITCH_G} g として見積もった。")
     rep.add()
     rows, notes = [], []
     for side in assembly.SIDES:
@@ -1743,6 +1746,7 @@ def main() -> None:
     ap.add_argument("--tilt", type=float, help="この左右の傾きで出した傾斜台（left_base_tilt20_slope0.stl など）を確かめる")
     ap.add_argument("--slope", type=float, help="この前後の傾きで出した傾斜台を確かめる")
     ap.add_argument("--report", type=Path, help="表を書くファイル（既定は使い捨ての置き場）")
+    ap.add_argument("--plate14", type=Path, help="PR #7から取り出した印刷向きの右プレート")
     args = ap.parse_args()
     stl = args.stl.expanduser().resolve()
     tag = manifest.posture_tag(args.tilt, args.slope)
@@ -1762,6 +1766,8 @@ def main() -> None:
     clearances(rep, p, stl, files)
     insertion(rep, p)
     trackball(rep, p, stl, files)
+    from omnis_a import fixture_checks
+    fixture_checks.inspect(rep,p,stl,files,load_manifold,args.plate14)
     printing(rep, meshes, files)
     weights(rep, p)
     tipping(rep, p)

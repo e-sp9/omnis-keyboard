@@ -99,7 +99,8 @@ GROUP_MATERIAL = {
     "ball": "ball", "wheel": "wheel", "axle": "wheel", "switch_upper": "switch",
     "switch_lower": "switch", "switch_pins": "switch", "switch_leg": "switch", "stems": "switch",
 }
-SMOOTH = ()                     # すべて実STLのまま面で描く（キーキャップも印刷用STLと同じ形）
+GROUP_MATERIAL.update(main_pcb="voice", ball_pcb="voice", lock_pins="foot", sockets="switch", battery="wheel", sensor_chip="switch")
+SMOOTH = ()
 
 
 # ---- Mitsuba -------------------------------------------------------------------
@@ -427,7 +428,10 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
              (7, "right_ball_cup", 64, 180),
              (8, "left_wheel", 64, -70), (9, "fit_test", 64, 30),
              (10, "keycap_1u", 92, -74), (11, "keycap_space", 126, -74),
-             (12, "keycap_enter", 64, -22), (13, "keycap_voice", 104, -22)]
+             (12, "keycap_enter", 64, -22), (13, "keycap_voice", 104, -22),
+             (14, "right_main_pcb_mock", 62, 75), (15, "right_ball_pcb_mock", 110, 25),
+             (16, "right_lock_pin", 142, 25), (17, "right_aa_mock", 138, -22),
+             (18, "right_sensor_mock", 165, 25)]
     items, labels = [], []
     for number, name, x, y in spots:
         m = todo[name]
@@ -462,7 +466,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
 
 
 MATERIALS["caps_flat"] = MATERIALS["caps"]      # 印刷用のキャップ（角のある形）は面で分けて描く
-VIEWS = ("hero", "right", "seat", "front", "side", "layout", "parts")
+VIEWS = ("hero", "right", "seat", "front", "side", "layout", "parts", "sections")
 
 
 def main() -> None:
@@ -509,6 +513,10 @@ def main() -> None:
             save(side(p, args.spp), "side.jpg")
         elif name == "layout":
             save(layout(p, args.spp), "layout.jpg")
+        elif name == "sections":
+            from check import load_manifold
+            from omnis_a import section_views
+            section_views.render(p,stl,_files,args.out,load_manifold)
         elif name == "parts":
             save(parts_sheet(p, args.spp), "parts.jpg")
 

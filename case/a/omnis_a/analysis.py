@@ -18,6 +18,11 @@ BALL_DENSITY = 1.35e-3
 # 印刷物は中が粗く埋まるので、体積から出した重さより軽い。BambuStudio の見積もり
 # （0.20mm Standard、壁 2 本、充填 15%）と体積の比から決めた。
 FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
+# Effective densities from the A-5.3.3 single-part Bambu slices, including
+# startup extrusion. Distribute each mass uniformly within its solid for CG.
+RIGHT_FILL = {"plate": .6125, "base": .8065, "foot": .5187, "ball_cup": .6859,
+              "caps": 1.0561, "main_pcb": .9158, "ball_pcb": .9675,
+              "lock_pins": 1.0682, "battery": .4026, "sensor_chip": 1.1679}
 
 
 def centroid(manifold) -> tuple[np.ndarray, float]:
@@ -97,9 +102,13 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
     items = []
     for name, density in (("plate", PLA * FILL["plate"]), ("base", PLA * FILL["base"]),
                           ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("caps", PLA),
-                          ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY)):
-        if name in half and not (loose and name == "foot"):
+                          ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY),
+                          ("main_pcb", PLA), ("ball_pcb", PLA), ("lock_pins", PLA),
+                          ("battery", PLA * FILL["foot"]), ("sensor_chip", PLA)):
+        if name in half and not (loose and name in ("foot", "ball_pcb", "lock_pins", "battery", "sensor_chip")):
             c, vol = centroid(half[name])
+            if side == "right" and name in RIGHT_FILL:
+                density = PLA * RIGHT_FILL[name]
             items.append((vol * density, c))
     c, _ = centroid(half["switch_upper"])
     items.append((SWITCH_G * len(lay.keys), c))
@@ -128,13 +137,17 @@ class WeightColumn:
 
 HEADROOM_PARTS = (("ball_cup", "カップ"), ("ball", "球"), ("base", "傾斜台"), ("plate", "プレート"),
                   ("switch_lower", "スイッチ"), ("switch_pins", "スイッチの端子"), ("switch_leg", "スイッチの脚"),
-                  ("wheel", "ホイール"), ("foot", "黒ベース"))
+                  ("wheel", "ホイール"), ("foot", "黒ベース"), ("main_pcb", "仮メイン基板"),
+                  ("ball_pcb", "仮トラボ基板"), ("sockets", "ソケット"), ("battery", "単三ゲージ"),
+                  ("lock_pins", "固定ピン"), ("sensor_chip", "センサー外形"))
 
 
 def weight_box(p: Params, bay: tuple, count: int, z0: float, z1: float):
     """溝の中に count 個並べたウエイトの外形（幅 weight_w を溝のまん中に、長さ方向も溝のまん中に）。"""
     x0, x1, y0, y1 = bay
     xm, ym = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    if x1-x0 < p.weight_w:
+        return geom.box(xm-p.weight_pitch/2, xm+p.weight_pitch/2, ym-p.weight_w/2, ym+p.weight_w/2, z0, z1)
     half_l = count * p.weight_pitch / 2.0
     return geom.box(xm - p.weight_w / 2.0, xm + p.weight_w / 2.0, ym - half_l, ym + half_l, z0, z1)
 
@@ -151,8 +164,10 @@ def weight_stack(p: Params, side: str) -> tuple[WeightColumn, ...]:
     half = assembly.half(p, side, knurl=False)
     z_floor = p.foot_h - p.weight_bay_d
     cols = []
-    for bay in shell.weight_bays(p, lay):
-        per_layer = int((bay[3] - bay[2]) // p.weight_pitch)
+    bays = shell.weight_bays(p, lay)
+
+    for bay in bays:
+        per_layer = int((bay[3] - bay[2]+1e-6) / p.weight_pitch)
         lo, hi = 0.0, 80.0
         for _ in range(30):
             mid = (lo + hi) / 2.0

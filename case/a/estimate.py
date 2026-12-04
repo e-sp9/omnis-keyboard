@@ -48,6 +48,9 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
          "right_ball_cup", "left_wheel", "fit_test", "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice")
 
 
+ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "right_lock_pin", "right_aa_mock", "right_sensor_mock")
+
+
 def resolve(kind: str, name: str) -> dict:
     """プリセットを、継承元（inherits）と取り込み（include）までたどって 1 つにまとめる。"""
     data = json.loads((PRESETS / kind / f"{name}.json").read_text())
@@ -62,7 +65,7 @@ def resolve(kind: str, name: str) -> dict:
     return merged
 
 
-def slice_stl(stl: Path, work: Path, settings: dict) -> dict:
+def slice_stl(stl: Path, work: Path, settings: dict, p) -> dict:
     """STL を 1 個スライスして、時間と重さを読む。できなければ {"error": 理由} を返す。"""
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
@@ -83,7 +86,9 @@ def slice_stl(stl: Path, work: Path, settings: dict) -> dict:
     try:
         with zipfile.ZipFile(out) as z:
             info = z.read("Metadata/slice_info.config").decode()
-    except (zipfile.BadZipFile, KeyError) as err:
+            from omnis_a import toolpaths
+            lines = toolpaths.inspect(z, stl.stem, p)
+    except (zipfile.BadZipFile, KeyError, ValueError) as err:
         return {"error": f"3MF を読めなかった（{err}）"}
 
     def grab(pattern: str):
@@ -93,7 +98,12 @@ def slice_stl(stl: Path, work: Path, settings: dict) -> dict:
     seconds, grams = grab(r'key="prediction" value="(\d+)"'), grab(r'key="weight" value="([\d.]+)"')
     if seconds is None or grams is None:
         return {"error": "3MF に時間か重さの記録がなかった"}
-    return {"seconds": int(seconds), "grams": float(grams),
+    if lines["support_lines"] or grab(r'key="support_used" value="(\w+)"') != "false":
+        return {"error": "サポートを使用", **lines}
+    if any(v < 2 for k,v in lines.items() if k.endswith("_perimeters")) or any(
+            v <= 0 for k,v in lines.items() if k.endswith("_radius_mm")):
+        return {"error": f"外周または貫通穴の検査 {lines}", **lines}
+    return {**lines, "seconds": int(seconds), "grams": float(grams),
             "meters": float(grab(r'used_m="([\d.]+)"') or 0.0),
             "support": grab(r'key="support_used" value="(\w+)"') or "?"}
 
@@ -144,7 +154,7 @@ def main() -> None:
     results, failed, seconds, grams = {}, [], 0, 0.0
     for name in todo:
         file = files[name]
-        r = slice_stl(stl / file, work, settings)
+        r = slice_stl(stl / file, work, settings, p)
         results[file] = r
         if "error" in r:
             failed.append(file)
