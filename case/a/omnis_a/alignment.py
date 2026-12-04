@@ -234,6 +234,15 @@ def pin_retention(rep, p, lay, h):
     length = p.pin_bump_station - 0.40
     # Bound spring stiffness from below at the longest possible free length.
     k = p.compression_modulus * p.pin_arm_height * p.pin_flex_t**3 / (4 * p.pin_bump_station**3)
+    spring = p.compression_modulus * p.pin_arm_height * p.pin_flex_t**3 / (4 * length**3)
+    slope = p.pin_detent / p.pin_exit_run
+    mu_limit = 1 / slope
+    rep.add(
+        f"- 抜く側の斜面は軸から{math.degrees(math.atan(slope)):.2f}°。自己ロックの境界は μ={mu_limit:.3f}。"
+    )
+    rep.expect(mu_limit >= 0.53 and 0.4 * slope < 1, "μ=0.4で抜く側の斜面が自己ロックしない")
+    if mu_limit <= 0.4:
+        return  # Beyond the friction limit, axial pulling cannot release the wedge.
     for name, rot, origin, installed, fixed in sites:
         local = lambda m: geom.move(m, rot.T, -rot.T @ origin)
         pin = local(installed)
@@ -254,7 +263,19 @@ def pin_retention(rep, p, lay, h):
             pin.slice(p.pin_arm_height / 2) ^ geom.rect(sgn * 2.55, -p.pin_bump_station, 1.4, 2.4)
             for sgn in (-1, 1)
         ]
-        travel = np.arange(0, 3.01, 0.015)
+        # Check that both delivered tooth flanks actually have the modelled angle.
+        for sign, tooth in zip((-1, 1), teeth):
+            loop = tooth.to_polygons()[0]
+            edges = np.roll(loop, -1, axis=0) - loop
+            mid = loop + edges / 2
+            flank = (sign * mid[:, 0] > 2.50) & (mid[:, 1] > -p.pin_bump_station)
+            flank &= (abs(edges[:, 1]) > 0.001) & (sign * edges[:, 0] * edges[:, 1] < 0)
+            measured = -sign * edges[flank, 0] / edges[flank, 1]
+            rep.expect(
+                measured.size > 0 and np.allclose(measured, slope, atol=0.002),
+                f"{name}ピンのSTL実断面の抜去斜面（{'右' if sign > 0 else '左'}）",
+            )
+        travel = np.linspace(0, 3, 3001)
         for bias in np.unique(np.r_[np.linspace(moves[0], 0, 5), np.linspace(0, moves[1], 5)]):
             history = []
             for t in travel:
@@ -265,7 +286,7 @@ def pin_retention(rep, p, lay, h):
                     if (moved ^ jaws).area() < 1e-7:
                         hi = 0.0
                     else:
-                        for _ in range(13):
+                        for _ in range(17):
                             mid = (lo + hi) / 2
                             if (moved.translate((-sgn * mid, 0)) ^ jaws).area() > 1e-7:
                                 lo = mid
@@ -274,12 +295,20 @@ def pin_retention(rep, p, lay, h):
                     bend.append(hi)
                 history.append(bend)
             bend = np.array(history)
-            # Subtract the full FDM tooth-height error on EACH side. Measure
-            # force from the change in elastic energy along the actual recess.
+            # Use simultaneous contact on the two real recesses. A tooth already
+            # riding the bore contributes sliding friction, not wedge leverage.
             minimum = np.maximum(bend - 0.15, 0)
-            energy = 0.5 * k * np.sum(minimum**2, axis=1)
-            pull = max(np.diff(energy) / np.diff(travel))
             engagement = max(np.sum(minimum, axis=1))
+            # Lower-bound rise and spring load on each sampled interval, allowing
+            # for the binary-search resolution. Use only intervals on which
+            # neither tooth is unloading and helping the pin to withdraw.
+            change = np.diff(minimum, axis=0)
+            step = np.diff(travel)[:, None]
+            m = np.clip((change - 0.60 / 2**17) / step, 0, slope)
+            lateral = k * np.maximum(minimum[:-1] - 0.60 / 2**17, 0)
+            loading = np.all(change >= -0.60 / 2**17, axis=1)
+            dry = np.sum(lateral * m, axis=1)[loading].max()
+            pull_low = np.sum(lateral * (m + 0.20) / (1 - 0.20 * m), axis=1)[loading].max()
             # Upper-bound strain over the complete withdrawal, including the
             # lowered gable near the TOP of the case teeth. Project the bore
             # through the arm height and sweep each actual tooth independently.
@@ -295,17 +324,39 @@ def pin_retention(rep, p, lay, h):
                         hi = mid
                 peak_bend = max(peak_bend, hi)
                 sum_bend += hi
-            spring = p.compression_modulus * p.pin_arm_height * p.pin_flex_t**3 / (4 * length**3)
             peak_insertion = max(peak_insertion, spring * sum_bend * (p.pin_detent + 0.10) / 0.95)
             strain = 1.5 * p.pin_flex_t * peak_bend / length**2
-            rows.append([name, f"{bias:+.3f}", f"{engagement:.3f}", f"{pull:.2f}", f"{strain * 100:.3f}"])
+            # Full-height mesh sweep and the shorter arm bound each nominal peak.
+            pull_high = spring * sum_bend * (slope + 0.40) / (1 - 0.40 * slope)
+            rows.append(
+                [
+                    name,
+                    f"{bias:+.3f}",
+                    f"{engagement:.3f}",
+                    f"{dry:.2f}",
+                    f"{pull_low:.2f}",
+                    f"{pull_high:.2f}",
+                    f"{strain * 100:.3f}",
+                ]
+            )
             rep.expect(
-                engagement > 0 and pull >= 1 and strain <= 0.0100,
-                f"{name}ピン 横寄せ{bias:+.3f} mm、抜去{pull:.2f} N、ひずみ{100 * strain:.3f}%",
+                engagement > 0 and pull_low >= 1 and pull_high <= 10 and strain <= 0.0100,
+                f"{name}ピン 横寄せ{bias:+.3f} mm、抜去{pull_low:.3f}〜{pull_high:.3f} N、ひずみ{100 * strain:.3f}%",
             )
     rep.add(f"- 挿入側斜面の公称勾配から求めた押し込み力は、摩擦を除いて {peak_insertion:.2f} N以下。")
-    rep.add("両側の突起が各0.15 mm低く刷れた場合の合計掛かりと抜去力。ひずみは公称突起の値。")
-    rep.table(["ピン", "横寄せ mm", "合計掛かり mm", "摩擦なし抜去 N", "最大ひずみ %"], rows)
+    rep.add("摩擦なしとμ=0.2は両突起が各0.15 mm低いときの抜去力の下限。μ=0.4とひずみは公称突起での上限。")
+    rep.table(
+        [
+            "ピン",
+            "横寄せ mm",
+            "合計掛かり mm",
+            "抜去力 N（μ=0）",
+            "抜去力 N（μ=0.2）",
+            "抜去力 N（μ=0.4）",
+            "最大ひずみ %",
+        ],
+        rows,
+    )
 
 
 def guide_strength(rep, p, lay, h):

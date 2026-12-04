@@ -170,6 +170,8 @@ def render(p, stl, files, out, read):
         words(im, (920, 602), f"球面 → 基板       {p.working_distance + p.lens_height:.1f} mm", 24)
         words(im, (920, 659), f"光軸は水平。奥向き法線から平面上で{p.sensor_yaw_offset:g}°。", 17)
         words(im, (920, 692), "右のリブから奥まで黒ベースの壁が続きます。", 17)
+        if name == "section_vertical":
+            words(im, (920, 720), "ピン頭の右の小断面は通路の外壁で、上下で主壁につながります。", 16)
         legend(im)
         im.save(out / f"{name}.png")
     old = source_geometry(read)

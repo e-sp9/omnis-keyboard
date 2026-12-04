@@ -249,11 +249,11 @@ class Params:
     weight_wall: float = 1.2
     aa_contacts: tuple[float, ...] = (3.5, 3.5)
     pin_detent: float = 0.45
-    pin_flex_t: float = 1.02
+    pin_flex_t: float = 1.01
     pin_arm_height: float = 2.0
     pin_split_width: float = 1.0
     pin_bump_station: float = 8.75
-    pin_exit_run: float = 0.075
+    pin_exit_run: float = 0.26
     pin_head_len: float = 1.2
     pin_sites_xy: tuple = ((33.0, 45.10, 0.0), (50.0, -43.8, 180.0))
     card_pin_x: float = 9.45
