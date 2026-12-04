@@ -73,13 +73,20 @@ def support_planes(points, tol: float = 1e-6, chunk: int = 20000) -> list[Plane]
 
     同じ面から出た平面は、入力のどの点でも面からの距離の差が tol 以内のものだけを 1 枚にまとめる
     （向きの差でまとめると、浅い稜をはさむ別の面まで消える）。3 点の組は chunk 個ずつ作って調べる。
-    点が一直線や 1 枚の平面に並ぶなど、面が 4 枚そろわないときは ValueError を出す（そのまま convex に渡すと、
-    大きな立方体が返る）。
+    点が一直線や 1 枚の平面（斜めの平面も）に並ぶとき、面が 4 枚そろわないときは ValueError を出す（そのまま
+    convex に渡すと、大きな立方体や厚みのない形が返る）。平面に並ぶかは、丸める前の点で見る。
     """
-    pts = np.unique(np.round(np.asarray(points, dtype=float), 9), axis=0)
+    raw = np.asarray(points, dtype=float).reshape(-1, 3)
+    if len(raw) < 4:
+        raise ValueError(f"凸包を作るには 4 点以上が要ります（{len(raw)} 点）")
+    # 丸める前の点が 3 次元に広がっているか（いちばん合う平面から、いちばん離れた点の距離が tol を超えるか）。
+    # 斜めの平面に並ぶ点は、小数 9 桁に丸めると平面から外れて、面が 4 枚以上そろうことがあるので、先に見る
+    centred = raw - raw.mean(axis=0)
+    normal = np.linalg.svd(centred, full_matrices=False)[2][-1]
+    if float(np.abs(centred @ normal).max()) <= tol:
+        raise ValueError("点が一直線か 1 枚の平面に並んでいて、凸包が立体になりません")
+    pts = np.unique(np.round(raw, 9), axis=0)
     n = len(pts)
-    if n < 4:
-        raise ValueError(f"凸包を作るには 4 点以上が要ります（{n} 点）")
     triples = itertools.combinations(range(n), 3)
     found = {1.0: ([], []), -1.0: ([], [])}          # 向き -> (法線, 原点からの距離)
     while True:

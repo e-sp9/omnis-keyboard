@@ -582,7 +582,7 @@ def corner_hull(p: Params, lay: Layout) -> Manifold:
 GENTLE = 45.0      # これより寝た（上を向いた）外面は、内側をそのまま抜くと 45° を超える天井になる
 SLAB_GAP = 0.5     # 空洞を凸な形に分けたとき、となりどうしを重ねる幅（mm）
 CUP_SLIDE = 25.0   # 通路の奥行き。プレートを外したあとなら、カップをここまで法線に沿って引き、真下へ底の開口を抜ける
-CUP_PULL = 3.0     # カップを外すとき、まず窓からファセットの法線に沿って奥へ引く長さ（爪は 1.5 mm で窓の縁から外れる）
+CUP_PULL = 3.0     # カップを外すとき、まず窓からファセットの法線に沿って奥へ引く長さ（梁の上端を内へ寄せた爪は、約 1.7 mm で窓の縁を過ぎる）
 CUP_TILT = 34.0    # そこから下ろす向き。真下から、カップの奥の向き（法線の逆向きを水平にした向き）へ傾ける角度（度）
 # check.py が、プレートを付けたままでも通ることを確かめる、引く長さと下ろす向きの範囲。法線はキーの手前の列へ
 # 向かうので、長く引くほど、カップは手前の列と Enter のスイッチの下に近づく（4 mm で約 1.1 mm）
@@ -883,8 +883,9 @@ def _foot_lip(p: Params, lay: Layout) -> Manifold:
 
 
 LOCK_GAP = 0.32          # 背面ロック支柱の上面と、カップの背面の輪の設計すき間（刷り上がりの誤差を見込む）
-LOCK_ARC = (16.0, 40.0)  # 支柱が受ける背面の輪の範囲（真下から左右へ測った角度、度）
+LOCK_ARC = (16.0, 50.0)  # 支柱が受ける背面の輪の範囲（真下から左右へ測った角度、度）。A-5.3.2 で 40° から 50° へ上げた
 LOCK_REACH = 7.0         # 支柱の足もとを、背面の輪の真下からファセット側へ広げる長さ（mm）
+LOCK_BALL_GAP = 0.8      # 支柱と回る球の面のすき間（mm）。これより近い所は削る
 
 
 def lock_plane(p: Params, lay: Layout) -> Plane:
@@ -919,13 +920,17 @@ def _ball_lock_pillars(p: Params, lay: Layout) -> Manifold:
     上面はファセットと平行な斜面で、背面の輪から設計すき間 LOCK_GAP だけ奥にある。親指で球を強く
     押し込むと、カップは LOCK_GAP だけ奥へ動いて支柱に当たり、そこで止まる。上面は上を向いているので、
     銀ケースをカップごと真上へ持ち上げれば、支柱に触れずに外せる。
+
+    A-5.3.2 で支柱を背面の輪の 50° まで伸ばしたので、支柱の内側の角が回る球に近づく。球の面から LOCK_BALL_GAP
+    より近い所は、球と同じ中心の球面で削る（削った面は上を向くので、印刷の張り出しにならない）。
     """
     cav_lift = geom.prism(geom.grow(base_cavity_outline(p, lay), -(p.foot_lip_gap + 0.30)), p.foot_h - 0.5, 60.0)
     safe = _cavity_safe(p, lay, 0.30) ^ cav_lift
     top = geom.convex([lock_plane(p, lay)])
+    relief = Manifold.sphere(p.ball_d / 2.0 + LOCK_BALL_GAP, 192).translate(tuple(ball_centre(p)))
     out = None
     for cs in lock_footprints(p, lay):
-        pil = geom.prism(cs, p.foot_h - 0.5, 60.0) ^ top ^ safe
+        pil = (geom.prism(cs, p.foot_h - 0.5, 60.0) ^ top ^ safe) - relief
         out = pil if out is None else out + pil
     return out
 
