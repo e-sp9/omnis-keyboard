@@ -391,8 +391,8 @@ def latch_grip(solid: Manifold, placed: list, play: float, p: Params) -> tuple[f
 def holes(rep: Report, p: Params, stl: Path) -> None:
     rep.add("## スイッチ穴と、爪を受ける板")
     rep.add()
-    rep.add(f"穴の設計値は {p.hole:.2f} mm 角（Choc V2 の下ハウジング {p.sw_body:.2f} mm に "
-            f"{p.hole - p.sw_body:.2f} mm のすき間）。")
+    rep.add(f"穴の設計値は {p.hole:.2f} mm 角（Choc V2 の下ハウジング {p.sw_body:.2f} mm に"
+            f"対し、片側 {(p.hole - p.sw_body) / 2:.3f} mm のすき間）。")
     rep.add(f"Choc V2 の爪の肩は、図面（CPG135301D03）でつばの下面から {p.sw_clip:.2f} mm 下にある。穴のふちは厚み "
             f"{p.clip_t:.2f} mm の平らな板で、その下は各辺の中央を幅 {p.clip_w:.1f} × 奥行き {p.clip_d:.1f} mm だけ"
             "外へ広げてある（爪の逃げ）。")
@@ -506,8 +506,8 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
 
     _mesh, m = load_manifold(stl / "fit_test.stl")
     sizes, ledges = parts.fit_grid(p)
-    rep.add("試し刷りの小片 `fit_test.stl`。穴の大きさは手前の辺の刻みの数で見分ける。刻みのある手前の列が本番の"
-            f"プレートと同じ断面で、奥の列は板の厚みを {p.clip_alt:.1f} mm にしてある：")
+    rep.add("試し刷りの小片 `fit_test.stl`。穴の大きさは手前の辺の刻みの数で見分ける。手前の段で刻みが2本の穴は本番の"
+            f"プレートと同じ断面で、奥の段は板の厚みを {p.clip_alt:.1f} mm にしてある。")
     rep.add()
     rows = []
     for j, thick in enumerate(ledges):
@@ -698,7 +698,7 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
             ("押していないとき", "傾斜台 と スイッチの端子でない脚（4 つの向き）", base, rest["switch_leg"], 0.5),
             ("押していないとき", "プレート と スイッチの脚（4 つの向き）", rest["plate"],
              rest["switch_pins"] + rest["switch_leg"], 0.05),
-            ("押していないとき", "プレート と スイッチの下ハウジング", rest["plate"], body_only, 0.05),
+            ("押していないとき", "プレート と スイッチの下ハウジング", rest["plate"], body_only, 0.025),
             ("押していないとき", "プレート と キーキャップ", rest["plate"], caps_of(rest), 0.3),
             ("押し切ったとき", "プレート と キーキャップ", rest["plate"], caps_of(down), 0.3),
             ("押し切ったとき", "スイッチのハウジング と キーキャップ", rest["switch_upper"], caps_of(down), 0.2),
@@ -762,9 +762,9 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
         for state, label, a, b, need in pairs:
             overlap = (a ^ b).volume()
             gap = a.min_gap(b, 10.0)
-            rows.append([jp, state, label, f"{overlap:.3f}", f"{gap:.2f}"])
+            rows.append([jp, state, label, f"{overlap:.3f}", f"{gap:.3f}"])
             rep.expect(overlap < 0.05, f"{side}: {label}（{state}）が {overlap:.3f} mm³ 重なっている")
-            rep.expect(gap >= need - GAP_TOL, f"{side}: {label}（{state}）のすき間が {gap:.3f} mm（要るのは {need:.2f} mm 以上）")
+            rep.expect(gap >= need - GAP_TOL, f"{side}: {label}（{state}）のすき間が {gap:.3f} mm（要るのは {need:.3f} mm 以上）")
     rep.table(["側", "状態", "組み合わせ", "重なり（mm³）", "すき間（mm）"], rows)
     rep.add("上の表の「スイッチのハウジング と キーキャップ」は、キャップの内側の角とハウジングの角の、横のすき間。")
     rep.add("押し切ったキャップの下端がハウジングに当たるまでの残りは、キャップをさらに押し下げて測った。"

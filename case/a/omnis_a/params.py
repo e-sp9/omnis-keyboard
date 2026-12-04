@@ -77,7 +77,7 @@ class Params:
     sw_clip_out: float = 0.3
 
     # ---- プレート -------------------------------------------------------------
-    hole: float = 14.1
+    hole: float = 14.0
     clip_t: float = 1.4
     clip_alt: float = 1.2
     clip_w: float = 6.0
