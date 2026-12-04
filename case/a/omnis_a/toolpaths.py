@@ -124,6 +124,94 @@ def _walls(lines, a, b, end_radius=0.0):
     return len(distinct)
 
 
+def wall_foundations(layers, levels, rot, orig, p):
+    """All perimeter beads on both cheeks, across the front, web and rear rail.
+
+    Compare actual bead widths. Dense centreline samples bound the distance to
+    the preceding layer from above. Internal infill spans are not perimeters.
+    """
+    from scipy.spatial import cKDTree
+
+    previous = None
+    missing = tested = starts_tested = floating = 0
+    worst = -np.inf
+    for z in levels:
+        coords, widths, walls, starts = [], [], [], []
+        last = None
+        for a, b, width, kind in layers[z]:
+            a = (a * [-1, 1] - orig[:2]) @ rot[:2, :2]
+            b = (b * [-1, 1] - orig[:2]) @ rot[:2, :2]
+            start = last is None or np.linalg.norm(a - last) > 0.005
+            last = b
+            if min(a[1], b[1]) > 46 or max(a[1], b[1]) < 22 or min(a[0], b[0]) > 16 or max(a[0], b[0]) < -18:
+                continue
+            samples = np.linspace(a, b, 1 + max(1, math.ceil(np.linalg.norm(b - a) / 0.06)))
+            if start:
+                starts.append(len(coords))
+            coords.extend(samples)
+            widths.extend([width] * len(samples))
+            walls.extend(["wall" in kind.lower()] * len(samples))
+        xy, width = np.array(coords), np.array(widths)
+        if not len(xy):
+            previous = None
+            continue
+        if previous is not None:
+            mask = (np.abs(xy[:, 0]) >= 4.3) & (xy[:, 0] >= -15.5) & (xy[:, 0] <= 13.8)
+            mask &= (xy[:, 1] >= 24) & (xy[:, 1] <= fixtures.sensor_pin_origin(p)[1] + 0.25)
+            for i in starts:
+                if not mask[i]:
+                    continue
+                starts_tested += 1
+                dist, idx = previous[0].query(xy[i], k=8)
+                if np.min(dist - previous[1][idx] / 2) >= width[i] / 2:
+                    # An internal bridge can start on a perimeter already laid on this layer.
+                    anchored = (
+                        i and np.min(np.linalg.norm(xy[:i] - xy[i], axis=1) - width[:i] / 2) < width[i] / 2
+                    )
+                    floating += int(not anchored)
+            mask &= np.array(walls)
+            if mask.any():
+                dist, idx = previous[0].query(xy[mask], k=8)
+                air = np.min(dist - previous[1][idx] / 2, axis=1) - width[mask] / 2
+                missing += int(np.count_nonzero(air >= 0))
+                worst = max(worst, air.max())
+                tested += len(air)
+        previous = (cKDTree(xy), width)
+    return missing, tested, round(float(-worst), 3), starts_tested, floating
+
+
+def pin_toolpaths(layers, levels, p):
+    split = 2.5 - p.pin_flex_t - p.pin_split_width / 2
+    counts, gaps, teeth = [], [], []
+    for z in levels:
+        lines = layers[z]
+        for sign in (-1, 1):
+            gaps.append(2 * _clear(lines, [np.array([sign * split, y]) for y in np.arange(-9, -0.48, 0.1)]))
+            if z > p.pin_arm_height + 1e-6:
+                continue  # Only the rigid central gable continues above the arms.
+            for y in (-4, -6):
+                counts.append(
+                    _walls(lines, (sign * 2.58, y), (sign * (2.5 - p.pin_flex_t - 0.04), y), end_radius=0.10)
+                )
+            edges = []
+            for low, high in ((-p.pin_bump_station - 0.65, -p.pin_bump_station + 0.50), (-6, -4)):
+                side = []
+                for a, b, w, kind in lines:
+                    if "wall" not in kind.lower():
+                        continue
+                    for t in (0, 0.5, 1):
+                        pt = a + t * (b - a)
+                        if low <= pt[1] <= high:
+                            side.append(sign * pt[0] + w / 2)
+                edges.append(max(side))
+            teeth.append(edges[0] - edges[1])
+    return {
+        "pin_perimeters": min(counts),
+        "pin_split_clear_mm": round(min(gaps), 3),
+        "pin_bump_min_mm": round(min(teeth), 3),
+    }
+
+
 def inspect(archive, name, p):
     lay = assembly.layout(p, "right")
     r, o = shell.ball_cup_frame(p, lay)
@@ -136,7 +224,13 @@ def inspect(archive, name, p):
         if name == "right_foot"
         else ()
     )
-    layers, support = _segments(archive, {0.2, 0.6, 1.0, 2.0, 3.0, 20.0, base_z, pin_z, card_z, *band})
+    height = (
+        np.round(np.arange(29.8, p.ball_z + p.rail_top + p.layer, p.layer), 2) if name == "right_foot" else ()
+    )
+    pin_layers = np.round(np.arange(p.layer, 4.5, p.layer), 2) if name == "right_lock_pin" else ()
+    layers, support = _segments(
+        archive, {0.2, 0.6, 1.0, 2.0, 3.0, 20.0, base_z, pin_z, card_z, *band, *height, *pin_layers}
+    )
     out = {"support_lines": support}
     first = layers[0.2]
     if name == "right_main_pcb_mock":
@@ -183,29 +277,22 @@ def inspect(archive, name, p):
         probes = [np.array([-x, y - 7 * math.cos(math.radians(a))]) for x, y, a in fixtures.pin_sites(p, lay)]
         out["case_pin_free_radius_mm"] = _clear(layers[pin_z], probes)
         counts = []
-        unsupported = 0
         for cx, cy in fixtures.stop_centres(p):
             n = np.array([cx, cy]) / math.hypot(cx, cy)
             front = np.array([cx, cy]) - p.rib_radius * n
             q = world(*front)
             inward = world(*(front + n)) - q
-            for previous, z in zip(band, band[1:]):
+            for z in band[1:]:
                 counts.append(_walls(layers[z], q - 0.1 * inward, q + 1.15 * inward))
-                # Sample every road at <=0.2 mm around the load-bearing rounded nose.
-                near = [
-                    (a, b, w, k)
-                    for a, b, w, k in layers[previous]
-                    if np.linalg.norm((a + b) / 2 - q) < 5
-                    or min(np.linalg.norm(a - q), np.linalg.norm(b - q)) < 4
-                ]
-                for a, b, width, kind in layers[z]:
-                    if np.linalg.norm((a + b) / 2 - q) > 3:
-                        continue
-                    for sample in np.linspace(a, b, 1 + max(1, math.ceil(np.linalg.norm(a - b) / 0.2))):
-                        if np.linalg.norm(sample - q) < 1.15 and _clear(near, [sample]) > width / 2 - 0.04:
-                            unsupported += 1
         out["rib_band_perimeters"] = min(counts)
-        out["unsupported_rib_roads"] = unsupported
+        air, sampled, overlap, starts, floating = wall_foundations(layers, height, rot, orig, p)
+        out.update(
+            unsupported_rib_roads=air,
+            sampled_wall_points=sampled,
+            minimum_bead_overlap_mm=overlap,
+            extrusion_starts_checked=starts,
+            floating_starts=floating,
+        )
         counts = []
         # For each upper cup support, cross its longest outer edge at midspan,
         # from outside the contour to the inside of the second perimeter.
@@ -218,13 +305,10 @@ def inspect(archive, name, p):
             mid = poly[i] + edges[i] / 2
             counts.append(_walls(layers[20.0], mid - 0.1 * inward, mid + 1.05 * inward))
         out["cup_tower_perimeters"] = min(counts)
-        probes = [
-            world(x, fixtures.board_plane(p) - p.card_pin_front_offset)
-            for x in (p.sensor_wh[0] / 2 + 0.9, p.sensor_wh[0] / 2 + 1.6)
-        ]
+        probes = [world(p.card_pin_x, fixtures.sensor_pin_origin(p)[1] - dy) for dy in (1.5, 2.4)]
         out["card_pin_free_radius_mm"] = _clear(layers[card_z], probes)
     if name == "right_lock_pin":
-        out["pin_perimeters"] = _walls(first, (-2.55, -4), (-1.35, -4))
+        out.update(pin_toolpaths(layers, pin_layers, p))
     if name == "right_base":
         # Horizontal traverse at fixed G-code layer, through the material behind the groove.
         tests = []

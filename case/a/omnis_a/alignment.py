@@ -190,6 +190,7 @@ def retention(rep, p, lay, h, upper, lower):
         f"- 着座12 mm手前まで、横0.30 mmずれ、傾き±1°、8方位の導入前確認。最大干渉 {worst:.4f} mm³。最終12 mmは水平に戻して縁に合わせる。"
     )
     rep.expect(worst < 0.0005, "導入前の傾き・横ずれ")
+    pin_retention(rep, p, lay, h)
     local = geom.move(h["foot"], opt.T, -opt.T @ org)
     widths = []
     for z in np.round(np.arange(p.ball_z - 3, p.ball_z + 3.01, 0.2), 2):
@@ -209,28 +210,131 @@ def retention(rep, p, lay, h, upper, lower):
     rep.expect(min(widths) >= 0.84 and max(widths) - min(widths) < 0.06, "両側に対称な受け幅")
 
 
+def pin_retention(rep, p, lay, h):
+    from .fixture_checks import first_hit
+
+    opt, org = f.optical_frame(p)
+    sites = [("光学", opt, org + opt @ f.sensor_pin_origin(p), h["card_pin"], h["foot"] + h["ball_pcb"])]
+    for x, y, a in f.pin_sites(p, lay):
+        pin = min(h["case_pins"].decompose(), key=lambda m: abs(m.bounding_box()[1] - y))
+        sites.append(
+            (
+                "後" if a == 0 else "前",
+                geom.rot_z(a),
+                np.array([x, y, p.foot_h + 2]),
+                pin,
+                h["foot"] + h["base"],
+            )
+        )
+    card_lift = first_hit(h["ball_pcb"], h["card_pin"], lambda m, t: m.translate((0, 0, t)), 2.0)
+    rep.add(f"- 基板の上方向の遊び {card_lift:.3f} mmで光学ピンに当たる。")
+    rep.expect(card_lift < 0.45, "光学ピンで基板の抜けを止める")
+    rows = []
+    peak_insertion = 0.0
+    length = p.pin_bump_station - 0.40
+    # Bound spring stiffness from below at the longest possible free length.
+    k = p.compression_modulus * p.pin_arm_height * p.pin_flex_t**3 / (4 * p.pin_bump_station**3)
+    for name, rot, origin, installed, fixed in sites:
+        local = lambda m: geom.move(m, rot.T, -rot.T @ origin)
+        pin = local(installed)
+        block = local(fixed) ^ geom.box(-5, 5, -11, 3, -1, 6)
+        # Remove just the two STL teeth for the lateral travel measurement.
+        wings = geom.box(2.5, 4, -10, -6, -1, 3)
+        released = pin - wings - wings.mirror((1, 0, 0))
+        moves = [
+            sgn * first_hit(released, block, lambda m, t: m.translate((sgn * t, 0, 0)), 0.55)
+            for sgn in (-1, 1)
+        ]
+        # The tooth plateau has constant width through the middle of both arms.
+        # Slice actual meshes; at this height the straight bore gives the least
+        # compression, hence a lower bound for the frictionless release force.
+        jaws = block.slice(p.pin_arm_height / 2)
+        sweep_jaws = (block ^ geom.box(-5, 5, -11, 3, 0.01, p.pin_arm_height - 0.01)).project()
+        teeth = [
+            pin.slice(p.pin_arm_height / 2) ^ geom.rect(sgn * 2.55, -p.pin_bump_station, 1.4, 2.4)
+            for sgn in (-1, 1)
+        ]
+        travel = np.arange(0, 3.01, 0.015)
+        for bias in np.unique(np.r_[np.linspace(moves[0], 0, 5), np.linspace(0, moves[1], 5)]):
+            history = []
+            for t in travel:
+                bend = []
+                for sgn, tooth in zip((-1, 1), teeth):
+                    moved = tooth.translate((bias, t))
+                    lo, hi = 0.0, 0.60
+                    if (moved ^ jaws).area() < 1e-7:
+                        hi = 0.0
+                    else:
+                        for _ in range(13):
+                            mid = (lo + hi) / 2
+                            if (moved.translate((-sgn * mid, 0)) ^ jaws).area() > 1e-7:
+                                lo = mid
+                            else:
+                                hi = mid
+                    bend.append(hi)
+                history.append(bend)
+            bend = np.array(history)
+            # Subtract the full FDM tooth-height error on EACH side. Measure
+            # force from the change in elastic energy along the actual recess.
+            minimum = np.maximum(bend - 0.15, 0)
+            energy = 0.5 * k * np.sum(minimum**2, axis=1)
+            pull = max(np.diff(energy) / np.diff(travel))
+            engagement = max(np.sum(minimum, axis=1))
+            # Upper-bound strain over the complete withdrawal, including the
+            # lowered gable near the TOP of the case teeth. Project the bore
+            # through the arm height and sweep each actual tooth independently.
+            peak_bend = sum_bend = 0.0
+            for sgn, tooth in zip((-1, 1), teeth):
+                sweep = CrossSection.batch_hull([tooth, tooth.translate((0, 11))]).translate((bias, 0))
+                lo, hi = 0.0, 0.60
+                for _ in range(14):
+                    mid = (lo + hi) / 2
+                    if (sweep.translate((-sgn * mid, 0)) ^ sweep_jaws).area() > 1e-7:
+                        lo = mid
+                    else:
+                        hi = mid
+                peak_bend = max(peak_bend, hi)
+                sum_bend += hi
+            spring = p.compression_modulus * p.pin_arm_height * p.pin_flex_t**3 / (4 * length**3)
+            peak_insertion = max(peak_insertion, spring * sum_bend * (p.pin_detent + 0.10) / 0.95)
+            strain = 1.5 * p.pin_flex_t * peak_bend / length**2
+            rows.append([name, f"{bias:+.3f}", f"{engagement:.3f}", f"{pull:.2f}", f"{strain * 100:.3f}"])
+            rep.expect(
+                engagement > 0 and pull >= 1 and strain <= 0.0100,
+                f"{name}ピン 横寄せ{bias:+.3f} mm、抜去{pull:.2f} N、ひずみ{100 * strain:.3f}%",
+            )
+    rep.add(f"- 挿入側斜面の公称勾配から求めた押し込み力は、摩擦を除いて {peak_insertion:.2f} N以下。")
+    rep.add("両側の突起が各0.15 mm低く刷れた場合の合計掛かりと抜去力。ひずみは公称突起の値。")
+    rep.table(["ピン", "横寄せ mm", "合計掛かり mm", "摩擦なし抜去 N", "最大ひずみ %"], rows)
+
+
+def guide_strength(rep, p, lay, h):
+    # Inspect the actual post on the underside of the board in print coordinates.
+    rot, org = shell.frame(p, lay)
+    board = geom.move(h["main_pcb"], rot.T, -rot.T @ org)
+    z0, z1 = p.wire_fold_w - 1, f.main_datum(p) - p.pcb_t
+    x, y = p.wire_guide_xy
+    window = geom.rect(x, y, 2 * p.wire_guide_root + 0.2, 2 * p.wire_guide_root + 0.2)
+    stress = 0.0
+    for z in np.linspace(z0 + 0.01, z1 - 0.01, 100):
+        section = (board.slice(z) ^ window).to_polygons()
+        radius = min(edges(np.array([x, y]), section[0]))
+        # Conservative inscribed circular shell, two outer perimeters only.
+        section_modulus = np.pi * (radius**4 - max(radius - 0.80, 0) ** 4) / (4 * radius)
+        stress = max(stress, 4 * (z - z0) / section_modulus)
+    rep.add(
+        f"- 配線ガイド 根元Ø{2 * p.wire_guide_root:.2f} mm、先端Ø{2 * p.wire_guide_tip:.2f} mm、"
+        f"長さ{z1 - z0:.2f} mm。先端横荷重4 Nで最大曲げ応力 {stress:.2f} MPa。"
+    )
+    rep.expect(stress <= 10, "配線ガイドは先端4 Nで10 MPa以内")
+
+
 def accessories(rep, p, lay, h):
     deck, origin = shell.frame(p, lay)
     opt, _ = f.optical_frame(p)
     pin_gap = h["card_pin"].min_gap(h["ball"], 20)
     rep.expect(pin_gap >= 1.5, "組んだ光学ピンと球の距離")
-    pins = [(f.optical_world(p, f.sensor_pin_local(p)), opt[:, 0])]
-    pins.extend((pin, geom.rot_z(a)[:, 1]) for pin, (_, _, a) in zip(f.pins(p, lay), f.pin_sites(p, lay)))
-    for i, (pin, d) in enumerate(pins):
-        vols = [abs((pin.translate(tuple(t * d)) ^ h["foot"]).volume()) for t in np.arange(0, 3, 0.25)]
-        rep.expect(vols[0] < 0.0005 and max(vols) > 0.05, f"固定ピン{i + 1}の掛かり")
-    travel = p.pin_detent - 0.18
-    length = 6.6
-    flank = p.pin_detent + 0.10
-    thickness = p.pin_flex_t
-    strain = 1.5 * thickness * travel / length**2
-    force = 3 * p.compression_modulus * (2 * thickness**3 / 12) * travel / length**3
-    rep.expect(
-        0.15 <= travel <= 0.25 and strain < 0.01 and force * flank / 0.55 > 0.03, "割りピンの弾性と抜け止め"
-    )
-    rep.add(
-        f"- ピンと球 {pin_gap:.3f} mm。3本とも自由状態の引き抜きで受けに接触。掛かり {travel:.2f} mm、梁たわみ力 {force:.3f} N、摩擦を除く押し込み {force * flank / 0.80:.3f} N・抜去 {force * flank / 0.55:.3f} N、ひずみ {strain * 100:.3f}%。"
-    )
+    rep.add(f"- 光学ピンと球の最短距離 {pin_gap:.3f} mm。基板の背面から抜く。")
     bbox = h["base"].bounding_box()
     pb = h["case_pins"].bounding_box()
     for site in f.pin_sites(p, lay):
@@ -282,8 +386,11 @@ def accessories(rep, p, lay, h):
             abs(sum(length) - sum(lengths)) < 0.04 and min(radii) >= 5 and overlap < 0.0005,
             "配線を手で支えた姿勢 " + str(lift),
         )
+    guide_strength(rep, p, lay, h)
     z = p.foot_h - p.weight_bay_d
-    pin_sweep = geom.Manifold.batch_hull([h["card_pin"], h["card_pin"].translate(tuple(opt[:, 0] * 14))])
+    released = h["card_pin"].translate(tuple(opt[:, 1] * p.card_withdraw))
+    pin_sweep = geom.Manifold.batch_hull([h["card_pin"], released])
+    pin_sweep += geom.Manifold.batch_hull([released, released.translate(tuple(opt[:, 0] * p.card_side_step))])
     obstacles = {
         k: h[k]
         for k in (

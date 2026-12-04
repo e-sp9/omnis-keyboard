@@ -1032,7 +1032,7 @@ def base(p: Params, lay: Layout) -> Manifold:
         # 基板とピンの座標は fixtures 側で shell から求める。
         from . import fixtures
         m += fixtures.board_seats(p, lay)
-        m -= ball_window(p, lay) + geom.union_all(fixtures.pins(p, lay, .18, p.case_pin_bore_lift))
+        m -= ball_window(p, lay) + geom.union_all(fixtures.case_pin_bores(p, lay))
         m = geom.weld(m)
     return m
 

@@ -143,9 +143,7 @@ def render(p, stl, files, out, read):
         ),
         ("section_vertical", "球中心とファセット法線を通る垂直断面", (back, vertical), (-40, -47, 82, 48)),
     ):
-        im = sheet(
-            title, "右手・反転前の設計座標。左は全体の実断面。右は球の背後を球中心の高さで拡大しています。"
-        )
+        im = sheet(title, "右手・反転前の設計座標。右の拡大図では、光学基板の +x 側が右、背面が上です。")
         px = slice_scene(im, h, c, axes, (52, 172, 863, 741), bounds)
         a = px((0, 0))
         ImageDraw.Draw(im).ellipse((a[0] - 4, a[1] - 4, a[0] + 4, a[1] + 4), fill=INK)
@@ -157,13 +155,21 @@ def render(p, stl, files, out, read):
         else:
             dash(im, px((0, -p.ball_z)), a)
             words(im, (64, 745), f"床から球中心まで  {p.ball_z:.1f} mm", 20)
-        words(im, (920, 169), "丸リブと球の接触部（水平断面）", 24)
-        slice_scene(im, h, c, (face_x, back), (912, 215, 1448, 495), (-16, 22, 16, 38))
+        section_height = p.ball_z if name.endswith("horizontal") else fixtures.sensor_pin_origin(p)[2] + 1
+        words(im, (920, 169), f"丸リブと後ろの壁　高さ {section_height:.1f} mm", 22)
+        slice_scene(
+            im,
+            h,
+            np.r_[c[:2], section_height],
+            (opt[:, 0], opt[:, 1]),
+            (909, 205, 1448, 505),
+            (-17, 23, 15, 46.5),
+        )
         words(im, (920, 520), f"R {p.rib_radius:g} mm　左右±{p.rib_angle:g}°　すき間 {p.stop_gap:.3f} mm", 18)
         words(im, (920, 552), f"球面 → レンズ   {p.working_distance:.1f} mm", 24)
         words(im, (920, 602), f"球面 → 基板       {p.working_distance + p.lens_height:.1f} mm", 24)
         words(im, (920, 659), f"光軸は水平。奥向き法線から平面上で{p.sensor_yaw_offset:g}°。", 17)
-        words(im, (920, 692), "窓の中央は貫通しています。", 17)
+        words(im, (920, 692), "右のリブから奥まで黒ベースの壁が続きます。", 17)
         legend(im)
         im.save(out / f"{name}.png")
     old = source_geometry(read)
@@ -218,13 +224,18 @@ def render(p, stl, files, out, read):
     scene.extend([(k, h[k] ^ clip) for k in ("base", "plate")])
     projection(cut, scene, (54, 217, 755, 703), (-1.2, -0.65, 0.93))
     words(cut, (55, 160), "ケースの切り欠きから見た組み付け", 25)
+    deck, org = shell.frame(p, lay)
+    underside = fixtures.main_datum(p) - p.pcb_t - 0.02
+    gauges = h["main_pcb"] ^ geom.convex([geom.Plane.through(deck[:, 2], org + deck[:, 2] * underside)])
+    board_scene = [("main_pcb", h["main_pcb"] - gauges), ("pcb_gauges", gauges)]
     projection(
         cut,
-        [(k, h[k]) for k in ("main_pcb", "sockets", "wire", "ball_pcb", "sensor_chip")],
+        board_scene + [(k, h[k]) for k in ("sockets", "wire", "ball_pcb", "sensor_chip")],
         (814, 232, 1443, 682),
         (1.15, 0.15, -0.9),
     )
     words(cut, (805, 160), "透視　仮基板の裏から見た17キーと配線", 23)
+    words(cut, (820, 713), "薄緑は基板裏のマイコン・スイッチなどの占有領域です。", 17)
     legend(cut)
     cut.save(out / "internal_cutaway.png")
     im = sheet(
@@ -293,16 +304,17 @@ def projection(im, scene, box, eye):
     mesh = []
     for k, m in scene:
         raw = m.to_mesh()
-        pts = np.asarray(raw.vert_properties)[:, :3]
+        pts = np.asarray(raw.vert_properties, dtype=float)[:, :3]
         faces = np.asarray(raw.tri_verts)
         tris = pts[faces]
         normals = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
         length = np.linalg.norm(normals, axis=1)
         good = normals @ ez > 1e-8
         shade = 0.68 + 0.30 * np.maximum(
-            0.0, (normals[good] / length[good, None]) @ geom.unit([-0.3, -0.5, 1])
+            0.0, (normals[good] / length[good, None]) @ geom.unit(0.90 * ez + 0.45 * ey - 0.30 * ex)
         )
-        col = np.frombuffer(bytes.fromhex(COLOURS[k][0][1:]), dtype=np.uint8)
+        colour = "#72b7a3" if k == "pcb_gauges" else COLOURS[k][0]
+        col = np.frombuffer(bytes.fromhex(colour[1:]), dtype=np.uint8)
         uv = pts @ np.column_stack((ex, ey))
         for t, d, factor in zip(uv[faces[good]], tris[good] @ ez, shade):
             mesh.append((d, t, tuple((col * factor).astype(int))))
@@ -334,7 +346,7 @@ def projection(im, scene, box, eye):
         v = (y * e[0] - x * e[1]) / den
         d = z[0] + u * (z[1] - z[0]) + v * (z[2] - z[0])
         region = np.s_[low[1] : high[1], low[0] : high[0]]
-        visible = (u >= -1e-8) & (v >= -1e-8) & (u + v <= 1.00000001) & (d > depth[region])
+        visible = (u >= -1e-6) & (v >= -1e-6) & (u + v <= 1.000001) & (d > depth[region])
         depth[region][visible] = d[visible]
         image[region][visible] = color
     im.paste(Image.fromarray(image), (x0, y0))
@@ -351,7 +363,7 @@ def exploded(h, out):
         (-0.9, -0.65, 1.3),
     )
     words(im, (56, 159), "1　黒ベース側", 27)
-    words(im, (56, 711), "基板を溝に下ろし、横からピンで留めます。", 19)
+    words(im, (56, 711), "基板を溝に下ろし、基板の背面からピンで留めます。", 19)
     # Lift the key deck and shell independently to expose the registered datums.
     scene = []
     for k, offset in (

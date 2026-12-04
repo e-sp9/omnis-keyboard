@@ -23,12 +23,12 @@ FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 RIGHT_FILL = {
     "plate": 0.612463,
     "base": 0.806452,
-    "foot": 0.517667,
+    "foot": 0.516853,
     "ball_cup": 0.685919,
     "caps": 1.0561,
-    "main_pcb": 0.918246,
-    "ball_pcb": 0.960590,
-    "lock_pins": 1.261483,
+    "main_pcb": 0.918738,
+    "ball_pcb": 0.972039,
+    "lock_pins": 1.436462,
     "battery": 0.402591,
     "sensor_chip": 1.167896,
 }

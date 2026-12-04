@@ -1232,7 +1232,8 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     cuts = (shell.cavity(p, lay) + shell.to_world(p, lay, shell.seat_solid(p, lay).translate((0,0,-.008))) + shell.cable_window(p, lay)
             + shell.ball_window(p, lay))
     from omnis_a import fixtures
-    filled = base + cuts + geom.union_all(fixtures.pins(p, lay, .18, p.case_pin_bore_lift))
+
+    filled = base + cuts + geom.union_all(fixtures.case_pin_bores(p, lay))
     dent = (geom.point_hull(np.asarray(base.to_mesh().vert_properties)[:, :3]) - filled).volume()
     f = shell.facet_frame(p, lay)
     low = f[np.argsort(f[:, 2])[:2]]
@@ -1581,11 +1582,13 @@ def _force(value: float) -> str:
 def weights(rep: Report, p: Params) -> None:
     rep.add("## ウエイトの積み方")
     rep.add()
-    rep.add(f"黒ベースの溝に、市販の {p.weight_unit_g:g} g のウエイト（幅 {p.weight_w:g} mm、長さ {p.weight_pitch:g} mm、"
-            f"厚み {p.weight_t:g} mm）を合わせて {p.weight_g:g} g 積む。溝の床から上の空きは、溝のまん中に 1 段ぶん並べた"
-            "ウエイトの外形を上へ伸ばし、組んだ傾斜台・カップ・球・プレート・スイッチ・ホイール・黒ベースのどれかに"
-            "当たるまでの高さ。積み方は、下の段から、どの列にも 1 段ずつ順に積み、積める段数に届いた列は飛ばす。"
-            "倒れにくさの計算は、この積み方の重心を使う。積んだ形がどの部品にも重ならないことも確かめた：")
+    rep.add(
+        f"黒ベースの溝に、市販の {p.weight_unit_g:g} g のウエイト（幅 {p.weight_w:g} mm、長さ {p.weight_pitch:g} mm、"
+        f"厚み {p.weight_t:g} mm）を左手に {p.weight_g:g} g、右手に {sum(n for _, _, _, n in p.weight_cells) * p.weight_unit_g:g} g 積む。溝の床から上の空きは、溝のまん中に 1 段ぶん並べた"
+        "ウエイトの外形を上へ伸ばし、組んだ傾斜台・カップ・球・プレート・スイッチ・ホイール・黒ベースのどれかに"
+        "当たるまでの高さ。積み方は、下の段から、どの列にも 1 段ずつ順に積み、積める段数に届いた列は飛ばす。"
+        "倒れにくさの計算は、この積み方の重心を使う。積んだ形がどの部品にも重ならないことも確かめた："
+    )
     rep.add()
     rows = []
     for side in assembly.SIDES:

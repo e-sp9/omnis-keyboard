@@ -232,7 +232,7 @@ class Params:
     rib_radius: float = 1.8
     rib_angle: float = 22.0
     lead_chamfer: float = 1.2
-    rail_top: float = 5.0
+    rail_top: float = 4.8
     root_flare: float = 4.0
     cup_ear_x: float = 27.7
     cup_ear_y: tuple[float, ...] = (2.5, 9.5)
@@ -248,18 +248,25 @@ class Params:
     )
     weight_wall: float = 1.2
     aa_contacts: tuple[float, ...] = (3.5, 3.5)
-    pin_detent: float = 0.38
-    pin_flex_t: float = 0.90
+    pin_detent: float = 0.45
+    pin_flex_t: float = 1.02
+    pin_arm_height: float = 2.0
+    pin_split_width: float = 1.0
+    pin_bump_station: float = 8.75
+    pin_exit_run: float = 0.075
     pin_head_len: float = 1.2
     pin_sites_xy: tuple = ((33.0, 45.10, 0.0), (50.0, -43.8, 180.0))
-    card_pin_head_offset: float = 3.4
-    card_pin_front_offset: float = 1.15
+    card_pin_x: float = 9.45
+    optical_outer_wall: float = 3.55
+    card_pin_rear: float = 10.75
     stand_back_wall: float = 5.0
     board_seat_gap: float = 0.015
     right_lip_gap: float = 0.11
     weight_wall_fraction: float = 0.64
     weight_edge_gap: float = 0.35
     card_pin_z: float = -6.8
+    card_withdraw: float = 10.5
+    card_side_step: float = 10.0
     cheek_gap: float = 0.14
     case_pin_bore_lift: float = 0.14   # Leave 0.04 below the case pin
     foot_pin_bore_drop: float = 0.27  # Leave 0.09 above its roof
@@ -269,7 +276,10 @@ class Params:
     wire_fold_w: float = -18.0
     wire_lead: float = 7.8
     wire_guide_radius: float = 1.1
-    wire_guides: tuple = ((4.3, 115.0, 150.0), (9.1, 65.0, 65.0))
+    wire_guide_root: float = 2.35
+    wire_guide_xy: tuple = (50.4, 27.0)
+    wire_guide_tip: float = 1.20
+    wire_guide_arc: tuple = (4.3, 115.0, 150.0)
     # 束を手で支えた代表姿勢。持ち上げ量、折り返し点・接線（基板座標）、各端の長さ。
     wire_service: tuple = (
         (5, (64.07, 35.76, -8.27), (11.13, -3.0, 4.18), 11.51, 21.75, 6.04),

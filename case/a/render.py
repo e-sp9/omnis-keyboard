@@ -361,20 +361,22 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
         return (size[0] / 2 + (y - mid_y) * scale, size[1] / 2 - (z - centre_z) * scale)
 
     draw = ImageDraw.Draw(img)
+    from omnis_a.section_views import font as jp_font
+
     pin_box = half["lock_pins"].bounding_box()
     front_y, rear_y = min(lo[1], pin_box[1]), max(hi[1], pin_box[4])
-    _dimension(draw, px(front_y, -7), px(rear_y, -7), f"{rear_y - front_y:.2f} mm incl. pins", _font(20))
+    _dimension(draw, px(front_y, -7), px(rear_y, -7), f"{rear_y - front_y:.2f} mm（ピン込み）", jp_font(20))
     body_depth = hi[1] - lo[1]
     from omnis_a import fixtures
 
     back_span, front_span = [fixtures.pin_projection(p, site, half["base"]) for site in p.pin_sites_xy]
-    footer = f"Body {body_depth:.2f} mm    /    Pin head beyond local wall: front {front_span[0]:.2f}–{front_span[1]:.2f} mm, rear {back_span[1]:.2f} mm"
+    footer = f"本体 {body_depth:.2f} mm　／　壁面からのピン頭の突出　前 {front_span[0]:.2f}〜{front_span[1]:.2f} mm、後 {back_span[1]:.2f} mm"
     _dimension(draw, px(lo[1] - 7, 0), px(lo[1] - 7, hi_all[2]), f"{hi_all[2]:.1f} mm", font)
     _dimension(draw, px(hi[1] + 7, 0), px(hi[1] + 7, hi[2]), f"{hi[2]:.1f} mm", font, side="right")
     framed = Image.new("RGB", (img.width, img.height + 53), (243, 242, 240))
     framed.paste(img, (0, 0))
     ImageDraw.Draw(framed).text(
-        (img.width / 2, img.height + 26), footer, font=_font(24), fill=(40, 40, 40), anchor="mm"
+        (img.width / 2, img.height + 26), footer, font=jp_font(24), fill=(40, 40, 40), anchor="mm"
     )
     return framed
 

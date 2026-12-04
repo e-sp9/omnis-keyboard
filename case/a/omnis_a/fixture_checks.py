@@ -64,39 +64,50 @@ def first_hit(moving, obstacle, motion, limit=2):
     return hi
 
 
-def section_stiffness(post, height, direction, force, modulus, root):
-    """Unit-load integral for a vertical cantilever, retaining only the two outer roads.
+def load_island(section, anchor=None):
+    """Only material connected in this layer can transmit bending to the contact."""
+    islands = section.decompose()
+    if anchor is None:
+        if len(islands) != 1:
+            raise ValueError("a split beam requires a load point")
+        return islands[0]
+    probe = geom.rect(*anchor, 0.04, 0.04)
+    return next(island for island in islands if (probe ^ island).area() > 0.0001)
 
-    Compute both bending axes (including product of inertia) from the polygons at
-    each height. Compression/tension is linear elastic; foundation is held fixed.
-    """
-    direction = geom.unit(np.array(direction[:2]))
-    delta = peak = 0.0
-    levels = np.linspace(root, height, 85)
+
+def section_stiffness(post, height, directions, force, modulus, root, anchor=None):
+    """Two outer roads of the connected island; all horizontal load angles."""
+    directions = np.asarray([geom.unit(d[:2]) for d in directions])
+    delta = np.zeros(len(directions))
+    peak = np.zeros(len(directions))
+    # Include both sides of every change in topology, especially the pin floor.
+    levels = np.r_[np.arange(root, height, 0.20), height]
+    vertices = np.asarray(post.to_mesh().vert_properties)[:, 2]
+    levels = np.unique(np.r_[levels, vertices[(vertices > root) & (vertices < height)]])
     for za, zb in zip(levels, levels[1:]):
+        if zb - za < 0.0001:
+            continue
         z = (za + zb) / 2
-        cs = post.slice(z)
-        wall = cs - geom.grow(cs, -0.8)
-        area = 0.0
-        moment = np.zeros(2)
-        second = np.zeros((2, 2))
-        pts = []
-        for poly in wall.to_polygons():
-            a = np.asarray(poly)
-            b = np.roll(a, -1, axis=0)
-            cross = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
-            area += sum(cross) / 2
-            moment += np.sum((a + b) * cross[:, None], axis=0) / 6
-            second += np.einsum("i,ij,ik->jk", cross, a, a) / 12 + np.einsum("i,ij,ik->jk", cross, b, b) / 12
-            mixed = np.einsum("i,ij,ik->jk", cross, a, b) / 24
-            second += mixed + mixed.T
-            pts.extend(a)
-        centroid = moment / area
-        tensor = second - area * np.outer(centroid, centroid)
-        curvature = np.linalg.solve(tensor, direction) * (height - z) * force / modulus
-        delta += float(curvature @ direction) * (height - z) * (zb - za)
-        peak = max(peak, float(np.abs((np.array(pts) - centroid) @ curvature).max()))
-    return delta, peak
+        cs = load_island(post.slice(z), anchor)
+        skin = cs - geom.grow(cs, -0.80)
+        # Closed internal voids can produce a separate inner ring of roads.
+        # Only the exterior skin is guaranteed to connect to the loaded face.
+        wall = min(skin.decompose(), key=lambda island: island.bounds()[0])
+        loops = wall.to_polygons()
+        origin = loops[0][0]
+        a = np.concatenate([loop - origin for loop in loops])
+        b = np.concatenate([np.roll(loop, -1, axis=0) - origin for loop in loops])
+        cross = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
+        area = cross.sum() / 2
+        centroid = ((a + b) * cross[:, None]).sum(axis=0) / (6 * area)
+        second = ((a.T * cross) @ a + (b.T * cross) @ b) / 12
+        mixed = (a.T * cross) @ b / 24
+        tensor = second + mixed + mixed.T - area * np.outer(centroid, centroid)
+        curvature = np.linalg.solve(tensor, directions.T).T * force / modulus
+        delta += (curvature * directions).sum(axis=1) * (height - z) ** 2 * (zb - za)
+        # Use the lever arm at the lower boundary of the integration interval.
+        peak = np.maximum(peak, np.abs((a - centroid) @ curvature.T).max(axis=0) * (height - za))
+    return float(max(delta)), float(max(peak))
 
 
 def inspect(rep, p, stl, files, read, alternate=None):
@@ -164,15 +175,16 @@ def inspect(rep, p, stl, files, read, alternate=None):
         pin = f.pin_print(p, released=True).rotate((0, 0, a)).translate((x, y, p.foot_h + 2))
         moves.append((f"ケース固定ピン{i + 1}を抜く", pin, pin_block, geom.rot_z(a)[:, 1], 12))
     opt, _ = f.optical_frame(p)
-    moves.append(
-        (
-            "光学基板のピンを抜く",
-            f.optical_world(p, f.sensor_pin_pose(p, f.pin_print(p, released=True))),
-            h["foot"] + h["ball_pcb"] + h["sensor_chip"] + h["battery"] + h["weights"],
-            opt[:, 0],
-            13,
-        )
+    released = f.optical_world(p, f.sensor_pin_pose(p, f.pin_print(p, released=True)))
+    pin_obstacles = geom.union_all(
+        [h[k] for k in ("foot", "ball_pcb", "sensor_chip", "battery", "weights", "wire")]
     )
+    pin_obstacles += upper + pcb_set + plate_set
+    free = released.translate(tuple(opt[:, 1] * p.card_withdraw))
+    moves.append(("光学ピンを背面へ抜く", released, pin_obstacles, opt[:, 1], p.card_withdraw))
+    moves.append(("抜いた光学ピンを外側へ移す", free, pin_obstacles, opt[:, 0], p.card_side_step))
+    swept = geom.Manifold.batch_hull([free, free.translate(tuple(opt[:, 0] * p.card_side_step))])
+    rep.expect(abs((swept ^ pin_obstacles).volume()) < 0.0005, "光学ピンの横移動の連続掃引")
     for name, m, block, distance, travel in moves:
         steps = np.arange(0, travel + 0.01, 0.5)
         worst = max(abs((m.translate(tuple(np.asarray(distance) * t)) ^ block).volume()) for t in steps)
@@ -224,24 +236,63 @@ def inspect(rep, p, stl, files, read, alternate=None):
     rep.add(f"- 開口の両側から求めた光軸と球中心のずれ {axis_error:.3f} mm。")
     rep.expect(axis_error < 0.01, "光学窓の偏心")
     # 15 N on a single cheek (load shared in most directions). Ignore infill.
-    cheeks = f.optical_stand(p).decompose()
-    for label, posts, z in (
-        ("光学受け", cheeks, p.ball_z),
-        ("カップ上側", f.cup_towers(p, lay).decompose(), 45.0),
+    opt, org = f.optical_frame(p)
+    local_foot = geom.move(h["foot"], opt.T, -opt.T @ org)
+    nominal = geom.move(f.optical_stand(p), opt.T, -opt.T @ org)
+    cheeks = []
+    for cx, cy in f.stop_centres(p):
+        design = load_island(nominal.slice(p.ball_z), (cx, cy))
+        side = next(m for m in nominal.decompose() if (m.slice(p.ball_z) ^ design).area() > 1)
+        # Intersect the delivered foot with the side's envelope. Exclude the
+        # other posts and the floor; extra material cannot inflate stiffness.
+        cheek = local_foot ^ side
+        cheeks.append((cheek, (cx, cy)))
+        separate = 0
+        widths = []
+        levels = np.arange(30.01, p.ball_z + p.rail_top, 0.10)
+        for z in levels:
+            island = load_island(cheek.slice(z), (cx, cy))
+            # Above the negative rail's cropped rear lip only the front web remains.
+            rear = (
+                f.board_plane(p) - 0.60
+                if cx < 0 and z > p.ball_z + 2.9
+                else f.board_plane(p) + p.pcb_t + 0.15
+            )
+            separate += island.bounds()[3] < rear
+            pin_z = f.sensor_pin_origin(p)[2]
+            if cx > 0 and pin_z - 0.18 <= z <= pin_z + 4.86:
+                # Span of the loaded side outside the PCB. Measure right across
+                # the slot and through the pair of detent recesses.
+                inner = p.sensor_wh[0] / 2 + p.card_gap
+                outer = inner + p.optical_outer_wall + 0.1
+                for y in np.arange(
+                    f.board_plane(p) - 0.10, f.board_plane(p) + p.pcb_t + p.card_gap + 1.01, 0.08
+                ):
+                    spans = (island ^ geom.rect((inner + outer) / 2, y, outer - inner, 0.001)).decompose()
+                    widths.append(max((s.bounds()[2] - s.bounds()[0] for s in spans), default=0))
+        rep.add(
+            f"- 光学リブ x={cx:+.2f} mm、30.0 mmから上端まで{len(levels)}断面中、後方の壁と分かれる断面 {separate}。"
+        )
+        if widths:
+            rep.add(f"- ピン通路の高さで基板溝の外側に残る連続壁は最小 {min(widths):.3f} mm。")
+            rep.expect(min(widths) >= 0.84, "ピン通路の外側に外周2本分の壁が連続")
+        rep.expect(not separate, f"光学リブ x={cx:.2f} mm と後方の壁の連結、未接続 {separate} 断面")
+    for label, posts, z, axis in (
+        ("光学受け", cheeks, p.ball_z, opt.T @ normal),
+        ("カップ上側", [(m, None) for m in f.cup_towers(p, lay).decompose()], 45.0, normal),
     ):
         for angle in (0, 31.3):
-            # The horizontal projections of a 30° cone about the 15° facet
-            # normal fall within ±31.3°. Apply the entire load horizontally.
-            axes = [geom.rot_z(a) @ normal for a in np.linspace(-angle, angle, 9)] if angle else [normal]
+            axes = [geom.rot_z(a) @ axis for a in np.linspace(-angle, angle, 253)] if angle else [axis]
             estimates = [
-                section_stiffness(post, z, d, 15, p.compression_modulus, p.foot_h)
-                for post in posts
-                for d in axes
+                section_stiffness(post, z, axes, 15, p.compression_modulus, p.foot_h, anchor)
+                for post, anchor in posts
             ]
             deflect = max(v[0] for v in estimates)
-            strain = max(v[1] for v in estimates)
+            # Bound between neighbouring directions using the maximum of a sinusoid.
+            strain = max(v[1] for v in estimates) / np.cos(np.deg2rad(angle / 252))
             rep.add(
-                f"- {label}。水平偏角±{angle:g}°、片側15 N、外周0.8 mm、E={p.compression_modulus:g} MPa。変位 {deflect:.3f} mm、最大曲げひずみ {100 * strain:.3f}%。"
+                f"- {label}。荷重点と連続する外周0.80 mm、水平偏角±{angle:g}°、片側15 N。"
+                f"変位 {deflect:.3f} mm、最大曲げ応力 {strain * p.compression_modulus:.2f} MPa、ひずみ {100 * strain:.3f}%。"
             )
             rep.expect(
                 deflect < 0.65 and strain <= 0.005,

@@ -99,6 +99,8 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
                 and lines["support_sections"]
             ):
                 return {"error": "自動サポート有効時に新設構造にサポートが必要", **lines}
+            if support_audit and stl.stem == "right_base" and lines["support_sections"] > 368:
+                return {"error": "既存の銀ケースよりサポート区間が増加", **lines}
     except (zipfile.BadZipFile, KeyError, ValueError) as err:
         return {"error": f"3MF を読めなかった（{err}）"}
 
@@ -113,6 +115,9 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
         return {"error": "サポートを使用", **lines}
     if (
         lines.get("unsupported_rib_roads", 0)
+        or lines.get("floating_starts", 0)
+        or lines.get("pin_split_clear_mm", 1) < 0.60
+        or lines.get("pin_bump_min_mm", 1) < p.pin_detent - 0.15
         or any(v < 2 for k, v in lines.items() if k.endswith("_perimeters"))
         or any(v <= 0 for k, v in lines.items() if k.endswith("_radius_mm"))
     ):
