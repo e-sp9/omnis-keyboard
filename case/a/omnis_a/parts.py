@@ -279,14 +279,17 @@ def ball_cup_ring(p: Params) -> tuple[float, float]:
 
 # 版 A-5.3.2：A-5.3.1 を刷ると、球の重さでカップが内側へ外れた（梁が両端固定で硬く、押し込みきれない。爪の
 # 出 0.22 mm と対称の斜面では、球の重心が生む内側への傾きで抜ける）。梁を下端だけでつながる片持ちにし（上端は
-# FLEX_TIP_CUT の切り込みで切り離す）、爪は出を 0.50 mm、前の斜面をゆるく、奥の肩を急にした、のこぎり歯の形にした。
-# スリットとボウルの空洞の間の壁は、窓の半幅を 28.4 mm に広げて 0.85 mm 以上残す。案 1・案 2 で共通の値。
-SNAP_Y = (-11.5, -6.0)     # 爪のある範囲（カップの座標の y）
+# FLEX_TIP_CUT の切り込みで切り離す）、爪は前の斜面をゆるく、奥の肩を急にした、のこぎり歯の形にした。
+# 片持ちの梁は根もとから遠いほど大きくたわむので、爪は梁の上端寄りに短く置く。爪の下の端（根もとにいちばん近い所）が
+# 爪の出 ball_snap ぶん引っ込むまでに、梁の上端がスリット（FLEX_SLOT）の奥に当たらないようにする。
+# スリットとボウルの空洞の間の壁は、窓の半幅を 28.4 mm にし、梁とスリットの合計を 1.9 mm にして 0.85 mm 以上残す。
+# 案 1・案 2 で共通の値。
+SNAP_Y = (-9.0, -5.5)      # 爪のある範囲（カップの座標の y）。梁の上端寄り
 FLEX_Y = (-18.0, -5.0)     # 爪を載せる梁の範囲。下端（y = -18.0）でカップにつながり、上端は切り離す
-FLEX_BEAM = 1.1            # 梁の厚み（机に平行に測る、mm）
-FLEX_SLOT = 0.8            # 梁の裏のスリットの幅（mm）。爪の出 0.50 mm ぶんたわむ余地
+FLEX_BEAM = 0.9            # 梁の厚み（机に平行に測る、mm）
+FLEX_SLOT = 1.0            # 梁の裏のスリットの幅（mm）。下の端は半径 FLEX_SLOT / 2 の半円
 FLEX_TIP_CUT = 0.8         # 梁の上端を切り離す切り込みの幅（mm）
-SNAP_Z = (0.08, 0.96, 1.12, 1.44)  # 爪の前の斜面の起点、頂上の平らな所の両端、奥の肩の終点（ベゼルの面から奥へ、mm）
+SNAP_Z = (0.04, 0.70, 0.84, 0.98)  # 爪の前の斜面の起点、頂上の平らな所の両端、奥の肩の終点（ベゼルの面から奥へ、mm）
 
 
 def ball_bezel_section(p: Params) -> CrossSection:
@@ -304,28 +307,34 @@ def ball_bezel_section(p: Params) -> CrossSection:
 def ball_snap_detents(p: Params, expand: float = 0.0) -> Manifold:
     """カップの左右の縦の辺に設ける、のこぎり歯の爪（expand > 0 で傾斜台の窓の縁の受け溝）。
 
-    爪は窓の縁より ball_snap だけ外へ出る。前（ベゼルの面の側、z0〜z_p0）はゆるい斜面で、カップを内側から
-    押し込むと、爪を載せた片持ちの梁が内へたわむ。頂上（z_p0〜z_p1）は平らで、奥（z_p1〜z1）は急な肩になり、
-    カップが内側へ抜けるのを止める。印刷するときは、前の斜面の下向きの面が 45° より立ち、奥の肩は上を向く。
+    爪はベゼルの縁（x_face）から立つくさびで、窓の縁より ball_snap だけ外へ出る。前（ベゼルの面の側、z0〜zp0）は
+    挿入の軸から約 45° のゆるい斜面で、カップを内側から押し込むと、爪を載せた片持ちの梁が内へたわむ。頂上
+    （zp0〜zp1）は平らで、奥（zp1〜z1）は急な肩（挿入の軸から約 78°）になり、カップが内側へ抜けるのを止める。
+    x_in〜x_face の箱（anchor）は、くさびをベゼルの中へつなぐ。印刷するときは、前の斜面が下を向く（垂直から約 45°）。
+    受け溝（expand > 0）は SNAP_Z を手前に寄せてあるので、窓の縁の内面の側に壁が厚く残る。
     """
     w = p.ball_win_hw - p.ball_cup_gap
     y0, y1 = SNAP_Y[0] - expand, SNAP_Y[1] + expand
     depth = p.ball_cup_gap + p.ball_snap + expand
-    z0 = SNAP_Z[0] - expand * 0.4
-    z_p0 = SNAP_Z[1] - expand * 0.4
-    z_p1 = SNAP_Z[2] + expand * 0.4
+    z0 = max(0.01, SNAP_Z[0] - expand * 0.3)
+    zp0 = SNAP_Z[1] - expand * 0.4
+    zp1 = SNAP_Z[2] + expand * 0.4
     z1 = SNAP_Z[3] + expand * 0.4
     c = 0.8
     out = None
     for sx in (-1.0, 1.0):
-        x_in = sx * (w - 0.5)
-        x_out = sx * (w + depth)
+        x_in, x_face, x_out = sx * (w - 0.5), sx * w, sx * (w + depth)
+        # くさびの底の 4 点だけを、くさびの側面の稜に沿って 0.01 mm ベゼルの中へ延ばす（どの面も同じ平面のまま）。
+        # 底がベゼルの側面と同じ平面に載ると、爪がベゼルに面で接するだけになり、STL が閉じた形にならない。
+        k = 0.01 / depth
+        x_base = sx * (w - 0.01)
         pts = []
-        for z in (z0, z1):
-            pts += [(x_in, y0 - c, z), (x_in, y1 + c, z)]
-        for z in (z_p0, z_p1):
-            pts += [(x_out, y0, z), (x_out, y1, z)]
-        lug = Manifold.hull_points(np.asarray(pts, dtype=float))
+        for z, zt in ((z0, zp0), (z1, zp1)):
+            for y, yt in ((y0 - c, y0), (y1 + c, y1)):
+                pts += [(x_base, y + (y - yt) * k, z + (z - zt) * k), (x_out, yt, zt)]
+        wedge = Manifold.hull_points(np.asarray(pts, dtype=float))
+        anchor = geom.box(min(x_in, x_base), max(x_in, x_base), y0 - c, y1 + c, z0, z1)
+        lug = wedge + anchor
         out = lug if out is None else out + lug
     return out
 
@@ -411,26 +420,33 @@ def flex_slot_cutters(p: Params) -> Manifold:
     """爪を載せる片持ちの梁を切り出す、左右のスリットと上端の切り込み（カップの座標）。
 
     外面（ベゼル、フレア、フランジ）から FLEX_BEAM の所に、外面に沿ってフランジの奥の面までスリットを抜き
-    （vert_cs）、梁の上端は横の切り込み（tip_cs）で切り離す。梁は下端だけでカップにつながる。フレアの所では
-    外へ広がる（垂直から 34°、支えなしで刷れる）ので、梁の厚みはどこでも同じ。フランジより奥（ボウル）には
-    抜かない（抜くと、挿入口の切り口との間に薄い板が残る）。
+    （vert_cs。下の端は半径 FLEX_SLOT / 2 の半円で丸め、梁の根もとの角に力が集まらないようにする）、梁の上端は
+    横の切り込み（tip_cs）で切り離す。梁は下端だけでカップにつながる。フレアの所では外へ広がる（垂直から 34°、
+    支えなしで刷れる）ので、梁の厚みはどこでも同じ。フランジの奥の面より奥は、梁とスリットの裏を back_clear の
+    箱で逃がし、ボウルの外殻が梁の上端の裏につながらないようにする。
     """
-    z_flare = p.wall + 3.0
-    z_flange_top = ball_cup_flange_top_z(p)
     w_bez = p.ball_win_hw - p.ball_cup_gap
     w_fl = p.ball_win_hw + p.ball_flange
+    z_flare = p.wall + 3.0
+    z_top = ball_cup_flange_top_z(p)
+    z_back = ball_cup_back_z(p)
+    r = FLEX_SLOT / 2.0
     flex_slots = None
     for sx in (-1.0, 1.0):
         def _sweep(make_cs) -> Manifold:
-            return (geom.prism(make_cs(w_bez), -0.5, p.wall + 0.01)
+            # 下の区間は loft で作り、上端をちょうど p.wall に置く（prism では 1.7999999999999998 で止まり、
+            # 次の区間との間に厚み 0 の膜が残る）
+            return (geom.loft(make_cs(w_bez), -0.5, make_cs(w_bez), p.wall)
                     + geom.loft(make_cs(w_bez), p.wall, make_cs(w_fl), z_flare)
-                    + geom.prism(make_cs(w_fl), z_flare - 0.01, z_flange_top))
+                    + geom.prism(make_cs(w_fl), z_flare, z_top))
 
         def vert_cs(edge: float) -> CrossSection:
             a, b = sx * (edge - FLEX_BEAM - FLEX_SLOT), sx * (edge - FLEX_BEAM)
             x0, x1 = min(a, b), max(a, b)
-            return geom.section([(x0, FLEX_Y[0]), (x1, FLEX_Y[0]),
-                                 (x1, FLEX_Y[1] + FLEX_TIP_CUT), (x0, FLEX_Y[1] + FLEX_TIP_CUT)])
+            cx, cy = (x0 + x1) / 2.0, FLEX_Y[0] + r
+            arc = [(cx + r * math.cos(th), cy + r * math.sin(th))
+                   for th in np.linspace(math.pi, 2.0 * math.pi, 17)]
+            return geom.section(arc + [(x1, FLEX_Y[1] + FLEX_TIP_CUT), (x0, FLEX_Y[1] + FLEX_TIP_CUT)])
 
         def tip_cs(edge: float) -> CrossSection:
             a, b = sx * (edge - FLEX_BEAM - FLEX_SLOT), sx * (edge + 1.0)
@@ -438,7 +454,11 @@ def flex_slot_cutters(p: Params) -> Manifold:
             return geom.section([(x0, FLEX_Y[1]), (x1, FLEX_Y[1]),
                                  (x1, FLEX_Y[1] + FLEX_TIP_CUT), (x0, FLEX_Y[1] + FLEX_TIP_CUT)])
 
-        slot = _sweep(vert_cs) + _sweep(tip_cs)
+        # back_clear：スリットの面、切り込みの上の面と同じ平面に載らないよう、0.01 mm ずらす。
+        # 箱は 2 つの _sweep の後で作る（Manifold は形を作った順で出力の並びが変わり、案 2 とバイト一致しなくなる）
+        a, b = sx * (w_fl - FLEX_BEAM - FLEX_SLOT - 0.01), sx * (w_fl + 1.0)
+        slot = _sweep(vert_cs) + _sweep(tip_cs) + geom.box(min(a, b), max(a, b), FLEX_Y[0], FLEX_Y[1] + FLEX_TIP_CUT - 0.01,
+                                                            z_top - 0.01, z_back + 2.0)
         flex_slots = slot if flex_slots is None else flex_slots + slot
     return flex_slots
 
