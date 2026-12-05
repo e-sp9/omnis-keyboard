@@ -51,6 +51,9 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
 ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "right_lock_pin", "right_aa_mock", "right_sensor_mock")
 
 
+ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock")
+
+
 def resolve(kind: str, name: str) -> dict:
     """プリセットを、継承元（inherits）と取り込み（include）までたどって 1 つにまとめる。"""
     data = json.loads((PRESETS / kind / f"{name}.json").read_text())
@@ -69,8 +72,15 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
     """STL を 1 個スライスして、時間と重さを読む。できなければ {"error": 理由} を返す。"""
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
+    process = settings["process"]
+    if stl.stem in ("left_foot", "left_corner_module"):
+        # Keep each new extrusion anchored on the preceding layer in the loaded parts.
+        preset = json.loads(process.read_text())
+        preset["bottom_shell_layers"] = "450"
+        process = work / "solid_left.json"
+        process.write_text(json.dumps(preset))
     cmd = [str(APP), "--datadir", str(work / "datadir"),
-           "--load-settings", f"{settings['machine']};{settings['process']}",
+           "--load-settings", f"{settings['machine']};{process}",
            "--load-filaments", str(settings["filament"]),
            "--orient", "0", "--arrange", "1", "--slice", "0",
            "--outputdir", str(work), "--export-3mf", out.name, str(stl)]
@@ -94,12 +104,12 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
             )
             if (
                 support_audit
-                and stl.stem.startswith("right_")
-                and stl.stem not in ("right_base", "right_plate")
+                and stl.stem.startswith(("right_", "left_"))
+                and not stl.stem.endswith(("_base", "_plate"))
                 and lines["support_sections"]
             ):
                 return {"error": "自動サポート有効時に新設構造にサポートが必要", **lines}
-            if support_audit and stl.stem == "right_base" and lines["support_sections"] > 368:
+            if support_audit and stl.stem.endswith("_base") and lines["support_sections"] > 368:
                 return {"error": "既存の銀ケースよりサポート区間が増加", **lines}
     except (zipfile.BadZipFile, KeyError, ValueError) as err:
         return {"error": f"3MF を読めなかった（{err}）"}

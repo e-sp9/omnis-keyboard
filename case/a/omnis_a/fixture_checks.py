@@ -7,9 +7,9 @@ import numpy as np
 from . import alignment, analysis, assembly, fixtures as f, geom, parts, shell
 
 
-def stack_solid(p):
+def stack_solid(p, side="right"):
     pieces = []
-    for col in analysis.weight_stack(p, "right"):
+    for col in analysis.weight_stack(p, side):
         for i, n in enumerate(col.layers):
             z = p.foot_h - p.weight_bay_d + i * p.weight_t
             pieces.append(analysis.weight_box(p, col.bay, n, z, z + p.weight_t))
@@ -75,7 +75,7 @@ def load_island(section, anchor=None):
     return next(island for island in islands if (probe ^ island).area() > 0.0001)
 
 
-def section_stiffness(post, height, directions, force, modulus, root, anchor=None):
+def section_stiffness(post, height, directions, force, modulus, root, anchor=None, track=False):
     """Two outer roads of the connected island; all horizontal load angles."""
     directions = np.asarray([geom.unit(d[:2]) for d in directions])
     delta = np.zeros(len(directions))
@@ -84,11 +84,23 @@ def section_stiffness(post, height, directions, force, modulus, root, anchor=Non
     levels = np.r_[np.arange(root, height, 0.20), height]
     vertices = np.asarray(post.to_mesh().vert_properties)[:, 2]
     levels = np.unique(np.r_[levels, vertices[(vertices > root) & (vertices < height)]])
-    for za, zb in zip(levels, levels[1:]):
+    # Follow the loaded island from the tip down through a sloping support.
+    # A separated rear wall cannot carry load before the two paths join.
+    previous = anchor if track else None
+    intervals = list(zip(levels, levels[1:]))
+    for za, zb in (reversed(intervals) if track else intervals):
         if zb - za < 0.0001:
             continue
         z = (za + zb) / 2
-        cs = load_island(post.slice(z), anchor)
+        layer = post.slice(z)
+        if track:
+            candidates = [(float((island ^ previous).area()), island) for island in layer.decompose()]
+            overlap, cs = max(candidates, key=lambda pair: pair[0])
+            if overlap <= 1e-9:
+                raise ValueError(f"Load path disconnected at z={z:.4f}")
+            previous = cs
+        else:
+            cs = load_island(layer, anchor)
         skin = cs - geom.grow(cs, -0.80)
         # Closed internal voids can produce a separate inner ring of roads.
         # Only the exterior skin is guaranteed to connect to the loaded face.

@@ -113,12 +113,18 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                           ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("caps", PLA),
                           ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY),
                           ("main_pcb", PLA), ("ball_pcb", PLA), ("lock_pins", PLA),
-                          ("battery", PLA * FILL["foot"]), ("sensor_chip", PLA)):
+                          ("corner_module", PLA), ("macro_caps", PLA), ("corner_pcb", PLA), ("corner_pin", PLA),
+                          ("encoder", PLA), ("battery", PLA * FILL["foot"]), ("sensor_chip", PLA)):
         if name in half and not (loose and name in ("foot", "ball_pcb", "lock_pins", "battery", "sensor_chip")):
             c, vol = centroid(half[name])
             if side == "right" and name in RIGHT_FILL:
                 density = PLA * RIGHT_FILL[name]
+            if side == "left" and name in ("foot", "corner_module"):
+                density = PLA  # solid Bambu slices for both load-bearing parts
             items.append((vol * density, c))
+    if "corner_switch" in half:
+        c, _ = centroid(half["corner_switch"])
+        items.append((4 * SWITCH_G, c))
     c, _ = centroid(half["switch_upper"])
     items.append((SWITCH_G * len(lay.keys), c))
     if getattr(p, "weight_g", 0.0) > 0.0 and not loose:
@@ -148,7 +154,8 @@ HEADROOM_PARTS = (("ball_cup", "カップ"), ("ball", "球"), ("base", "傾斜�
                   ("switch_lower", "スイッチ"), ("switch_pins", "スイッチの端子"), ("switch_leg", "スイッチの脚"),
                   ("wheel", "ホイール"), ("foot", "黒ベース"), ("main_pcb", "仮メイン基板"),
                   ("ball_pcb", "仮トラボ基板"), ("sockets", "ソケット"), ("battery", "単三ゲージ"),
-                  ("lock_pins", "固定ピン"), ("sensor_chip", "センサー外形"))
+                  ("corner_module", "モジュール"), ("encoder", "エンコーダー"), ("corner_sockets", "コーナーソケット"),
+                  ("corner_pcb", "コーナー基板"), ("corner_pin", "基板ピン"), ("lock_pins", "固定ピン"), ("sensor_chip", "センサー外形"))
 
 
 def weight_box(p: Params, bay: tuple, count: int, z0: float, z1: float):
@@ -188,7 +195,7 @@ def weight_stack(p: Params, side: str) -> tuple[WeightColumn, ...]:
         probe = weight_box(p, bay, per_layer, z_floor + 1e-3, z_floor + hi + 0.05)
         hit = next((jp for name, jp in HEADROOM_PARTS if name in half and (probe ^ half[name]).volume() > 1e-6), "なし")
         cap = int(lo / p.weight_t + 1e-9)
-        if side == "right":
+        if lay.has_corner:
             cap = min(cap, p.weight_cells[index][3])
         cols.append([bay, per_layer, lo, hit, cap, []])
     left = round(p.weight_g / p.weight_unit_g)

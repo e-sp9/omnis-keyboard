@@ -212,8 +212,54 @@ def pin_toolpaths(layers, levels, p):
     }
 
 
+def all_starts(layers):
+    """Check each new extrusion chain against earlier plastic, using actual bead widths."""
+    from scipy.spatial import cKDTree
+
+    previous = None
+    count = floating = 0
+    misses = []
+    for z, raw in sorted(layers.items()):
+        lines = [s for s in raw if "support" not in s[3].lower()]
+        if not lines:
+            continue
+        a, b = np.array([s[0] for s in lines]), np.array([s[1] for s in lines])
+        width = np.array([s[2] for s in lines])
+        delta = b - a
+        norm = np.maximum(1e-12, (delta**2).sum(axis=1))
+        steps = np.maximum(1, np.ceil(np.sqrt(norm) / 0.24).astype(int))
+        ids = np.repeat(np.arange(len(a)), steps + 1)
+        t = (np.arange(len(ids)) - np.repeat(np.cumsum(steps + 1) - steps - 1, steps + 1)) / steps[ids]
+        tree = cKDTree(a[ids] + delta[ids] * t[:, None])
+        current = (tree, ids, a, delta, norm, width)
+
+        def anchored(point, w, index, roads):
+            tr, indices, starts, v, sq, widths = roads
+            nearby = indices[tr.query_ball_point(point, w / 2 + widths.max() / 2 + 0.13)]
+            cand = np.unique(nearby[nearby < index])
+            if not len(cand):
+                return False
+            t = np.clip(((point - starts[cand]) * v[cand]).sum(axis=1) / sq[cand], 0, 1)
+            dist = np.linalg.norm(starts[cand] + v[cand] * t[:, None] - point, axis=1)
+            return np.any(dist < (w + widths[cand]) / 2)
+
+        if previous is not None:
+            starts = np.r_[0, 1 + np.flatnonzero(np.linalg.norm(a[1:] - b[:-1], axis=1) > 0.005)]
+            for i in starts:
+                count += 1
+                if not anchored(a[i], width[i], len(previous[2]), previous) and not anchored(
+                    a[i], width[i], i, current
+                ):
+                    floating += 1
+                    if len(misses) < 8:
+                        misses.append([z, *np.round(a[i], 2), lines[i][3]])
+        previous = current
+    return dict(extrusion_starts_checked=count, floating_starts=floating, unanchored_examples=misses)
+
+
 def inspect(archive, name, p):
-    lay = assembly.layout(p, "right")
+    left = name.startswith("left_")
+    lay = assembly.layout(p, "left" if left else "right")
     r, o = shell.ball_cup_frame(p, lay)
     where = o + r @ np.array([p.ball_win_hw + 0.22, -7.4, 1.4])
     base_z = round(round((where[2] - p.foot_h) / p.layer) * p.layer, 3)
@@ -228,24 +274,33 @@ def inspect(archive, name, p):
         np.round(np.arange(29.8, p.ball_z + p.rail_top + p.layer, p.layer), 2) if name == "right_foot" else ()
     )
     pin_layers = np.round(np.arange(p.layer, 4.5, p.layer), 2) if name == "right_lock_pin" else ()
-    layers, support = _segments(
-        archive, {0.2, 0.6, 1.0, 2.0, 3.0, 20.0, base_z, pin_z, card_z, *band, *height, *pin_layers}
-    )
+    wanted = {0.2, 0.6, 1.0, 2.0, 3.0, 20.0, base_z, pin_z, card_z, *band, *height, *pin_layers}
+    if name in ("left_foot", "left_corner_module"):
+        wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
+    layers, support = _segments(archive, wanted)
     out = {"support_lines": support}
     first = layers[0.2]
-    if name == "right_main_pcb_mock":
+    if name in ("right_main_pcb_mock", "left_main_pcb_mock", "left_corner_pcb_mock"):
+        from . import left_corner
+
+        corner = name == "left_corner_pcb_mock"
         probes = []
-        for k in lay.keys:
+        for k in left_corner.keys(p) if corner else lay.keys:
+            angle = k.rot + (0 if corner else fixtures.key_turn(p,k,left))
             ca, sa = (
-                math.cos(math.radians(k.rot + fixtures.key_turn(p, k))),
-                math.sin(math.radians(k.rot + fixtures.key_turn(p, k))),
+                math.cos(math.radians(angle)),
+                math.sin(math.radians(angle)),
             )
             for x, y in [(0, 0), *parts.TERMINALS, parts.LEG]:
-                probes.append(np.array([k.u - x * ca - y * sa, k.v - x * sa + y * ca]))
+                if left and not corner:
+                    probes.append(np.array([-k.u - x * ca + y * sa, k.v + x * sa + y * ca]))
+                else:
+                    probes.append(np.array([k.u - x * ca - y * sa, k.v - x * sa + y * ca]))
         out["first_layer_free_radius_mm"] = _clear(first, probes)
         from .alignment import signed_area
 
-        perimeter = max(fixtures.main_print(p, lay).slice(0.1).to_polygons(), key=signed_area)
+        board = left_corner.board_print(p) if corner else fixtures.main_print(p, lay)
+        perimeter = max(board.slice(0.1).to_polygons(), key=signed_area)
         seg = np.roll(perimeter, -1, axis=0) - perimeter
         denom = np.maximum(1e-12, np.sum(seg * seg, axis=1))
         counts = []
@@ -259,7 +314,7 @@ def inspect(archive, name, p):
         out["hole_edge_perimeters"] = min(counts)
     if name in ("right_ball_pcb_mock", "right_sensor_mock"):
         out["first_layer_free_radius_mm"] = _clear(first, [np.zeros(2)])
-    if name == "right_ball_cup":
+    if name in ("left_corner_module","right_ball_cup"):
         w = p.ball_win_hw - p.ball_cup_gap
         probes = [np.array([s * (w - parts.FLEX_BEAM - parts.FLEX_SLOT / 2), -11]) for s in (-1, 1)]
         out["slot_first_layer_free_radius_mm"] = _clear(first, probes)
@@ -307,9 +362,45 @@ def inspect(archive, name, p):
         out["cup_tower_perimeters"] = min(counts)
         probes = [world(p.card_pin_x, fixtures.sensor_pin_origin(p)[1] - dy) for dy in (1.5, 2.4)]
         out["card_pin_free_radius_mm"] = _clear(layers[card_z], probes)
+    if name in ("left_foot", "left_corner_module"):
+        out.update(all_starts(layers))
+    if name == "left_corner_module":
+        from . import left_corner
+
+        out["switch_first_layer_free_radius_mm"] = _clear(
+            first, [np.array([k.u, k.v]) for k in left_corner.keys(p)]
+        )
+        x, y = p.corner_pin_xy
+        z = round(p.corner_datum + p.pcb_t + p.card_gap + 1, 1)
+        level = min(layers, key=lambda v: abs(v - z))
+        out["card_keeper_perimeters"] = min(
+            _walls(layers[level], (x + 6.0, y + s * 2.5), (x + 6.0, y + s * 4.2)) for s in (-1, 1)
+        )
+    if name == "left_foot":
+        counts = []
+        for poly in fixtures.cup_towers(p, lay).slice(20.0 - p.layer / 2).to_polygons():
+            edges = np.roll(poly, -1, axis=0) - poly
+            idx = np.argmax(np.linalg.norm(edges, axis=1))
+            dx, dy = edges[idx]
+            normal = np.array([-dy, dx]) / np.linalg.norm(edges[idx])
+            mid = poly[idx] + edges[idx] / 2
+            counts.append(_walls(layers[20.0], mid - 0.1 * normal, mid + 1.05 * normal))
+        out["cup_tower_perimeters"] = min(counts)
+        counts = []
+        for poly in shell._ball_lock_pillars(p, lay).slice(14 - p.layer / 2).to_polygons():
+            edges = np.roll(poly, -1, axis=0) - poly
+            i = np.argmax(np.linalg.norm(edges, axis=1))
+            mid = poly[i] + edges[i] / 2
+            normal = np.array([-edges[i, 1], edges[i, 0]]) / np.linalg.norm(edges[i])
+            counts.append(_walls(layers[14.0], mid - 0.12 * normal, mid + 1.15 * normal))
+        out["lower_tower_perimeters"] = min(counts)
+        probes = [np.array([x, y - 7 * np.cos(np.radians(a))]) for x, y, a in fixtures.pin_sites(p, lay)]
+        out["case_pin_free_radius_mm"] = _clear(layers[pin_z], probes)
+    if name == "left_wheel":
+        out["axle_free_radius_mm"] = _clear(first, [np.zeros(2)])
     if name == "right_lock_pin":
         out.update(pin_toolpaths(layers, pin_layers, p))
-    if name == "right_base":
+    if name in ("right_base","left_base"):
         # Horizontal traverse at fixed G-code layer, through the material behind the groove.
         tests = []
         for s in (-1, 1):
@@ -318,7 +409,7 @@ def inspect(archive, name, p):
             for depth in (1.01, 1.82):
                 y = (base_z + p.foot_h - 0.1 - o[2] - r[2, 0] * x - r[2, 2] * depth) / r[2, 1]
                 pos = o + r @ np.array([x, y, depth])
-                q.append(pos[:2] * [-1, 1])
+                q.append(pos[:2] * ([1,1] if left else [-1,1]))
             tests.append(_walls(layers[base_z], *q))
         out["groove_perimeters"] = min(tests)
     return out

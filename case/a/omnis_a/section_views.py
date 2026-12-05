@@ -49,14 +49,14 @@ def sheet(title, subtitle):
     return im
 
 
-def legend(im):
-    for i, (colour, label) in enumerate(COLOURS.values()):
+def legend(im, palette=COLOURS):
+    for i, (colour, label) in enumerate(palette.values()):
         x, y = 55 + (i % 5) * 288, 783 + (i // 5) * 39
         ImageDraw.Draw(im).rectangle((x, y + 6, x + 19, y + 24), fill=colour)
         words(im, (x + 28, y), label, 18)
 
 
-def slice_scene(im, h, origin, axes, box, ranges):
+def slice_scene(im, h, origin, axes, box, ranges, palette=COLOURS):
     # An orthonormal right-handed frame whose third axis is the section normal.
     rot = np.stack([*axes, np.cross(*axes)], axis=1)
     x0, y0, x1, y1 = box
@@ -67,7 +67,7 @@ def slice_scene(im, h, origin, axes, box, ranges):
         u, v = uv[:2]
         return ((x0 + x1) / 2 + (u - (u0 + u1) / 2) * scale, (y0 + y1) / 2 - (v - (v0 + v1) / 2) * scale)
 
-    for k in COLOURS:
+    for k in palette:
         if k not in h:
             continue
         m = geom.move(h[k], rot.T, -rot.T @ origin)
@@ -86,7 +86,7 @@ def slice_scene(im, h, origin, axes, box, ranges):
             draw.polygon([pixel(pt) for pt in poly], fill=int(area(poly) > 0))
         # Clip each view to its own viewport.
         roi = tuple(map(int, box))
-        im.paste(COLOURS[k][0], roi, alpha.crop(roi))
+        im.paste(palette[k][0], roi, alpha.crop(roi))
     return pixel
 
 
@@ -298,7 +298,7 @@ def render(p, stl, files, out, read):
     im.save(out / "print_fixtures.png")
 
 
-def projection(im, scene, box, eye):
+def projection(im, scene, box, eye, palette=COLOURS):
     # Orthographic triangle projection. Depth-sort faces and shade by face normal.
     ez = geom.unit(np.array(eye, dtype=float))
     ex = geom.unit(np.cross((0, 0, 1), ez))
@@ -315,7 +315,7 @@ def projection(im, scene, box, eye):
         shade = 0.68 + 0.30 * np.maximum(
             0.0, (normals[good] / length[good, None]) @ geom.unit(0.90 * ez + 0.45 * ey - 0.30 * ex)
         )
-        colour = "#72b7a3" if k == "pcb_gauges" else COLOURS[k][0]
+        colour = "#72b7a3" if k == "pcb_gauges" else palette[k][0]
         col = np.frombuffer(bytes.fromhex(colour[1:]), dtype=np.uint8)
         uv = pts @ np.column_stack((ex, ey))
         for t, d, factor in zip(uv[faces[good]], tris[good] @ ez, shade):

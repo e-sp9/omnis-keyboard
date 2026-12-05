@@ -100,6 +100,17 @@ GROUP_MATERIAL = {
     "switch_lower": "switch", "switch_pins": "switch", "switch_leg": "switch", "stems": "switch",
 }
 GROUP_MATERIAL.update(main_pcb="voice", ball_pcb="voice", lock_pins="foot", sockets="switch", battery="wheel", sensor_chip="switch")
+GROUP_MATERIAL.update(
+    corner_module="caps",
+    corner_pcb="voice",
+    encoder="switch",
+    encoder_leads="switch",
+    corner_sockets="switch",
+    macro_caps="caps",
+    corner_switch="switch",
+    corner_legs="switch",
+    corner_pin="foot",
+)
 SMOOTH = ()
 
 
@@ -335,8 +346,15 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
     _dimension(draw, px(lo_r[0], -7), px(hi_r[0], -7), f"{hi_r[0] - lo_r[0]:.1f} mm", font)
     _dimension(draw, px(lo[0] - 7, 0), px(lo[0] - 7, hi_l[2]), f"{hi_l[2]:.1f} mm", font)
     _dimension(draw, px(hi_r[0] + 7, 0), px(hi_r[0] + 7, hi_r[2]), f"{hi_r[2]:.1f} mm", font, side="right")
-    draw.text(px(lo[0] + 4, hi[2] + 22), f"tilt {p.tilt:g}° / slope {p.slope:g}°", fill=(40, 40, 40),
-              font=_font(24), anchor="lm")
+    from omnis_a.section_views import font as jp_font
+
+    draw.text(
+        px(lo[0] + 4, hi[2] + 22),
+        f"キー面　左右 {p.tilt:g}°・前後 {p.slope:g}°",
+        fill=(40, 40, 40),
+        font=jp_font(24),
+        anchor="lm",
+    )
     return img
 
 
@@ -381,15 +399,18 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
     return framed
 
 
-def right_detail(p: Params, spp: int | None = None) -> Image.Image:
+def detail(p: Params, side: str, spp: int | None = None) -> Image.Image:
     """右手側だけを親指側の斜め手前からアップで描く（角のトラックボールと親指キーの位置関係の確認用）。"""
-    half = assembly.half(p, "right", look=True)
-    # 右手は X 反転（内側が -X、外側が +X）
-    items = [(f"right_{group}", GROUP_MATERIAL[group], m.mirror((1.0, 0.0, 0.0))) for group, m in half.items()]
+    half = assembly.half(p, side, look=True)
+    sign = -1 if side == "right" else 1
+    items = [
+        (f"{side}_{group}", GROUP_MATERIAL[group], m.mirror((1, 0, 0)) if sign < 0 else m)
+        for group, m in half.items()
+    ]
     lo, hi = _box(items)
     cx, cy, cz = (lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0
-    target = (cx - 8.0, cy - 8.0, cz + 2.0)
-    origin = (cx - 175.0, cy - 165.0, cz + 110.0)
+    target = (cx + sign * 8.0, cy - 8.0, cz + 2.0)
+    origin = (cx + sign * 175.0, cy - 165.0, cz + 110.0)
     return shoot(items, origin, target, (1200, 900), spp or 256, fov=38.0)
 
 
@@ -428,8 +449,30 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
             else:
                 m = m.mirror((1.0, 0.0, 0.0)).translate((shift, 0.0, 0.0))
             items.append((f"{side_name}_{name}", material, m))
-    return shoot(items, (0.0, 2.3, 900.0), (0.0, 2.3, 0.0), (1500, 720), spp or 256,
-                 ortho_width=236.0, up=(0, 1, 0))
+    decks = shoot(
+        items, (0.0, 2.3, 900.0), (0.0, 2.3, 0.0), (1500, 720), spp or 256, ortho_width=236.0, up=(0, 1, 0)
+    )
+    from omnis_a import section_views as v, left_views
+
+    im = Image.new("RGB", (1500, 1160), v.BG)
+    im.paste(decks)
+    for i, (side, label) in enumerate(
+        (
+            ("left", "左コーナー　ホイール・音声入力・マクロ3キー"),
+            ("right", "右コーナー　55 mmトラックボール"),
+        )
+    ):
+        h = assembly.half(p, side)
+        r, _ = shell.ball_cup_frame(p, assembly.layout(p, side))
+        names = (
+            ("corner_module", "wheel", "voice_cap", "macro_caps") if side == "left" else ("ball_cup", "ball")
+        )
+        palette = left_views.PALETTE if side == "left" else v.COLOURS
+        v.projection(
+            im, [(k, h[k]) for k in names], (180 + 750 * i, 750, 570 + 750 * i, 1076), -r[:, 2], palette
+        )
+        v.words(im, (375 + 750 * i, 1104), label, 22, anchor="mt")
+    return im
 
 
 def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
@@ -438,7 +481,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
     from estimate import ORDER
 
     todo = build.all_parts(p)
-    img = Image.new("RGB", (1560, 1080), v.BG)
+    img = Image.new("RGB", (1560, 360 * ((len(ORDER) + 5) // 6)), v.BG)
     for i, name in enumerate(ORDER):
         col, row = i % 6, i // 6
         x, y = col * 260, row * 360
@@ -458,12 +501,35 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             else "plate"
         )
         v.projection(img, [(material, todo[name])], (x + 15, y + 34, x + 245, y + 258), (1, -1, 1.2))
-        v.words(img, (x + 130, y + 287), f"{i + 1}  {name}", 16, anchor="mt")
+        labels = {
+            "plate": "プレート",
+            "base": "銀ケース",
+            "foot": "黒ベース",
+            "ball_cup": "ボールカップ",
+            "wheel": "ダイヤル",
+            "corner_module": "操作モジュール",
+            "main_pcb_mock": "仮メイン基板",
+            "corner_pcb_mock": "仮コーナー基板",
+            "ball_pcb_mock": "仮光学基板",
+            "lock_pin": "共通固定ピン",
+            "encoder_mock": "仮エンコーダー",
+            "aa_mock": "単三ゲージ",
+            "sensor_mock": "センサー外形",
+            "fit_test": "スイッチ試験片",
+            "keycap_1u": "1uキャップ",
+            "keycap_space": "Space・音声入力",
+            "keycap_enter": "Enterキャップ",
+            "keycap_voice": "旧音声キャップ",
+        }
+        side = "左" if name.startswith("left_") else "右" if name.startswith("right_") else ""
+        part = name.split("_", 1)[1] if side else name
+        v.words(img, (x + 130, y + 281), side + labels[part], 19, anchor="mt")
+        v.words(img,(x+130,y+313),name+".stl",15,anchor="mt")
     return img
 
 
 MATERIALS["caps_flat"] = MATERIALS["caps"]      # 印刷用のキャップ（角のある形）は面で分けて描く
-VIEWS = ("hero", "right", "seat", "front", "side", "layout", "parts", "sections")
+VIEWS = ("hero", "left", "right", "seat", "front", "side", "layout", "parts", "sections")
 
 
 def main() -> None:
@@ -500,8 +566,8 @@ def main() -> None:
             img = hero(p, args.spp)
             save(img, "hero.jpg")
             save(stack(reference, img), "compare.jpg")
-        elif name == "right":
-            save(right_detail(p, args.spp), "right.jpg")
+        elif name in ("left", "right"):
+            save(detail(p, name, args.spp), f"{name}.jpg")
         elif name == "seat":
             save(seat(p, args.spp), "seat.jpg")
         elif name == "front":
@@ -513,7 +579,10 @@ def main() -> None:
         elif name == "sections":
             from check import load_manifold
             from omnis_a import section_views
-            section_views.render(p,stl,_files,args.out,load_manifold)
+            section_views.render(p, stl, _files, args.out, load_manifold)
+            from omnis_a import left_views
+
+            left_views.render(p, stl, _files, args.out, load_manifold)
         elif name == "parts":
             save(parts_sheet(p, args.spp), "parts.jpg")
 
