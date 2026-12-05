@@ -35,6 +35,7 @@ from dataclasses import dataclass, replace
 #   A-5.3.2-35deg  案 1 の試し刷りで、球の重さでカップが内側へ外れた。爪の梁を下端だけでつながる片持ちにし、
 #          爪を出 0.45 mm ののこぎり歯にして梁の上端寄りに短く置いた（爪の下の端が引っ込むまでに、梁の上端が
 #          スリットに当たらない）。窓の半幅を 28.4 mm に広げ、背面ロック支柱を背面の輪の 50° まで伸ばした
+#   A-5.3.3-35deg（#7） fit_test.stl の実物確認をもとに hole: 14.1 → 14.0 mm
 MODEL = "A-5.3.3-35deg"
 
 
@@ -84,7 +85,7 @@ class Params:
     sw_clip_out: float = 0.3
 
     # ---- プレート -------------------------------------------------------------
-    hole: float = 14.1
+    hole: float = 14.0
     clip_t: float = 1.4
     clip_alt: float = 1.2
     clip_w: float = 6.0
