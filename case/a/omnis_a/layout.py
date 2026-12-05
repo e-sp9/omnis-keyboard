@@ -47,6 +47,8 @@ class Layout:
     wheel: tuple[float, float, float, float] | None   # 窓 (u0, u1, v0, v1)。左だけ
     lip: tuple[float, float, float, float] | None     # 仕切り (u0, u1, v0, v1)。付けるときだけ
 
+    has_corner: bool = True  # The silver shell, foot and retention interface share this facet.
+
     def key(self, name: str) -> Key:
         for k in self.keys:
             if k.name == name:
@@ -97,17 +99,8 @@ def make_layout(p: Params, side: str) -> Layout:
     wheel = lip = None
 
     if side == "left":
-        win_len = p.wheel_len + 2 * (p.wheel_pad + p.wheel_play)
-        win_dep = p.wheel_d + 0.8
-        u1 = p.wheel_u1
-        u0 = u1 - win_len
-        wheel = (u0, u1, p.wheel_v - win_dep / 2.0, p.wheel_v + win_dep / 2.0)
-        if p.lip_h > 0:
-            lu1 = u0 - 0.3
-            lip = (lu1 - p.lip_w, lu1, wheel[2] - 0.6, wheel[3] + 0.6)
         w = p.space_w * p.pitch - (p.pitch - p.cap)
-        keys += [Key("space", "thumb", p.space_at[0], p.space_at[1], p.space_rot, cap_w=w, cap_d=p.cap),
-                 _voice_key(p, alphas)]
+        keys.append(Key("space", "thumb", *p.space_at, p.space_rot, cap_w=w, cap_d=p.cap))
     else:
         w1 = p.enter_w * p.pitch - (p.pitch - p.cap)
         keys += [Key("enter", "thumb", p.enter_at[0], p.enter_at[1], p.enter_rot, cap_w=w1, cap_d=p.cap),

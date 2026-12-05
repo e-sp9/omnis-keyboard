@@ -35,8 +35,11 @@ from dataclasses import dataclass, replace
 #   A-5.3.2-35deg  案 1 の試し刷りで、球の重さでカップが内側へ外れた。爪の梁を下端だけでつながる片持ちにし、
 #          爪を出 0.45 mm ののこぎり歯にして梁の上端寄りに短く置いた（爪の下の端が引っ込むまでに、梁の上端が
 #          スリットに当たらない）。窓の半幅を 28.4 mm に広げ、背面ロック支柱を背面の輪の 50° まで伸ばした
-#   A-5.3.3-35deg（#7） fit_test.stl の実物確認をもとに hole: 14.1 → 14.0 mm
-MODEL = "A-5.3.3-35deg"
+#   A-5.3.3-35deg（PR #9）右手に背面支持、固定ピン、仮基板を追加した。
+#   PR #7 の試刷りで標準のスイッチ穴を14.0 mm角、爪掛かりを1.4 mmとした。
+#   A-5.4.3-35deg（PR #11）左手20穴に同じ寸法を採用し、4キー基板の切欠きを
+#          0.22 mm下げたエンコーダーの位置に合わせた。
+MODEL = "A-5.4.3-35deg"
 
 
 @dataclass(frozen=True)
@@ -171,6 +174,49 @@ class Params:
     axle_d: float = 1.75
     lip_h: float = 0.0
     lip_w: float = 2.0
+    # Facet coordinates: x across, y up the bezel, z into the case.
+    macro_pitch: float = 17.0
+    macro_y: float = -13.2
+    corner_voice_y: float = 3.6
+    corner_datum: float = 2.20
+    dial_y: float = 25.65
+    dial_d: float = 20.4
+    dial_t: float = 5.6
+    dial_projection: float = 4.8
+    dial_teeth: int = 48
+    dial_knurl: float = 0.44
+    dial_axle_d: float = 6.0
+    dial_radial_gap: float = 0.16
+    dial_gap: float = 0.563
+    encoder_whd: tuple = (12.0, 12.0, 7.0)
+    encoder_board: tuple = (15.0, 14.0, 1.6)
+    encoder_neck: float = 1.4
+    encoder_lead_x: float = -4.0
+    encoder_lead_radius: float = 5.4
+    encoder_lead_offset: float = 4.1  # Move the PCB pad clear of the speech socket.
+    left_main_fpc: tuple = (65.4, 6.25, 7.5, 3.0, 4.0)
+    left_wire_guide_xy: tuple = (58.0,26.25)
+    left_board_toe: tuple = (53.0, -34.8, 3.6, 4.0)
+    left_flip_keys: tuple = ("c2r2", "c3r0", "c3r2", "c4r0", "c4r1", "c4r2")
+    corner_lower_land: tuple = (17.0, -23.6, 4.0, 3.2)
+    lower_post_margin: float = 1.4
+    dial_register_drop: float = 0.22
+    brow_depth: float = 2.8
+    brow_back_flare: float = 0.72
+    encoder_mount_x: float = 13.4
+    encoder_mount_y: float = 20.3
+    encoder_pin_z: float = 20.0
+    encoder_seat_gap: float = 0.10
+    left_cell_counts: tuple = (9, 8, 7, 8, 3)
+    # Four hand-supported configurations of the same 78 mm harness (deck coordinates).
+    left_wire_service: tuple = (
+        (0, (45.949,20.381,-21.052), (1.929,7.943,3.291), 9.302,10.390,17.164),
+        (5, (47.349,19.189,-15.264), (2.009,7.890,3.253), 9.732,11.373,17.747),
+        (15,(50.908,17.518,-13.402), (2.114,7.873,3.210), 8.908,11.981,16.386),
+        (25,(57.870,14.344,-9.452), (2.175,7.603,3.418), 8.863,12.242,15.431),
+    )
+    corner_pin_xy: tuple = (0.0, -25.25)
+    corner_fpc: tuple = (-12.0, 5.0, 6.0, 3.0, 3.0)
     pocket_r: float = 1.2
     pocket_ring: float = 0.5
     pocket_ring_depth: float = 0.5
@@ -247,6 +293,11 @@ class Params:
         (58, -1, True, 4),
         (25, -29, False, 2),
     )
+    def cells(self, side):
+        if side == "left":
+            return tuple((*cell[:3], n) for cell, n in zip(self.weight_cells, self.left_cell_counts, strict=True))
+        return self.weight_cells
+
     weight_wall: float = 1.2
     aa_contacts: tuple[float, ...] = (3.5, 3.5)
     pin_detent: float = 0.45

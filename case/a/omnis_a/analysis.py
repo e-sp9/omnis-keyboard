@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import json
+from pathlib import Path
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -32,6 +34,15 @@ RIGHT_FILL = {
     "battery": 0.402591,
     "sensor_chip": 1.167896,
 }
+
+
+# [grams, volume in mm³] from the standard 0.20 mm / 15% individual-part slices.
+LEFT_PRINT_MASSES = json.loads(Path(__file__).with_name("left_print_masses.json").read_text())
+LEFT_STL = {"plate": "left_plate", "base": "left_base", "foot": "left_foot", "wheel": "left_wheel",
+            "main_pcb": "left_main_pcb_mock", "corner_module": "left_corner_module",
+            "corner_pcb": "left_corner_pcb_mock", "encoder": "left_encoder_mock", "saddle": "left_encoder_retainer",
+            "lock_pins": "right_lock_pin", "saddle_pins": "right_lock_pin", "corner_pin": "right_lock_pin",
+            "battery": "right_aa_mock", "macro_caps": "keycap_1u", "voice_cap": "keycap_space"}
 
 
 def centroid(manifold) -> tuple[np.ndarray, float]:
@@ -113,12 +124,26 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                           ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("caps", PLA),
                           ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY),
                           ("main_pcb", PLA), ("ball_pcb", PLA), ("lock_pins", PLA),
-                          ("battery", PLA * FILL["foot"]), ("sensor_chip", PLA)):
+                          ("corner_module", PLA), ("macro_caps", PLA), ("corner_pcb", PLA), ("corner_pin", PLA),
+                          ("encoder", PLA), ("saddle", PLA), ("saddle_pins", PLA), ("battery", PLA * FILL["foot"]), ("sensor_chip", PLA)):
+        if side == "left" and name == "caps":
+            for key in lay.keys:
+                m = shell.to_world(p, lay, parts.place_on_key(p, key, parts.keycap(p, key)))
+                c, vol = centroid(m)
+                grams, nominal = LEFT_PRINT_MASSES["keycap_space" if key.name == "space" else "keycap_1u"]
+                items.append((grams * vol / nominal, c))
+            continue
         if name in half and not (loose and name in ("foot", "ball_pcb", "lock_pins", "battery", "sensor_chip")):
             c, vol = centroid(half[name])
             if side == "right" and name in RIGHT_FILL:
                 density = PLA * RIGHT_FILL[name]
+            if side == "left":
+                grams, nominal = LEFT_PRINT_MASSES[LEFT_STL[name]]
+                density = grams / nominal
             items.append((vol * density, c))
+    if "corner_switch" in half:
+        c, _ = centroid(half["corner_switch"])
+        items.append((4 * SWITCH_G, c))
     c, _ = centroid(half["switch_upper"])
     items.append((SWITCH_G * len(lay.keys), c))
     if getattr(p, "weight_g", 0.0) > 0.0 and not loose:
@@ -148,7 +173,8 @@ HEADROOM_PARTS = (("ball_cup", "カップ"), ("ball", "球"), ("base", "傾斜�
                   ("switch_lower", "スイッチ"), ("switch_pins", "スイッチの端子"), ("switch_leg", "スイッチの脚"),
                   ("wheel", "ホイール"), ("foot", "黒ベース"), ("main_pcb", "仮メイン基板"),
                   ("ball_pcb", "仮トラボ基板"), ("sockets", "ソケット"), ("battery", "単三ゲージ"),
-                  ("lock_pins", "固定ピン"), ("sensor_chip", "センサー外形"))
+                  ("corner_module", "モジュール"), ("encoder", "エンコーダー"), ("corner_sockets", "コーナーソケット"),
+                  ("corner_pcb", "コーナー基板"), ("corner_pin", "基板ピン"), ("lock_pins", "固定ピン"), ("sensor_chip", "センサー外形"))
 
 
 def weight_box(p: Params, bay: tuple, count: int, z0: float, z1: float):
@@ -188,8 +214,8 @@ def weight_stack(p: Params, side: str) -> tuple[WeightColumn, ...]:
         probe = weight_box(p, bay, per_layer, z_floor + 1e-3, z_floor + hi + 0.05)
         hit = next((jp for name, jp in HEADROOM_PARTS if name in half and (probe ^ half[name]).volume() > 1e-6), "なし")
         cap = int(lo / p.weight_t + 1e-9)
-        if side == "right":
-            cap = min(cap, p.weight_cells[index][3])
+        if lay.has_corner:
+            cap = min(cap, p.cells(side)[index][3])
         cols.append([bay, per_layer, lo, hit, cap, []])
     left = round(p.weight_g / p.weight_unit_g)
     level = 0
@@ -248,29 +274,36 @@ def cg_margin(cg: np.ndarray, ground_poly: np.ndarray) -> float:
 def tip_force(point, push, mass: float, cg: np.ndarray, ground_poly: np.ndarray, lift: float) -> tuple[float, float]:
     """point を push の向きに押したときに倒れ始める力（N）と、力の向きが支えの外に出る量（mm）。
 
-    力の向きを机（ゴム足の厚みぶん下）まで延ばした点が支えの内側なら、倒れない（inf, 0）。
-    外側なら、その外に出た縁を支点にして、力の縦の成分のモーメントが自重のモーメントを超える力を返す。
+    支持多角形の各辺に対して重力と押す力の三次元モーメントを求め、最初に釣り合う力を返す。
+    すべての辺で押す力が姿勢を安定させる場合は (inf, 0) を返す。
     重心が支えの外にあるときは、押さなくても傾くので (0, 0) を返す。
     """
-    push = np.asarray(push, dtype=float)
-    if cg_margin(cg, ground_poly) < 0.0:
-        return 0.0, 0.0                # 重心が支えの外にある。押さなくても、自重で傾く
-    if push[2] >= -1e-9:
-        return math.inf, 0.0
-    point = np.asarray(point, dtype=float)
-    ground = point + push * (-(point[2] + lift) / push[2])
-    best, beyond = math.inf, 0.0
-    for i in range(len(ground_poly)):
-        a, b = ground_poly[i], ground_poly[(i + 1) % len(ground_poly)]
-        edge = b - a
-        out = np.array([edge[1], -edge[0]]) / np.linalg.norm(edge)
-        over = float((ground[:2] - a) @ out)
-        if over > 1e-9:
-            arm = float(-((cg[:2] - a) @ out))
-            force = mass * 9.81e-3 * arm / (abs(push[2]) * over)
-            if force < best:
-                best, beyond = force, over
-    return best, beyond
+    directions = np.atleast_2d(np.asarray(push, dtype=float))
+    forces, arms, idx = edge_moments(point, directions, mass, cg, ground_poly, lift)
+    force = float(forces[0, idx[0]])
+    arm = float(arms[0, idx[0]])
+    # Preserve the legacy projected distance for downward pushes.
+    beyond = arm / -directions[0, 2] if directions[0, 2] < -1e-9 else arm
+    return force, max(0.0, beyond) if np.isfinite(force) else 0.0
+
+
+def edge_moments(point, directions, mass, cg, polygon, lift):
+    """The 3-D moment about each CCW support edge, positive when the load lifts the opposite feet."""
+    point = np.asarray(point)
+    directions = np.atleast_2d(directions)
+    edge = np.roll(polygon, -1, axis=0) - polygon
+    normals = edge[:, [1, 0]] * [1, -1] / np.linalg.norm(edge, axis=1)[:, None]
+    weight_arms = np.sum((polygon - cg[:2]) * normals, axis=1)
+    point_arms = np.sum((point[:2] - polygon) * normals, axis=1)
+    arms = (point[2] + lift) * (directions[:, :2] @ normals.T) - directions[:, 2, None] * point_arms
+    forces = np.divide(mass * 9.81e-3 * weight_arms, arms, out=np.full_like(arms, np.inf), where=arms > 1e-9)
+    if min(weight_arms) < 0:
+        forces[:] = 0
+    return forces, arms, np.argmin(forces, axis=1)
+
+
+def min_tip(point, directions, mass, cg, polygon, lift):
+    return float(np.min(edge_moments(point, directions, mass, cg, polygon, lift)[0]))
 
 
 BALL_PUSHES = (("ファセットの法線に沿って球の頂点を押し込む", "normal"),

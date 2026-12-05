@@ -47,7 +47,7 @@ TOL = 1e-4              # 余裕を測るときの、測り方の細かさ（mm�
 GAP_TOL = 1e-3          # すき間を測るときの、形の座標の丸めぶん（mm）
 KINK_MAX = 10.0         # 上面の外周で許す折れ角（度）。丸めた角は、これより細かい折れの並びになる
 QUARTER_JP = ("奥", "外側", "手前", "内側")     # 挿す向き 0〜3 で、まん中寄りの端子が来る側
-SEAT_STANDS = ("right",)  # 黒ベースに載せただけで、重心が接触の範囲の内側にあることを確かめる側（左手は固定が前提）
+SEAT_STANDS = ("left", "right")  # 黒ベースに載せただけで、重心が接触の範囲の内側にあることを確かめる側
 
 
 class Report:
@@ -240,15 +240,17 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         if side == "right":
             base, foot = base.mirror((1.0, 0.0, 0.0)), foot.mirror((1.0, 0.0, 0.0))
         base = base.translate((0.0, 0.0, p.foot_h))
-        wall = dict(shell._world_sides(p, lay))["back" if lay.has_side_ball else "front"]
+        wall = dict(shell._world_sides(p, lay))["back" if lay.has_corner else "front"]
         flat, _dist = shell._reach(wall, p.foot_h)
         # 底の厚みはウエイトの溝の外側で測る（右手は位置決めのリブが内側の壁ぎわを通るので、壁から離す。
         # y = 0 には右手の背面ロック支柱が立つので、右手は溝の奥の端から 10 mm 手前で測る）
         bays = shell.weight_bays(p, lay)
-        wing_y = max(b[3] for b in bays) - 10.0 if lay.has_side_ball else 0.0
+        wing_y = max(b[3] for b in bays) - 10.0 if lay.has_corner else 0.0
         wing_pt = (
-            np.array([85.0, 0.0]) if lay.has_side_ball else np.array([max(b[1] for b in bays) + 8.0, wing_y])
+            np.array([85.0, 0.0]) if lay.has_corner else np.array([max(b[1] for b in bays) + 8.0, wing_y])
         )
+        if side == "left":
+            wing_pt = np.array([90.0, 5.0])  # Flat floor beyond the reinforced lower support.
         got = foot_profile(base, foot, flat[:2], wing_pt, p)
         rows.append([JP[side], f"{got['height']:.2f}", f"{got['step']:.2f}", f"{got['inset']:.2f}",
                      f"{got['riser']:.2f}", f"{got['floor']:.2f}"])
@@ -577,7 +579,7 @@ def posture(rep: Report, p: Params, meshes: dict) -> None:
         flip = np.array([1.0 if side == "left" else -1.0, 1.0, 1.0])
         found, lean = {}, {}
         # 右手の銀ケースは凸包なので、角のファセットに覆われて残らない壁（内側の壁）がある
-        kept = {name for name, _pl in shell.hull_planes(p, lay)} if lay.has_side_ball else set(shell.MAINS)
+        kept = {name for name, _pl in shell.hull_planes(p, lay)} if lay.has_corner else set(shell.MAINS)
         for name, pl in shell.walls(p, lay):
             if name not in shell.MAINS:
                 continue
@@ -589,7 +591,7 @@ def posture(rep: Report, p: Params, meshes: dict) -> None:
             found[name] = faces
             normal = (mesh.face_normals[faces] * mesh.area_faces[faces][:, None]).sum(axis=0)
             lean[name] = math.degrees(math.asin(normal[2] / np.linalg.norm(normal)))
-        if not all(k in found for k in ("outer", "back")) or ("front" not in found and not lay.has_side_ball):
+        if not all(k in found for k in ("outer", "back")) or ("front" not in found and not lay.has_corner):
             rep.expect(False, f"{side} の傾斜台で、姿勢を測る壁の面が見つからない")
             continue
         # 右手は手前の壁が凸包の面に置き換わるので、手前の壁と平行な奥の壁の上の縁で左右の傾きを測る
@@ -733,7 +735,7 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
             group = "voice_cap" if key.kind == "voice" else "caps"
             sliced[group] = cap if sliced[group] is None else sliced[group] + cap
         for label, group in (("文字キーと親指キーのキャップ", "caps"), ("音声入力キーのキャップ", "voice_cap")):
-            if group not in rest:
+            if sliced[group] is None:
                 continue
             cells = [spare_travel(half["switch_upper"], half[group]) for half in (down, edge)]
             cells.append(spare_travel(edge["switch_upper"], shell.to_world(p, lay, sliced[group])))
@@ -880,7 +882,7 @@ def insertion(rep: Report, p: Params) -> None:
         half = assembly.half(p, side, knurl=False)
         base = half["base"] + half["foot"]
         moving = half["plate"] + half["switch_lower"] + half["switch_pins"] + half["switch_leg"]
-        if "wheel" in half:
+        if lay.wheel is not None:
             moving += half["wheel"]
         base_fixed = base + half["ball_cup"] + half["ball"] if "ball_cup" in half else base
         rot, _trans = shell.frame(p, lay)
@@ -1585,7 +1587,7 @@ def weights(rep: Report, p: Params) -> None:
     rep.add()
     rep.add(
         f"黒ベースの溝に、市販の {p.weight_unit_g:g} g のウエイト（幅 {p.weight_w:g} mm、長さ {p.weight_pitch:g} mm、"
-        f"厚み {p.weight_t:g} mm）を左手に {p.weight_g:g} g、右手に {sum(n for _, _, _, n in p.weight_cells) * p.weight_unit_g:g} g 積む。溝の床から上の空きは、溝のまん中に 1 段ぶん並べた"
+        f"厚み {p.weight_t:g} mm）を左に {sum(c[3] for c in p.cells('left')) * p.weight_unit_g:g} g、右に {sum(c[3] for c in p.cells('right')) * p.weight_unit_g:g} g 積む。溝の床から上の空きは、溝のまん中に 1 段ぶん並べた"
         "ウエイトの外形を上へ伸ばし、組んだ傾斜台・カップ・球・プレート・スイッチ・ホイール・黒ベースのどれかに"
         "当たるまでの高さ。積み方は、下の段から、どの列にも 1 段ずつ順に積み、積める段数に届いた列は飛ばす。"
         "倒れにくさの計算は、この積み方の重心を使う。積んだ形がどの部品にも重ならないことも確かめた："
@@ -1613,11 +1615,7 @@ def weights(rep: Report, p: Params) -> None:
         if placed is not None:
             overlap = max((placed ^ half[name]).volume() for name, _jp in analysis.HEADROOM_PARTS if name in half)
         rows.append([JP[side], "合計", "", "", "", "", f"重なり {overlap:.3f} mm³", f"{total:g}"])
-        target = (
-            min(p.weight_g, sum(c[3] for c in p.weight_cells) * p.weight_unit_g)
-            if side == "right"
-            else p.weight_g
-        )
+        target = min(p.weight_g, sum(c[3] for c in p.cells(side)) * p.weight_unit_g)
         rep.expect(
             abs(total - target) < 1e-9,
             f"{side} の黒ベースの溝に、ウエイトを {total:g} g しか積めない（{p.weight_g:g} g のはず）",
@@ -1634,8 +1632,8 @@ def tipping(rep: Report, p: Params) -> None:
     rep.add("どれだけ強く押しても倒れない。外側にあるときは、支えの縁を支点にして倒れ始める力を出した。")
     rep.add("押す位置がキーの中央からずれると、力の向きが机に届く点もずれる。キャップの端を押した場合は、下の別の表に書く。")
     rep.add(
-        "傾斜台と黒ベースを固定した場合（右は前後のピンを挿す）は、両者とウエイトが一緒に動くとして計算した。"
-        f"ウエイトは各手で実際に収まる枚数と、その積み方の重心で計算した。"
+        "左右とも前後のピンで傾斜台と黒ベースを固定したときは、両者とウエイトが一緒に動くとして計算した。"
+        "左の印刷部品は標準15%充填で各STLを単体スライスした質量を使い、各部品内の密度を一様とした。ウエイトは左右別の枚数と重心を使う。"
         "載せただけのときの値は、この節の最後の表に書く。"
     )
     count = "、".join(f"{JP[side]} {len(shell.pad_centres(p, assembly.layout(p, side)))} 枚" for side in assembly.SIDES)
@@ -1643,7 +1641,7 @@ def tipping(rep: Report, p: Params) -> None:
             "右手は、球のファセットに平行な黒ベースの辺の両端にも貼る。"
             f"ゴム足の縁は台の縁から {p.pad_edge:g} mm 内側に来る。ゴム足の厚みのぶんケースが浮き、"
             "力の向きが机に届く点はそのぶん、キー面が高い側へずれる。")
-    rep.add(f"右手の印刷部品には部品ごとのスライス質量を体積に按分した。左手は従来のPLA充填率、"
+    rep.add(f"左右の印刷部品は標準15%充填の個別スライス質量を使い、各部品の幾何重心に置いた。バッテリーは共通ゲージ、"
             f"スイッチは1個 {analysis.SWITCH_G} g として見積もった。")
     rep.add()
     rows, notes = [], []
@@ -1727,15 +1725,14 @@ def tipping(rep: Report, p: Params) -> None:
     rep.table(["側", "触れている面積（mm²）", "触れている範囲 x（mm）", "触れている範囲 y（mm）",
                "浮き上がる側の重さ（g）", "その重心 x, y（mm）", "重心から接触の範囲の縁まで（mm、内側が正）",
                "いちばん浮きやすいキー", "浮き始める力"], rows)
-    rep.add("左手の傾斜台と黒ベースは A-5.2 から変えていない。左手は内側の壁の下の帯でしか触れず、重心がその外にあるので、"
-            "両面テープなどで固定して使う。右手は、固定しなくても名目の位置に座ることを確かめる。")
+    rep.add("左右とも固定前の重心が接触面の内側にあることを確認した。操作時は前後のピンを挿す。")
     rep.add()
 
-    rep.add("傾斜台だけを別の姿勢で作ったとき（プレートは同じ。左、ゴム足は上と同じ）：")
+    rep.add("左手のキー面を押したときの転倒力。ゴム足は上と同じ。")
     rep.add()
     rows = []
     seen = []
-    for t, sl in ((p.tilt, p.slope), (20.0, 0.0), (43.0, 0.0)):
+    for t, sl in ((p.tilt, p.slope),):
         if (t, sl) in seen:
             continue
         seen.append((t, sl))
@@ -1782,7 +1779,9 @@ def main() -> None:
     insertion(rep, p)
     trackball(rep, p, stl, files)
     from omnis_a import fixture_checks
-    fixture_checks.inspect(rep,p,stl,files,load_manifold,args.plate14)
+    fixture_checks.inspect(rep, p, stl, files, load_manifold, args.plate14)
+    from omnis_a import left_checks
+    left_checks.inspect(rep, p, stl, files, load_manifold)
     printing(rep, meshes, files)
     weights(rep, p)
     tipping(rep, p)
