@@ -101,7 +101,7 @@ def render(p, stl, files, out, read):
 
     im = v.sheet(
         "左手の組み付け",
-        "基板ピンを引いてコーナー基板を外します。左右の横ピンを抜くと、小基板の押さえも外せます。",
+        "分解時は黒ベース、線束、プレートとメイン基板を外し、モジュール一式をケース底から取り出します。",
     )
     groups = [
         ("1　黒ベース", ("foot", "weights", "battery"), (-0.8, -1.1, 1.3)),
@@ -131,7 +131,6 @@ def render(p, stl, files, out, read):
                     "main_pcb": (0, 0, 21),
                     "corner_pcb": r[:, 2] * 13,
                     "corner_pin": r @ [-13, 0, 15],
-                    "saddle": ("#bb7863", "小基板の押さえ"),
                     "encoder": r[:, 2] * 5,
                     "saddle": r[:, 2] * 23,
                     "saddle_pins": r @ [0, 15, 23],
@@ -141,6 +140,12 @@ def render(p, stl, files, out, read):
                 ("lock_pins" if k in ("corner_pin", "saddle_pins") else k, m)
             )
         project(im, components, (x, 241, x + 435, 696), eye)
+    v.words(
+        im,
+        (53, 722),
+        "ケースから出した後、横ピン2本を12 mm引いて押さえを外します。基板ピンを横へ14.5 mm、内側へ32 mm抜いてから基板を外します。",
+        19,
+    )
     finish(im, "internal_exploded")
 
     im = v.sheet(
@@ -177,10 +182,11 @@ def render(p, stl, files, out, read):
 
     im = v.sheet(
         "左手の配線とウエイト",
-        "黄色が外径1.8 mmの線束です。コネクタを外すときは、線束をガイドから解いて基板を持ち上げます。",
+        "黄色は外径1.8 mmの線束とリードです。ウエイトは線束付近のみ切り取り表示しています。",
     )
     from . import fixtures as f
 
+    lead_gap = h["encoder_leads"].min_gap(h["saddle"], 2)
     deck, _ = shell.frame(p, lay)
     for i, lift in enumerate((0, 25)):
         x = 55 + 720 * i
@@ -200,7 +206,7 @@ def render(p, stl, files, out, read):
             bounds[2] - 10,
             bounds[5] + 6,
         )
-        obj = [(k, h[k] ^ crop) for k in ("corner_pcb", "encoder", "weights")]
+        obj = [(k, h[k] ^ crop) for k in ("corner_pcb", "encoder", "saddle", "weights")]
         obj += [
             ("main_pcb", h["main_pcb"].translate(deck[:, 2] * lift) ^ crop),
             ("wire", wire),
@@ -209,12 +215,35 @@ def render(p, stl, files, out, read):
         project(
             im,
             [(k, m) for k, m in obj if not m.is_empty()],
-            (x, 219, x + 662, 682),
+            (x, 219, x + (480 if lift else 662), 682),
             (1.2, 0.7, -0.88),
         )
         v.words(
-            im, (x, 713), "基板の裏から見た線束。小基板の短い線はエンコーダー用", 19
+            im,
+            (x, 713),
+            "線束はガイドの内側に収納します。"
+            if not lift
+            else "ガイドから線束を解くと、コネクタを手で外せます。",
+            19,
         )
+    # Section through the lead at the closed end of the retainer notch.
+    local_wire = left_corner.encoder_leads(p)[1]
+    vertices = local_wire.to_mesh().vert_properties[:, :3]
+    notch_y = 17.3 - p.dial_register_drop
+    target = np.array([p.encoder_lead_x, notch_y - lead_gap])
+    closest = vertices[np.linalg.norm(vertices[:, :2] - target, axis=1).argmin()]
+    origin = o + r @ closest
+    v.words(im, (1261, 290), "切欠きの断面", 21)
+    v.slice_scene(
+        im,
+        {"wire": h["encoder_leads"], "saddle": h["saddle"]},
+        origin,
+        (r[:, 0], r[:, 1]),
+        (1262, 353, 1445, 531),
+        (-2.25, -2.4, 2.25, 2.1),
+        PALETTE,
+    )
+    v.words(im, (1263, 557), f"すき間 {lead_gap:.3f} mm", 18)
     finish(im, "wiring_weights")
 
     im = v.sheet(
@@ -243,7 +272,7 @@ def render(p, stl, files, out, read):
 
     im = v.sheet(
         "左手の旧版と35°コーナー",
-        "左はA-5.3.3のプレート上に置いたホイール。右は3段の操作部をケース手前の角にまとめたA-5.4です。",
+        "左はA-5.3.3のプレート上に置いたホイール。右は3段の操作部をケース手前の角にまとめたA-5.4.2です。",
     )
     legacy = {}
     folder = workdir.scratch("reference", "0324bff3")
@@ -284,7 +313,7 @@ def render(p, stl, files, out, read):
     )
     new.append(("macro_caps", h["caps"]))
     for i, (title, objects) in enumerate(
-        (("A-5.3.3", list(legacy.items())), ("A-5.4", new))
+        (("A-5.3.3", list(legacy.items())), ("A-5.4.2", new))
     ):
         x = 53 + 727 * i
         v.words(im, (x, 169), title, 25)

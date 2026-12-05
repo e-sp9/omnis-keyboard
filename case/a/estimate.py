@@ -91,7 +91,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
         with zipfile.ZipFile(out) as z:
             info = z.read("Metadata/slice_info.config").decode()
             from omnis_a import toolpaths
-            lines = toolpaths.inspect(z, stl.stem, p)
+            lines = toolpaths.inspect(z, stl.stem, p, stl)
             lines["support_sections"] = sum(
                 line.startswith(b"; FEATURE: Support")
                 for line in z.read("Metadata/plate_1.gcode").splitlines()
@@ -120,7 +120,8 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
     if (
         lines.get("unsupported_rib_roads", 0)
         or lines.get("floating_starts", 0)
-        or lines.get("unbraced_wall_mm", 0) > {"left_base": 10, "left_plate": 8, "left_foot": 8}.get(stl.stem, 0.5)
+        or lines.get("floating_vertical_void_mm", 0) > 0
+        or lines.get("unbraced_wall_mm", 0) > {"left_base": 10, "left_plate": 8, "left_foot": 8}.get(stl.stem, 0.0)
         or lines.get("pin_split_clear_mm", 1) < 0.60
         or lines.get("pin_bump_min_mm", 1) < p.pin_detent - 0.15
         or any(v < 2 for k, v in lines.items() if k.endswith("_perimeters"))

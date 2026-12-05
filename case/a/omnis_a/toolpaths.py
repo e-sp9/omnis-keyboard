@@ -251,13 +251,27 @@ def pin_toolpaths(layers, levels, p):
     }
 
 
-def unsupported_walls(layers, plate_seats=()):
+def inside_section(points, section):
+    """Even-odd point containment, including disconnected islands and holes."""
+    inside = np.zeros(len(points), dtype=bool)
+    x, y = points.T
+    for polygon in section.to_polygons():
+        for a, b in zip(polygon, np.roll(polygon, -1, axis=0)):
+            if a[1] == b[1]:
+                continue
+            crosses = (a[1] > y) != (b[1] > y)
+            inside ^= crosses & (x < a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]))
+    return inside
+
+
+def unsupported_walls(layers, plate_seats=(), shape=None, layer=0.2):
     """Track contiguous wall lengths without a bead directly below, along tessellated arcs and lines."""
     from scipy.spatial import cKDTree
 
     step = 0.08
     previous = []
     worst = (0.0, 0.0, "", ())
+    floating_void = 0.0
     unsupported = 0.0
     cantilever = 0.0
     for z, lines in sorted(layers.items()):
@@ -275,7 +289,15 @@ def unsupported_walls(layers, plate_seats=()):
         t = (np.arange(len(owner)) - starts[owner] + 0.5) / steps[owner]
         samples = a[owner] + delta[owner] * t[:, None]
         if previous:
-            wall = np.isin(kinds, ("Outer wall", "Inner wall", "Overhang wall"))
+            wall = np.isin(
+                kinds,
+                (
+                    "Outer wall",
+                    "Inner wall",
+                    "Overhang wall",
+                    "Floating vertical shell",
+                ),
+            )
             chosen = np.flatnonzero(wall[owner])
             if len(chosen):
                 ids = owner[chosen]
@@ -290,6 +312,15 @@ def unsupported_walls(layers, plate_seats=()):
                         pts[idx], distance_upper_bound=float(radius.max() + step)
                     )[0]
                     free[idx] = distance > radius
+                floating = kinds[ids] == "Floating vertical shell"
+                if shape is not None and np.any(floating & free):
+                    from . import geom
+
+                    # Internal shell above sparse infill is bounded by the part on the
+                    # previous layer. A hole and an exterior overhang remain outside.
+                    indices = np.flatnonzero(floating & free)
+                    core = geom.grow(shape.slice(z - 1.5 * layer), -0.80)
+                    free[indices] &= ~inside_section(pts[indices], core)
                 # Break at a travel move, a supported point, or a change of feature.
                 boundary = np.ones(len(pts), dtype=bool)
                 nxt = ids[1:] != ids[:-1]
@@ -307,6 +338,9 @@ def unsupported_walls(layers, plate_seats=()):
                 groups = np.flatnonzero(boundary)
                 distances = np.add.reduceat((lengths / steps)[ids], groups)
                 distances[~free[groups]] = 0
+                floating_void = max(
+                    floating_void, max(distances[floating[groups]], default=0.0)
+                )
                 i = int(np.argmax(distances))
                 if distances[i] > worst[0]:
                     j = groups[i]
@@ -365,12 +399,44 @@ def unsupported_walls(layers, plate_seats=()):
         "unsupported_wall_feature": worst[2],
         "unsupported_wall_xy": worst[3],
         "wall_sampling_mm": step,
+        "floating_vertical_void_mm": round(float(floating_void), 3),
         "unbraced_wall_mm": round(unsupported, 3),
         "plate_seat_bead_gap_mm": round(cantilever, 3),
     }
 
 
-def inspect(archive, name, p):
+def archive_shape(archive):
+    """Read the single sliced mesh and restore its component placement in STL space."""
+    from manifold3d import Manifold, Mesh
+
+    model = ET.fromstring(archive.read("3D/3dmodel.model"))
+    components = model.findall(".//{*}component")
+    if len(components) != 1:
+        raise ValueError("Expected a single component in the sliced part")
+    component = components[0]
+    path = next(
+        value for name, value in component.attrib.items() if name.endswith("}path")
+    )
+    tree = ET.fromstring(archive.read(path.lstrip("/")))
+    vertices = np.array(
+        [
+            [float(v.get(k)) for k in ("x", "y", "z")]
+            for v in tree.findall(".//{*}vertex")
+        ]
+    )
+    triangles = np.array(
+        [
+            [int(t.get(k)) for k in ("v1", "v2", "v3")]
+            for t in tree.findall(".//{*}triangle")
+        ],
+        dtype=np.uint32,
+    )
+    transform = np.fromstring(component.attrib["transform"], sep=" ")
+    vertices = vertices @ transform[:9].reshape(3, 3) + transform[9:]
+    return Manifold(Mesh(vertices.astype(np.float32), triangles))
+
+
+def inspect(archive, name, p, stl=None):
     left = name.startswith("left_")
     lay = assembly.layout(p, "left" if left else "right")
     r, o = shell.ball_cup_frame(p, lay)
@@ -414,6 +480,9 @@ def inspect(archive, name, p):
     layers, support = _segments(archive, wanted)
     out = {"support_lines": support}
     if left:
+        from check import load_manifold
+
+        shape = load_manifold(stl)[1] if stl is not None else archive_shape(archive)
         seats = ()
         if name == "left_plate":
             seam, low = shell.seat_levels(p)
@@ -421,7 +490,7 @@ def inspect(archive, name, p):
                 round((np.floor((w + p.plate_t) / p.layer + 1e-6) + 1) * p.layer, 3)
                 for w in (seam, low - shell.SEAT_OVER)
             ]
-        out.update(unsupported_walls(layers, seats))
+        out.update(unsupported_walls(layers, seats, shape, p.layer))
     first = layers[0.2]
     if name in ("right_main_pcb_mock", "left_main_pcb_mock", "left_corner_pcb_mock"):
         from . import left_corner
@@ -488,6 +557,34 @@ def inspect(archive, name, p):
                 (p.encoder_mount_y - 1.98, 1.22),
             )
         )
+        y = p.encoder_mount_y - p.pin_bump_station - 0.10
+        out["encoder_detent_perimeters"] = min(
+            _walls(
+                layers[z],
+                (s * (p.encoder_mount_x - 4.05), y),
+                (s * (p.encoder_mount_x - 2.96), y),
+                end_radius=0.09,
+            )
+            for s in (-1, 1)
+            for z in (20.8, 21.0, 21.2)
+        )
+        if shape is not None:
+            from .left_sections import brow_neck
+
+            roads = []
+            for z in np.arange(p.layer, p.brow_depth + p.layer / 2, p.layer):
+                for sign in (-1, 1):
+                    neck = brow_neck(shape.slice(z - p.layer / 2), sign)
+                    count = 0
+                    if neck is not None:
+                        _, a, b = neck
+                        count = _walls(layers[round(z, 3)], a, b, end_radius=0.08)
+                    roads.append(count)
+            out["brow_joint_perimeters"] = min(roads)
+            out["brow_joint_layers"] = len(roads) // 2
+            out["brow_joint_missing"] = sum(
+                min(roads[i : i + 2]) == 0 for i in range(0, len(roads), 2)
+            )
     if name == "left_encoder_retainer":
         out["encoder_crossbar_perimeters"] = min(
             _walls(layers[z], (x, -22.48), (x, -21.20), end_radius=0.08)

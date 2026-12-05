@@ -194,21 +194,10 @@ def inspect(rep, p, stl, files, read):
             for k in ("corner_module", "corner_pcb", "encoder", "saddle", "saddle_pins")
         },
     )
-    thin = 0.0
-    for z in np.arange(p.layer / 2, module.bounding_box()[5], p.layer):
-        cs = module.slice(z)
-        opening = geom.grow(geom.grow(cs, -0.42), 0.42)
-        for island in cs.decompose():
-            rep.expect(
-                not geom.grow(island, -0.42).is_empty(),
-                f"幅0.84 mm未満の独立片 z={z:.2f}",
-            )
-        lost = (cs - opening).simplify(0.002).decompose()
-        thin = max(thin, max((a.area() for a in lost), default=0))
-    rep.add(
-        f"- 全積層断面を幅0.84 mmで開閉し、消える独立片は0個。輪郭の隅で削られる最大面積 {thin:.3f} mm²（許容0.050 mm²）。"
-    )
-    rep.expect(thin <= 0.050, "全高のモジュールに幅0.84 mm未満の細片が残る")
+    from . import left_sections
+
+    left_sections.inspect(rep, read(stl / files["left_corner_module"])[1], p, True)
+    left_sections.inspect(rep, read(stl / files["left_encoder_retainer"])[1], p, False)
     rep.expect(abs(module.bounding_box()[2]) < 0.0001, "ベゼル段差0.00 mm")
     # Visible face; measure both the outside web and the web to the moving snap slit.
     face = module.slice(p.clip_t / 2)
@@ -302,8 +291,11 @@ def inspect(rep, p, stl, files, read):
     rep.add(
         f"- 円盤の回転包絡と開口の最短距離 {opening:.3f} mm。軸穴の片寄りとポケットの対角ずれを引いた残り {residual:.3f} mm。"
     )
-    rep.expect(residual >= 0.20, "ダイヤルの最悪偏心時の回転すき間")
+    rep.expect(residual >= 0.22, "ダイヤルの最悪偏心時の回転すき間")
     lead, _ = c.encoder_leads(p)
+    lead_gap = h["encoder_leads"].min_gap(h["saddle"], 2)
+    rep.expect(lead_gap >= 0.30, "短いリードと押さえ切欠きのすき間")
+    rep.add(f"- 短いリードと押さえ切欠きの最短距離 {lead_gap:.3f} mm。")
     lead_length = np.linalg.norm(np.diff(lead, axis=0), axis=1).sum()
     for name, endpoint in (("encoder", lead[0]), ("corner_pcb", lead[-1])):
         target = geom.move(h[name], r.T, -r.T @ o)
@@ -459,7 +451,24 @@ def encoder_loads(rep, p, rot, local):
     rep.add(
         f"- 外周の接触幅4 mm、PLAのポアソン比0.35で、円盤の曲げ {disk_stress:.2f} MPa。仮軸を固定したときのねじれによる外周移動 {twist:.3f} mm。"
     )
+    detent_widths = []
+    for sign in (-1, 1):
+        x = sign * p.encoder_mount_x
+        for height in np.arange(p.encoder_pin_z + 0.1, p.encoder_pin_z + 2.31, p.layer):
+            section = module.slice(height)
+            for y in (
+                np.arange(-0.5, 0.51, 0.05) + p.encoder_mount_y - p.pin_bump_station
+            ):
+                cheeks = section ^ geom.rect(x, y, 8.1, 0.01)
+                detent_widths.extend(
+                    a.bounds()[2] - a.bounds()[0] for a in cheeks.decompose()
+                )
+    rep.expect(min(detent_widths) >= 0.80, "横ピン突起受けの内壁0.80 mm以上")
+    rep.add(f"- 横ピンの突起受けは、内外の最小壁厚 {min(detent_widths):.3f} mm。")
     fixed = module + pins
+    rep.add(
+        "- 前版のレビューでは、突起縁の奥／水平奥を0.439／0.476 mm、突起と背骨の差を一律0.064 mmとした背骨基準を0.503／0.540 mmと見積もった。以下は現物形状の方向別の計算値。"
+    )
     horizontal_in = rot.T @ geom.unit(np.r_[rot[:2, 2], 0.0])
     for label, direction in (
         ("奥", np.array([0, 0, 1.0])),
@@ -476,6 +485,19 @@ def encoder_loads(rep, p, rot, local):
         play = min(
             fc.first_hit(enc, module, motion, 1), eplay + min(direct, splay + pplay)
         )
+        if label in ("奥", "水平奥"):
+            spines = geom.union_all(
+                c.mount_pin(p, sign, f.pin_print(p, released=True)) for sign in (-1, 1)
+            )
+            spine_play = fc.first_hit(spines, module, motion, 1)
+            effective = min(
+                fc.first_hit(enc, module, motion, 1),
+                eplay + min(direct, splay + spine_play),
+            )
+            rep.add(
+                f"- 押さえの{label}方向の遊びは、ばね腕突起の縁で {play:.3f} mm、ピン背骨で {effective:.3f} mm。"
+            )
+            rep.expect(play <= effective <= 0.55, "突起縁と背骨での奥行き遊び")
         board_play = fc.first_hit(enc, board, motion, 2)
         bearing = abs((motion(enc, eplay + 0.03) ^ saddle).volume()) / 0.03
         stress = max(
@@ -586,8 +608,9 @@ def operating_forces(rep, p, lay):
             )
             voice = analysis.min_tip(keys[0][1], normal[None], *loose)
             dial = analysis.min_tip(rim, horizontal, *loose)
+            main = min(analysis.stability(p, side, "seat").tip_force.values())
             rep.add(
-                f"- 銀ケースが黒ベースから浮き始める力（ピンの遊びを使い切る前）は音声キー法線 {voice:.2f} N、ダイヤル水平 {dial:.2f} N。"
+                f"- 銀ケースが黒ベースから浮き始める力（ピンの遊びを使い切る前）は音声キー法線 {voice:.2f} N、ダイヤル水平 {dial:.2f} N、主キー面 {main:.2f} N（前版0.41 N）。クリックトルク10 mN·mは外周で約1 N、キー作動は約0.5 Nと仮定した（実機未照合）。この操作でも上下遊び0.130 mmの範囲で動き得る。試刷りで揺れや音が気になる場合は黒ベースの穴遊びか押し付けリブを調整する。"
             )
 
 
@@ -612,6 +635,19 @@ def mechanics(rep, p, lay, h, stl, files, read):
         return geom.move(body, turn, pivot - turn @ pivot)
 
     play = fc.first_hit(module, foot, lambda m, t: m.translate((0, 0, t)))
+    contact = module ^ foot.translate((0, 0, -play - 0.025))
+    patches = sorted(
+        q.project().area() for q in contact.decompose() if q.volume() > 1e-6
+    )
+    rep.expect(
+        len(patches) == 4 and min(patches, default=0) >= 6.6, "背面4箇所の着座面"
+    )
+    if patches:
+        rep.add(
+            "- 背面4箇所の接触面積は小さい順に "
+            + "／".join(f"{area:.2f}" for area in patches)
+            + f" mm²。最小の足だけで15 Nを受ける面圧は {15 / min(patches):.2f} MPa。"
+        )
     angle = fc.first_hit(module, foot, tilt, 4)
     rep.add(f"- 法線方向の遊び {play:.3f} mm、窓下端まわりの傾き {angle:.3f}°。")
     rep.expect(play < 0.17 and angle < 0.25, "左モジュールの揺れ")
@@ -663,97 +699,123 @@ def mechanics(rep, p, lay, h, stl, files, read):
         rep.add(f"- {label}、{distance:g} mm移動で最大 {peak:.3f} mm³。")
         rep.expect(peak < 0.0005, f"{label} {peak:.4f} mm³")
 
-    path("銀ケースを持ち上げる", above, below, np.array([0, 0, 1]), 65)
-    path("プレート・メイン基板を抜く", moving, above + below, deck[:, 2], 30)
-    released = c.pin_pose(p, f.pin_print(p, released=True))
-    local_pin_obstacles = local(
-        board + h["corner_module"] + below + h["base"] + h["encoder"] + h["wheel"]
-    )
-    path("基板ピンを抜く", released, local_pin_obstacles, np.array([-1, 0, 0]), 14.5)
-    # With the case lifted from its weighted foot, pull the card out from inside.
+    # With both case pins released, remove the weighted foot. The harness stays
+    # with the silver case until unplugged; its four service poses are tested above.
     path(
-        "短い線を付けたまま2枚の基板とホイールを抜く",
-        board + union(("encoder", "encoder_leads", "wheel")),
-        h["corner_module"],
-        n,
-        32,
+        "前後ピンを外して黒ベースを下げる",
+        below,
+        above + moving + h["wire"],
+        np.array([0, 0, -1]),
+        65,
     )
+    path("線束を外してプレートとメイン基板を抜く", moving, above, deck[:, 2], 30)
+    hardware = (
+        "corner_pcb",
+        "corner_sockets",
+        "corner_pin",
+        "encoder",
+        "encoder_leads",
+        "wheel",
+        "saddle",
+        "saddle_pins",
+    )
+    attached = union(hardware)
+    rigid = geom.move(module - parts.ball_snap_detents(p, expand=0.30), r, o)
     path(
-        "コーナー基板をモジュールから抜く",
-        board,
-        h["corner_module"] + h["encoder"],
-        n,
-        32,
-    )
-    path(
-        "ダイヤルと軸を背面から組み込む",
-        h["wheel"] + h["encoder"],
-        h["corner_module"],
-        n,
-        32,
-    )
-    lifted_case = local(
-        board + h["corner_module"] + h["base"] + h["encoder"] + h["wheel"]
-    )
-    path(
-        "銀ケースをベースから持ち上げ、舌を外した基板ピンを背面へ取り出す",
-        released.translate((-14.5, 0, 0)),
-        lifted_case,
-        np.array([0, 0, 1]),
-        32,
-    )
-    path(
-        "押さえを外した後に基板ピンが舌を再び横切らない",
-        local(board),
-        released.translate((-14.5, 0, 32)),
-        np.array([0, 0, 1]),
-        20,
-    )
-    for sign in (-1, 1):
-        pin = c.mount_pin(p, sign, f.pin_print(p, released=True))
-        path(
-            "エンコーダー押さえの横ピンを引く",
-            pin,
-            module + local(h["saddle"]),
-            np.array([0, 1, 0]),
-            12,
-        )
-    path(
-        "横ピン2本を外した押さえを背面へ抜く",
-        local(h["saddle"]),
-        module + local(board + h["encoder"] + h["encoder_leads"] + h["wheel"]),
-        np.array([0, 0, 1]),
-        32,
-    )
-    tip_clear = []
-    for sign in (-1, 1):
-        # A 1.5 mm blade on either side of the head enters 8.4 mm deep.
-        a, b = sorted((sign * 3.71, sign * 5.21))
-        tip = c.pin_pose(p, geom.box(a, b, 0.20, 1.05, 0.6, 9))
-        tip_clear.append(abs((tip ^ (module + local(board))).volume()))
-    rep.expect(max(tip_clear) < 0.0005, "基板ピンの頭にピンセットが届く")
-    rep.add(
-        f"- 基板ピン頭の両側に幅1.50 mmのピンセットを8.4 mm差し込んだときの干渉 {max(tip_clear):.3f} mm³。"
-    )
-    retained = fc.first_hit(board, h["corner_pin"], lambda m, t: m.translate(n * t), 2)
-    rep.expect(retained < 0.3, "コーナー基板ピンの遊び")
-    # Remove keycaps/switches, encoder and card first. Release the two flexible teeth.
-    rigid = module - parts.ball_snap_detents(p, expand=0.30)
-    path(
-        "左右の爪を内へ寄せて窓から外す",
-        geom.move(rigid, r, o),
+        "左右の爪を寄せ、付属品付きモジュールを窓から離す",
+        rigid + attached,
         h["base"],
         n,
         shell.CUP_PULL,
         0.10,
     )
     path(
-        "モジュールをケース底から出す",
-        h["corner_module"].translate(shell.CUP_PULL * n),
+        "モジュール一式を銀ケース底から取り出す",
+        (h["corner_module"] + attached).translate(shell.CUP_PULL * n),
         h["base"],
         shell.cup_exit_direction(p, lay, shell.CUP_TILT),
         90,
     )
+
+    lifted = (h["corner_module"] + attached).translate(shell.CUP_PULL * n)
+    exit_axis = shell.cup_exit_direction(p, lay, shell.CUP_TILT)
+    for label, obstruction in (("線束", h["wire"]), ("プレートとメイン基板", moving)):
+        peak = max(
+            abs((lifted.translate(t * exit_axis) ^ obstruction).volume())
+            for t in np.arange(0, 12.1, 0.5)
+        )
+        rep.expect(peak > 0.01, "モジュールより先に" + label + "を外す必要がある")
+        rep.add(
+            f"- 旧分解順序：{label}を残してモジュールを底から抜くと最大 {peak:.3f} mm³ 干渉。"
+        )
+
+    # The following operations take place on the bench with the casing removed.
+    loose_board = local(board)
+    electronics = local(union(("encoder", "encoder_leads", "wheel")))
+    saddle = local(h["saddle"])
+    pcb_pin = local(h["corner_pin"])
+    assembly_solid = module + electronics + loose_board + pcb_pin
+    y_axis, x_out, back = np.eye(3)[1], -np.eye(3)[0], np.eye(3)[2]
+    jaws = [
+        geom.box(*sorted((sign * 3.71, sign * 5.21)), 0.20, 1.05, 2.0, 10.4)
+        for sign in (-1, 1)
+    ]
+    for sign in (-1, 1):
+        pin = c.mount_pin(p, sign, f.pin_print(p, released=True))
+        obstacle = assembly_solid + saddle
+        if sign == -1:
+            obstacle += c.mount_pin(p, 1, f.pin_print(p))
+        path("押さえ横ピンを引く", pin, obstacle, y_axis, 12)
+        jaw = c.mount_pin(p, sign, geom.union_all(jaws))
+        path(
+            "横ピン頭の左右に幅1.50 mmのピンセットを当てて引く",
+            jaw,
+            obstacle,
+            y_axis,
+            12,
+        )
+        old_obstacle = local(h["base"] + moving + h["wire"])
+        peak = max(
+            abs((pin.translate(t * y_axis) ^ old_obstacle).volume())
+            for t in np.arange(0, 12.01, 0.25)
+        )
+        rep.add(
+            f"- 旧分解順序：ケース内で横ピン {sign:+d} を12 mm引くと最大 {peak:.3f} mm³ 干渉。"
+        )
+        rep.expect(peak > 0.01, "旧順序の横ピン衝突を検出")
+    path("横ピン2本を外して押さえを抜く", saddle, assembly_solid, back, 32)
+    released = c.pin_pose(p, f.pin_print(p, released=True))
+    pin_obstacles = module + loose_board + electronics
+    path("コーナー基板ピンを横へ引く", released, pin_obstacles, x_out, 14.5)
+    path(
+        "舌を離れた基板ピンを内側へ抜く",
+        released.translate(x_out * 14.5),
+        pin_obstacles,
+        back,
+        32,
+    )
+    path(
+        "コーナー基板ピン頭を幅1.50 mmのピンセットでつかむ",
+        c.pin_pose(p, geom.union_all(jaws)),
+        pin_obstacles,
+        x_out,
+        14.5,
+    )
+    path(
+        "基板と短いリード付きのエンコーダー・ダイヤルを抜く",
+        loose_board + electronics,
+        module,
+        back,
+        32,
+    )
+    old_board = max(
+        abs((loose_board.translate(t * back) ^ saddle).volume())
+        for t in np.arange(0, 32.01, 0.25)
+    )
+    rep.add(f"- 旧分解順序：押さえを残して基板を抜くと最大 {old_board:.3f} mm³ 干渉。")
+    rep.expect(old_board > 0.01, "旧順序の基板と押さえの衝突を検出")
+    retained = fc.first_hit(board, h["corner_pin"], lambda m, t: m.translate(n * t), 2)
+    rep.expect(retained < 0.3, "コーナー基板ピンの遊び")
     xy = np.array([p.ball_x, p.ball_y, p.foot_h])
     worst = 0
     for a in np.arange(0, 360, 45):

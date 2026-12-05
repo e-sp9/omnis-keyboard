@@ -61,18 +61,22 @@ def encoder(p):
     ).translate((0, 0, base + p.encoder_neck - 0.05))
 
 
-def dial_frame(p):
+def dial_frame(p, board_reference=False):
     # +z in the dial frame maps exactly to desk vertical.
     r = geom.rot_x(-(90.0 + p.facet_elev))
     depth = p.dial_d / 2 * np.cos(np.radians(p.facet_elev)) - p.dial_projection
     mid = np.array(
-        [0, p.dial_y, depth + p.dial_t / 2 * np.sin(np.radians(p.facet_elev))]
+        [
+            0,
+            p.dial_y - (0 if board_reference else p.dial_register_drop),
+            depth + p.dial_t / 2 * np.sin(np.radians(p.facet_elev)),
+        ]
     )
     return r, mid - r[:, 2] * p.dial_t / 2
 
 
-def encoder_transform(p):
-    r, o = dial_frame(p)
+def encoder_transform(p, board_reference=False):
+    r, o = dial_frame(p, board_reference)
     return r, o - r[:, 2] * (p.encoder_board[2] + p.encoder_whd[2] + p.encoder_neck)
 
 
@@ -119,7 +123,7 @@ def board_outline(p):
     hull += geom.rect(*p.corner_fpc[:2], p.corner_fpc[2] + 1.1, p.corner_fpc[3] + 1.1)
     hull += geom.rect(-8.5, p.corner_voice_y, 9, 4)
     # The PCB outline clears the encoder even at the end of its measured seating play.
-    enc = geom.move(encoder(p), *encoder_transform(p))
+    enc = geom.move(encoder(p), *encoder_transform(p, board_reference=True))
     near = enc ^ geom.box(
         -25, 25, -35, 40, p.corner_datum - 0.4, p.corner_datum + p.pcb_t + 0.4
     )
@@ -157,7 +161,19 @@ def encoder_saddle(p):
     room = encoder(p).minkowski_sum(Manifold.cube((2 * p.encoder_seat_gap,) * 3, True))
     clearance = geom.move(room, *encoder_transform(p))
     # The lead exits through the open side of the bridge when the saddle is withdrawn.
-    saddle -= geom.box(p.encoder_lead_x - 1.3, p.encoder_lead_x + 1.3, 0, 17.3, 0, 32)
+    saddle -= geom.box(
+        p.encoder_lead_x - 1.3,
+        p.encoder_lead_x + 1.3,
+        0,
+        17.3 - p.dial_register_drop,
+        0,
+        32,
+    )
+    # Remove the tapered ends of the bridge and the feet beyond the bearing surfaces.
+    saddle -= geom.box(-5.3, 5.3, 0, 15.65, 0, 15.9)
+    for sign in (-1, 1):
+        x0, x1 = sorted((sign * 5.2, sign * 7.65))
+        saddle -= geom.box(x0, x1, 17.0, 21, 0, 15.1)
     return saddle - Manifold.batch_hull([clearance, clearance.translate((0, 0, -32))])
 
 
@@ -201,6 +217,16 @@ def module(p, lay):
     panel -= geom.prism(geom.grow(board, p.card_gap, True), p.corner_datum, 50)
     # Open the upper rear notch up to the roof; the face and snap geometry stay seated in the window.
     panel -= geom.box(-41, 41, 18.0, 40, p.clip_t, 40)
+    # Continue the brow into the recessed roof behind the silver window.
+    # The back opens towards the case so the assembled dial can slide out.
+    front = parts.ball_bezel_section(p)
+    wider = geom.grow(front, p.brow_back_flare)
+    throat = geom.grow(front, 0.13)
+    brow = geom.loft(front, 0, throat, 1.0)
+    brow += geom.prism(throat, 0.99, p.wall + 0.01)
+    brow += geom.loft(throat, p.wall, wider, p.wall + 0.62)
+    brow += geom.prism(wider, p.wall + 0.61, p.brow_depth)
+    panel += brow ^ geom.box(-35, 35, 18, 40, 0, p.brow_depth)
     for sign in (-1, 1):
         x = sign * p.encoder_mount_x
         pillar = f.patch(
@@ -249,20 +275,20 @@ def module(p, lay):
     enc = encoder(p)
     panel -= rear_channel(geom.move(enc, r, o), p.card_gap)
     r, o = dial_frame(p)
-    envelope = Manifold.cylinder(
-        p.dial_t + 2 * p.dial_gap,
-        p.dial_d / 2 + p.dial_gap,
-        p.dial_d / 2 + p.dial_gap,
-        96,
-    ).translate((0, 0, -p.dial_gap))
-    # Cut a straight-through opening for fitting the wheel and encoder from the rear.
-    swept = geom.move(envelope, r, o)
+    # Round the swept clearance at the upper corners of the opening.
+    actual = Manifold.cylinder(p.dial_t, p.dial_d / 2, p.dial_d / 2, 128)
+    rounded = actual.minkowski_sum(Manifold.sphere(p.dial_gap, 64))
+    swept = geom.move(rounded, r, o)
     panel -= Manifold.batch_hull([swept, swept.translate((0, 0, 45))])
     # Join the encoder recess and the voice relief above the 1.4 mm clip land.
     panel -= geom.box(
         -8.55, 8.55, p.corner_voice_y + p.hole / 2 - 0.2, 24.0, p.clip_t, 40
     )
     x, y = p.corner_pin_xy
+    # Open the two narrow diagonal rims behind the outer macro sockets.
+    for sign in (-1, 1):
+        x0, x1 = sorted((sign * 24, sign * 41))
+        panel -= geom.box(x0, x1, -41, -17, p.corner_datum, 50)
     # Pin head retains the PCB. Enclose the spring arms in a keyed, pitched tunnel.
     # The entrance remains open behind the board tongue.
     panel -= geom.box(x - 16.8, x + 1.0, -42, y + 5.6, p.corner_datum, 48)
