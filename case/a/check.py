@@ -400,8 +400,8 @@ def latch_grip(solid: Manifold, placed: list, play: float, p: Params) -> tuple[f
 def holes(rep: Report, p: Params, stl: Path) -> None:
     rep.add("## スイッチ穴と、爪を受ける板")
     rep.add()
-    rep.add(f"穴の設計値は {p.hole:.2f} mm 角（Choc V2 の下ハウジング {p.sw_body:.2f} mm に "
-            f"{p.hole - p.sw_body:.2f} mm のすき間）。")
+    rep.add(f"穴の設計値は {p.hole:.2f} mm 角（Choc V2 の下ハウジング {p.sw_body:.2f} mm に"
+            f"対し、片側 {(p.hole - p.sw_body) / 2:.3f} mm のすき間）。")
     rep.add(f"Choc V2 の爪の肩は、図面（CPG135301D03）でつばの下面から {p.sw_clip:.2f} mm 下にある。穴のふちは厚み "
             f"{p.clip_t:.2f} mm の平らな板で、その下は各辺の中央を幅 {p.clip_w:.1f} × 奥行き {p.clip_d:.1f} mm だけ"
             "外へ広げてある（爪の逃げ）。")
@@ -515,8 +515,8 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
 
     _mesh, m = load_manifold(stl / "fit_test.stl")
     sizes, ledges = parts.fit_grid(p)
-    rep.add("試し刷りの小片 `fit_test.stl`。穴の大きさは手前の辺の刻みの数で見分ける。刻みのある手前の列が本番の"
-            f"プレートと同じ断面で、奥の列は板の厚みを {p.clip_alt:.1f} mm にしてある：")
+    rep.add("試し刷りの小片 `fit_test.stl`。穴の大きさは手前の辺の刻みの数で見分ける。手前の段で刻みが2本の穴は本番の"
+            f"プレートと同じ断面で、奥の段は板の厚みを {p.clip_alt:.1f} mm にしてある。")
     rep.add()
     rows = []
     for j, thick in enumerate(ledges):
@@ -524,7 +524,7 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
             centre = np.array(parts.fit_centre(i, j))
             got = measure_hole(m, centre, 0.0, p.plate_t, thick, p, size)
             if any(v is None for v in got["size"] + got["ledge"]) or got["reliefs"] != 4 or got["open"]:
-                rep.expect(False, f"fit_test.stl の穴（列 {j + 1}、刻み {i + 1}）が設計どおりでない")
+                rep.expect(False, f"fit_test.stl の穴（段 {j + 1}、刻み {i + 1}）が設計どおりでない")
                 continue
             r = got["size"]
             key = Key("t", "alpha", centre[0], centre[1])
@@ -535,8 +535,8 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
                          f"{gap:.2f}", f"{hook:.2f}", "はい" if caught else "いいえ"])
             rep.expect(abs(r[0] + r[2] - size) < 0.01 and abs(r[1] + r[3] - size) < 0.01
                        and max(abs(v - thick) for v in got["ledge"]) < 0.01 and caught,
-                       f"fit_test.stl の穴（列 {j + 1}、刻み {i + 1}）が設計値と違う")
-    rep.table(["列", "刻みの数", "穴の設計値（mm）", "測った穴（mm）", "板の厚みの設計値（mm）", "測った板の厚み（mm）",
+                       f"fit_test.stl の穴（段 {j + 1}、刻み {i + 1}）が設計値と違う")
+    rep.table(["段", "刻みの数", "穴の設計値（mm）", "測った穴（mm）", "板の厚みの設計値（mm）", "測った板の厚み（mm）",
                "爪の逃げ 幅 × 奥行き（mm）", "爪の肩から板まで（mm）", "爪が板に掛かる幅（mm）", "引き上げると掛かる"], rows)
     rep.expect(len(rows) == len(sizes) * len(ledges), "fit_test.stl の穴の数が設計と違う")
 
@@ -699,6 +699,7 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
             return half["caps"] + half["voice_cap"] if "voice_cap" in half else half["caps"]
 
         base = rest["base"] + rest["foot"]
+        # fit_test.stl の実物確認で採用した穴は 14.0 mm 角。片側のすき間は (14.0 - 13.95) / 2 = 0.025 mm。
         pairs = [
             ("押していないとき", "傾斜台 と 黒フット", rest["base"], rest["foot"], 0.0),
             ("押していないとき", "傾斜台 と プレート", base, rest["plate"], 0.0),
@@ -707,8 +708,7 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
             ("押していないとき", "傾斜台 と スイッチの端子でない脚（4 つの向き）", base, rest["switch_leg"], 0.5),
             ("押していないとき", "プレート と スイッチの脚（4 つの向き）", rest["plate"],
              rest["switch_pins"] + rest["switch_leg"], 0.05),
-            ("押していないとき", "プレート と スイッチの下ハウジング", rest["plate"], body_only,
-             min(0.05, (p.hole-p.sw_body)/2)),
+            ("押していないとき", "プレート と スイッチの下ハウジング", rest["plate"], body_only, 0.025),
             ("押していないとき", "プレート と キーキャップ", rest["plate"], caps_of(rest), 0.3),
             ("押し切ったとき", "プレート と キーキャップ", rest["plate"], caps_of(down), 0.3),
             ("押し切ったとき", "スイッチのハウジング と キーキャップ", rest["switch_upper"], caps_of(down), 0.2),
@@ -772,9 +772,9 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
         for state, label, a, b, need in pairs:
             overlap = (a ^ b).volume()
             gap = a.min_gap(b, 10.0)
-            rows.append([jp, state, label, f"{overlap:.3f}", f"{gap:.2f}"])
+            rows.append([jp, state, label, f"{overlap:.3f}", f"{gap:.3f}"])
             rep.expect(overlap < 0.05, f"{side}: {label}（{state}）が {overlap:.3f} mm³ 重なっている")
-            rep.expect(gap >= need - GAP_TOL, f"{side}: {label}（{state}）のすき間が {gap:.3f} mm（要るのは {need:.2f} mm 以上）")
+            rep.expect(gap >= need - GAP_TOL, f"{side}: {label}（{state}）のすき間が {gap:.3f} mm（要るのは {need:.3f} mm 以上）")
     rep.table(["側", "状態", "組み合わせ", "重なり（mm³）", "すき間（mm）"], rows)
     rep.add("上の表の「スイッチのハウジング と キーキャップ」は、キャップの内側の角とハウジングの角の、横のすき間。")
     rep.add("押し切ったキャップの下端がハウジングに当たるまでの残りは、キャップをさらに押し下げて測った。"
@@ -1758,7 +1758,7 @@ def main() -> None:
     ap.add_argument("--tilt", type=float, help="この左右の傾きで出した傾斜台（left_base_tilt20_slope0.stl など）を確かめる")
     ap.add_argument("--slope", type=float, help="この前後の傾きで出した傾斜台を確かめる")
     ap.add_argument("--report", type=Path, help="表を書くファイル（既定は使い捨ての置き場）")
-    ap.add_argument("--plate14", type=Path, help="PR #7から取り出した印刷向きの右プレート")
+    ap.add_argument("--plate14", type=Path, help="干渉を追加で調べる 14.0 mm 角の右プレート STL（印刷向き）")
     args = ap.parse_args()
     stl = args.stl.expanduser().resolve()
     tag = manifest.posture_tag(args.tilt, args.slope)

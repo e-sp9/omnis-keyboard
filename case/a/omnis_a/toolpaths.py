@@ -498,7 +498,7 @@ def inspect(archive, name, p, stl=None):
         corner = name == "left_corner_pcb_mock"
         probes = []
         for k in left_corner.keys(p) if corner else lay.keys:
-            angle = k.rot + (0 if corner else fixtures.key_turn(p, k, left))
+            angle = k.rot + (left_corner.switch_turn(k) if corner else fixtures.key_turn(p, k, left))
             ca, sa = (
                 math.cos(math.radians(angle)),
                 math.sin(math.radians(angle)),

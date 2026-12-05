@@ -102,16 +102,25 @@ def pcb(rep, p, board, sockets, keys, mirrored, angle):
         else:
             lo = mid
     rep.add(
-        f"- 左{len(keys)}キー・{len(holes)}穴。KiCadとの最大誤差 {error:.4f} mm、穴縁 {min(webs):.3f} mm、ソケットの外形余白 {lo:.3f} mm、はみ出し {area:.3f} mm²。"
+        f"- 左{len(keys)}キー・{len(holes)}穴。KiCadとの最大誤差 {error:.5f} mm、穴縁 {min(webs):.3f} mm、ソケットの外形余白 {lo:.3f} mm、はみ出し {area:.3f} mm²。"
     )
     rep.expect(
         len(assigned) == 4 * len(keys)
-        and error < 0.00005
+        and error < 0.000005
         and min(webs) >= 0.85
         and area < 1e-7
         and lo >= 0.40,
         f"左{len(keys)}キーの穴とソケットの余白",
     )
+
+
+def wire_metrics(path):
+    ds = np.diff(path, axis=0)
+    lengths = np.linalg.norm(ds, axis=1)
+    # Circumradius of each consecutive three-point section of the centreline.
+    doubled_area = np.linalg.norm(np.cross(ds[:-1], ds[1:]), axis=1)
+    radii = lengths[:-1] * lengths[1:] * np.linalg.norm(ds[1:] + ds[:-1], axis=1)
+    return lengths, radii / (2 * np.maximum(1e-14, doubled_area))
 
 
 def inspect(rep, p, stl, files, read):
@@ -140,7 +149,7 @@ def inspect(rep, p, stl, files, read):
         local(h["corner_sockets"]).project(),
         c.keys(p),
         -1,
-        lambda k: 0,
+        c.switch_turn,
     )
     # Separate threaded switch stems, which are intentionally seated in the keycap.
     obstacles = (
@@ -249,7 +258,7 @@ def inspect(rep, p, stl, files, read):
     sw, _ = parts.switch(p, p.sw_height_tol)
     real_sw = geom.union_all(
         (sw - parts.stem(p).translate((0, 0, -3)))
-        .rotate((0, 180, k.rot))
+        .rotate((0, 180, k.rot + c.switch_turn(k)))
         .translate((k.u, k.v, 0))
         for k in kks
     )
@@ -293,9 +302,10 @@ def inspect(rep, p, stl, files, read):
     )
     rep.expect(residual >= 0.22, "ダイヤルの最悪偏心時の回転すき間")
     lead, _ = c.encoder_leads(p)
-    lead_gap = h["encoder_leads"].min_gap(h["saddle"], 2)
+    lead_gap, side_gap = lead_notch_gaps(h, r[:, 0])
     rep.expect(lead_gap >= 0.30, "短いリードと押さえ切欠きのすき間")
-    rep.add(f"- 短いリードと押さえ切欠きの最短距離 {lead_gap:.3f} mm。")
+    rep.expect(side_gap >= 0.24, "横遊び端でリードが押さえに触れない")
+    rep.add(f"- リードと押さえ切欠きの最短距離は設計位置で {lead_gap:.3f} mm、横遊び端で {side_gap:.3f} mm。")
     lead_length = np.linalg.norm(np.diff(lead, axis=0), axis=1).sum()
     for name, endpoint in (("encoder", lead[0]), ("corner_pcb", lead[-1])):
         target = geom.move(h[name], r.T, -r.T @ o)
@@ -303,9 +313,11 @@ def inspect(rep, p, stl, files, read):
             target.min_gap(Manifold.sphere(0.01).translate(endpoint), 1) < 0.001,
             f"エンコーダー短線の端が{name}に届く",
         )
-    rep.expect(p.encoder_lead_radius >= 5, "エンコーダー短線の曲げ半径")
+    _, lead_radii = wire_metrics(lead)
+    lead_radius = min(lead_radii)
+    rep.expect(lead_radius >= 5, "エンコーダー短線の曲げ半径")
     rep.add(
-        f"- エンコーダー小基板からコーナー基板までのリード線 {lead_length:.3f} mm、曲げ半径 {p.encoder_lead_radius:.3f} mm。"
+        f"- エンコーダー小基板からコーナー基板までのリード線 {lead_length:.3f} mm、最小曲げ半径 {lead_radius:.3f} mm。"
     )
     aa_w = union(("base", "foot", "main_pcb", "sockets", "weights"))
     for dy in (-p.aa_contacts[0], p.aa_contacts[1]):
@@ -366,16 +378,11 @@ def inspect(rep, p, stl, files, read):
     )
     for lift, *_ in p.left_wire_service:
         path = f.wire_path(p, lay, lift)
-        ds = np.diff(path, axis=0)
-        lengths = np.linalg.norm(ds, axis=1)
-        radii = (
-            lengths[:-1]
-            * lengths[1:]
-            * np.linalg.norm(ds[1:] + ds[:-1], axis=1)
-            / (2 * np.maximum(1e-14, np.linalg.norm(np.cross(ds[:-1], ds[1:]), axis=1)))
-        )
+        lengths, radii = wire_metrics(path)
         cable = f.wire_envelope(p, lay, path)
         gap = cable.min_gap(h["weights"], 20)
+        wire_lead_gap = cable.min_gap(h["encoder_leads"], 20)
+        rep.expect(wire_lead_gap >= 5.0, "線束とエンコーダーリードの離隔")
         rep.expect(gap >= 2, f"線束とウエイトの距離 {gap:.3f} mm")
         v = abs(
             (
@@ -383,7 +390,7 @@ def inspect(rep, p, stl, files, read):
             ).volume()
         )
         rep.add(
-            f"- 配線：持ち上げ {lift} mm、実長 {sum(lengths):.3f} mm、曲げ半径 {min(radii):.3f} mm、ウエイトまで {gap:.3f} mm、干渉 {v:.3f} mm³。"
+            f"- 配線：持ち上げ {lift} mm、実長 {sum(lengths):.3f} mm、曲げ半径 {min(radii):.3f} mm、ウエイトまで {gap:.3f} mm、リードまで {wire_lead_gap:.3f} mm、干渉 {v:.3f} mm³。"
         )
         rep.expect(
             abs(sum(lengths) - 78) < 0.04 and min(radii) >= 5 and v < 0.0005,
@@ -391,6 +398,18 @@ def inspect(rep, p, stl, files, read):
         )
     al.guide_strength(rep, p, lay, h)
     mechanics(rep, p, lay, h, stl, files, read)
+
+
+def lead_notch_gaps(h, lateral_axis):
+    """Displace the flexible lead with the encoder to either end of its lateral play."""
+    lead, retainer = h["encoder_leads"], h["saddle"]
+    gaps = []
+    for sign in (-1, 1):
+        axis = sign * lateral_axis
+        move = lambda solid, t: solid.translate(t * axis)
+        travel = fc.first_hit(h["encoder"], h["corner_module"], move, 1)
+        gaps.append(move(lead, travel).min_gap(retainer, 2))
+    return lead.min_gap(retainer, 2), min(gaps)
 
 
 def encoder_loads(rep, p, rot, local):
@@ -532,6 +551,28 @@ def encoder_loads(rep, p, rot, local):
             )
             delta += disp
             stress = max(stress, E * strain)
+        if label == "下":
+            seated = board_play - play
+            small_load = seated - delta * 3 / force
+            loaded = seated - delta
+            rep.expect(loaded >= 0.25, f"真下15 Nで4キー基板まで {loaded:.4f} mm")
+            rep.add(f"- 小基板と4キー基板の真下距離は設計位置 {board_play:.3f} mm、遊び消費後 {seated:.3f} mm、真下3 Nで {small_load:.3f} mm、15 Nで {loaded:.3f} mm。")
+            # Superpose the measured angular end stops about the encoder centre
+            # on the seated translation. Each angular extreme is tested separately.
+            centre = np.asarray(enc.bounding_box()).reshape(2, 3).mean(axis=0)
+            stops = module + saddle
+            for name, rotate in (("x", geom.rot_x), ("y", geom.rot_y), ("z", geom.rot_z)):
+                for sign in (-1, 1):
+                    def turn(solid, angle):
+                        rotation = rotate(sign * angle)
+                        return geom.move(solid, rotation, centre - rotation @ centre)
+                    angle = fc.first_hit(enc, stops, turn, 4)
+                    extreme = motion(turn(enc, angle), play)
+                    vertical = fc.first_hit(extreme, board, motion, 1)
+                    shortest = extreme.min_gap(board, 1)
+                    rep.expect(angle < 4 and min(vertical, shortest) >= 0.25,
+                               "遊び消費後に傾けた小基板と4キー基板の距離")
+                    rep.add(f"- 遊び消費後、{name}軸 {sign*angle:+.3f}°の端で真下 {vertical:.3f} mm、最短 {shortest:.3f} mm。")
         rep.add(
             f"- ダイヤルを{label}へ押すと、保持遊び {play:.3f} mm、有効受け面 {bearing:.2f} mm²。5／15 Nの弾性変位上限 {delta / 3:.3f}／{delta:.3f} mm、最大応力 {stress / 3:.2f}／{stress:.2f} MPa。基板に当たるまで {board_play:.3f} mm以上。"
         )

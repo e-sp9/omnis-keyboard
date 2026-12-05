@@ -186,7 +186,7 @@ def render(p, stl, files, out, read):
     )
     from . import fixtures as f
 
-    lead_gap = h["encoder_leads"].min_gap(h["saddle"], 2)
+    lead_gap, side_gap = left_checks.lead_notch_gaps(h, r[:, 0])
     deck, _ = shell.frame(p, lay)
     for i, lift in enumerate((0, 25)):
         x = 55 + 720 * i
@@ -243,7 +243,8 @@ def render(p, stl, files, out, read):
         (-2.25, -2.4, 2.25, 2.1),
         PALETTE,
     )
-    v.words(im, (1263, 557), f"すき間 {lead_gap:.3f} mm", 18)
+    v.words(im, (1250, 554), f"設計位置　{lead_gap:.3f} mm", 18)
+    v.words(im, (1250, 584), f"横遊び端　{side_gap:.3f} mm", 18)
     finish(im, "wiring_weights")
 
     im = v.sheet(
@@ -272,7 +273,7 @@ def render(p, stl, files, out, read):
 
     im = v.sheet(
         "左手の旧版と35°コーナー",
-        "左はA-5.3.3のプレート上に置いたホイール。右は3段の操作部をケース手前の角にまとめたA-5.4.2です。",
+        "左はA-5.3.3のプレート上に置いたホイール。右は3段の操作部をケース手前の角にまとめたA-5.4.3です。",
     )
     legacy = {}
     folder = workdir.scratch("reference", "0324bff3")
@@ -313,7 +314,7 @@ def render(p, stl, files, out, read):
     )
     new.append(("macro_caps", h["caps"]))
     for i, (title, objects) in enumerate(
-        (("A-5.3.3", list(legacy.items())), ("A-5.4.2", new))
+        (("A-5.3.3", list(legacy.items())), ("A-5.4.3", new))
     ):
         x = 53 + 727 * i
         v.words(im, (x, 169), title, 25)

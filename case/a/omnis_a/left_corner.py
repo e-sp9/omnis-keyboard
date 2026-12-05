@@ -36,6 +36,11 @@ def keys(p):
     )
 
 
+def switch_turn(k):
+    # Keep the wide cap horizontal. The square switch body can turn under its cross stem.
+    return -90.0 if k.name == "speech" else 0.0
+
+
 def dial(p):
     angles = np.arange(p.dial_teeth * 2) * np.pi / p.dial_teeth
     radii = p.dial_d / 2 - (np.arange(len(angles)) % 2) * p.dial_knurl
@@ -61,22 +66,22 @@ def encoder(p):
     ).translate((0, 0, base + p.encoder_neck - 0.05))
 
 
-def dial_frame(p, board_reference=False):
+def dial_frame(p):
     # +z in the dial frame maps exactly to desk vertical.
     r = geom.rot_x(-(90.0 + p.facet_elev))
     depth = p.dial_d / 2 * np.cos(np.radians(p.facet_elev)) - p.dial_projection
     mid = np.array(
         [
             0,
-            p.dial_y - (0 if board_reference else p.dial_register_drop),
+            p.dial_y - p.dial_register_drop,
             depth + p.dial_t / 2 * np.sin(np.radians(p.facet_elev)),
         ]
     )
     return r, mid - r[:, 2] * p.dial_t / 2
 
 
-def encoder_transform(p, board_reference=False):
-    r, o = dial_frame(p, board_reference)
+def encoder_transform(p):
+    r, o = dial_frame(p)
     return r, o - r[:, 2] * (p.encoder_board[2] + p.encoder_whd[2] + p.encoder_neck)
 
 
@@ -96,7 +101,12 @@ def encoder_leads(p):
     )
     b = arc[-1].copy()
     b[2] = p.corner_datum + p.pcb_t
-    path = np.vstack((arc, np.linspace(arc[-1], b, 10)[1:]))
+    # A tangent S-bend offsets the landing pad past the turned voice socket.
+    t = np.linspace(0, 1, 41)
+    tail = arc[-1] + t[:, None] * (b - arc[-1])
+    tail[:, 1] += p.encoder_lead_offset * (1 - np.cos(np.pi * t)) / 2
+    b = tail[-1]
+    path = np.vstack((arc, tail[1:]))
     tube = f.cable_tube(path, p.wire_d)
     # Only trim the ends, where the bundle lands on the two solder pads.
     for pos, normal in ((a, r[:, 1]), (b, np.array([0, 0, -1]))):
@@ -109,7 +119,7 @@ def sockets(p):
     # Component face is +z. Rotating the physical key 180° about y reverses x.
     housing = f.socket_body(p).mirror((1, 0, 0)).translate((0, 0, -f.main_datum(p)))
     return geom.union_all(
-        housing.rotate((0, 180, k.rot)).translate((k.u, k.v, p.corner_datum))
+        housing.rotate((0, 180, k.rot + switch_turn(k))).translate((k.u, k.v, p.corner_datum))
         for k in keys(p)
     )
 
@@ -123,7 +133,7 @@ def board_outline(p):
     hull += geom.rect(*p.corner_fpc[:2], p.corner_fpc[2] + 1.1, p.corner_fpc[3] + 1.1)
     hull += geom.rect(-8.5, p.corner_voice_y, 9, 4)
     # The PCB outline clears the encoder even at the end of its measured seating play.
-    enc = geom.move(encoder(p), *encoder_transform(p, board_reference=True))
+    enc = geom.move(encoder(p), *encoder_transform(p))
     near = enc ^ geom.box(
         -25, 25, -35, 40, p.corner_datum - 0.4, p.corner_datum + p.pcb_t + 0.4
     )
@@ -132,7 +142,7 @@ def board_outline(p):
 
 def board_print(p):
     holes = geom.union_all(
-        f.switch_holes(p).rotate(k.rot).translate((k.u, k.v)) for k in keys(p)
+        f.switch_holes(p).rotate(k.rot + switch_turn(k)).translate((k.u, k.v)) for k in keys(p)
     )
     board = geom.prism(board_outline(p) - holes, 0, p.pcb_t)
     x, y, w, d, h = p.corner_fpc
@@ -300,8 +310,8 @@ def corner_items(p, lay, press=0, tall=0):
     r, o = shell.ball_cup_frame(p, lay)
     world = lambda m: geom.move(m, r, o)
 
-    def placed(k, m, travel=0):
-        return m.rotate((0, 180, k.rot)).translate((k.u, k.v, travel))
+    def placed(k, m, travel=0, turn=0):
+        return m.rotate((0, 180, k.rot + turn)).translate((k.u, k.v, travel))
 
     kk = keys(p)
     sw, low = parts.switch(p, tall)
@@ -322,9 +332,9 @@ def corner_items(p, lay, press=0, tall=0):
         macro_caps=world(
             geom.union_all(placed(k, parts.keycap(p, k), press) for k in kk[1:])
         ),
-        corner_switch=world(geom.union_all(placed(k, sw + low) for k in kk)),
+        corner_switch=world(geom.union_all(placed(k, sw + low, turn=switch_turn(k)) for k in kk)),
         corner_legs=world(
-            geom.union_all(placed(k, geom.union_all(parts.legs(p))) for k in kk)
+            geom.union_all(placed(k, geom.union_all(parts.legs(p)), turn=switch_turn(k)) for k in kk)
         ),
         corner_pin=world(pin_pose(p, f.pin_print(p))),
     )

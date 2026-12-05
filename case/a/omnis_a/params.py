@@ -35,7 +35,11 @@ from dataclasses import dataclass, replace
 #   A-5.3.2-35deg  案 1 の試し刷りで、球の重さでカップが内側へ外れた。爪の梁を下端だけでつながる片持ちにし、
 #          爪を出 0.45 mm ののこぎり歯にして梁の上端寄りに短く置いた（爪の下の端が引っ込むまでに、梁の上端が
 #          スリットに当たらない）。窓の半幅を 28.4 mm に広げ、背面ロック支柱を背面の輪の 50° まで伸ばした
-MODEL = "A-5.4.2-35deg"
+#   A-5.3.3-35deg（PR #9）右手に背面支持、固定ピン、仮基板を追加した。
+#   PR #7 の試刷りで標準のスイッチ穴を14.0 mm角、爪掛かりを1.4 mmとした。
+#   A-5.4.3-35deg（PR #11）左手20穴に同じ寸法を採用し、4キー基板の切欠きを
+#          0.22 mm下げたエンコーダーの位置に合わせた。
+MODEL = "A-5.4.3-35deg"
 
 
 @dataclass(frozen=True)
@@ -84,7 +88,7 @@ class Params:
     sw_clip_out: float = 0.3
 
     # ---- プレート -------------------------------------------------------------
-    hole: float = 14.1
+    hole: float = 14.0
     clip_t: float = 1.4
     clip_alt: float = 1.2
     clip_w: float = 6.0
@@ -189,6 +193,7 @@ class Params:
     encoder_neck: float = 1.4
     encoder_lead_x: float = -4.0
     encoder_lead_radius: float = 5.4
+    encoder_lead_offset: float = 4.1  # Move the PCB pad clear of the speech socket.
     left_main_fpc: tuple = (65.4, 6.25, 7.5, 3.0, 4.0)
     left_wire_guide_xy: tuple = (58.0,26.25)
     left_board_toe: tuple = (53.0, -34.8, 3.6, 4.0)
