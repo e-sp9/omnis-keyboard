@@ -80,6 +80,13 @@ def all_parts(p: Params) -> dict:
     out["left_wheel"] = parts.wheel(p).translate((0.0, 0.0, p.wheel_len / 2.0))
     out.update(keycap_parts(p))
     out["fit_test"] = parts.fit_test(p)
+    from omnis_a import fixtures
+    lay = assembly.layout(p, "right")
+    out["right_main_pcb_mock"] = fixtures.main_print(p, lay)
+    out["right_ball_pcb_mock"] = fixtures.sensor_print(p)
+    out["right_lock_pin"] = fixtures.pin_print(p).mirror((1, 0, 0))
+    out["right_aa_mock"] = fixtures.aa_print(p)
+    out["right_sensor_mock"] = fixtures.package_print(p)
     return out
 
 
@@ -173,6 +180,8 @@ def main() -> None:
               f"{back.volume / 1000:.1f} cm³  閉じた形")
     manifest.record(args.out, {f"{name}.stl": p for name in todo})
     print(f"寸法と版の記録: {args.out / manifest.NAME}")
+    if not only_base:
+        print("一式の指紋", manifest.fingerprint(args.out, {k: f"{k}.stl" for k in todo}))
     if only_base:
         print(f"確かめるには: check.py --stl {args.out} {manifest.tag_options(tag)}")
 

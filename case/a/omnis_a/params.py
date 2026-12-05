@@ -35,7 +35,7 @@ from dataclasses import dataclass, replace
 #   A-5.3.2-35deg  案 1 の試し刷りで、球の重さでカップが内側へ外れた。爪の梁を下端だけでつながる片持ちにし、
 #          爪を出 0.45 mm ののこぎり歯にして梁の上端寄りに短く置いた（爪の下の端が引っ込むまでに、梁の上端が
 #          スリットに当たらない）。窓の半幅を 28.4 mm に広げ、背面ロック支柱を背面の輪の 50° まで伸ばした
-MODEL = "A-5.3.2-35deg"
+MODEL = "A-5.3.3-35deg"
 
 
 @dataclass(frozen=True)
@@ -196,8 +196,100 @@ class Params:
     ball_chan_gap: float = 0.6      # カップと、角の空洞のカップを差し込む通路のすき間（切妻の天井と左右）
     facet_skirt: float = 37.0       # ファセットの枠の下から黒ベースへ下りるスカートの実オーバーハング角（度）
 
-    # ---- キーキャップ（印刷用の実形状＝プレビューでもこのまま使う）------------------
+    # ---- 仮基板、部品外形、背面固定（長さは mm）---------------------------------
+    pcb_t: float = 1.6
+    pcb_key_width: float = 16.0
+    pcb_plate_gap: float = 0.15
+    pcb_post_d: float = 5.2
+    pcb_pin_d: float = 3.25     # Ø2.90 socket collars, switch pattern from the existing deck
+    pcb_leg_d: float = 2.2
+    socket_size: tuple[float, ...] = (13.3, 6.9, 1.9)  # CPG135001S30 including both contacts
+    socket_housing_w: float = 10.1
+    socket_tab: tuple[float, ...] = (1.9, .55)
+    socket_collar: tuple[float, ...] = (2.95, 1.35, 1.90)
+    socket_pin_pitch_y: float = 2.2
+    socket_xy: tuple[float, ...] = (-2.5, 4.85)
+    mcu_size: tuple[float, ...] = (21.0, 17.8, 4.0)
+    mcu_uv: tuple[float, ...] = (15.0, -29.0)
+    main_fpc: tuple[float, ...] = (65.4, 11.0, 7.5, 3.0, 4.0)
+    power_switch: tuple[float, ...] = (28.0, -33.0, 6.0, 3.0, 2.4)
+    reset_switch: tuple[float, ...] = (28.0, -27.0, 4.0, 3.0, 2.0)
+    aa_size: tuple[float, ...] = (14.5, 50.5)
+    aa_xy: tuple[float, ...] = (22.0, 9.5)
+    aa_floor: float = 1.8
+    sensor_yaw_offset: float = 5.0
+    usb_size: tuple[float, ...] = (9.2, 8.5, 3.4)
+    sensor_wh: tuple[float, ...] = (20.0, 18.0)
+    sensor_window: tuple[float, ...] = (4.0, 4.0)
+    lens_wh: tuple[float, ...] = (10.0, 10.0)
+    lens_height: float = 3.4
+    sensor_package: tuple[float, ...] = (10.9, 16.2, 1.65)
+    package_tongue: float = 1.2
+    working_distance: float = 2.4
+    sensor_connector: tuple[float, ...] = (7.0, 2.8, 2.0)
+    card_gap: float = 0.12
+    stop_gap: float = 0.275
+    rib_radius: float = 1.8
+    rib_angle: float = 22.0
+    lead_chamfer: float = 1.2
+    rail_top: float = 4.8
+    root_flare: float = 4.0
+    cup_ear_x: float = 27.7
+    cup_ear_y: tuple[float, ...] = (2.5, 9.5)
+    cup_post_span: tuple[float, ...] = (24.8, 30.7)
+    pcb_flip_keys: tuple[str, ...] = ("c0r0", "c0r1", "c0r2", "c2r2", "c3r0")
+    board_seat_sites: tuple = ((22.5, 38.5, 45), (59.5, 39.7, 45), (53, -34, -43))
+    weight_cells: tuple = (
+        (42, 23, True, 9),
+        (59, 31, True, 8),
+        (78, 35, False, 7),
+        (58, -1, True, 4),
+        (25, -29, False, 2),
+    )
+    weight_wall: float = 1.2
+    aa_contacts: tuple[float, ...] = (3.5, 3.5)
+    pin_detent: float = 0.45
+    pin_flex_t: float = 1.01
+    pin_arm_height: float = 2.0
+    pin_split_width: float = 1.0
+    pin_bump_station: float = 8.75
+    pin_exit_run: float = 0.26
+    pin_head_len: float = 1.2
+    pin_sites_xy: tuple = ((33.0, 45.10, 0.0), (50.0, -43.8, 180.0))
+    card_pin_x: float = 9.45
+    optical_outer_wall: float = 3.55
+    card_pin_rear: float = 10.75
+    stand_back_wall: float = 5.0
+    board_seat_gap: float = 0.015
+    right_lip_gap: float = 0.11
+    weight_wall_fraction: float = 0.64
+    weight_edge_gap: float = 0.35
+    card_pin_z: float = -6.8
+    card_withdraw: float = 10.5
+    card_side_step: float = 10.0
+    cheek_gap: float = 0.14
+    case_pin_bore_lift: float = 0.14   # Leave 0.04 below the case pin
+    foot_pin_bore_drop: float = 0.27  # Leave 0.09 above its roof
+    wire_d: float = 1.8
+    wire_loop_radius: float = 6.7
+    wire_fold_v: float = 32.7
+    wire_fold_w: float = -18.0
+    wire_lead: float = 7.8
+    wire_guide_radius: float = 1.1
+    wire_guide_root: float = 2.35
+    wire_guide_xy: tuple = (50.4, 27.0)
+    wire_guide_tip: float = 1.20
+    wire_guide_arc: tuple = (4.3, 115.0, 150.0)
+    # 束を手で支えた代表姿勢。持ち上げ量、折り返し点・接線（基板座標）、各端の長さ。
+    wire_service: tuple = (
+        (5, (64.07, 35.76, -8.27), (11.13, -3.0, 4.18), 11.51, 21.75, 6.04),
+        (15, (61.96, 35.21, -2.28), (10.02, -0.74, 4.14), 11.51, 14.84, 10.61),
+        (25, (53.81, 30.54, 1.00), (-0.94, -5.91, 6.23), 11.51, 12.53, 7.77),
+    )
+    wire_tangent: float = 8.0
+    compression_modulus: float = 2000.0    # N/mm², assumed effective PLA wall modulus
     layer: float = 0.2
+    # ---- キーキャップ（印刷用の実形状＝プレビューでもこのまま使う）------------------
     cap_skirt: float = 4.8
     cap_margin: float = 0.25
     cap_top: float = 12.0

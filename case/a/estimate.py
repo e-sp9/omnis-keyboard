@@ -48,6 +48,9 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
          "right_ball_cup", "left_wheel", "fit_test", "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice")
 
 
+ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "right_lock_pin", "right_aa_mock", "right_sensor_mock")
+
+
 def resolve(kind: str, name: str) -> dict:
     """プリセットを、継承元（inherits）と取り込み（include）までたどって 1 つにまとめる。"""
     data = json.loads((PRESETS / kind / f"{name}.json").read_text())
@@ -62,7 +65,7 @@ def resolve(kind: str, name: str) -> dict:
     return merged
 
 
-def slice_stl(stl: Path, work: Path, settings: dict) -> dict:
+def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> dict:
     """STL を 1 個スライスして、時間と重さを読む。できなければ {"error": 理由} を返す。"""
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
@@ -83,7 +86,22 @@ def slice_stl(stl: Path, work: Path, settings: dict) -> dict:
     try:
         with zipfile.ZipFile(out) as z:
             info = z.read("Metadata/slice_info.config").decode()
-    except (zipfile.BadZipFile, KeyError) as err:
+            from omnis_a import toolpaths
+            lines = toolpaths.inspect(z, stl.stem, p)
+            lines["support_sections"] = sum(
+                line.startswith(b"; FEATURE: Support")
+                for line in z.read("Metadata/plate_1.gcode").splitlines()
+            )
+            if (
+                support_audit
+                and stl.stem.startswith("right_")
+                and stl.stem not in ("right_base", "right_plate")
+                and lines["support_sections"]
+            ):
+                return {"error": "自動サポート有効時に新設構造にサポートが必要", **lines}
+            if support_audit and stl.stem == "right_base" and lines["support_sections"] > 368:
+                return {"error": "既存の銀ケースよりサポート区間が増加", **lines}
+    except (zipfile.BadZipFile, KeyError, ValueError) as err:
         return {"error": f"3MF を読めなかった（{err}）"}
 
     def grab(pattern: str):
@@ -93,9 +111,24 @@ def slice_stl(stl: Path, work: Path, settings: dict) -> dict:
     seconds, grams = grab(r'key="prediction" value="(\d+)"'), grab(r'key="weight" value="([\d.]+)"')
     if seconds is None or grams is None:
         return {"error": "3MF に時間か重さの記録がなかった"}
-    return {"seconds": int(seconds), "grams": float(grams),
-            "meters": float(grab(r'used_m="([\d.]+)"') or 0.0),
-            "support": grab(r'key="support_used" value="(\w+)"') or "?"}
+    if not support_audit and (lines["support_lines"] or grab(r'key="support_used" value="(\w+)"') != "false"):
+        return {"error": "サポートを使用", **lines}
+    if (
+        lines.get("unsupported_rib_roads", 0)
+        or lines.get("floating_starts", 0)
+        or lines.get("pin_split_clear_mm", 1) < 0.60
+        or lines.get("pin_bump_min_mm", 1) < p.pin_detent - 0.15
+        or any(v < 2 for k, v in lines.items() if k.endswith("_perimeters"))
+        or any(v <= 0 for k, v in lines.items() if k.endswith("_radius_mm"))
+    ):
+        return {"error": f"外周または貫通穴の検査 {lines}", **lines}
+    return {
+        **lines,
+        "seconds": int(seconds),
+        "grams": float(grams),
+        "meters": float(grab(r'used_m="([\d.]+)"') or 0.0),
+        "support": "true" if lines["support_lines"] else "false",
+    }
 
 
 def clock(seconds: int) -> str:
@@ -111,12 +144,14 @@ def main() -> None:
     ap.add_argument("--slope", type=float, help="この前後の傾きで出した傾斜台を見積もる")
     ap.add_argument("--work", type=Path, help="CLI が書くものの置き場（既定は使い捨ての置き場の estimate/）")
     ap.add_argument("--json", type=Path, help="結果を書くファイル（既定は使い捨ての置き場の estimate.json）")
+    ap.add_argument("--support-audit", action="store_true", help="自動サポートを有効にして線数を記録する")
     args = ap.parse_args()
+    suffix = "-support-on" if args.support_audit else ""
     # CLI は作業用のフォルダで動かすので、相対パスはここで絶対パスにしておく
     stl = args.stl.expanduser().resolve()
     tag = manifest.posture_tag(args.tilt, args.slope)
-    work = (args.work or workdir.scratch("estimate")).expanduser().resolve()
-    out_json = (args.json or workdir.scratch(f"estimate{tag}.json")).expanduser().resolve()
+    work = (args.work or workdir.scratch("estimate" + suffix)).expanduser().resolve()
+    out_json = (args.json or workdir.scratch(f"estimate{tag}{suffix}.json")).expanduser().resolve()
 
     # 登録された一式だけを選ぶ。古い記録、別の版、寸法の食い違い、中身が変わった STL は、ここで知らせて止まる
     _p_plate, p, files = manifest.load_intact_set(stl, args.tilt, args.slope)
@@ -131,7 +166,10 @@ def main() -> None:
     settings = {}
     for kind, name in (("machine", MACHINE), ("process", PROCESS), ("filament", FILAMENT)):
         settings[kind] = work / f"{kind}.json"
-        settings[kind].write_text(json.dumps(resolve(kind, name), ensure_ascii=False, indent=1))
+        preset = resolve(kind, name)
+        if kind == "process":
+            preset["enable_support"] = str(int(args.support_audit))
+        settings[kind].write_text(json.dumps(preset, ensure_ascii=False, indent=1))
 
     version = subprocess.run([str(APP), "--help"], capture_output=True, text=True, timeout=60, cwd=work).stdout
     version = (re.search(r"BambuStudio-([\d.]+)", version) or [None, "?"])[1]
@@ -144,7 +182,7 @@ def main() -> None:
     results, failed, seconds, grams = {}, [], 0, 0.0
     for name in todo:
         file = files[name]
-        r = slice_stl(stl / file, work, settings)
+        r = slice_stl(stl / file, work, settings, p, args.support_audit)
         results[file] = r
         if "error" in r:
             failed.append(file)
@@ -158,9 +196,23 @@ def main() -> None:
     print(f"| {total} | {clock(seconds)} | {grams:.1f} | | |")
     if not args.only:
         out_json.parent.mkdir(parents=True, exist_ok=True)
-        out_json.write_text(json.dumps({"bambustudio": version, "machine": MACHINE, "process": PROCESS,
-                                        "filament": FILAMENT, "model": MODEL, "fingerprint": mark,
-                                        "parts": results}, ensure_ascii=False, indent=1) + "\n")
+        out_json.write_text(
+            json.dumps(
+                {
+                    "enable_support": int(args.support_audit),
+                    "bambustudio": version,
+                    "machine": MACHINE,
+                    "process": PROCESS,
+                    "filament": FILAMENT,
+                    "model": MODEL,
+                    "fingerprint": mark,
+                    "parts": results,
+                },
+                ensure_ascii=False,
+                indent=1,
+            )
+            + "\n"
+        )
         print(f"\n結果を書いた場所: {out_json}")
     if failed:
         print(f"\n見積もれなかった部品がある: {'、'.join(failed)}", file=sys.stderr)

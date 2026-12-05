@@ -403,7 +403,8 @@ def ball_cup(p: Params, down=(0.0, -1.0, 0.0), nubs: bool = True) -> Manifold:
     flex_slots = flex_slot_cutters(p)
 
     # 4. 球の空洞・前面の細いC面・背面 32° 斜め挿入口（55 mm 球が干渉 0 で出し入れ可能）・背面穴（bowl_cutters）
-    cup = shell_body - (bowl_cutters(p) + flex_slots)
+    from .fixtures import cup_ears
+    cup = shell_body - (bowl_cutters(p) + flex_slots) + cup_ears(p)
 
     # 5. 3 点トライポッド支持突起（重力の向きを囲む 3 点。すべて下後ろのボウル壁の中に埋める）
     if nubs:
@@ -478,9 +479,9 @@ def bowl_cutters(p: Params) -> Manifold:
 
 
 def ball_cup_nubs(p: Params, down=(0.0, -1.0, 0.0)) -> list[Manifold]:
-    """3 点トライポッド支持突起の球（カップの座標）。球に 0.02 mm だけ触れる位置に置く。"""
+    """重力で球が載る3個の印刷突起。公称球の面から0.002 mm離す。"""
     centre = np.array([0.0, 0.0, ball_cup_centre_z(p)])
-    reach = p.ball_d / 2.0 + NUB_R - 0.02
+    reach = p.ball_d / 2.0 + NUB_R + 0.002
     return [Manifold.sphere(NUB_R, 32).translate(tuple(centre + reach * d))
             for d in nub_directions(np.asarray(down, dtype=float))]
 

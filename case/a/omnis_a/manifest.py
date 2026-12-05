@@ -25,6 +25,7 @@ NAME = "build.json"
 FORMAT = 2
 PARTS = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "right_foot",
          "right_ball_cup", "left_wheel", "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice", "fit_test")
+PARTS += ("right_main_pcb_mock", "right_ball_pcb_mock", "right_lock_pin", "right_aa_mock", "right_sensor_mock")
 BASES = ("left_base", "right_base", "left_foot", "right_foot")
 
 
@@ -35,7 +36,7 @@ def values_of(p: Params) -> dict:
     out = {}
     for name in Params.__dataclass_fields__:
         value = getattr(p, name)
-        out[name] = list(value) if isinstance(value, tuple) else value
+        out[name] = json.loads(json.dumps(value)) if isinstance(value, tuple) else value
     return out
 
 
@@ -58,7 +59,11 @@ def params_from(values: dict, where: str = NAME) -> Params:
     for name in fields:
         current = getattr(DEFAULT, name)
         value = values[name]
-        kw[name] = tuple(float(v) for v in value) if isinstance(current, tuple) else type(current)(value)
+
+        def freeze(v):
+            return tuple(freeze(item) for item in v) if isinstance(v, (list, tuple)) else v
+
+        kw[name] = freeze(value) if isinstance(current, tuple) else type(current)(value)
     return Params(**kw)
 
 
@@ -67,7 +72,9 @@ def describe(p: Params) -> str:
     diff = overrides(p)
     if not diff:
         return "既定値のまま"
-    return "、".join(f"{k}={','.join(f'{x:g}' for x in v) if isinstance(v, list) else v}" for k, v in diff.items())
+    return "、".join(
+        f"{k}={json.dumps(v, ensure_ascii=False) if isinstance(v, list) else v}" for k, v in diff.items()
+    )
 
 
 def digest(path: Path) -> str:
