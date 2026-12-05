@@ -28,7 +28,15 @@ from dataclasses import dataclass, replace
 #   A-5.3  右手トラックボールを手前壁と内側壁の角（手前内側 45°・上向き 21°）の平らなコーナー
 #          ファセットへ移し、球を上かつ手前へ出した。銀モノリスは、元の傾斜台・ファセットの枠・
 #          37° のスカートの凸包で作る凹みのない凸多面体。黒ベースも凸な多角形に広げた
-MODEL = "A-5.3"
+#   A-5.3.1-35deg  案 1（35° コンパクトコーナー）：ファセットの向きを、角の法線から、机の +x から手前へ 35°・
+#          上向き 15° の固定の向きに変え、球を奥へ 18.5 mm、外側へ 4.5 mm、下へ 4 mm 動かした（露出 15.0 mm）。
+#          銀モノリスの凸包はファセットの外面で切る。カップの弾性スリットを球から離した。
+#          プレート・左手・キーキャップは A-5.3 のまま
+#   A-5.3.2-35deg  案 1 の試し刷りで、球の重さでカップが内側へ外れた。爪の梁を下端だけでつながる片持ちにし、
+#          爪を出 0.45 mm ののこぎり歯にして梁の上端寄りに短く置いた（爪の下の端が引っ込むまでに、梁の上端が
+#          スリットに当たらない）。窓の半幅を 28.4 mm に広げ、背面ロック支柱を背面の輪の 50° まで伸ばした
+#   A-5.3.3-35deg（#7） fit_test.stl の実物確認をもとに hole: 14.1 → 14.0 mm
+MODEL = "A-5.3.3-35deg"
 
 
 @dataclass(frozen=True)
@@ -121,6 +129,10 @@ class Params:
     weight_bay_l: float = 64.0  # ポケット長さ（5 g 刻み 5 連 = 58 mm が余裕で収まる）
     weight_bay_d: float = 4.2   # ポケット深さ（底板 1.4 mm 残し。上は中空なので 2〜3 段積み可能）
     weight_g: float = 180.0     # 想定内蔵ウエイト重量（5g × 36個相当。安定性計算に使用）
+    weight_unit_g: float = 5.0  # ウエイト 1 個の重さ（市販の 5 g 貼り付けウエイト）
+    weight_w: float = 19.0      # ウエイト 1 個の幅
+    weight_t: float = 3.8       # ウエイト 1 個の厚み（積むときの 1 段の高さ）
+    weight_pitch: float = 11.6  # ウエイト 1 個の長さ（5 連で 58 mm）
     pad_d: float = 8.0
     pad_h: float = 0.8          # 極薄マイクロサクションシート／薄型ゴム足想定
     pad_edge: float = 0.6
@@ -163,28 +175,122 @@ class Params:
     pocket_ring: float = 0.5
     pocket_ring_depth: float = 0.5
 
-    # ---- トラックボール（右：手前壁と内側壁の角の 45° コーナーファセットに Ø 55 mm 球を面一スナップ固定）----
-    # ファセットは角の法線（手前壁と内側壁の外向きの法線を足した向き。手前内側へ 45°、上向き約 21°）に
-    # 垂直な平面。球の中心は机の座標（右手は反転する前、内側が +x）で決める。
+    # ---- トラックボール（右：手前内側の角のコーナーファセットに Ø 55 mm 球を面一スナップ固定）----
+    # ファセットは、外向きの法線が facet_yaw と facet_elev で決まる平面。球の中心は机の座標（右手は反転する前、
+    # 内側が +x）で決める。カップと窓の寸法は案 1・案 2 で共通（right_ball_cup.stl を 1 個刷れば両方に付く）。
+    facet_yaw: float = 35.0     # ファセットの法線の水平の向き（机の +x から手前（-y）へ測る、度）
+    facet_elev: float = 15.0    # ファセットの法線の仰角（水平から上へ、度）。カップの支持突起の重力の向きもこれで決まる
     ball_d: float = 55.0        # 市販最大規格 Ø 55 mm（Kensington SlimBlade/Expert・Perixx PERIPRO-304）
-    ball_x: float = 81.0        # 球の中心（机の座標）
-    ball_y: float = -32.5
-    ball_z: float = 47.5        # 球の上端 75.0 mm（Enter の天面 74.2 mm より 0.8 mm 上）
-    ball_prot: float = 17.8     # ファセット外面からの突出量（約 32.4% 露出、前面開口 Ø 51.9 mm・かかり 1.53 mm で脱落防止）
+    ball_x: float = 76.5        # 球の中心（机の座標）
+    ball_y: float = -14.0
+    ball_z: float = 43.5        # 球の上端 71.0 mm
+    ball_prot: float = 15.0     # ファセット外面からの突出量（外面での球の断面 Ø 49.0 mm。カップの前面開口は STL で Ø 49.9 mm、かかり約 2.5 mm）
     ball_gap: float = 0.25      # 球とカップ内面のすき間（ガタを抑えつつ滑らかに転がる精密クリアランス）
-    ball_win_hw: float = 29.6   # 窓の半幅（カップ左右の黒い縁 3.4 mm）
-    ball_win_knee: float = 11.4     # 切妻の肩の高さ（切妻の脇の黒い縁 1.9 mm）
+    ball_win_hw: float = 28.4   # 窓の半幅（片持ちの梁の裏のスリットとボウルの空洞の間に 0.85 mm 以上を残す）
+    ball_win_knee: float = 10.8     # 切妻の肩の高さ
     ball_win_top_half: float = 4.9  # 屋根の水平ブリッジ半幅（全幅 9.8 mm <= 10 mm でサポート不要）
-    ball_win_slope: float = 0.87    # ファセット面内の切妻勾配（21° 寝かせのファセットで実オーバーハング 44.9°）
+    ball_win_slope: float = 0.98    # ファセット面内の切妻勾配（15° 寝かせのファセットで実オーバーハング 43.6°）
     ball_cup_gap: float = 0.22      # 窓の縁とカップのベゼルのすき間（FDM の刷り上がりの太りを見込む）
     ball_cup_roof_gap: float = 0.36  # 窓の屋根（水平な橋）とベゼルの上の縁のすき間（ファセット面内。縦に 0.34 mm）
-    ball_snap: float = 0.22         # カップの左右の爪が窓の縁より外へ出る量（窓の縁の受け溝に掛かる）
+    ball_snap: float = 0.45         # カップの左右の爪が窓の縁より外へ出る量（窓の縁の受け溝に掛かる。0.4 mm ノズルの線幅より大きく）
     ball_flange: float = 1.8        # カップのフランジが窓より外へ出る幅（左右と下だけ。屋根側は窓の輪郭で止める）
     ball_chan_gap: float = 0.6      # カップと、角の空洞のカップを差し込む通路のすき間（切妻の天井と左右）
     facet_skirt: float = 37.0       # ファセットの枠の下から黒ベースへ下りるスカートの実オーバーハング角（度）
 
-    # ---- キーキャップ（印刷用の実形状＝プレビューでもこのまま使う）------------------
+    # ---- 仮基板、部品外形、背面固定（長さは mm）---------------------------------
+    pcb_t: float = 1.6
+    pcb_key_width: float = 16.0
+    pcb_plate_gap: float = 0.15
+    pcb_post_d: float = 5.2
+    pcb_pin_d: float = 3.25     # Ø2.90 socket collars, switch pattern from the existing deck
+    pcb_leg_d: float = 2.2
+    socket_size: tuple[float, ...] = (13.3, 6.9, 1.9)  # CPG135001S30 including both contacts
+    socket_housing_w: float = 10.1
+    socket_tab: tuple[float, ...] = (1.9, .55)
+    socket_collar: tuple[float, ...] = (2.95, 1.35, 1.90)
+    socket_pin_pitch_y: float = 2.2
+    socket_xy: tuple[float, ...] = (-2.5, 4.85)
+    mcu_size: tuple[float, ...] = (21.0, 17.8, 4.0)
+    mcu_uv: tuple[float, ...] = (15.0, -29.0)
+    main_fpc: tuple[float, ...] = (65.4, 11.0, 7.5, 3.0, 4.0)
+    power_switch: tuple[float, ...] = (28.0, -33.0, 6.0, 3.0, 2.4)
+    reset_switch: tuple[float, ...] = (28.0, -27.0, 4.0, 3.0, 2.0)
+    aa_size: tuple[float, ...] = (14.5, 50.5)
+    aa_xy: tuple[float, ...] = (22.0, 9.5)
+    aa_floor: float = 1.8
+    sensor_yaw_offset: float = 5.0
+    usb_size: tuple[float, ...] = (9.2, 8.5, 3.4)
+    sensor_wh: tuple[float, ...] = (20.0, 18.0)
+    sensor_window: tuple[float, ...] = (4.0, 4.0)
+    lens_wh: tuple[float, ...] = (10.0, 10.0)
+    lens_height: float = 3.4
+    sensor_package: tuple[float, ...] = (10.9, 16.2, 1.65)
+    package_tongue: float = 1.2
+    working_distance: float = 2.4
+    sensor_connector: tuple[float, ...] = (7.0, 2.8, 2.0)
+    card_gap: float = 0.12
+    stop_gap: float = 0.275
+    rib_radius: float = 1.8
+    rib_angle: float = 22.0
+    lead_chamfer: float = 1.2
+    rail_top: float = 4.8
+    root_flare: float = 4.0
+    cup_ear_x: float = 27.7
+    cup_ear_y: tuple[float, ...] = (2.5, 9.5)
+    cup_post_span: tuple[float, ...] = (24.8, 30.7)
+    pcb_flip_keys: tuple[str, ...] = ("c0r0", "c0r1", "c0r2", "c2r2", "c3r0")
+    board_seat_sites: tuple = ((22.5, 38.5, 45), (59.5, 39.7, 45), (53, -34, -43))
+    weight_cells: tuple = (
+        (42, 23, True, 9),
+        (59, 31, True, 8),
+        (78, 35, False, 7),
+        (58, -1, True, 4),
+        (25, -29, False, 2),
+    )
+    weight_wall: float = 1.2
+    aa_contacts: tuple[float, ...] = (3.5, 3.5)
+    pin_detent: float = 0.45
+    pin_flex_t: float = 1.01
+    pin_arm_height: float = 2.0
+    pin_split_width: float = 1.0
+    pin_bump_station: float = 8.75
+    pin_exit_run: float = 0.26
+    pin_head_len: float = 1.2
+    pin_sites_xy: tuple = ((33.0, 45.10, 0.0), (50.0, -43.8, 180.0))
+    card_pin_x: float = 9.45
+    optical_outer_wall: float = 3.55
+    card_pin_rear: float = 10.75
+    stand_back_wall: float = 5.0
+    board_seat_gap: float = 0.015
+    right_lip_gap: float = 0.11
+    weight_wall_fraction: float = 0.64
+    weight_edge_gap: float = 0.35
+    card_pin_z: float = -6.8
+    card_withdraw: float = 10.5
+    card_side_step: float = 10.0
+    cheek_gap: float = 0.14
+    case_pin_bore_lift: float = 0.14   # Leave 0.04 below the case pin
+    foot_pin_bore_drop: float = 0.27  # Leave 0.09 above its roof
+    wire_d: float = 1.8
+    wire_loop_radius: float = 6.7
+    wire_fold_v: float = 32.7
+    wire_fold_w: float = -18.0
+    wire_lead: float = 7.8
+    wire_guide_radius: float = 1.1
+    wire_guide_root: float = 2.35
+    wire_guide_xy: tuple = (50.4, 27.0)
+    wire_guide_tip: float = 1.20
+    wire_guide_arc: tuple = (4.3, 115.0, 150.0)
+    # 束を手で支えた代表姿勢。持ち上げ量、折り返し点・接線（基板座標）、各端の長さ。
+    wire_service: tuple = (
+        (5, (64.07, 35.76, -8.27), (11.13, -3.0, 4.18), 11.51, 21.75, 6.04),
+        (15, (61.96, 35.21, -2.28), (10.02, -0.74, 4.14), 11.51, 14.84, 10.61),
+        (25, (53.81, 30.54, 1.00), (-0.94, -5.91, 6.23), 11.51, 12.53, 7.77),
+    )
+    wire_tangent: float = 8.0
+    compression_modulus: float = 2000.0    # N/mm², assumed effective PLA wall modulus
     layer: float = 0.2
+    # ---- キーキャップ（印刷用の実形状＝プレビューでもこのまま使う）------------------
     cap_skirt: float = 4.8
     cap_margin: float = 0.25
     cap_top: float = 12.0

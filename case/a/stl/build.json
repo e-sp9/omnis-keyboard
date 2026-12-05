@@ -1,8 +1,8 @@
 {
  "format": 2,
  "sets": {
-  "f673fa88ae": {
-   "model": "A-5.3",
+  "69c1142b76": {
+   "model": "A-5.3.3-35deg",
    "params": {
     "tilt": 50.0,
     "slope": 0.0,
@@ -81,6 +81,10 @@
     "weight_bay_l": 64.0,
     "weight_bay_d": 4.2,
     "weight_g": 180.0,
+    "weight_unit_g": 5.0,
+    "weight_w": 19.0,
+    "weight_t": 3.8,
+    "weight_pitch": 11.6,
     "pad_d": 8.0,
     "pad_h": 0.8,
     "pad_edge": 0.6,
@@ -125,22 +129,299 @@
     "pocket_r": 1.2,
     "pocket_ring": 0.5,
     "pocket_ring_depth": 0.5,
+    "facet_yaw": 35.0,
+    "facet_elev": 15.0,
     "ball_d": 55.0,
-    "ball_x": 81.0,
-    "ball_y": -32.5,
-    "ball_z": 47.5,
-    "ball_prot": 17.8,
+    "ball_x": 76.5,
+    "ball_y": -14.0,
+    "ball_z": 43.5,
+    "ball_prot": 15.0,
     "ball_gap": 0.25,
-    "ball_win_hw": 29.6,
-    "ball_win_knee": 11.4,
+    "ball_win_hw": 28.4,
+    "ball_win_knee": 10.8,
     "ball_win_top_half": 4.9,
-    "ball_win_slope": 0.87,
+    "ball_win_slope": 0.98,
     "ball_cup_gap": 0.22,
     "ball_cup_roof_gap": 0.36,
-    "ball_snap": 0.22,
+    "ball_snap": 0.45,
     "ball_flange": 1.8,
     "ball_chan_gap": 0.6,
     "facet_skirt": 37.0,
+    "pcb_t": 1.6,
+    "pcb_key_width": 16.0,
+    "pcb_plate_gap": 0.15,
+    "pcb_post_d": 5.2,
+    "pcb_pin_d": 3.25,
+    "pcb_leg_d": 2.2,
+    "socket_size": [
+     13.3,
+     6.9,
+     1.9
+    ],
+    "socket_housing_w": 10.1,
+    "socket_tab": [
+     1.9,
+     0.55
+    ],
+    "socket_collar": [
+     2.95,
+     1.35,
+     1.9
+    ],
+    "socket_pin_pitch_y": 2.2,
+    "socket_xy": [
+     -2.5,
+     4.85
+    ],
+    "mcu_size": [
+     21.0,
+     17.8,
+     4.0
+    ],
+    "mcu_uv": [
+     15.0,
+     -29.0
+    ],
+    "main_fpc": [
+     65.4,
+     11.0,
+     7.5,
+     3.0,
+     4.0
+    ],
+    "power_switch": [
+     28.0,
+     -33.0,
+     6.0,
+     3.0,
+     2.4
+    ],
+    "reset_switch": [
+     28.0,
+     -27.0,
+     4.0,
+     3.0,
+     2.0
+    ],
+    "aa_size": [
+     14.5,
+     50.5
+    ],
+    "aa_xy": [
+     22.0,
+     9.5
+    ],
+    "aa_floor": 1.8,
+    "sensor_yaw_offset": 5.0,
+    "usb_size": [
+     9.2,
+     8.5,
+     3.4
+    ],
+    "sensor_wh": [
+     20.0,
+     18.0
+    ],
+    "sensor_window": [
+     4.0,
+     4.0
+    ],
+    "lens_wh": [
+     10.0,
+     10.0
+    ],
+    "lens_height": 3.4,
+    "sensor_package": [
+     10.9,
+     16.2,
+     1.65
+    ],
+    "package_tongue": 1.2,
+    "working_distance": 2.4,
+    "sensor_connector": [
+     7.0,
+     2.8,
+     2.0
+    ],
+    "card_gap": 0.12,
+    "stop_gap": 0.275,
+    "rib_radius": 1.8,
+    "rib_angle": 22.0,
+    "lead_chamfer": 1.2,
+    "rail_top": 4.8,
+    "root_flare": 4.0,
+    "cup_ear_x": 27.7,
+    "cup_ear_y": [
+     2.5,
+     9.5
+    ],
+    "cup_post_span": [
+     24.8,
+     30.7
+    ],
+    "pcb_flip_keys": [
+     "c0r0",
+     "c0r1",
+     "c0r2",
+     "c2r2",
+     "c3r0"
+    ],
+    "board_seat_sites": [
+     [
+      22.5,
+      38.5,
+      45
+     ],
+     [
+      59.5,
+      39.7,
+      45
+     ],
+     [
+      53,
+      -34,
+      -43
+     ]
+    ],
+    "weight_cells": [
+     [
+      42,
+      23,
+      true,
+      9
+     ],
+     [
+      59,
+      31,
+      true,
+      8
+     ],
+     [
+      78,
+      35,
+      false,
+      7
+     ],
+     [
+      58,
+      -1,
+      true,
+      4
+     ],
+     [
+      25,
+      -29,
+      false,
+      2
+     ]
+    ],
+    "weight_wall": 1.2,
+    "aa_contacts": [
+     3.5,
+     3.5
+    ],
+    "pin_detent": 0.45,
+    "pin_flex_t": 1.01,
+    "pin_arm_height": 2.0,
+    "pin_split_width": 1.0,
+    "pin_bump_station": 8.75,
+    "pin_exit_run": 0.26,
+    "pin_head_len": 1.2,
+    "pin_sites_xy": [
+     [
+      33.0,
+      45.1,
+      0.0
+     ],
+     [
+      50.0,
+      -43.8,
+      180.0
+     ]
+    ],
+    "card_pin_x": 9.45,
+    "optical_outer_wall": 3.55,
+    "card_pin_rear": 10.75,
+    "stand_back_wall": 5.0,
+    "board_seat_gap": 0.015,
+    "right_lip_gap": 0.11,
+    "weight_wall_fraction": 0.64,
+    "weight_edge_gap": 0.35,
+    "card_pin_z": -6.8,
+    "card_withdraw": 10.5,
+    "card_side_step": 10.0,
+    "cheek_gap": 0.14,
+    "case_pin_bore_lift": 0.14,
+    "foot_pin_bore_drop": 0.27,
+    "wire_d": 1.8,
+    "wire_loop_radius": 6.7,
+    "wire_fold_v": 32.7,
+    "wire_fold_w": -18.0,
+    "wire_lead": 7.8,
+    "wire_guide_radius": 1.1,
+    "wire_guide_root": 2.35,
+    "wire_guide_xy": [
+     50.4,
+     27.0
+    ],
+    "wire_guide_tip": 1.2,
+    "wire_guide_arc": [
+     4.3,
+     115.0,
+     150.0
+    ],
+    "wire_service": [
+     [
+      5,
+      [
+       64.07,
+       35.76,
+       -8.27
+      ],
+      [
+       11.13,
+       -3.0,
+       4.18
+      ],
+      11.51,
+      21.75,
+      6.04
+     ],
+     [
+      15,
+      [
+       61.96,
+       35.21,
+       -2.28
+      ],
+      [
+       10.02,
+       -0.74,
+       4.14
+      ],
+      11.51,
+      14.84,
+      10.61
+     ],
+     [
+      25,
+      [
+       53.81,
+       30.54,
+       1.0
+      ],
+      [
+       -0.94,
+       -5.91,
+       6.23
+      ],
+      11.51,
+      12.53,
+      7.77
+     ]
+    ],
+    "wire_tangent": 8.0,
+    "compression_modulus": 2000.0,
     "layer": 0.2,
     "cap_skirt": 4.8,
     "cap_margin": 0.25,
@@ -161,56 +442,76 @@
  },
  "files": {
   "fit_test.stl": {
-   "set": "f673fa88ae",
+   "set": "69c1142b76",
    "sha256": "d675d13d4c621e6a23837c0cc160bb1d7f9fcd7c36af043b823cb51148017c85"
   },
   "keycap_1u.stl": {
-   "set": "f673fa88ae",
+   "set": "69c1142b76",
    "sha256": "15a8de2d45d9cc75afb74d55adb7db47ef44b592856e8ec0bd14a5af9aa9615d"
   },
   "keycap_enter.stl": {
-   "set": "f673fa88ae",
+   "set": "69c1142b76",
    "sha256": "4841a7692df4abacf5b62cadb3fb5b67decba2fbf7688f3b8e21845cf8bd061d"
   },
   "keycap_space.stl": {
-   "set": "f673fa88ae",
+   "set": "69c1142b76",
    "sha256": "b842ad2c154b3f7d5e26a94f1ce7aba9d24e10024ed9640cff9d76095322e825"
   },
   "keycap_voice.stl": {
-   "set": "f673fa88ae",
+   "set": "69c1142b76",
    "sha256": "4c8bba8dc95706dda041be2ef62fabe552b2fa5c547f6288d2ac00a3b736de66"
   },
   "left_base.stl": {
-   "set": "f673fa88ae",
+   "set": "69c1142b76",
    "sha256": "6ca3db56e50040af8696dc7145e96ce1a295722d3690241adb4c5d01d60d715a"
   },
   "left_foot.stl": {
-   "set": "f673fa88ae",
+   "set": "69c1142b76",
    "sha256": "35d62c97732b4dd1c71c6d33b2cb6c9adaa068a54a4d6abc9440a365f709a254"
   },
   "left_plate.stl": {
-   "set": "f673fa88ae",
+   "set": "69c1142b76",
    "sha256": "a851f78aaa8d4eee10d2de16f57b8d61a5dbeb1b44da41ba650c966fb2a38ca6"
   },
   "left_wheel.stl": {
-   "set": "f673fa88ae",
+   "set": "69c1142b76",
    "sha256": "f7071ad9ccc3a2c662ec00898b865bf2ba63af849d89d0fa46640d43fb0ebdf3"
   },
+  "right_aa_mock.stl": {
+   "set": "69c1142b76",
+   "sha256": "0bf85f9afa3fed3bd2378b672968f805aeea011cb992505fbe786d03103ab4d4"
+  },
   "right_ball_cup.stl": {
-   "set": "f673fa88ae",
-   "sha256": "483cfe765808421fd7e7a7318af9713c7c999894e1562a3326d1507424018879"
+   "set": "69c1142b76",
+   "sha256": "91d3e172edca395b6f508693313f74115c445a80fd99177e025d47a3927a79c0"
+  },
+  "right_ball_pcb_mock.stl": {
+   "set": "69c1142b76",
+   "sha256": "52e3cc918f594f0fabfa8216a876f9e51fa45013cdf6e73055de6700fd00eaa7"
   },
   "right_base.stl": {
-   "set": "f673fa88ae",
-   "sha256": "48c49f479aedbc81ba517e3336c1c45aa364d6ad4d2a73f761ae901160869d90"
+   "set": "69c1142b76",
+   "sha256": "a1b2c530af0fcbe26698bfe2aa2dda3c2570b1e043df44d7ad2c652369ea06e8"
   },
   "right_foot.stl": {
-   "set": "f673fa88ae",
-   "sha256": "1b29e5897516a3b991bb39f195929bbdaf1f8dd56cf578877d25ef2166ef6684"
+   "set": "69c1142b76",
+   "sha256": "90414aa44f63d8150280158607c5fa0f3eabdbe8f1f83b577043e1495838e0c7"
+  },
+  "right_lock_pin.stl": {
+   "set": "69c1142b76",
+   "sha256": "8ef4a514a07e06093db42c4a623dbb9d22e2c76530ad028f4358fb710bb99144"
+  },
+  "right_main_pcb_mock.stl": {
+   "set": "69c1142b76",
+   "sha256": "4b3843f671dffeb09bc12440eaf7d8c8b9e273271b66de9092d30d343c2915c1"
   },
   "right_plate.stl": {
-   "set": "f673fa88ae",
+   "set": "69c1142b76",
    "sha256": "47f98966683befae6e7c017dd08d8b89a34d39d6b3e44929e172bb889043acb9"
+  },
+  "right_sensor_mock.stl": {
+   "set": "69c1142b76",
+   "sha256": "001667f9c96608e9c67fcad5a4a24da4bf965eb01d349304c1ea0697356be628"
   }
  }
 }

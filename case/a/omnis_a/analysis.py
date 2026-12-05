@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
+from manifold3d import CrossSection
 
 from . import assembly, geom, parts, shell
 from .params import Params
@@ -16,6 +18,20 @@ BALL_DENSITY = 1.35e-3
 # 印刷物は中が粗く埋まるので、体積から出した重さより軽い。BambuStudio の見積もり
 # （0.20mm Standard、壁 2 本、充填 15%）と体積の比から決めた。
 FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
+# Effective densities from the A-5.3.3 single-part Bambu slices, including
+# startup extrusion. Distribute each mass uniformly within its solid for CG.
+RIGHT_FILL = {
+    "plate": 0.612463,
+    "base": 0.806452,
+    "foot": 0.516853,
+    "ball_cup": 0.685919,
+    "caps": 1.0561,
+    "main_pcb": 0.918738,
+    "ball_pcb": 0.972039,
+    "lock_pins": 1.436462,
+    "battery": 0.402591,
+    "sensor_chip": 1.167896,
+}
 
 
 def centroid(manifold) -> tuple[np.ndarray, float]:
@@ -56,14 +72,14 @@ def support_polygon(p: Params, lay, support: str = "pads") -> tuple[np.ndarray, 
     pads     平らなゴム足を目印の位置に貼ったとき。支点はゴム足の縁
     centres  半球形のゴム足など、中心だけで机に触れるものを同じ位置に貼ったとき
     foot     ゴム足を貼らず、底の台をじかに机に置いたとき。支点は台の縁
-    seat     傾斜台を黒ベースに載せただけのとき、傾斜台が黒ベースの上面に載っている範囲。支点はその縁で、
-             高さは黒ベースの上面（戻す「浮く高さ」は負）
+    seat     傾斜台を黒ベースに載せただけのとき、傾斜台の底の実材が黒ベースの上面に触れている範囲
+             （seat_contact）。支点はその縁で、高さは黒ベースの上面（戻す「浮く高さ」は負）
     """
     if support == "seat":
-        bottom = shell.monolith(p, lay).slice(p.foot_h + 0.01)
-        top = geom.grow(shell.foot_outline(p, lay), -p.foot_bevel)
-        pts = np.concatenate(geom.polygons(bottom ^ top))
-        return hull(pts), -p.foot_h
+        polys = geom.polygons(seat_contact(p, lay))
+        if not polys:
+            raise ValueError(f"{lay.side} の傾斜台の底が、黒ベースの上面に触れていません")
+        return hull(np.concatenate(polys)), -p.foot_h
     if support == "foot":
         return hull(geom.polygons(shell.foot_outline(p, lay))[0]), 0.0
     centres = np.array(shell.pad_centres(p, lay))
@@ -95,16 +111,138 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
     items = []
     for name, density in (("plate", PLA * FILL["plate"]), ("base", PLA * FILL["base"]),
                           ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("caps", PLA),
-                          ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY)):
-        if name in half and not (loose and name == "foot"):
+                          ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY),
+                          ("main_pcb", PLA), ("ball_pcb", PLA), ("lock_pins", PLA),
+                          ("battery", PLA * FILL["foot"]), ("sensor_chip", PLA)):
+        if name in half and not (loose and name in ("foot", "ball_pcb", "lock_pins", "battery", "sensor_chip")):
             c, vol = centroid(half[name])
+            if side == "right" and name in RIGHT_FILL:
+                density = PLA * RIGHT_FILL[name]
             items.append((vol * density, c))
     c, _ = centroid(half["switch_upper"])
     items.append((SWITCH_G * len(lay.keys), c))
     if getattr(p, "weight_g", 0.0) > 0.0 and not loose:
-        items.append((p.weight_g, shell.weight_centroid(p, lay)))
+        stack = weight_stack(p, side)
+        items.append((sum(col.pieces for col in stack) * p.weight_unit_g, weight_centroid(p, side)))
     mass = sum(m for m, _ in items)
     return mass, sum(m * c for m, c in items) / mass
+
+
+# ---- ウエイトの積み方 -------------------------------------------------------------
+
+@dataclass(frozen=True)
+class WeightColumn:
+    bay: tuple                  # 溝 (x0, x1, y0, y1)
+    per_layer: int              # 1 段に並ぶ個数
+    headroom: float             # 溝の床から、組んだ部品に当たるまでの高さ（mm）
+    hit: str                    # 当たる部品
+    max_layers: int             # 積める段数
+    layers: tuple[int, ...]     # 使う段ごとの個数（下から）
+
+    @property
+    def pieces(self) -> int:
+        return sum(self.layers)
+
+
+HEADROOM_PARTS = (("ball_cup", "カップ"), ("ball", "球"), ("base", "傾斜台"), ("plate", "プレート"),
+                  ("switch_lower", "スイッチ"), ("switch_pins", "スイッチの端子"), ("switch_leg", "スイッチの脚"),
+                  ("wheel", "ホイール"), ("foot", "黒ベース"), ("main_pcb", "仮メイン基板"),
+                  ("ball_pcb", "仮トラボ基板"), ("sockets", "ソケット"), ("battery", "単三ゲージ"),
+                  ("lock_pins", "固定ピン"), ("sensor_chip", "センサー外形"))
+
+
+def weight_box(p: Params, bay: tuple, count: int, z0: float, z1: float):
+    """溝の中に count 個並べたウエイトの外形（幅 weight_w を溝のまん中に、長さ方向も溝のまん中に）。"""
+    x0, x1, y0, y1 = bay
+    xm, ym = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+    if x1-x0 < p.weight_w:
+        return geom.box(xm-p.weight_pitch/2, xm+p.weight_pitch/2, ym-p.weight_w/2, ym+p.weight_w/2, z0, z1)
+    half_l = count * p.weight_pitch / 2.0
+    return geom.box(xm - p.weight_w / 2.0, xm + p.weight_w / 2.0, ym - half_l, ym + half_l, z0, z1)
+
+
+@lru_cache(maxsize=8)
+def weight_stack(p: Params, side: str) -> tuple[WeightColumn, ...]:
+    """weight_g のウエイトを、黒ベースの溝に積む積み方。
+
+    列ごとに、1 段に並ぶ個数（溝の長さ ÷ weight_pitch）と、溝の床から上の空き（組んだ傾斜台・カップ・球・
+    プレート・スイッチなどに当たるまで）を測り、積める段数を出す。下の段から、どの列にも 1 段ずつ順に
+    積み、積める段数に届いた列は飛ばす。積みきれなければ、積めた分だけを返す。
+    """
+    lay = assembly.layout(p, side)
+    half = assembly.half(p, side, knurl=False)
+    z_floor = p.foot_h - p.weight_bay_d
+    cols = []
+    bays = shell.weight_bays(p, lay)
+
+    for index, bay in enumerate(bays):
+        per_layer = int((bay[3] - bay[2]+1e-6) / p.weight_pitch)
+        lo, hi = 0.0, 80.0
+        for _ in range(30):
+            mid = (lo + hi) / 2.0
+            box = weight_box(p, bay, per_layer, z_floor + 1e-3, z_floor + mid)
+            if any((box ^ half[name]).volume() > 1e-6 for name, _jp in HEADROOM_PARTS if name in half):
+                hi = mid
+            else:
+                lo = mid
+        probe = weight_box(p, bay, per_layer, z_floor + 1e-3, z_floor + hi + 0.05)
+        hit = next((jp for name, jp in HEADROOM_PARTS if name in half and (probe ^ half[name]).volume() > 1e-6), "なし")
+        cap = int(lo / p.weight_t + 1e-9)
+        if side == "right":
+            cap = min(cap, p.weight_cells[index][3])
+        cols.append([bay, per_layer, lo, hit, cap, []])
+    left = round(p.weight_g / p.weight_unit_g)
+    level = 0
+    while left > 0 and any(level < c[4] for c in cols):
+        for c in cols:
+            if left > 0 and level < c[4]:
+                n = min(c[1], left)
+                c[5].append(n)
+                left -= n
+        level += 1
+    return tuple(WeightColumn(c[0], c[1], c[2], c[3], c[4], tuple(c[5])) for c in cols)
+
+
+def weight_centroid(p: Params, side: str) -> np.ndarray:
+    """weight_stack の積み方で積んだウエイトの重心（机の座標）。"""
+    z_floor = p.foot_h - p.weight_bay_d
+    total, moment = 0.0, np.zeros(3)
+    for col in weight_stack(p, side):
+        x0, x1, y0, y1 = col.bay
+        for k, n in enumerate(col.layers):
+            c = np.array([(x0 + x1) / 2.0, (y0 + y1) / 2.0, z_floor + (k + 0.5) * p.weight_t])
+            total += n
+            moment += n * c
+    if total == 0:
+        raise ValueError("ウエイトを 1 個も積めません")
+    return moment / total
+
+
+# ---- 傾斜台を黒ベースに載せただけのときの接触 ------------------------------------------
+
+SEAT_SLICE = 1e-3    # 傾斜台の底と黒ベースの上面の接触を、z = foot_h の上下この量で切った断面の重なりで測る
+
+
+def seat_contact(p: Params, lay) -> CrossSection:
+    """傾斜台を黒ベースに載せたとき、傾斜台の底の実材と、黒ベースの上面が触れる範囲（机の上から見た形）。
+
+    傾斜台の底は壁の厚みの輪（中は空洞）で、黒ベースの上面は外形から foot_inset と C 面のぶん内側にある。
+    どちらも実材の断面で重ねる（中実の外形で重ねると、空洞の上まで接触があることになる）。
+    """
+    base = assembly.base_world(p, lay.side)
+    foot = assembly.foot_world(p, lay.side)
+    return base.slice(p.foot_h + SEAT_SLICE) ^ foot.slice(p.foot_h - SEAT_SLICE)
+
+
+def cg_margin(cg: np.ndarray, ground_poly: np.ndarray) -> float:
+    """重心を真下へ下ろした点から、支えの多角形のいちばん近い縁までの距離（内側を正、外側を負）。"""
+    worst = math.inf
+    for i in range(len(ground_poly)):
+        a, b = ground_poly[i], ground_poly[(i + 1) % len(ground_poly)]
+        edge = b - a
+        out = np.array([edge[1], -edge[0]]) / np.linalg.norm(edge)
+        worst = min(worst, -float((cg[:2] - a) @ out))
+    return worst
 
 
 def tip_force(point, push, mass: float, cg: np.ndarray, ground_poly: np.ndarray, lift: float) -> tuple[float, float]:
@@ -112,8 +250,11 @@ def tip_force(point, push, mass: float, cg: np.ndarray, ground_poly: np.ndarray,
 
     力の向きを机（ゴム足の厚みぶん下）まで延ばした点が支えの内側なら、倒れない（inf, 0）。
     外側なら、その外に出た縁を支点にして、力の縦の成分のモーメントが自重のモーメントを超える力を返す。
+    重心が支えの外にあるときは、押さなくても傾くので (0, 0) を返す。
     """
     push = np.asarray(push, dtype=float)
+    if cg_margin(cg, ground_poly) < 0.0:
+        return 0.0, 0.0                # 重心が支えの外にある。押さなくても、自重で傾く
     if push[2] >= -1e-9:
         return math.inf, 0.0
     point = np.asarray(point, dtype=float)

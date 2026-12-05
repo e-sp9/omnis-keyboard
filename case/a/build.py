@@ -1,11 +1,12 @@
 """STL を stl/ に出す。
 
     .venv/bin/python build.py                      # すべての部品
-    .venv/bin/python build.py --tilt 20 --slope 0  # 傾斜台だけを別の姿勢で（版 A-5.3 では止まる。下を参照）
+    .venv/bin/python build.py --tilt 20 --slope 0  # 傾斜台だけを別の姿勢で（版 A-5.3 からは止まる。下を参照）
     .venv/bin/python build.py --set hole=14.2 --out ~/omnis-hole142   # 寸法を変えて別の場所へ
 
-版 A-5.3 の右手のコーナーファセット（銀モノリスの凸包、窓、カップ、黒ベース）は、左右 50°、前後 0° の
+版 A-5.3 からの右手のコーナーファセット（銀モノリスの凸包、窓、カップ、黒ベース）は、左右 50°、前後 0° の
 姿勢専用なので、--tilt、--slope、--set tilt= などでほかの姿勢を選ぶと、STL を書く前に止まる。
+ファセットの仰角 facet_elev が 0° 以下か 90° 以上のとき、facet_yaw や facet_elev が数でないときも止まる。
 
 書き出した STL は読み直し、閉じた形でなければ止まる。作ったときの寸法のすべてと、形を作る
 コードの版は、STL と同じ場所の build.json に記録する。check.py、render.py、estimate.py は
@@ -79,6 +80,13 @@ def all_parts(p: Params) -> dict:
     out["left_wheel"] = parts.wheel(p).translate((0.0, 0.0, p.wheel_len / 2.0))
     out.update(keycap_parts(p))
     out["fit_test"] = parts.fit_test(p)
+    from omnis_a import fixtures
+    lay = assembly.layout(p, "right")
+    out["right_main_pcb_mock"] = fixtures.main_print(p, lay)
+    out["right_ball_pcb_mock"] = fixtures.sensor_print(p)
+    out["right_lock_pin"] = fixtures.pin_print(p).mirror((1, 0, 0))
+    out["right_aa_mock"] = fixtures.aa_print(p)
+    out["right_sensor_mock"] = fixtures.package_print(p)
     return out
 
 
@@ -134,6 +142,10 @@ def main() -> None:
     if args.slope is not None:
         p = p.with_(slope=args.slope)
     try:
+        shell.require_facet_angles(p)
+    except ValueError as err:
+        raise SystemExit(f"{err}。STL は書いていません。")
+    try:
         shell.require_facet_posture(p)
     except ValueError as err:
         raise SystemExit(f"{err}。版 {MODEL} では、姿勢だけを変えた傾斜台は出せません。")
@@ -168,6 +180,8 @@ def main() -> None:
               f"{back.volume / 1000:.1f} cm³  閉じた形")
     manifest.record(args.out, {f"{name}.stl": p for name in todo})
     print(f"寸法と版の記録: {args.out / manifest.NAME}")
+    if not only_base:
+        print("一式の指紋", manifest.fingerprint(args.out, {k: f"{k}.stl" for k in todo}))
     if only_base:
         print(f"確かめるには: check.py --stl {args.out} {manifest.tag_options(tag)}")
 

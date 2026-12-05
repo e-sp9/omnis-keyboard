@@ -99,7 +99,8 @@ GROUP_MATERIAL = {
     "ball": "ball", "wheel": "wheel", "axle": "wheel", "switch_upper": "switch",
     "switch_lower": "switch", "switch_pins": "switch", "switch_leg": "switch", "stems": "switch",
 }
-SMOOTH = ()                     # すべて実STLのまま面で描く（キーキャップも印刷用STLと同じ形）
+GROUP_MATERIAL.update(main_pcb="voice", ball_pcb="voice", lock_pins="foot", sockets="switch", battery="wheel", sensor_chip="switch")
+SMOOTH = ()
 
 
 # ---- Mitsuba -------------------------------------------------------------------
@@ -360,10 +361,24 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
         return (size[0] / 2 + (y - mid_y) * scale, size[1] / 2 - (z - centre_z) * scale)
 
     draw = ImageDraw.Draw(img)
-    _dimension(draw, px(lo[1], -7), px(hi[1], -7), f"{hi[1] - lo[1]:.1f} mm", font)
+    from omnis_a.section_views import font as jp_font
+
+    pin_box = half["lock_pins"].bounding_box()
+    front_y, rear_y = min(lo[1], pin_box[1]), max(hi[1], pin_box[4])
+    _dimension(draw, px(front_y, -7), px(rear_y, -7), f"{rear_y - front_y:.2f} mm（ピン込み）", jp_font(20))
+    body_depth = hi[1] - lo[1]
+    from omnis_a import fixtures
+
+    back_span, front_span = [fixtures.pin_projection(p, site, half["base"]) for site in p.pin_sites_xy]
+    footer = f"本体 {body_depth:.2f} mm　／　壁面からのピン頭の突出　前 {front_span[0]:.2f}〜{front_span[1]:.2f} mm、後 {back_span[1]:.2f} mm"
     _dimension(draw, px(lo[1] - 7, 0), px(lo[1] - 7, hi_all[2]), f"{hi_all[2]:.1f} mm", font)
     _dimension(draw, px(hi[1] + 7, 0), px(hi[1] + 7, hi[2]), f"{hi[2]:.1f} mm", font, side="right")
-    return img
+    framed = Image.new("RGB", (img.width, img.height + 53), (243, 242, 240))
+    framed.paste(img, (0, 0))
+    ImageDraw.Draw(framed).text(
+        (img.width / 2, img.height + 26), footer, font=jp_font(24), fill=(40, 40, 40), anchor="mm"
+    )
+    return framed
 
 
 def right_detail(p: Params, spp: int | None = None) -> Image.Image:
@@ -418,51 +433,37 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
 
 
 def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
-    """印刷する部品を、印刷する向きのまま並べる。番号は README の表と同じ。"""
+    """Render every print orientation in its own panel, with a separate label."""
+    from omnis_a import section_views as v
+    from estimate import ORDER
+
     todo = build.all_parts(p)
-    # (番号, 名前, 置く位置 x, y)
-    spots = [(1, "left_plate", -186, -86), (2, "right_plate", -66, -86),
-             (3, "left_base", -192, 22), (4, "right_base", -72, 22),
-             (5, "left_foot", -192, 204), (6, "right_foot", -72, 204),
-             (7, "right_ball_cup", 64, 180),
-             (8, "left_wheel", 64, -70), (9, "fit_test", 64, 30),
-             (10, "keycap_1u", 92, -74), (11, "keycap_space", 126, -74),
-             (12, "keycap_enter", 64, -22), (13, "keycap_voice", 104, -22)]
-    items, labels = [], []
-    for number, name, x, y in spots:
-        m = todo[name]
-        bb = m.bounding_box()
-        m = m.translate((x - bb[0], y - bb[1], -bb[2]))
-        material = "voice" if name == "keycap_voice" else "wheel" if name == "left_wheel" else \
-            "foot" if name.endswith("_foot") else "caps" if (name.startswith("keycap") or name == "right_ball_cup") else "case"
-        items.append((name, "caps_flat" if material == "caps" else material, m))
-        # 黒フットは背の高い傾斜台の奥に並ぶので、番号は奥の縁に書く（手前の縁に書くと傾斜台に重なる）
-        label_y = y + (bb[4] - bb[1]) + 9.0 if name.endswith("_foot") else y - 9.0
-        labels.append((number, x + (bb[3] - bb[0]) / 2, label_y))
-    target = (-12.0, 38.0, 22.0)
-    cfg = dict(elevation=56.0, distance=1180.0, target=target)
-    origin = _orbit(cfg)
-    size, fov = (1500, 1080), 28.0
-    img = shoot(items, origin, target, size, spp or 256, fov=fov, desk="bed", light=1.25)
-    # 番号を、机の上の点をカメラに写した位置に書く
-    eye, tgt = np.array(origin), np.array(target)
-    fwd = (tgt - eye) / np.linalg.norm(tgt - eye)
-    right = np.cross(fwd, [0, 0, 1.0])
-    right /= np.linalg.norm(right)
-    upv = np.cross(right, fwd)
-    focal = size[0] / 2 / math.tan(math.radians(fov) / 2)
-    draw, font = ImageDraw.Draw(img), _font(30)
-    for number, x, y in labels:
-        d = np.array([x, y, 0.0]) - eye
-        u, v, w = d @ right, d @ upv, d @ fwd
-        cx, cy = size[0] / 2 + focal * u / w, size[1] / 2 - focal * v / w
-        draw.ellipse([cx - 21, cy - 21, cx + 21, cy + 21], fill=(245, 245, 240))
-        draw.text((cx, cy), str(number), fill=(20, 20, 20), font=font, anchor="mm")
+    img = Image.new("RGB", (1560, 1080), v.BG)
+    for i, name in enumerate(ORDER):
+        col, row = i % 6, i // 6
+        x, y = col * 260, row * 360
+        material = (
+            "base"
+            if "base" in name
+            else "foot"
+            if "foot" in name
+            else "main_pcb"
+            if "pcb" in name
+            else "ball_cup"
+            if "cup" in name
+            else "case_pins"
+            if "pin" in name
+            else "battery"
+            if "aa_" in name
+            else "plate"
+        )
+        v.projection(img, [(material, todo[name])], (x + 15, y + 34, x + 245, y + 258), (1, -1, 1.2))
+        v.words(img, (x + 130, y + 287), f"{i + 1}  {name}", 16, anchor="mt")
     return img
 
 
 MATERIALS["caps_flat"] = MATERIALS["caps"]      # 印刷用のキャップ（角のある形）は面で分けて描く
-VIEWS = ("hero", "right", "seat", "front", "side", "layout", "parts")
+VIEWS = ("hero", "right", "seat", "front", "side", "layout", "parts", "sections")
 
 
 def main() -> None:
@@ -509,6 +510,10 @@ def main() -> None:
             save(side(p, args.spp), "side.jpg")
         elif name == "layout":
             save(layout(p, args.spp), "layout.jpg")
+        elif name == "sections":
+            from check import load_manifold
+            from omnis_a import section_views
+            section_views.render(p,stl,_files,args.out,load_manifold)
         elif name == "parts":
             save(parts_sheet(p, args.spp), "parts.jpg")
 
