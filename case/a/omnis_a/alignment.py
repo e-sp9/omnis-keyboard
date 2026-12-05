@@ -229,6 +229,11 @@ def pin_retention(rep, p, lay, h):
     card_lift = first_hit(h["ball_pcb"], h["card_pin"], lambda m, t: m.translate((0, 0, t)), 2.0)
     rep.add(f"- 基板の上方向の遊び {card_lift:.3f} mmで光学ピンに当たる。")
     rep.expect(card_lift < 0.45, "光学ピンで基板の抜けを止める")
+    pin_forces(rep, p, sites)
+
+
+def pin_forces(rep, p, sites):
+    from .fixture_checks import first_hit
     rows = []
     peak_insertion = 0.0
     length = p.pin_bump_station - 0.40
@@ -364,7 +369,7 @@ def guide_strength(rep, p, lay, h):
     rot, org = shell.frame(p, lay)
     board = geom.move(h["main_pcb"], rot.T, -rot.T @ org)
     z0, z1 = p.wire_fold_w - 1, f.main_datum(p) - p.pcb_t
-    x, y = p.wire_guide_xy
+    x, y = p.left_wire_guide_xy if lay.side == "left" else p.wire_guide_xy
     window = geom.rect(x, y, 2 * p.wire_guide_root + 0.2, 2 * p.wire_guide_root + 0.2)
     stress = 0.0
     for z in np.linspace(z0 + 0.01, z1 - 0.01, 100):

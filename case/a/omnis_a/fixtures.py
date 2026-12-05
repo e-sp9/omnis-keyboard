@@ -233,20 +233,21 @@ def main_datum(p):
     return p.bottom - p.pcb_plate_gap
 
 
-def switch_holes(p):
+def switch_holes(p, left=False):
     cs = CrossSection.circle(p.pcb_post_d / 2, 40)
     for x, y in parts.TERMINALS:
         cs += CrossSection.circle(p.pcb_pin_d / 2, 24).translate((-x, y))
     x, y = parts.LEG
-    return cs + CrossSection.circle(p.pcb_leg_d / 2, 24).translate((-x, y))
+    holes = cs + CrossSection.circle(p.pcb_leg_d / 2, 24).translate((-x, y))
+    return holes.mirror((1, 0)) if left else holes
 
 
-def key_turn(p, key):
-    return 180.0 if key.name in p.pcb_flip_keys else 0.0
+def key_turn(p, key, left=False):
+    return 180.0 if key.name in (p.left_flip_keys if left else p.pcb_flip_keys) else 0.0
 
 
-def on_board_key(p, key, solid):
-    return parts.place_on_key(p, key, solid.rotate((0, 0, key_turn(p, key))))
+def on_board_key(p, key, solid, left=False):
+    return parts.place_on_key(p, key, solid.rotate((0, 0, key_turn(p, key, left))))
 
 
 def main_board(p, lay):
@@ -259,8 +260,11 @@ def main_board(p, lay):
             + [geom.rect_corners(*p.mcu_uv, p.mcu_size[0] + 2, p.mcu_size[1] + 2)]
         )
     )
+    left = lay.side == "left"
+    if left:
+        outline = CrossSection.batch_hull([outline, geom.rect(*p.left_board_toe)])
     holes = geom.union_all(
-        [switch_holes(p).rotate(k.rot + key_turn(p, k)).translate((k.u, k.v)) for k in lay.keys]
+        [switch_holes(p, lay.side == "left").rotate(k.rot + key_turn(p, k, lay.side == "left")).translate((k.u, k.v)) for k in lay.keys]
     )
     rot, origin = shell.frame(p, lay)
     inside = geom.move(shell.cavity(p, lay), rot.T, -rot.T @ origin)
@@ -276,14 +280,14 @@ def main_board(p, lay):
     board = geom.prism(outline - holes, bottom, top)
     # Paired raised chevrons on the component face identify reversed keys.
     for key in lay.keys:
-        if key_turn(p, key):
+        if key_turn(p, key, lay.side == "left"):
             arrow = geom.section(
                 [(-1, -0.65), (0, 0.55), (1, -0.65), (0.55, -0.95), (0, -0.30), (-0.55, -0.95)][::-1]
             )
             board += geom.prism(
                 arrow.rotate(180).translate((key.u, key.v + 3.6)), bottom - 0.40, bottom + 0.02
             )
-    for u, v, w, h, d in [(*p.mcu_uv, *p.mcu_size), p.main_fpc, p.power_switch, p.reset_switch]:
+    for u, v, w, h, d in [(*p.mcu_uv, *p.mcu_size), p.left_main_fpc if left else p.main_fpc, p.power_switch, p.reset_switch]:
         board += patch(u, v, w, h, bottom - d, bottom + 0.02)
     # Two guides on the component side keep the service loop away from the switch tails.
     centre = np.array([p.main_fpc[0] - p.wire_loop_radius, p.wire_fold_v])
@@ -294,9 +298,11 @@ def main_board(p, lay):
         )
         for a in np.deg2rad(np.linspace(start, end, 8))
     ]
-    board += geom.prism(CrossSection.batch_hull(posts), p.wire_fold_w - 1, bottom + 0.02)
-    root = CrossSection.circle(p.wire_guide_root, 64).translate(p.wire_guide_xy)
-    tip = CrossSection.circle(p.wire_guide_tip, 64).translate(p.wire_guide_xy)
+    if not left:
+        board += geom.prism(CrossSection.batch_hull(posts), p.wire_fold_w - 1, bottom + 0.02)
+    guide_xy = p.left_wire_guide_xy if left else p.wire_guide_xy
+    root = CrossSection.circle(p.wire_guide_root, 64).translate(guide_xy)
+    tip = CrossSection.circle(p.wire_guide_tip, 64).translate(guide_xy)
     board += Manifold.batch_hull(
         [geom.prism(root, bottom, bottom + 0.02), geom.prism(tip, p.wire_fold_w - 1, p.wire_fold_w - 0.98)]
     )
@@ -305,14 +311,17 @@ def main_board(p, lay):
 
 def main_print(p, lay):
     # Mirror for the actual right hand and turn the plate-facing face down.
-    return main_board(p, lay).mirror((0, 0, 1)).translate((0, 0, main_datum(p)))
+    printed = main_board(p, lay).mirror((0, 0, 1)).translate((0, 0, main_datum(p)))
+    return printed.mirror((1, 0, 0)) if lay.side == "left" else printed
 
 
 def main_world(p, lay, printed):
+    if lay.side == "left":
+        printed = printed.mirror((1, 0, 0))
     return shell.to_world(p, lay, printed.mirror((0, 0, 1)).translate((0, 0, main_datum(p))))
 
 
-def socket_envelopes(p, lay):
+def socket_body(p):
     w, d, h = p.socket_size
     z = main_datum(p) - p.pcb_t
     cx, cy = p.socket_xy
@@ -336,7 +345,15 @@ def socket_envelopes(p, lay):
         housing += geom.prism(circle, z - 0.1, z + collar_h)
         hole = CrossSection.circle(bore / 2, 32).translate((x, y))
         housing -= geom.prism(hole, z - h - 0.1, z + collar_h + 0.1)
-    return shell.to_world(p, lay, geom.union_all([on_board_key(p, k, housing) for k in lay.keys]))
+    return housing
+
+
+def socket_envelopes(p, lay):
+    left = lay.side == "left"
+    housing = socket_body(p)
+    if left:
+        housing = housing.mirror((1, 0, 0))
+    return shell.to_world(p, lay, geom.union_all([on_board_key(p, k, housing, left) for k in lay.keys]))
 
 
 def aa_print(p):
@@ -370,6 +387,26 @@ def wire_path(p, lay, lift=0.0):
     # The cable leaves the sensor connector sideways. In deck coordinates the
     # two tangential bends join one constant-radius half circle.
     deck, org = shell.frame(p, lay)
+    if lay.side == "left":
+        r, o = shell.ball_cup_frame(p, lay)
+        x, y, _, _, height = p.corner_fpc
+        start = o + r @ np.array([x, y, p.corner_datum + p.pcb_t + height])
+        a = deck.T @ (start - org)
+        direction = deck.T @ r[:, 2]
+        u, v, _, d, h = p.left_main_fpc
+        end = np.array([u, v + d / 2, main_datum(p) - p.pcb_t - h + 1 + lift])
+        row = next(row for row in p.left_wire_service if row[0] == lift)
+        _, mid, handle, lead_length, first, last = row
+        mid, handle = np.array(mid), np.array(handle)
+        lead = a + direction * lead_length
+        points = np.vstack(
+            [
+                np.linspace(a, lead, 8)[:-1],
+                cubic(lead, lead + direction * first, mid - handle, mid)[:-1],
+                cubic(mid, mid + handle, end + np.array([0, last, 0]), end),
+            ]
+        )
+        return org + points @ deck.T
     optical, o = optical_frame(p)
     cw, ch, ct = p.sensor_connector
     start = o + optical @ np.array([cw / 2, board_plane(p) - ct / 2, p.ball_z + (p.sensor_wh[1] - ch) / 2])
@@ -411,10 +448,8 @@ def wire_path(p, lay, lift=0.0):
     return org + path @ deck.T
 
 
-def wire_envelope(p, lay, path=None):
+def cable_tube(points, diameter):
     from manifold3d import Mesh
-
-    points = wire_path(p, lay) if path is None else path
     t = np.gradient(points, axis=0)
     t /= np.linalg.norm(t, axis=1)[:, None]
     u = geom.unit(np.cross(t[0], [0, 0, 1]))
@@ -424,7 +459,7 @@ def wire_envelope(p, lay, path=None):
     for pos, d in zip(points, t):
         u = geom.unit(u - d * (u @ d))
         v = np.cross(d, u)
-        rings.extend(pos + p.wire_d / 2 * (np.cos(a)[:, None] * u + np.sin(a)[:, None] * v))
+        rings.extend(pos + diameter / 2 * (np.cos(a)[:, None] * u + np.sin(a)[:, None] * v))
     faces = []
     for k in range(len(points) - 1):
         for i in range(sides):
@@ -434,10 +469,16 @@ def wire_envelope(p, lay, path=None):
             faces.extend([[A, B, B + sides], [A, B + sides, A + sides]])
     for i in range(1, sides - 1):
         faces.extend([[0, i + 1, i], [(len(points) - 1) * sides + j for j in (0, i, i + 1)]])
-    tube = Manifold(Mesh(np.asarray(rings, dtype=np.float32), np.asarray(faces, dtype=np.uint32)))
+    return Manifold(Mesh(np.asarray(rings, dtype=np.float32), np.asarray(faces, dtype=np.uint32)))
+
+
+def wire_envelope(p, lay, path=None):
+    points = wire_path(p, lay) if path is None else path
+    tube = cable_tube(points, p.wire_d)
     # Exact tangent planes at the two port mouths remove polygon end overshoot.
     deck, _ = shell.frame(p, lay)
-    topcut = geom.convex([geom.Plane.through(-optical_frame(p)[0][:, 0], points[0])])
+    start_normal = -geom.unit(points[1] - points[0]) if lay.side == "left" else -optical_frame(p)[0][:, 0]
+    topcut = geom.convex([geom.Plane.through(start_normal, points[0])])
     endcut = geom.convex([geom.Plane.through(deck[:, 1], points[-1])])
     for cut, pt in ((topcut, points[0]), (endcut, points[-1])):
         tube -= cut ^ Manifold.cube((2.1, 2.1, 2.1), True).translate(tuple(pt))
@@ -543,7 +584,7 @@ def pin_bosses(p, lay):
     pieces = []
     for x, y, a in pin_sites(p, lay):
         boss = geom.box(-4.8, 4.8, -10.8, -4.9, z - p.weight_bay_d - 0.25, z + 8.5)
-        if a == 180:
+        if a == 180 or lay.side == "left":
             boss ^= geom.convex([geom.Plane.through((0, 1, 1), (0, -4.9, z + 8.5 - 1.2))])
         pieces.append(boss.rotate((0, 0, a)).translate((x, y, 0)))
     return geom.union_all(pieces)
@@ -553,7 +594,7 @@ def pin_bosses(p, lay):
 def foot_fixtures(p, lay):
     _, usb = accessory_gauges(p, lay)
     return (
-        optical_stand(p)
+        (optical_stand(p) if lay.side == "right" else Manifold())
         + cup_towers(p, lay)
         + pin_bosses(p, lay)
         + usb

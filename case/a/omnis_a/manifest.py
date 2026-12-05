@@ -26,6 +26,7 @@ FORMAT = 2
 PARTS = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "right_foot",
          "right_ball_cup", "left_wheel", "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice", "fit_test")
 PARTS += ("right_main_pcb_mock", "right_ball_pcb_mock", "right_lock_pin", "right_aa_mock", "right_sensor_mock")
+PARTS += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
 BASES = ("left_base", "right_base", "left_foot", "right_foot")
 
 

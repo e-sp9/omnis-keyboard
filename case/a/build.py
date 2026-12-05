@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from omnis_a import assembly, manifest, parts, plate, shell  # noqa: E402
-from omnis_a.layout import Key  # noqa: E402
+from omnis_a.layout import Key, _voice_key  # noqa: E402
 from omnis_a.params import DEFAULT, MODEL, Params  # noqa: E402
 
 
@@ -68,7 +68,7 @@ def keycap_parts(p: Params) -> dict:
         "keycap_1u": parts.keycap_printable(p, one),
         "keycap_space": parts.keycap_printable(p, left.key("space")),
         "keycap_enter": parts.keycap_printable(p, right.key("enter")),
-        "keycap_voice": parts.keycap_printable(p, left.key("voice")),
+        "keycap_voice": parts.keycap_printable(p, _voice_key(p, left.alphas)),
     }
 
 
@@ -77,11 +77,18 @@ def all_parts(p: Params) -> dict:
     out.update(plate_parts(p))
     out.update(base_parts(p))
     out["right_ball_cup"] = shell.ball_cup(p, assembly.layout(p, "right"))
-    out["left_wheel"] = parts.wheel(p).translate((0.0, 0.0, p.wheel_len / 2.0))
+    from omnis_a import left_corner
+    left = assembly.layout(p, "left")
+    out["left_wheel"] = left_corner.dial(p)
+    out["left_encoder_retainer"] = left_corner.saddle_print(p, left_corner.encoder_saddle(p))
+    out["left_encoder_mock"] = left_corner.encoder(p)
+    out["left_corner_module"] = left_corner.module(p, left)
+    out["left_corner_pcb_mock"] = left_corner.board_print(p)
     out.update(keycap_parts(p))
     out["fit_test"] = parts.fit_test(p)
     from omnis_a import fixtures
     lay = assembly.layout(p, "right")
+    out["left_main_pcb_mock"] = fixtures.main_print(p, left)
     out["right_main_pcb_mock"] = fixtures.main_print(p, lay)
     out["right_ball_pcb_mock"] = fixtures.sensor_print(p)
     out["right_lock_pin"] = fixtures.pin_print(p).mirror((1, 0, 0))

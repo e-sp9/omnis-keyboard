@@ -51,6 +51,9 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
 ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "right_lock_pin", "right_aa_mock", "right_sensor_mock")
 
 
+ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
+
+
 def resolve(kind: str, name: str) -> dict:
     """プリセットを、継承元（inherits）と取り込み（include）までたどって 1 つにまとめる。"""
     data = json.loads((PRESETS / kind / f"{name}.json").read_text())
@@ -69,8 +72,9 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
     """STL を 1 個スライスして、時間と重さを読む。できなければ {"error": 理由} を返す。"""
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
+    process = settings["process"]
     cmd = [str(APP), "--datadir", str(work / "datadir"),
-           "--load-settings", f"{settings['machine']};{settings['process']}",
+           "--load-settings", f"{settings['machine']};{process}",
            "--load-filaments", str(settings["filament"]),
            "--orient", "0", "--arrange", "1", "--slice", "0",
            "--outputdir", str(work), "--export-3mf", out.name, str(stl)]
@@ -87,19 +91,19 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
         with zipfile.ZipFile(out) as z:
             info = z.read("Metadata/slice_info.config").decode()
             from omnis_a import toolpaths
-            lines = toolpaths.inspect(z, stl.stem, p)
+            lines = toolpaths.inspect(z, stl.stem, p, stl)
             lines["support_sections"] = sum(
                 line.startswith(b"; FEATURE: Support")
                 for line in z.read("Metadata/plate_1.gcode").splitlines()
             )
             if (
                 support_audit
-                and stl.stem.startswith("right_")
-                and stl.stem not in ("right_base", "right_plate")
+                and stl.stem.startswith(("right_", "left_"))
+                and not stl.stem.endswith(("_base", "_plate"))
                 and lines["support_sections"]
             ):
                 return {"error": "自動サポート有効時に新設構造にサポートが必要", **lines}
-            if support_audit and stl.stem == "right_base" and lines["support_sections"] > 368:
+            if support_audit and stl.stem.endswith("_base") and lines["support_sections"] > 368:
                 return {"error": "既存の銀ケースよりサポート区間が増加", **lines}
     except (zipfile.BadZipFile, KeyError, ValueError) as err:
         return {"error": f"3MF を読めなかった（{err}）"}
@@ -116,6 +120,8 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
     if (
         lines.get("unsupported_rib_roads", 0)
         or lines.get("floating_starts", 0)
+        or lines.get("floating_vertical_void_mm", 0) > 0
+        or lines.get("unbraced_wall_mm", 0) > {"left_base": 10, "left_plate": 8, "left_foot": 8}.get(stl.stem, 0.0)
         or lines.get("pin_split_clear_mm", 1) < 0.60
         or lines.get("pin_bump_min_mm", 1) < p.pin_detent - 0.15
         or any(v < 2 for k, v in lines.items() if k.endswith("_perimeters"))
@@ -132,8 +138,9 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
 
 
 def clock(seconds: int) -> str:
-    h, rest = divmod(int(round(seconds / 60.0)), 60)
-    return f"{h}時間{rest:02d}分" if h else f"{rest}分"
+    h, rest = divmod(int(seconds), 3600)
+    m, s = divmod(rest, 60)
+    return (f"{h}時間" if h else "") + f"{m}分{s:02d}秒"
 
 
 def main() -> None:
@@ -188,12 +195,12 @@ def main() -> None:
             failed.append(file)
             print(f"| `{file}` | 見積もりなし（{r['error']}） | | | |")
             continue
-        seconds += 60 * round(r["seconds"] / 60.0)     # 表に出す値どうしで合計が合うように丸めてから足す
-        grams += round(r["grams"], 1)
+        seconds += r["seconds"]
+        grams += r["grams"]
         support = {"false": "なし", "true": "あり"}.get(r["support"], r["support"])
-        print(f"| `{file}` | {clock(r['seconds'])} | {r['grams']:.1f} | {r['meters']:.2f} | {support} |")
+        print(f"| `{file}` | {clock(r['seconds'])} | {r['grams']:.2f} | {r['meters']:.2f} | {support} |")
     total = "合計" if not failed else f"合計（見積もれた {len(todo) - len(failed)} 個ぶん）"
-    print(f"| {total} | {clock(seconds)} | {grams:.1f} | | |")
+    print(f"| {total} | {clock(seconds)} | {grams:.2f} | | |")
     if not args.only:
         out_json.parent.mkdir(parents=True, exist_ok=True)
         out_json.write_text(

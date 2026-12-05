@@ -1,0 +1,322 @@
+"""Left-hand assembly and sections at the datums of the delivered STL set."""
+
+from pathlib import Path
+import subprocess
+
+import numpy as np
+
+from . import (
+    assembly,
+    geom,
+    left_checks,
+    left_corner,
+    parts,
+    section_views as v,
+    shell,
+    workdir,
+)
+from .layout import _voice_key, wheel_axis_w
+
+PALETTE = {
+    "base": ("#c4cbd1", "銀ケース"),
+    "foot": ("#34485b", "黒ベースと支柱"),
+    "plate": ("#8092a5", "左プレート"),
+    "corner_module": ("#5e4f68", "コーナーモジュール"),
+    "main_pcb": ("#287f70", "メイン基板"),
+    "corner_pcb": ("#51a691", "コーナー基板"),
+    "saddle": ("#bb7863", "小基板の押さえ"),
+    "encoder": ("#a16a45", "縦軸エンコーダー"),
+    "wheel": ("#424047", "水平ホイール"),
+    "voice_cap": ("#c38d67", "音声入力キー"),
+    "macro_caps": ("#555761", "マクロキー"),
+    "sockets": ("#a87c4c", "ソケット"),
+    "weights": ("#869cca", "ウエイト"),
+    "battery": ("#739a53", "単三ゲージ"),
+    "wire": ("#e1a429", "配線"),
+    "lock_pins": ("#3985a7", "固定ピン"),
+}
+EYE = (1.15, -1.1, 0.77)
+
+
+def render(p, stl, files, out, read):
+    h = left_checks.pose(p, stl, files, read)
+    lay = assembly.layout(p, "left")
+    r, o = shell.ball_cup_frame(p, lay)
+    dr, do = left_corner.dial_frame(p)
+    vertical = np.array([0, 0, 1.0])
+    back = geom.unit(np.array([r[0, 2], r[1, 2], 0]))
+    scene = dict(h)
+    scene["wire"] += h["encoder_leads"]
+    scene["sockets"] = h["sockets"] + h["corner_sockets"] + h["corner_switch"]
+    scene["lock_pins"] = h["lock_pins"] + h["corner_pin"] + h["saddle_pins"]
+
+    def project(im, objects, box, eye=EYE):
+        v.projection(im, objects, box, eye, PALETTE)
+
+    def listing(names):
+        return [(k, scene[k]) for k in names]
+
+    def section(im, pt, axes, box, bounds):
+        return v.slice_scene(im, scene, pt, axes, box, bounds, PALETTE)
+
+    def finish(im, name):
+        v.legend(im, PALETTE)
+        im.save(out / f"left_{name}.png")
+
+    im = v.sheet(
+        "左手の水平断面",
+        "机と平行に切った3つの高さで、ホイールと基板、固定ピンの位置を比べます。",
+    )
+    ax = (np.array([1, 0, 0]), np.array([0, 1, 0]))
+    dial_c = o + r @ (do + dr[:, 2] * p.dial_t / 2)
+    for i, (label, z) in enumerate(
+        (
+            ("ホイールの中央", dial_c[2]),
+            ("マクロキーの中央", (o + r @ [0, p.macro_y, 0])[2]),
+            ("ケースの前後ピン", p.foot_h + 3),
+        )
+    ):
+        x = 52 + i * 480
+        v.words(im, (x, 175), label, 25)
+        section(
+            im, np.array([51, 0, z]), ax, (x, 230, x + 442, 643), (-59, -53, 59, 53)
+        )
+        v.words(im, (x, 690), f"机から {z:.1f} mm", 22)
+    finish(im, "section_horizontal")
+
+    im = v.sheet(
+        "左手の垂直断面",
+        "ファセットの中央と上側の耳を通る2つの断面です。縦軸の真上にホイールが載ります。",
+    )
+    for i, (title, origin, bounds) in enumerate(
+        (
+            ("操作部と仮基板", o, (-34, -47, 84, 42)),
+            ("上側の耳と背面支柱", o + r[:, 0] * p.cup_ear_x, (-30, -47, 78, 40)),
+        )
+    ):
+        x = 53 + i * 727
+        v.words(im, (x, 166), title, 26)
+        section(im, origin, (back, vertical), (x, 225, x + 665, 700), bounds)
+    finish(im, "section_vertical")
+
+    im = v.sheet(
+        "左手の組み付け",
+        "分解時は黒ベース、線束、プレートとメイン基板を外し、モジュール一式をケース底から取り出します。",
+    )
+    groups = [
+        ("1　黒ベース", ("foot", "weights", "battery"), (-0.8, -1.1, 1.3)),
+        (
+            "2　コーナーの背面",
+            (
+                "corner_module",
+                "corner_pcb",
+                "encoder",
+                "corner_pin",
+                "saddle",
+                "saddle_pins",
+            ),
+            (-1.4, 0.9, 1.0),
+        ),
+        ("3　メイン基板を載せる", ("base", "main_pcb", "plate"), (-1.2, -0.9, 0.9)),
+    ]
+    for i, (title, names, eye) in enumerate(groups):
+        x = 53 + i * 481
+        v.words(im, (x, 171), title, 23)
+        components = []
+        for k in names:
+            m = h[k]
+            m = m.translate(
+                {
+                    "plate": (0, 0, 47),
+                    "main_pcb": (0, 0, 21),
+                    "corner_pcb": r[:, 2] * 13,
+                    "corner_pin": r @ [-13, 0, 15],
+                    "encoder": r[:, 2] * 5,
+                    "saddle": r[:, 2] * 23,
+                    "saddle_pins": r @ [0, 15, 23],
+                }.get(k, (0, 0, 0))
+            )
+            components.append(
+                ("lock_pins" if k in ("corner_pin", "saddle_pins") else k, m)
+            )
+        project(im, components, (x, 241, x + 435, 696), eye)
+    v.words(
+        im,
+        (53, 722),
+        "ケースから出した後、横ピン2本を12 mm引いて押さえを外します。基板ピンを横へ14.5 mm、内側へ32 mm抜いてから基板を外します。",
+        19,
+    )
+    finish(im, "internal_exploded")
+
+    im = v.sheet(
+        "左手の内部と固定部",
+        "左図は銀ケースとプレートを外した状態。右図は前後のピンと上側の耳の受けです。",
+    )
+    project(
+        im,
+        listing(
+            (
+                "foot",
+                "weights",
+                "battery",
+                "corner_module",
+                "corner_pcb",
+                "encoder",
+                "wheel",
+                "main_pcb",
+                "wire",
+            )
+        ),
+        (50, 183, 717, 704),
+        (-0.95, -0.6, 1.1),
+    )
+    project(
+        im,
+        listing(
+            ("foot", "lock_pins", "corner_module", "encoder", "saddle", "corner_pcb")
+        ),
+        (778, 183, 1441, 704),
+        (-0.9, 0.7, 1.15),
+    )
+    finish(im, "internal_cutaway")
+
+    im = v.sheet(
+        "左手の配線とウエイト",
+        "黄色は外径1.8 mmの線束とリードです。ウエイトは線束付近のみ切り取り表示しています。",
+    )
+    from . import fixtures as f
+
+    lead_gap, side_gap = left_checks.lead_notch_gaps(h, r[:, 0])
+    deck, _ = shell.frame(p, lay)
+    for i, lift in enumerate((0, 25)):
+        x = 55 + 720 * i
+        v.words(
+            im,
+            (x, 161),
+            "収納時" if lift == 0 else "メイン基板を25 mm持ち上げた状態",
+            23,
+        )
+        wire = f.wire_envelope(p, lay, f.wire_path(p, lay, lift))
+        bounds = wire.bounding_box()
+        crop = geom.box(
+            bounds[0] - 8,
+            bounds[3] + 8,
+            bounds[1] - 8,
+            bounds[4] + 8,
+            bounds[2] - 10,
+            bounds[5] + 6,
+        )
+        obj = [(k, h[k] ^ crop) for k in ("corner_pcb", "encoder", "saddle", "weights")]
+        obj += [
+            ("main_pcb", h["main_pcb"].translate(deck[:, 2] * lift) ^ crop),
+            ("wire", wire),
+            ("wire", h["encoder_leads"] ^ crop),
+        ]
+        project(
+            im,
+            [(k, m) for k, m in obj if not m.is_empty()],
+            (x, 219, x + (480 if lift else 662), 682),
+            (1.2, 0.7, -0.88),
+        )
+        v.words(
+            im,
+            (x, 713),
+            "線束はガイドの内側に収納します。"
+            if not lift
+            else "ガイドから線束を解くと、コネクタを手で外せます。",
+            19,
+        )
+    # Section through the lead at the closed end of the retainer notch.
+    local_wire = left_corner.encoder_leads(p)[1]
+    vertices = local_wire.to_mesh().vert_properties[:, :3]
+    notch_y = 17.3 - p.dial_register_drop
+    target = np.array([p.encoder_lead_x, notch_y - lead_gap])
+    closest = vertices[np.linalg.norm(vertices[:, :2] - target, axis=1).argmin()]
+    origin = o + r @ closest
+    v.words(im, (1261, 290), "切欠きの断面", 21)
+    v.slice_scene(
+        im,
+        {"wire": h["encoder_leads"], "saddle": h["saddle"]},
+        origin,
+        (r[:, 0], r[:, 1]),
+        (1262, 353, 1445, 531),
+        (-2.25, -2.4, 2.25, 2.1),
+        PALETTE,
+    )
+    v.words(im, (1250, 554), f"設計位置　{lead_gap:.3f} mm", 18)
+    v.words(im, (1250, 584), f"横遊び端　{side_gap:.3f} mm", 18)
+    finish(im, "wiring_weights")
+
+    im = v.sheet(
+        "左手の試刷り部品と造形面",
+        "図の下が造形面です。固定ピンはケース前後に2本、コーナー基板に1本、小基板の押さえに2本使います。",
+    )
+    prints = [
+        ("left_corner_module", "corner_module", "モジュール・表を下"),
+        ("left_wheel", "wheel", "ダイヤル・円盤を平置き"),
+        ("left_encoder_mock", "encoder", "縦軸・小基板を下"),
+        ("left_corner_pcb_mock", "corner_pcb", "コーナー基板・キー面を下"),
+        ("left_encoder_retainer", "saddle", "押さえ・背面を下"),
+        ("left_plate", "plate", "プレート・下面を下"),
+        ("left_main_pcb_mock", "main_pcb", "メイン基板・キー面を下"),
+        ("left_foot", "foot", "黒ベース・底を下"),
+        ("right_lock_pin", "lock_pins", "固定ピン・平面を下"),
+    ]
+    for i, (name, k, label) in enumerate(prints):
+        x, y = 53 + (i % 5) * 287, 162 + (i // 5) * 355
+        v.words(im, (x, y), label, 19)
+        project(
+            im, [(k, read(stl / files[name])[1])], (x + 8, y + 42, x + 258, y + 238)
+        )
+        v.words(im, (x, y + 255), name + ".stl", 16)
+    im.save(out / "left_print_fixtures.png")
+
+    im = v.sheet(
+        "左手の旧版と35°コーナー",
+        "左はA-5.3.3のプレート上に置いたホイール。右は3段の操作部をケース手前の角にまとめたA-5.4.3です。",
+    )
+    legacy = {}
+    folder = workdir.scratch("reference", "0324bff3")
+    folder.mkdir(parents=True, exist_ok=True)
+    for k in ("base", "foot", "plate", "wheel"):
+        path = folder / f"left_{k}.stl"
+        with path.open("wb") as fp:
+            subprocess.run(
+                ["git", "show", "0324bff3:case/a/stl/" + path.name],
+                stdout=fp,
+                check=True,
+                cwd=Path(__file__).parent,
+            )
+        m = read(path)[1]
+        if k == "plate":
+            m = shell.to_world(p, lay, m.translate((0, 0, p.bottom)))
+        if k == "base":
+            m = m.translate((0, 0, p.foot_h))
+        if k == "wheel":
+            pos = (
+                p.wheel_u1 - p.wheel_len / 2 - p.wheel_pad - p.wheel_play,
+                p.wheel_v,
+                wheel_axis_w(p),
+            )
+            m = shell.to_world(
+                p,
+                lay,
+                m.translate((0, 0, -p.wheel_len / 2)).rotate((0, 90, 0)).translate(pos),
+            )
+        legacy[k] = m
+    k = _voice_key(p, lay.alphas)
+    legacy["voice_cap"] = shell.to_world(
+        p, lay, parts.place_on_key(p, k, parts.keycap(p, k))
+    )
+    legacy["macro_caps"] = h["caps"]
+    new = listing(
+        ("foot", "base", "plate", "wheel", "corner_module", "macro_caps", "voice_cap")
+    )
+    new.append(("macro_caps", h["caps"]))
+    for i, (title, objects) in enumerate(
+        (("A-5.3.3", list(legacy.items())), ("A-5.4.3", new))
+    ):
+        x = 53 + 727 * i
+        v.words(im, (x, 169), title, 25)
+        project(im, objects, (x, 219, x + 663, 716), (0.15, -1.15, 1.8))
+    finish(im, "comparison")

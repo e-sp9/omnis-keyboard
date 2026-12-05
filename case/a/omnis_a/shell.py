@@ -70,7 +70,9 @@ def base_height(p: Params) -> float:
         for u, v in ((lay.u_out + inset, lay.v_front + inset), (lay.u_in - inset, lay.v_front + inset),
                      (lay.u_in - inset, lay.v_back - inset), (lay.u_out + inset, lay.v_back - p.back_cut_v)):
             need = max(need, lift((u, v, p.bottom), 0.6))
-        for key in lay.keys:
+        # Preserve the original common deck height, including the former voice-key envelope.
+        envelope = (*lay.keys, lay_mod._voice_key(p, lay.alphas)) if side == "left" else lay.keys
+        for key in envelope:
             w = -key.sink - p.sw_below
             corner = p.sw_body / 2.0 * (abs(up[0]) + abs(up[1]))
             need = max(need,
@@ -707,7 +709,7 @@ def cavity(p: Params, lay: Layout) -> Manifold:
     （スカートの面が傾斜台の下の角を切る所でも、壁の厚みが保たれる）。
     """
     m = _tent_cavity(p, lay)
-    if lay.has_side_ball:
+    if lay.has_corner:
         m = (m + corner_cavity(p, lay)) ^ _shell_limit(p, lay, p.wall)
     return m
 
@@ -783,7 +785,7 @@ def _foot_corner(p: Params, lay: Layout) -> CrossSection:
 
 def foot_pieces(p: Params, lay: Layout) -> list[CrossSection]:
     """黒ベースの輪郭（凸）。右手は角の下まで広げた凸な多角形。"""
-    return [_foot_corner(p, lay) if lay.has_side_ball else _foot_main(p, lay)]
+    return [_foot_corner(p, lay) if lay.has_corner else _foot_main(p, lay)]
 
 
 def foot_outline(p: Params, lay: Layout) -> CrossSection:
@@ -804,9 +806,9 @@ def weight_bays(p: Params, lay: Layout) -> list[tuple[float, float, float, float
     bay_w = min(p.weight_bay_w, (hi[0] - lo[0] - 2.4) / 2.0)
     x_right = min(hi[0] - 0.8, 72.0)
     x_left = x_right - bay_w - 2.0 - bay_w
-    if lay.has_side_ball:
+    if lay.has_corner:
         # Individual cells stop a loose stack entering either PCB or a support tower.
-        cells = p.weight_cells
+        cells = p.cells(lay.side)
         bays = []
         for x, y, turned, _ in cells:
             w,h = (p.weight_pitch,p.weight_w) if turned else (p.weight_w,p.weight_pitch)
@@ -837,7 +839,7 @@ def _cavity_safe(p: Params, lay: Layout, inset: float) -> Manifold:
     inner = [pl.shifted(-(p.wall + _wall_extra(name) + inset)) for name, pl in all_walls]
     inner.append(Plane((0.0, 0.0, -1.0), -(p.foot_h - 1.0)))
     m = geom.convex(inner)
-    if lay.has_side_ball:
+    if lay.has_corner:
         m += geom.union_all(geom.convex(planes) for planes in _corner_pieces(p, lay, p.wall + inset))
         m ^= _shell_limit(p, lay, p.wall + inset)
     return m
@@ -852,11 +854,11 @@ def _foot_lip(p: Params, lay: Layout) -> Manifold:
     z0, z1 = p.foot_h - 0.2, p.foot_h + p.foot_lip_h
     cav = cavity(p, lay)
     open_cs = (cav.slice(p.foot_h + 0.05).simplify(geom.TINY) ^ cav.slice(z1)).simplify(geom.TINY)
-    gap = p.right_lip_gap if lay.has_side_ball else p.foot_lip_gap
+    gap = p.right_lip_gap if lay.has_corner else p.foot_lip_gap
     outer = geom.grow(open_cs, -gap)
     inner = geom.grow(open_cs, -(gap + p.foot_lip_w))
     cham = min(0.40, p.foot_lip_h * 0.35)
-    if not lay.has_side_ball:
+    if not lay.has_corner:
         body_lip = (geom.prism(outer, z0, z1 - cham + EPS)
                     + geom.loft(outer, z1 - cham, geom.grow(outer, -cham), z1))
     else:
@@ -916,7 +918,11 @@ def _ball_lock_pillars(p: Params, lay: Layout) -> Manifold:
     relief = Manifold.sphere(p.ball_d / 2.0 + LOCK_BALL_GAP, 192).translate(tuple(ball_centre(p)))
     out = None
     for cs in lock_footprints(p, lay):
-        pil = (geom.prism(cs, p.foot_h - 0.5, 60.0) ^ top ^ safe) - relief
+        if lay.side == "left":
+            cs = geom.grow(cs, p.lower_post_margin, True)
+        pil = geom.prism(cs, p.foot_h - 0.5, 60.0) ^ top ^ safe
+        if lay.has_side_ball:
+            pil -= relief
         out = pil if out is None else out + pil
     return out
 
@@ -934,7 +940,7 @@ def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
     for corner in ((lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])):
         d = np.linalg.norm(pts - np.asarray(corner), axis=1)
         out.append(pts[int(d.argmin())])
-    if lay.has_side_ball:
+    if lay.has_corner:
         ahead = geom.unit(facet_normal(p, lay)[:2])
         edges = np.roll(pts, -1, axis=0) - pts
         outward = np.stack([edges[:, 1], -edges[:, 0]], axis=1) / np.linalg.norm(edges, axis=1)[:, None]
@@ -942,6 +948,9 @@ def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
             outward = -outward
         i = int((outward @ ahead).argmax())
         out[1:2] = [pts[i], pts[(i + 1) % len(pts)]]
+        if lay.side == "left":
+            back_edge = pts[np.isclose(pts[:, 1], hi[1])]
+            out.append(back_edge[np.argmin(back_edge[:, 0])])
     return out
 
 
@@ -970,13 +979,24 @@ def foot(p: Params, lay: Layout) -> Manifold:
     z_floor = p.foot_h - p.weight_bay_d
     for x0, x1, y0, y1 in weight_bays(p, lay):
         m -= geom.box(x0, x1, y0, y1, z_floor, p.foot_h + p.foot_lip_h + 1.0)
-    if lay.has_side_ball:
+    if lay.has_corner:
         # fixtures が座標変換に shell を使うので、相互 import を避ける。
         from . import fixtures
         pillars = _ball_lock_pillars(p, lay)
+        if lay.side == "left":
+            safe = _cavity_safe(p, lay, 0.30)
+            n = facet_normal(p, lay)
+            face = lock_plane(p, lay)
+            diagonal = n + np.array([0, 0, 1])
+            supports = []
+            for pillar in pillars.decompose():
+                top = pillar.bounding_box()[5]
+                bevel = Plane(diagonal, (face.d + top - p.lead_chamfer) / np.linalg.norm(diagonal))
+                supports.append(fixtures.foot_gusset(p, pillar) ^ safe ^ geom.convex([bevel]))
+            pillars = geom.union_all(supports)
         roots = geom.prism(pillars.slice(p.foot_h+.02), z_floor-.25, p.foot_h+.05)
         m += (pillars + roots + fixtures.foot_fixtures(p, lay)) - fixtures.cell_clearance(p, lay)
-        for bay, cell in zip(weight_bays(p, lay), p.weight_cells):
+        for bay, cell in zip(weight_bays(p, lay), p.cells(lay.side)):
             x0, x1, y0, y1 = bay
             inner = geom.rect((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0)
             ring = geom.grow(inner, p.weight_wall) - inner
@@ -1013,7 +1033,7 @@ def monolith(p: Params, lay: Layout) -> Manifold:
 
     合わせ目より上は、どちらの手もプレートの座ぐりで抜くので、右手は凸包だけでよい。
     """
-    if lay.has_side_ball:
+    if lay.has_corner:
         return corner_hull(p, lay)
     return body(p, lay)
 
@@ -1024,11 +1044,11 @@ def base(p: Params, lay: Layout) -> Manifold:
     m -= cavity(p, lay)
     # 右手の凸包は合わせ目で切ってあるので、合わせ目から上を抜く箱は要らない（同じ面どうしの引き算になる）
     seat = seat_solid(p, lay)
-    if lay.has_side_ball:
+    if lay.has_corner:
         seat = seat.translate((0.,0.,-.008))  # Clearance at the shared float32 seam.
     m -= to_world(p, lay, seat)
     m -= cable_window(p, lay)
-    if lay.has_side_ball:
+    if lay.has_corner:
         # 基板とピンの座標は fixtures 側で shell から求める。
         from . import fixtures
         m += fixtures.board_seats(p, lay)
