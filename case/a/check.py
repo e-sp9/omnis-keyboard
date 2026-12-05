@@ -1587,7 +1587,7 @@ def weights(rep: Report, p: Params) -> None:
     rep.add()
     rep.add(
         f"黒ベースの溝に、市販の {p.weight_unit_g:g} g のウエイト（幅 {p.weight_w:g} mm、長さ {p.weight_pitch:g} mm、"
-        f"厚み {p.weight_t:g} mm）を左右それぞれに {sum(n for _, _, _, n in p.weight_cells) * p.weight_unit_g:g} g 積む。溝の床から上の空きは、溝のまん中に 1 段ぶん並べた"
+        f"厚み {p.weight_t:g} mm）を左に {sum(c[3] for c in p.cells('left')) * p.weight_unit_g:g} g、右に {sum(c[3] for c in p.cells('right')) * p.weight_unit_g:g} g 積む。溝の床から上の空きは、溝のまん中に 1 段ぶん並べた"
         "ウエイトの外形を上へ伸ばし、組んだ傾斜台・カップ・球・プレート・スイッチ・ホイール・黒ベースのどれかに"
         "当たるまでの高さ。積み方は、下の段から、どの列にも 1 段ずつ順に積み、積める段数に届いた列は飛ばす。"
         "倒れにくさの計算は、この積み方の重心を使う。積んだ形がどの部品にも重ならないことも確かめた："
@@ -1615,7 +1615,7 @@ def weights(rep: Report, p: Params) -> None:
         if placed is not None:
             overlap = max((placed ^ half[name]).volume() for name, _jp in analysis.HEADROOM_PARTS if name in half)
         rows.append([JP[side], "合計", "", "", "", "", f"重なり {overlap:.3f} mm³", f"{total:g}"])
-        target = min(p.weight_g, sum(c[3] for c in p.weight_cells) * p.weight_unit_g)
+        target = min(p.weight_g, sum(c[3] for c in p.cells(side)) * p.weight_unit_g)
         rep.expect(
             abs(total - target) < 1e-9,
             f"{side} の黒ベースの溝に、ウエイトを {total:g} g しか積めない（{p.weight_g:g} g のはず）",
@@ -1632,8 +1632,8 @@ def tipping(rep: Report, p: Params) -> None:
     rep.add("どれだけ強く押しても倒れない。外側にあるときは、支えの縁を支点にして倒れ始める力を出した。")
     rep.add("押す位置がキーの中央からずれると、力の向きが机に届く点もずれる。キャップの端を押した場合は、下の別の表に書く。")
     rep.add(
-        "傾斜台と黒ベースを固定した場合（右は前後のピンを挿す）は、両者とウエイトが一緒に動くとして計算した。"
-        f"ウエイトは各手で実際に収まる枚数と、その積み方の重心で計算した。"
+        "左右とも前後のピンで傾斜台と黒ベースを固定したときは、両者とウエイトが一緒に動くとして計算した。"
+        "左の印刷部品は標準15%充填で各STLを単体スライスした質量を使い、各部品内の密度を一様とした。ウエイトは左右別の枚数と重心を使う。"
         "載せただけのときの値は、この節の最後の表に書く。"
     )
     count = "、".join(f"{JP[side]} {len(shell.pad_centres(p, assembly.layout(p, side)))} 枚" for side in assembly.SIDES)
@@ -1641,7 +1641,7 @@ def tipping(rep: Report, p: Params) -> None:
             "右手は、球のファセットに平行な黒ベースの辺の両端にも貼る。"
             f"ゴム足の縁は台の縁から {p.pad_edge:g} mm 内側に来る。ゴム足の厚みのぶんケースが浮き、"
             "力の向きが机に届く点はそのぶん、キー面が高い側へずれる。")
-    rep.add(f"右手の印刷部品には部品ごとのスライス質量を体積に按分した。左手は従来のPLA充填率、"
+    rep.add(f"左右の印刷部品は標準15%充填の個別スライス質量を使い、各部品の幾何重心に置いた。バッテリーは共通ゲージ、"
             f"スイッチは1個 {analysis.SWITCH_G} g として見積もった。")
     rep.add()
     rows, notes = [], []

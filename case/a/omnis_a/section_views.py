@@ -51,7 +51,7 @@ def sheet(title, subtitle):
 
 def legend(im, palette=COLOURS):
     for i, (colour, label) in enumerate(palette.values()):
-        x, y = 55 + (i % 5) * 288, 783 + (i // 5) * 39
+        x, y = 55 + (i % 5) * 288, 783 + (i // 5) * (32 if len(palette) > 15 else 39)
         ImageDraw.Draw(im).rectangle((x, y + 6, x + 19, y + 24), fill=colour)
         words(im, (x + 28, y), label, 18)
 

@@ -49,22 +49,32 @@ def _segments(archive, wanted):
             delta = args.get("E", 0.0) if relative else args.get("E", epos) - epos
             if "E" in args:
                 epos = epos + delta
-            if z is not None and delta > 0 and np.any(pos != end):
+            arc = line.startswith(("G2 ", "G3 ")) and ("I" in args or "J" in args)
+            if z is not None and delta > 0 and (np.any(pos != end) or arc):
                 if "support" in feature.lower():
                     supported += 1
                 if z in wanted and feature not in ("Custom", "Skirt", "Brim"):
                     points = [pos, end]
-                    if line.startswith(("G2 ", "G3 ")) and "I" in args and "J" in args:
-                        centre = pos + np.array([args["I"], args["J"]])
-                        a, b = np.arctan2(*(pos - centre)[::-1]), np.arctan2(*(end - centre)[::-1])
-                        sweep = (
-                            (b - a) % (2 * math.pi) if line.startswith("G3 ") else -((a - b) % (2 * math.pi))
+                    if arc:
+                        centre = pos + np.array([args.get("I", 0), args.get("J", 0)])
+                        a, b = (
+                            np.arctan2(*(pos - centre)[::-1]),
+                            np.arctan2(*(end - centre)[::-1]),
                         )
+                        sweep = (
+                            (b - a) % (2 * math.pi)
+                            if line.startswith("G3 ")
+                            else -((a - b) % (2 * math.pi))
+                        )
+                        if np.array_equal(pos, end):
+                            sweep = (
+                                2 * math.pi if line.startswith("G3 ") else -2 * math.pi
+                            )
                         n = max(1, math.ceil(abs(sweep) / 0.075))
                         theta = a + np.linspace(0, sweep, n + 1)
-                        points = centre + np.linalg.norm(pos - centre) * np.column_stack(
-                            (np.cos(theta), np.sin(theta))
-                        )
+                        points = centre + np.linalg.norm(
+                            pos - centre
+                        ) * np.column_stack((np.cos(theta), np.sin(theta)))
                         points[-1] = end
                     for a, b in zip(points, points[1:]):
                         layers[z].append(
@@ -86,7 +96,9 @@ def _clear(lines, probes):
     free = []
     for q in probes:
         t = np.clip(np.sum((q - a) * ab, axis=1) / norm, 0, 1)
-        free.append(float(np.min(np.linalg.norm(a + t[:, None] * ab - q, axis=1) - w / 2)))
+        free.append(
+            float(np.min(np.linalg.norm(a + t[:, None] * ab - q, axis=1) - w / 2))
+        )
     return round(min(free), 3)
 
 
@@ -143,9 +155,16 @@ def wall_foundations(layers, levels, rot, orig, p):
             b = (b * [-1, 1] - orig[:2]) @ rot[:2, :2]
             start = last is None or np.linalg.norm(a - last) > 0.005
             last = b
-            if min(a[1], b[1]) > 46 or max(a[1], b[1]) < 22 or min(a[0], b[0]) > 16 or max(a[0], b[0]) < -18:
+            if (
+                min(a[1], b[1]) > 46
+                or max(a[1], b[1]) < 22
+                or min(a[0], b[0]) > 16
+                or max(a[0], b[0]) < -18
+            ):
                 continue
-            samples = np.linspace(a, b, 1 + max(1, math.ceil(np.linalg.norm(b - a) / 0.06)))
+            samples = np.linspace(
+                a, b, 1 + max(1, math.ceil(np.linalg.norm(b - a) / 0.06))
+            )
             if start:
                 starts.append(len(coords))
             coords.extend(samples)
@@ -157,7 +176,9 @@ def wall_foundations(layers, levels, rot, orig, p):
             continue
         if previous is not None:
             mask = (np.abs(xy[:, 0]) >= 4.3) & (xy[:, 0] >= -15.5) & (xy[:, 0] <= 13.8)
-            mask &= (xy[:, 1] >= 24) & (xy[:, 1] <= fixtures.sensor_pin_origin(p)[1] + 0.25)
+            mask &= (xy[:, 1] >= 24) & (
+                xy[:, 1] <= fixtures.sensor_pin_origin(p)[1] + 0.25
+            )
             for i in starts:
                 if not mask[i]:
                     continue
@@ -166,7 +187,11 @@ def wall_foundations(layers, levels, rot, orig, p):
                 if np.min(dist - previous[1][idx] / 2) >= width[i] / 2:
                     # An internal bridge can start on a perimeter already laid on this layer.
                     anchored = (
-                        i and np.min(np.linalg.norm(xy[:i] - xy[i], axis=1) - width[:i] / 2) < width[i] / 2
+                        i
+                        and np.min(
+                            np.linalg.norm(xy[:i] - xy[i], axis=1) - width[:i] / 2
+                        )
+                        < width[i] / 2
                     )
                     floating += int(not anchored)
             mask &= np.array(walls)
@@ -186,15 +211,29 @@ def pin_toolpaths(layers, levels, p):
     for z in levels:
         lines = layers[z]
         for sign in (-1, 1):
-            gaps.append(2 * _clear(lines, [np.array([sign * split, y]) for y in np.arange(-9, -0.48, 0.1)]))
+            gaps.append(
+                2
+                * _clear(
+                    lines,
+                    [np.array([sign * split, y]) for y in np.arange(-9, -0.48, 0.1)],
+                )
+            )
             if z > p.pin_arm_height + 1e-6:
                 continue  # Only the rigid central gable continues above the arms.
             for y in (-4, -6):
                 counts.append(
-                    _walls(lines, (sign * 2.58, y), (sign * (2.5 - p.pin_flex_t - 0.04), y), end_radius=0.10)
+                    _walls(
+                        lines,
+                        (sign * 2.58, y),
+                        (sign * (2.5 - p.pin_flex_t - 0.04), y),
+                        end_radius=0.10,
+                    )
                 )
             edges = []
-            for low, high in ((-p.pin_bump_station - 0.65, -p.pin_bump_station + 0.50), (-6, -4)):
+            for low, high in (
+                (-p.pin_bump_station - 0.65, -p.pin_bump_station + 0.50),
+                (-6, -4),
+            ):
                 side = []
                 for a, b, w, kind in lines:
                     if "wall" not in kind.lower():
@@ -212,49 +251,123 @@ def pin_toolpaths(layers, levels, p):
     }
 
 
-def all_starts(layers):
-    """Check each new extrusion chain against earlier plastic, using actual bead widths."""
+def unsupported_walls(layers, plate_seats=()):
+    """Track contiguous wall lengths without a bead directly below, along tessellated arcs and lines."""
     from scipy.spatial import cKDTree
 
-    previous = None
-    count = floating = 0
-    misses = []
-    for z, raw in sorted(layers.items()):
-        lines = [s for s in raw if "support" not in s[3].lower()]
+    step = 0.08
+    previous = []
+    worst = (0.0, 0.0, "", ())
+    unsupported = 0.0
+    cantilever = 0.0
+    for z, lines in sorted(layers.items()):
         if not lines:
             continue
-        a, b = np.array([s[0] for s in lines]), np.array([s[1] for s in lines])
-        width = np.array([s[2] for s in lines])
+        a = np.array([line[0] for line in lines])
+        b = np.array([line[1] for line in lines])
+        widths = np.array([line[2] for line in lines])
+        kinds = np.array([line[3] for line in lines])
         delta = b - a
-        norm = np.maximum(1e-12, (delta**2).sum(axis=1))
-        steps = np.maximum(1, np.ceil(np.sqrt(norm) / 0.24).astype(int))
-        ids = np.repeat(np.arange(len(a)), steps + 1)
-        t = (np.arange(len(ids)) - np.repeat(np.cumsum(steps + 1) - steps - 1, steps + 1)) / steps[ids]
-        tree = cKDTree(a[ids] + delta[ids] * t[:, None])
-        current = (tree, ids, a, delta, norm, width)
-
-        def anchored(point, w, index, roads):
-            tr, indices, starts, v, sq, widths = roads
-            nearby = indices[tr.query_ball_point(point, w / 2 + widths.max() / 2 + 0.13)]
-            cand = np.unique(nearby[nearby < index])
-            if not len(cand):
-                return False
-            t = np.clip(((point - starts[cand]) * v[cand]).sum(axis=1) / sq[cand], 0, 1)
-            dist = np.linalg.norm(starts[cand] + v[cand] * t[:, None] - point, axis=1)
-            return np.any(dist < (w + widths[cand]) / 2)
-
-        if previous is not None:
-            starts = np.r_[0, 1 + np.flatnonzero(np.linalg.norm(a[1:] - b[:-1], axis=1) > 0.005)]
-            for i in starts:
-                count += 1
-                if not anchored(a[i], width[i], len(previous[2]), previous) and not anchored(
-                    a[i], width[i], i, current
-                ):
-                    floating += 1
-                    if len(misses) < 8:
-                        misses.append([z, *np.round(a[i], 2), lines[i][3]])
-        previous = current
-    return dict(extrusion_starts_checked=count, floating_starts=floating, unanchored_examples=misses)
+        lengths = np.linalg.norm(delta, axis=1)
+        steps = np.maximum(1, np.ceil(lengths / step).astype(int))
+        owner = np.repeat(np.arange(len(a)), steps)
+        starts = np.cumsum(steps) - steps
+        t = (np.arange(len(owner)) - starts[owner] + 0.5) / steps[owner]
+        samples = a[owner] + delta[owner] * t[:, None]
+        if previous:
+            wall = np.isin(kinds, ("Outer wall", "Inner wall", "Overhang wall"))
+            chosen = np.flatnonzero(wall[owner])
+            if len(chosen):
+                ids = owner[chosen]
+                pts = samples[chosen]
+                free = np.ones(len(pts), dtype=bool)
+                for width, tree in previous:
+                    idx = np.flatnonzero(free)
+                    if not len(idx):
+                        break
+                    radius = (width + widths[ids[idx]]) / 2
+                    distance = tree.query(
+                        pts[idx], distance_upper_bound=float(radius.max() + step)
+                    )[0]
+                    free[idx] = distance > radius
+                # Break at a travel move, a supported point, or a change of feature.
+                boundary = np.ones(len(pts), dtype=bool)
+                nxt = ids[1:] != ids[:-1]
+                boundary[1:] = (
+                    (free[1:] != free[:-1])
+                    | (kinds[ids[1:]] != kinds[ids[:-1]])
+                    | (
+                        nxt
+                        & (
+                            (ids[1:] != ids[:-1] + 1)
+                            | (np.linalg.norm(a[ids[1:]] - b[ids[:-1]], axis=1) > 0.01)
+                        )
+                    )
+                )
+                groups = np.flatnonzero(boundary)
+                distances = np.add.reduceat((lengths / steps)[ids], groups)
+                distances[~free[groups]] = 0
+                i = int(np.argmax(distances))
+                if distances[i] > worst[0]:
+                    j = groups[i]
+                    worst = (
+                        float(distances[i]),
+                        z,
+                        str(kinds[ids[j]]),
+                        pts[j].round(2).tolist(),
+                    )
+                if z in plate_seats and np.any(free):
+                    # The preserved plate has two narrow seating lips. A free bead is supported
+                    # laterally only if a previously deposited, vertically backed bead overlaps it.
+                    runs = np.r_[
+                        0,
+                        np.cumsum(
+                            (np.linalg.norm(a[1:] - b[:-1], axis=1) > 0.01)
+                            | (kinds[1:] != kinds[:-1])
+                        ),
+                    ]
+                    sample_run = runs[owner]
+                    gap = np.full(len(samples), np.inf)
+                    for width, tree in previous:
+                        gap = np.minimum(
+                            gap, tree.query(samples)[0] - (width + widths[owner]) / 2
+                        )
+                    loose = free.copy()
+                    for run in np.unique(runs[ids[free]]):
+                        trial = np.flatnonzero(
+                            (runs[ids] == run) & free & (gap[chosen] <= 0.20)
+                        )
+                        earlier = (sample_run < run) & (gap <= 0)
+                        if not len(trial) or not earlier.any():
+                            continue
+                        for width in np.unique(widths[owner[earlier]]):
+                            cloud = samples[earlier & (widths[owner] == width)]
+                            dist = cKDTree(cloud).query(pts[trial])[0]
+                            loose[trial[dist <= (width + widths[ids[trial]]) / 2]] = (
+                                False
+                            )
+                    cantilever = max(
+                        cantilever, float(max(gap[chosen[free & ~loose]], default=0))
+                    )
+                    boundary[1:] |= loose[1:] != loose[:-1]
+                    groups = np.flatnonzero(boundary)
+                    distances = np.add.reduceat((lengths / steps)[ids], groups)
+                    distances[~loose[groups]] = 0
+                unsupported = max(unsupported, float(max(distances)))
+        bands = np.round(widths[owner] / 0.04)
+        previous = [
+            (np.min(widths[owner[bands == band]]), cKDTree(samples[bands == band]))
+            for band in np.unique(bands)
+        ]
+    return {
+        "unsupported_wall_mm": round(worst[0], 3),
+        "unsupported_wall_z": worst[1],
+        "unsupported_wall_feature": worst[2],
+        "unsupported_wall_xy": worst[3],
+        "wall_sampling_mm": step,
+        "unbraced_wall_mm": round(unsupported, 3),
+        "plate_seat_bead_gap_mm": round(cantilever, 3),
+    }
 
 
 def inspect(archive, name, p):
@@ -266,19 +379,49 @@ def inspect(archive, name, p):
     pin_z = round(p.foot_h + 3.0, 1)
     card_z = round(round((p.ball_z + p.card_pin_z + 1) / p.layer) * p.layer, 2)
     band = (
-        np.round(np.arange(p.ball_z - 3 - p.layer / 2, p.ball_z + 3 + p.layer, p.layer), 2)
+        np.round(
+            np.arange(p.ball_z - 3 - p.layer / 2, p.ball_z + 3 + p.layer, p.layer), 2
+        )
         if name == "right_foot"
         else ()
     )
     height = (
-        np.round(np.arange(29.8, p.ball_z + p.rail_top + p.layer, p.layer), 2) if name == "right_foot" else ()
+        np.round(np.arange(29.8, p.ball_z + p.rail_top + p.layer, p.layer), 2)
+        if name == "right_foot"
+        else ()
     )
-    pin_layers = np.round(np.arange(p.layer, 4.5, p.layer), 2) if name == "right_lock_pin" else ()
-    wanted = {0.2, 0.6, 1.0, 2.0, 3.0, 20.0, base_z, pin_z, card_z, *band, *height, *pin_layers}
-    if name in ("left_foot", "left_corner_module"):
+    pin_layers = (
+        np.round(np.arange(p.layer, 4.5, p.layer), 2)
+        if name == "right_lock_pin"
+        else ()
+    )
+    wanted = {
+        0.2,
+        0.6,
+        1.0,
+        2.0,
+        3.0,
+        20.0,
+        base_z,
+        pin_z,
+        card_z,
+        *band,
+        *height,
+        *pin_layers,
+    }
+    if left:
         wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
     layers, support = _segments(archive, wanted)
     out = {"support_lines": support}
+    if left:
+        seats = ()
+        if name == "left_plate":
+            seam, low = shell.seat_levels(p)
+            seats = [
+                round((np.floor((w + p.plate_t) / p.layer + 1e-6) + 1) * p.layer, 3)
+                for w in (seam, low - shell.SEAT_OVER)
+            ]
+        out.update(unsupported_walls(layers, seats))
     first = layers[0.2]
     if name in ("right_main_pcb_mock", "left_main_pcb_mock", "left_corner_pcb_mock"):
         from . import left_corner
@@ -286,16 +429,20 @@ def inspect(archive, name, p):
         corner = name == "left_corner_pcb_mock"
         probes = []
         for k in left_corner.keys(p) if corner else lay.keys:
-            angle = k.rot + (0 if corner else fixtures.key_turn(p,k,left))
+            angle = k.rot + (0 if corner else fixtures.key_turn(p, k, left))
             ca, sa = (
                 math.cos(math.radians(angle)),
                 math.sin(math.radians(angle)),
             )
             for x, y in [(0, 0), *parts.TERMINALS, parts.LEG]:
                 if left and not corner:
-                    probes.append(np.array([-k.u - x * ca + y * sa, k.v + x * sa + y * ca]))
+                    probes.append(
+                        np.array([-k.u - x * ca + y * sa, k.v + x * sa + y * ca])
+                    )
                 else:
-                    probes.append(np.array([k.u - x * ca - y * sa, k.v - x * sa + y * ca]))
+                    probes.append(
+                        np.array([k.u - x * ca - y * sa, k.v - x * sa + y * ca])
+                    )
         out["first_layer_free_radius_mm"] = _clear(first, probes)
         from .alignment import signed_area
 
@@ -309,17 +456,43 @@ def inspect(archive, name, p):
             points = perimeter + t[:, None] * seg
             edge = points[np.argmin(np.linalg.norm(points - q, axis=1))]
             counts.append(
-                _walls(first, q, edge + 0.15 * (edge - q) / np.linalg.norm(edge - q), end_radius=0.09)
+                _walls(
+                    first,
+                    q,
+                    edge + 0.15 * (edge - q) / np.linalg.norm(edge - q),
+                    end_radius=0.09,
+                )
             )
         out["hole_edge_perimeters"] = min(counts)
     if name in ("right_ball_pcb_mock", "right_sensor_mock"):
         out["first_layer_free_radius_mm"] = _clear(first, [np.zeros(2)])
-    if name in ("left_corner_module","right_ball_cup"):
+    if name in ("left_corner_module", "right_ball_cup"):
         w = p.ball_win_hw - p.ball_cup_gap
-        probes = [np.array([s * (w - parts.FLEX_BEAM - parts.FLEX_SLOT / 2), -11]) for s in (-1, 1)]
+        probes = [
+            np.array([s * (w - parts.FLEX_BEAM - parts.FLEX_SLOT / 2), -11])
+            for s in (-1, 1)
+        ]
         out["slot_first_layer_free_radius_mm"] = _clear(first, probes)
         out["beam_perimeters"] = min(
-            _walls(layers[1.0], (s * (w - 0.94), -12.1), (s * (w + 0.05), -12.1)) for s in (-1, 1)
+            _walls(layers[1.0], (s * (w - 0.94), -12.1), (s * (w + 0.05), -12.1))
+            for s in (-1, 1)
+        )
+    if name == "left_corner_module":
+        # Gauge both faces below the transverse bores, and the roof above each bore.
+        out["encoder_cheek_perimeters"] = min(
+            _walls(layers[z], (x, y), (x, y + d), end_radius=0.08)
+            for z in (12.0, 14.0, 16.0, 18.0, 25.6)
+            for x in (-p.encoder_mount_x, p.encoder_mount_x)
+            for y, d in (
+                (p.encoder_mount_y - 5.81, -1.22),
+                (p.encoder_mount_y - 1.98, 1.22),
+            )
+        )
+    if name == "left_encoder_retainer":
+        out["encoder_crossbar_perimeters"] = min(
+            _walls(layers[z], (x, -22.48), (x, -21.20), end_radius=0.08)
+            for z in (0.4, 1.0, 2.0, 3.0)
+            for x in (p.encoder_lead_x, 0.0, -p.encoder_lead_x)
         )
     if name == "right_foot":
         rot, orig = fixtures.optical_frame(p)
@@ -327,9 +500,13 @@ def inspect(archive, name, p):
         y = fixtures.board_plane(p) + p.pcb_t + p.card_gap + p.stand_back_wall
         w = p.sensor_wh[0] / 2 - 2.0
         out["stand_perimeters"] = min(
-            _walls(layers[20.0], world(s * w, y + 0.1), world(s * w, y - 1.2)) for s in (-1, 1)
+            _walls(layers[20.0], world(s * w, y + 0.1), world(s * w, y - 1.2))
+            for s in (-1, 1)
         )
-        probes = [np.array([-x, y - 7 * math.cos(math.radians(a))]) for x, y, a in fixtures.pin_sites(p, lay)]
+        probes = [
+            np.array([-x, y - 7 * math.cos(math.radians(a))])
+            for x, y, a in fixtures.pin_sites(p, lay)
+        ]
         out["case_pin_free_radius_mm"] = _clear(layers[pin_z], probes)
         counts = []
         for cx, cy in fixtures.stop_centres(p):
@@ -340,7 +517,9 @@ def inspect(archive, name, p):
             for z in band[1:]:
                 counts.append(_walls(layers[z], q - 0.1 * inward, q + 1.15 * inward))
         out["rib_band_perimeters"] = min(counts)
-        air, sampled, overlap, starts, floating = wall_foundations(layers, height, rot, orig, p)
+        air, sampled, overlap, starts, floating = wall_foundations(
+            layers, height, rot, orig, p
+        )
         out.update(
             unsupported_rib_roads=air,
             sampled_wall_points=sampled,
@@ -360,10 +539,11 @@ def inspect(archive, name, p):
             mid = poly[i] + edges[i] / 2
             counts.append(_walls(layers[20.0], mid - 0.1 * inward, mid + 1.05 * inward))
         out["cup_tower_perimeters"] = min(counts)
-        probes = [world(p.card_pin_x, fixtures.sensor_pin_origin(p)[1] - dy) for dy in (1.5, 2.4)]
+        probes = [
+            world(p.card_pin_x, fixtures.sensor_pin_origin(p)[1] - dy)
+            for dy in (1.5, 2.4)
+        ]
         out["card_pin_free_radius_mm"] = _clear(layers[card_z], probes)
-    if name in ("left_foot", "left_corner_module"):
-        out.update(all_starts(layers))
     if name == "left_corner_module":
         from . import left_corner
 
@@ -374,7 +554,8 @@ def inspect(archive, name, p):
         z = round(p.corner_datum + p.pcb_t + p.card_gap + 1, 1)
         level = min(layers, key=lambda v: abs(v - z))
         out["card_keeper_perimeters"] = min(
-            _walls(layers[level], (x + 6.0, y + s * 2.5), (x + 6.0, y + s * 4.2)) for s in (-1, 1)
+            _walls(layers[level], (x + 6.0, y + s * 2.5), (x + 6.0, y + s * 4.2))
+            for s in (-1, 1)
         )
     if name == "left_foot":
         counts = []
@@ -387,29 +568,38 @@ def inspect(archive, name, p):
             counts.append(_walls(layers[20.0], mid - 0.1 * normal, mid + 1.05 * normal))
         out["cup_tower_perimeters"] = min(counts)
         counts = []
-        for poly in shell._ball_lock_pillars(p, lay).slice(14 - p.layer / 2).to_polygons():
+        for poly in (
+            shell._ball_lock_pillars(p, lay).slice(14 - p.layer / 2).to_polygons()
+        ):
             edges = np.roll(poly, -1, axis=0) - poly
             i = np.argmax(np.linalg.norm(edges, axis=1))
             mid = poly[i] + edges[i] / 2
             normal = np.array([-edges[i, 1], edges[i, 0]]) / np.linalg.norm(edges[i])
-            counts.append(_walls(layers[14.0], mid - 0.12 * normal, mid + 1.15 * normal))
+            counts.append(
+                _walls(layers[14.0], mid - 0.12 * normal, mid + 1.15 * normal)
+            )
         out["lower_tower_perimeters"] = min(counts)
-        probes = [np.array([x, y - 7 * np.cos(np.radians(a))]) for x, y, a in fixtures.pin_sites(p, lay)]
+        probes = [
+            np.array([x, y - 7 * np.cos(np.radians(a))])
+            for x, y, a in fixtures.pin_sites(p, lay)
+        ]
         out["case_pin_free_radius_mm"] = _clear(layers[pin_z], probes)
     if name == "left_wheel":
         out["axle_free_radius_mm"] = _clear(first, [np.zeros(2)])
     if name == "right_lock_pin":
         out.update(pin_toolpaths(layers, pin_layers, p))
-    if name in ("right_base","left_base"):
+    if name in ("right_base", "left_base"):
         # Horizontal traverse at fixed G-code layer, through the material behind the groove.
         tests = []
         for s in (-1, 1):
             x = s * (p.ball_win_hw + 0.22)
             q = []
             for depth in (1.01, 1.82):
-                y = (base_z + p.foot_h - 0.1 - o[2] - r[2, 0] * x - r[2, 2] * depth) / r[2, 1]
+                y = (
+                    base_z + p.foot_h - 0.1 - o[2] - r[2, 0] * x - r[2, 2] * depth
+                ) / r[2, 1]
                 pos = o + r @ np.array([x, y, depth])
-                q.append(pos[:2] * ([1,1] if left else [-1,1]))
+                q.append(pos[:2] * ([1, 1] if left else [-1, 1]))
             tests.append(_walls(layers[base_z], *q))
         out["groove_perimeters"] = min(tests)
     return out

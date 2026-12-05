@@ -51,7 +51,7 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
 ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "right_lock_pin", "right_aa_mock", "right_sensor_mock")
 
 
-ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock")
+ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
 
 
 def resolve(kind: str, name: str) -> dict:
@@ -73,12 +73,6 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
     process = settings["process"]
-    if stl.stem in ("left_foot", "left_corner_module"):
-        # Keep each new extrusion anchored on the preceding layer in the loaded parts.
-        preset = json.loads(process.read_text())
-        preset["bottom_shell_layers"] = "450"
-        process = work / "solid_left.json"
-        process.write_text(json.dumps(preset))
     cmd = [str(APP), "--datadir", str(work / "datadir"),
            "--load-settings", f"{settings['machine']};{process}",
            "--load-filaments", str(settings["filament"]),
@@ -126,6 +120,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
     if (
         lines.get("unsupported_rib_roads", 0)
         or lines.get("floating_starts", 0)
+        or lines.get("unbraced_wall_mm", 0) > {"left_base": 10, "left_plate": 8, "left_foot": 8}.get(stl.stem, 0.5)
         or lines.get("pin_split_clear_mm", 1) < 0.60
         or lines.get("pin_bump_min_mm", 1) < p.pin_detent - 0.15
         or any(v < 2 for k, v in lines.items() if k.endswith("_perimeters"))
@@ -142,8 +137,9 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
 
 
 def clock(seconds: int) -> str:
-    h, rest = divmod(int(round(seconds / 60.0)), 60)
-    return f"{h}時間{rest:02d}分" if h else f"{rest}分"
+    h, rest = divmod(int(seconds), 3600)
+    m, s = divmod(rest, 60)
+    return (f"{h}時間" if h else "") + f"{m}分{s:02d}秒"
 
 
 def main() -> None:
@@ -198,12 +194,12 @@ def main() -> None:
             failed.append(file)
             print(f"| `{file}` | 見積もりなし（{r['error']}） | | | |")
             continue
-        seconds += 60 * round(r["seconds"] / 60.0)     # 表に出す値どうしで合計が合うように丸めてから足す
-        grams += round(r["grams"], 1)
+        seconds += r["seconds"]
+        grams += r["grams"]
         support = {"false": "なし", "true": "あり"}.get(r["support"], r["support"])
-        print(f"| `{file}` | {clock(r['seconds'])} | {r['grams']:.1f} | {r['meters']:.2f} | {support} |")
+        print(f"| `{file}` | {clock(r['seconds'])} | {r['grams']:.2f} | {r['meters']:.2f} | {support} |")
     total = "合計" if not failed else f"合計（見積もれた {len(todo) - len(failed)} 個ぶん）"
-    print(f"| {total} | {clock(seconds)} | {grams:.1f} | | |")
+    print(f"| {total} | {clock(seconds)} | {grams:.2f} | | |")
     if not args.only:
         out_json.parent.mkdir(parents=True, exist_ok=True)
         out_json.write_text(

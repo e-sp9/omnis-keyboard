@@ -808,7 +808,7 @@ def weight_bays(p: Params, lay: Layout) -> list[tuple[float, float, float, float
     x_left = x_right - bay_w - 2.0 - bay_w
     if lay.has_corner:
         # Individual cells stop a loose stack entering either PCB or a support tower.
-        cells = p.weight_cells
+        cells = p.cells(lay.side)
         bays = []
         for x, y, turned, _ in cells:
             w,h = (p.weight_pitch,p.weight_w) if turned else (p.weight_w,p.weight_pitch)
@@ -948,6 +948,9 @@ def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
             outward = -outward
         i = int((outward @ ahead).argmax())
         out[1:2] = [pts[i], pts[(i + 1) % len(pts)]]
+        if lay.side == "left":
+            back_edge = pts[np.isclose(pts[:, 1], hi[1])]
+            out.append(back_edge[np.argmin(back_edge[:, 0])])
     return out
 
 
@@ -993,7 +996,7 @@ def foot(p: Params, lay: Layout) -> Manifold:
             pillars = geom.union_all(supports)
         roots = geom.prism(pillars.slice(p.foot_h+.02), z_floor-.25, p.foot_h+.05)
         m += (pillars + roots + fixtures.foot_fixtures(p, lay)) - fixtures.cell_clearance(p, lay)
-        for bay, cell in zip(weight_bays(p, lay), p.weight_cells):
+        for bay, cell in zip(weight_bays(p, lay), p.cells(lay.side)):
             x0, x1, y0, y1 = bay
             inner = geom.rect((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0)
             ring = geom.grow(inner, p.weight_wall) - inner
