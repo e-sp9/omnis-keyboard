@@ -30,7 +30,7 @@ Omnis（オムニス）はこれ一台あれば何でもできる、自分にと
 | 大きさ | 薄さや小ささは競わない。大きめの球を載せて片側が厚くなっても、輪郭がすっきりしていればよい | プレート、銀ケース、黒ベースを組んだ外寸は、左右とも幅110.3 × 奥行き95.5 × 高さ83.4 mm（固定ピンを除く） |
 | トラックボール | 大きめの球で、無理のない姿勢のまま数文字を狙って選び、目的の位置へドラッグする | 直径55 mmの球を右手の手前内側の角に置く。左右の角の面は左右対称で、外向きの法線は、上から見て各ケースの内側の向きから手前へ35°、水平から上へ15°。球はこの面から15.0 mm出ていて、中心は机から43.5 mm |
 | スクロールホイール | Logicool MX Master のようなスクロールホイールで、左手からすぐに縦スクロールする。横スクロールの頻度は低い | 左手の角の上段に、机に水平な円盤ダイヤル（刻みの山を含む外径20.4 mm、谷の径19.52 mm、厚さ5.6 mm、刻み48本）を置く。縦軸のエンコーダーを想定した印刷の仮部品で、回し心地を左右するエンコーダーなどの実部品は未選定 |
-| 音声入力キー | 銅色の独立したキー。膝の上から左手を伸ばし、指一本で押す。短押しで開始・終了、長押しで押している間だけ入力する。各自が使うアプリのショートカットを割り当てる | 左手の角の中段に1.75uで置く。横長のキャップを横向きのまま使うため、スイッチとソケットを90°回している |
+| 音声入力キー | 銅色の独立したキー。膝の上から左手を伸ばし、指一本で押す。短押しで開始・終了、長押しで押している間だけ入力する。各自が使うアプリのショートカットを割り当てる | 左手の角の中段に1.75uで置く。エンコーダーに合わせてコーナー仮基板の切欠きを動かしたので、位置決め穴の縁に0.904 mmの肉厚を残せるよう、横長のキャップの向きとキー中心は保ったまま、スイッチとソケットを90°回している |
 | 電源 | 交換式の単三電池が候補。毎日仕事で使い、電池交換が月1回程度で済むのが理想。消費電力とサイズが許せばボタン電池も試す。電池の種類と実際の持ちは未確定 | 左右とも黒ベースに単三電池1本と両端のばね・接点を収める空間を確保し、共通のゲージで確かめている。電池金具の形は仮置き |
 | 無線と接続先 | Bluetooth などで、机にケーブルを出さない。自宅はMac、オフィスではMacとWindowsを頻繁に切り替えるので、接続先を手元で切り替える。コピーなどはどちらでも同じ位置で押し、記号はUS配列どおりに打つ | 左右ともマイコン（XIAO nRF52840 級）、電源スイッチ、リセットスイッチの外形を仮置き。背面にUSB-Cの枠と開口。回路は未設計 |
 | 質感と安定 | アルミの重みと、机に置いて眺めたくなる外観。打鍵で揺れたり角度が変わったりせず、持ち運んでも壊れにくい | PLAの3Dプリント。黒ベースに5 gのウエイトを右30枚（150 g）、左35枚（175 g）積める。ウエイト、印刷部品、スイッチまで含めた推定質量は右436.91 g（球を含む）、左357.55 g |
@@ -61,7 +61,7 @@ Omnis（オムニス）はこれ一台あれば何でもできる、自分にと
 
 右手は実物の試刷りを重ねて改めてきました。一方、14.0 mm角の穴を持つ50°用のプレート本体と、左手の版 A-5.4.3-35deg の本体は、まだ実物で試刷りしていません。
 
-左手の角の音声入力キーは横長のキャップを横向きのまま使うため、スイッチとソケットを90°回して配置しています。同梱の `keycap_space.stl` の十字穴は縦横が同じ寸法ですが、実物のスイッチの軸や市販のMX互換キャップでは、十字の腕や穴の幅が縦と横で違う場合があるので、はまり具合は実物で確かめます。
+左手の角では、エンコーダーに合わせてコーナー仮基板の切欠きを動かしました。切欠きだけを動かすと音声入力キーの位置決め穴の縁は0.754 mmになるので、スイッチとソケットを90°回し、縁の肉厚を0.904 mmにしています。横長のキャップの向きとキー中心は変えていません。同梱の `keycap_space.stl` の十字穴は縦横が同じ寸法ですが、実物のスイッチの軸や市販のMX互換キャップでは、十字の腕や穴の幅が縦と横で違う場合があるので、はまり具合は実物で確かめます。
 
 左右の3Dモデルでは、ケースの中に仮基板、想定した配線、ウエイト、単三電池の外形を配置し、すき間を確かめています。仮基板は3Dプリントのモックで、電気回路はありません。配線は設計上想定している経路です。メイン基板側は板厚3.2 mmのプレートのままなので、実物のホットスワップソケットを使うには、プレート裏のざぐりか、薄いプレートへの変更が要ります。
 
@@ -98,8 +98,8 @@ Omnis（オムニス）はこれ一台あれば何でもできる、自分にと
 
 | 区分 | ファイル |
 | --- | --- |
-| 左手 | [left_plate.stl](case/a/stl/left_plate.stl)（プレート）、[left_base.stl](case/a/stl/left_base.stl)（銀ケース）、[left_foot.stl](case/a/stl/left_foot.stl)（黒ベース）、[left_corner_module.stl](case/a/stl/left_corner_module.stl)（角の操作モジュール）、[left_wheel.stl](case/a/stl/left_wheel.stl)（円盤ダイヤル） |
-| 左手の仮部品 | [left_main_pcb_mock.stl](case/a/stl/left_main_pcb_mock.stl)（仮メイン基板）、[left_corner_pcb_mock.stl](case/a/stl/left_corner_pcb_mock.stl)（仮コーナー基板）、[left_encoder_mock.stl](case/a/stl/left_encoder_mock.stl)（仮エンコーダー）、[left_encoder_retainer.stl](case/a/stl/left_encoder_retainer.stl)（エンコーダーの押さえ） |
+| 左手 | [left_plate.stl](case/a/stl/left_plate.stl)（プレート）、[left_base.stl](case/a/stl/left_base.stl)（銀ケース）、[left_foot.stl](case/a/stl/left_foot.stl)（黒ベース）、[left_corner_module.stl](case/a/stl/left_corner_module.stl)（角の操作モジュール）、[left_wheel.stl](case/a/stl/left_wheel.stl)（円盤ダイヤル）、[left_encoder_retainer.stl](case/a/stl/left_encoder_retainer.stl)（エンコーダーの押さえ） |
+| 左手の仮部品 | [left_main_pcb_mock.stl](case/a/stl/left_main_pcb_mock.stl)（仮メイン基板）、[left_corner_pcb_mock.stl](case/a/stl/left_corner_pcb_mock.stl)（仮コーナー基板）、[left_encoder_mock.stl](case/a/stl/left_encoder_mock.stl)（仮エンコーダー） |
 | 右手 | [right_plate.stl](case/a/stl/right_plate.stl)（プレート）、[right_base.stl](case/a/stl/right_base.stl)（銀ケース）、[right_foot.stl](case/a/stl/right_foot.stl)（黒ベース）、[right_ball_cup.stl](case/a/stl/right_ball_cup.stl)（球のカップ） |
 | 右手の仮部品 | [right_main_pcb_mock.stl](case/a/stl/right_main_pcb_mock.stl)（仮メイン基板）、[right_ball_pcb_mock.stl](case/a/stl/right_ball_pcb_mock.stl)（仮光学基板）、[right_sensor_mock.stl](case/a/stl/right_sensor_mock.stl)（センサー外形） |
 | 左右共通 | [right_lock_pin.stl](case/a/stl/right_lock_pin.stl)（割りピン）、[right_aa_mock.stl](case/a/stl/right_aa_mock.stl)（単三電池の外形） |
