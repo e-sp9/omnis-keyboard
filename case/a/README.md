@@ -16,7 +16,7 @@ A-5.4.3までの左プレートの親指キーは1.75uのSpace 1個で、右手�
 座標はキー面の (u, v)（mm）で、u は小指側から親指側へ、v は手前から奥へ測ります。右手は書き出すときに左右を反転するので、値が同じなら机の上で左右対称になります。
 
 - `check.py` に左右のプレートの鏡面対称の検査を加えました。17組のキーの中心、角度、キャップの大きさの差、STLで測った穴の中心と大きさの差、左プレートと反転した右プレートの対称差の体積と頂点の最大距離は、どれも0.000です。
-- 左のSpaceのソケットを右手と同じ0°に置くと、エンコーダー押さえの横ピンと0.22 mm³重なります。そのため180°回し、横ピンまで5.872 mm、銀ケースまで3.268 mmあけました。外側の1uのキーのソケットは0°のままで、黒ベースまで0.833 mmです。
+- 左のSpaceのソケットを右手と同じ0°に置くと、エンコーダー押さえの横ピンと0.22 mm³重なります。そのため180°回し、横ピンまで5.872 mm、銀ケースまで3.268 mmあけました。外側の1uのキーのソケットは0°のままで、黒ベースの支柱まで0.833 mmです。この0.833 mmは `params.py` のソケットの公称モデル（13.3 × 6.9 × 1.9 mm、カラー径2.95 mm）で測った値です。既存の形をKailh Rev C図面の公差の上限（幅13.55 mm、奥行き6.95 mm、カラー径3.00 mm）まで広げると0.817 mm、さらに銀ケースの上下遊び0.130 mmを上下どちらにも重ねると0.728 mmです。はんだのフィレット、基板や支柱のたわみ、斜めに挿したときのずれは含めていません。プレート裏を1.15 mm逃がして基板を標準の高さに上げると、公称モデルで1.843 mm、公差の上限と上下遊びを重ねて1.744 mmです。本基板を設計するときは、採用する図面版の最大外形、ランド上のはんだ、実装位置の公差を含めて測り直します。
 - 変わったSTLは `left_plate.stl` と `left_main_pcb_mock.stl` の2点です。右手と左右共通の部品、左手のほかの部品、キーキャップのSTLは、A-5.4.3とバイト単位で一致します。
 - 左のSpaceのキャップには右手のEnterと同じ `keycap_enter.stl`（1.5u）、外側の1uのキーには `keycap_1u.stl` を使います。`keycap_space.stl`（1.75u）は、左手の角の音声入力キーだけに使います。キャップのSTLには刻印がないので、外側の1uのキーの役割はRMKのキーマップで後から決められます。
 
@@ -97,7 +97,7 @@ A-5.4.3の左手をすでに刷った場合は、`left_plate.stl`、`keycap_ente
 
 ## 基板・電池・配線
 
-仮基板はどちらも厚さ1.60 mm（0.20 mmで8層）です。中心柱は径5.2 mm、電気端子2本は各径3.25 mm、位置決め脚は径2.2 mmです。KiCadのキー側から見た穴中心と、印刷向きから組み付け向きへ戻したSTLを照合しました。はんだ耳を含むソケット外形は13.3 × 6.9 × 1.9 mmで計算しています。[照合したKiSwitchフットプリント](https://github.com/kiswitch/kiswitch/blob/75de7140cb9ee390539719d808997667980b1081/library/footprints/Switch_Keyboard_Kailh.pretty/SW_Kailh_Choc_V2_1.00u.kicad_mod)
+仮基板はどちらも厚さ1.60 mm（0.20 mmで8層）です。中心柱は径5.2 mm、電気端子2本は各径3.25 mm、位置決め脚は径2.2 mmです。KiCadのキー側から見た穴中心と、印刷向きから組み付け向きへ戻したSTLを照合しました。はんだ耳を含むソケット外形は、13.3 × 6.9 × 1.9 mm、カラー径2.95 mmの公称モデルで計算しています。[Kailh CPG135001S30 Rev C図面](https://www.kailhswitch.com/uploads/15927/files/CPG135001S30.pdf)では、両端子を含む幅が13.45 ± 0.10 mm、奥行きが6.85 ± 0.10 mm、カラー径が2.90 ± 0.10 mmです。[照合したKiSwitchフットプリント](https://github.com/kiswitch/kiswitch/blob/75de7140cb9ee390539719d808997667980b1081/library/footprints/Switch_Keyboard_Kailh.pretty/SW_Kailh_Choc_V2_1.00u.kicad_mod)
 
 | 組み付け時の寸法 | メイン | コーナー |
 | --- | ---: | ---: |
@@ -107,7 +107,7 @@ A-5.4.3の左手をすでに刷った場合は、`left_plate.stl`、`keycap_ente
 | ソケットの最小縁余白／基板外にはみ出す面積 | 2.295 mm／0.000 mm² | 0.550 mm／0.000 mm² |
 | スイッチ載せ面から基板まで／端子の突き出し | 3.35 mm／0.25 mm | 2.20 mm／1.40 mm |
 
-メイン側は板厚3.2 mmのプレートを使い、銀ケース内の受けで基板高さを決めます。ソケットとの導通には0.25 mmの端子突出では足りません。実基板に進むには裏面を1.15 mm逃がし、基板を標準の2.20 mmまで近づけます。その高さでも周囲の部品との干渉は0.000 mm³です。メイン側で180°回した7キー（左のSpaceを含む）は、裏面の矢印で向きを確かめられます。コーナー側は標準高さです。音声スイッチとソケットは、コーナー裏面から見て前版から時計回りに90°回しました。キー中心と横長キャップの向きは同じです。切欠きだけを動かすと位置決め穴の縁は0.754 mmになりますが、この向きでは最小肉厚が0.904 mmになり、基板初層にも外周が2本通ります。
+メイン側は板厚3.2 mmのプレートを使い、銀ケース内の受けで基板高さを決めます。ソケットとの導通には0.25 mmの端子突出では足りません。実基板に進むには裏面を1.15 mm逃がし、基板を標準の2.20 mmまで近づけます。その高さでも周囲の部品との干渉は0.000 mm³です。この検査に線束は含めていません。メイン側で180°回した7キー（左のSpaceを含む）は、裏面の矢印で向きを確かめられます。コーナー側は標準高さです。音声スイッチとソケットは、コーナー裏面から見て前版から時計回りに90°回しました。キー中心と横長キャップの向きは同じです。切欠きだけを動かすと位置決め穴の縁は0.754 mmになりますが、この向きでは最小肉厚が0.904 mmになり、基板初層にも外周が2本通ります。
 
 エンコーダーは机に対して縦軸です。12 × 12 × 7 mmの本体を水平な15 × 14 × 1.6 mmの小基板に載せ、傾いたキー基板には長さ32.37 mm、最小曲げ半径5.4 mmのリード線でつなぎます。基板側の接続位置を4.1 mmずらして音声ソケットを避けています。リードと押さえ切欠きのすき間は設計位置で0.346 mm、横遊び端で0.248 mmです。押さえと固定ピンを外してから2枚の基板とホイールを一緒に背面へ抜けば、短いリード線を付けたまま取り出せます。メイン基板にはXIAO nRF52840級のマイコン、電源、リセット、基板間コネクタの外形を設けました。背面のUSB-C開口は13 × 7 mmで、マイコンまでは中継基板と配線が必要です。横置きの単三電池には共通の径14.5 × 長さ50.5 mmのゲージを使います。両端にはばねと接点用に各3.5 mm残しています。実装する型番と端子位置は部品の選定時にメーカーのデータシートで照合してください。
 
@@ -142,7 +142,7 @@ G-codeの円弧を展開し、左手9点の全層で外壁・内壁・張り出�
 
 ## 右手 A-5.3.3-35deg の試作記録
 
-以下は右手の設計を確定したときの記録です。左手の配列・ウエイト・見積もりは上のA-5.4の表を参照してください。
+以下は右手の設計を確定したときの記録です。左手の配列・ウエイト・見積もりは上のA-5.4の表を参照してください。この節のSTLへのリンク、見積もり、再現の手順は、版 A-5.3.3-35deg にPR #7の14.0 mm角の穴を入れた [`ddac100`](https://github.com/e-sp9/omnis-keyboard/tree/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a) の一式のものです。
 
 
 右手の55 mmトラックボールを押すと奥へ動く、という試作結果を受けて、カップと球にそれぞれ背面受けを設けました。球を入れた銀ケースを黒ベースに下ろし、前後からプリント製のピンを挿すと、カップの上下と球の背面を同時に支えられます。通常の操作には黒ベースと2本のピンが必要です。[試作時の報告 #8](https://github.com/e-sp9/omnis-keyboard/issues/8)・[35°案の経緯 #4](https://github.com/e-sp9/omnis-keyboard/issues/4)・[前版の設計と左手・キーキャップの組み立て方](https://github.com/e-sp9/omnis-keyboard/blob/91135b23fcb76f68120d7210a6a05f18337214c4/case/a/README.md)
@@ -247,20 +247,20 @@ G-codeの円弧を展開し、左手9点の全層で外壁・内壁・張り出�
 
 | STL | 印刷時間 | PLA | 標準スライスの支持線 | 自動サポート有効時の区間 |
 | --- | ---: | ---: | ---: | ---: |
-| [fit_test.stl](stl/fit_test.stl) | 16分34秒 | 3.63 g | 0本 | 0区間 |
-| [right_plate.stl](stl/right_plate.stl) | 51分22秒 | 18.28 g | 0本 | 22区間 |
-| [left_plate.stl](stl/left_plate.stl) | 49分37秒 | 17.63 g | 0本 | 22区間 |
+| [fit_test.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/fit_test.stl) | 16分34秒 | 3.63 g | 0本 | 0区間 |
+| [right_plate.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/right_plate.stl) | 51分22秒 | 18.28 g | 0本 | 22区間 |
+| [left_plate.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/left_plate.stl) | 49分37秒 | 17.63 g | 0本 | 22区間 |
 
 | STL | 印刷時間 | PLA | 標準スライスの支持線 | 自動サポート有効時の区間 |
 | --- | ---: | ---: | ---: | ---: |
-| [right_base.stl](stl/right_base.stl) | 1時間14分46秒 | 32.77 g | 0本 | 368区間 |
-| [right_foot.stl](stl/right_foot.stl) | 1時間36分10秒 | 44.57 g | 0本 | 0区間 |
-| [right_ball_cup.stl](stl/right_ball_cup.stl) | 34分46秒 | 9.82 g | 0本 | 0区間 |
-| [right_main_pcb_mock.stl](stl/right_main_pcb_mock.stl) | 39分47秒 | 12.69 g | 0本 | 0区間 |
-| [right_ball_pcb_mock.stl](stl/right_ball_pcb_mock.stl) | 10分10秒 | 1.02 g | 0本 | 0区間 |
-| [right_lock_pin.stl](stl/right_lock_pin.stl) | 08分10秒 | 0.20 g | 0本 | 0区間 |
-| [right_aa_mock.stl](stl/right_aa_mock.stl) | 35分16秒 | 4.16 g | 0本 | 0区間 |
-| [right_sensor_mock.stl](stl/right_sensor_mock.stl) | 07分54秒 | 0.43 g | 0本 | 0区間 |
+| [right_base.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/right_base.stl) | 1時間14分46秒 | 32.77 g | 0本 | 368区間 |
+| [right_foot.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/right_foot.stl) | 1時間36分10秒 | 44.57 g | 0本 | 0区間 |
+| [right_ball_cup.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/right_ball_cup.stl) | 34分46秒 | 9.82 g | 0本 | 0区間 |
+| [right_main_pcb_mock.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/right_main_pcb_mock.stl) | 39分47秒 | 12.69 g | 0本 | 0区間 |
+| [right_ball_pcb_mock.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/right_ball_pcb_mock.stl) | 10分10秒 | 1.02 g | 0本 | 0区間 |
+| [right_lock_pin.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/right_lock_pin.stl) | 08分10秒 | 0.20 g | 0本 | 0区間 |
+| [right_aa_mock.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/right_aa_mock.stl) | 35分16秒 | 4.16 g | 0本 | 0区間 |
+| [right_sensor_mock.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/right_sensor_mock.stl) | 07分54秒 | 0.43 g | 0本 | 0区間 |
 
 印刷時間と質量は、A1 mini、0.4 mmノズル、0.20 mm Standard、Bambu PLA Basic、外周2本で各部品を単独スライスした見積もりです。以下の構成は手元の右プレートを流用する場合の合計です。
 
@@ -278,10 +278,12 @@ G-codeの円弧を展開し、左手9点の全層で外壁・内壁・張り出�
 
 ### 検査の再現と現物で見る箇所
 
-`case/a` で `requirements.txt` の依存を用意し、一時出力先をリポジトリの外に指定します。通常の検査には `check.py` を使います。別の14.0 mm角の右プレートを組み付けて干渉を調べる場合は、印刷向きのSTLを `--plate14` に指定します。
+当時の一式を再現するときは、`ddac100` を別の作業ツリーに取り出し、その `case/a` で `requirements.txt` の依存を用意します。一時出力先はリポジトリの外に指定します。通常の検査には `check.py` を使います。別の14.0 mm角の右プレートを組み付けて干渉を調べる場合は、印刷向きのSTLを `--plate14` に指定します。現行の一式を確かめる手順は、上の「再生成とスライス検査」にあります。
 
 ```sh
 export OMNIS_SCRATCH="$(mktemp -d /tmp/omnis-case-XXXXXX)"
+git worktree add --detach "$OMNIS_SCRATCH/a-5-3-3" ddac1006d6df2a47b513079765d0f77f3fbbb53a
+cd "$OMNIS_SCRATCH/a-5-3-3/case/a"
 git show 26c201d:case/a/stl/right_plate.stl > "$OMNIS_SCRATCH/plate14.stl"
 python build.py
 python build.py --out "$OMNIS_SCRATCH/rebuild"
@@ -295,7 +297,7 @@ python cup_fem.py --voxel .20
 python cup_fem.py --voxel .25
 ```
 
-独立した2回のビルドで全18 STLと `build.json` がバイト単位で一致しました。ビルド、検査、両方のスライスで一式の指紋は `a30836f38595` です。左右のプレートと `fit_test.stl` を更新し、他の15点は `0324bff3` とバイト単位で一致しました。穴寸法の変更による左右の傾斜台と右の仮メイン基板への追加干渉は0.000 mm³でした。割りピンは軸半幅2.5 mm、スリット1.0 mmで、先端側に斜面があります。光学カードの角逃げは4 mm、矢印の高さは0.4 mm、受け溝の片側余裕は0.18 mmです。
+`ddac100` の一式では、独立した2回のビルドで全18 STLと `build.json` がバイト単位で一致しました。ビルド、検査、両方のスライスで一式の指紋は `a30836f38595` です。左右のプレートと `fit_test.stl` を更新し、他の15点は `0324bff3` とバイト単位で一致しました。穴寸法の変更による左右の傾斜台と右の仮メイン基板への追加干渉は0.000 mm³でした。割りピンは軸半幅2.5 mm、スリット1.0 mmで、先端側に斜面があります。光学カードの角逃げは4 mm、矢印の高さは0.4 mm、受け溝の片側余裕は0.18 mmです。
 
 14.0 mm角は `fit_test.stl` の試刷りで決めました。14.0 mm角の穴を持つ50°用プレート本体は、実物を印刷して確かめていません。
 
