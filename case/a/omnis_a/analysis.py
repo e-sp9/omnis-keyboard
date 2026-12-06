@@ -130,7 +130,7 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
             for key in lay.keys:
                 m = shell.to_world(p, lay, parts.place_on_key(p, key, parts.keycap(p, key)))
                 c, vol = centroid(m)
-                grams, nominal = LEFT_PRINT_MASSES["keycap_space" if key.name == "space" else "keycap_1u"]
+                grams, nominal = LEFT_PRINT_MASSES["keycap_enter" if key.name == "space" else "keycap_1u"]
                 items.append((grams * vol / nominal, c))
             continue
         if name in half and not (loose and name in ("foot", "ball_pcb", "lock_pins", "battery", "sensor_chip")):

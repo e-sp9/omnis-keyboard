@@ -8,7 +8,7 @@
 から読む。古い形式の記録や、別の版のコードで作った STL は、同じ形を作り直せないので、確かめる前に
 そう知らせて止まる。
 確かめること：STL が記録どおりの寸法の形か、閉じた形か、外寸、底の台と上面の角の形、スイッチ穴と爪の掛かり、
-姿勢と壁の向き、部品どうしの当たり（キャップを押し切ったときの余裕は、STL を積層に切った形でも測る）、
+左右のプレート（親指キーを含むキー配置、穴、STL の形）の鏡面対称、姿勢と壁の向き、部品どうしの当たり（キャップを押し切ったときの余裕は、STL を積層に切った形でも測る）、
 プレートを差し込む向き、右手のトラックボール（ファセットの向き、銀ケース・プレート・カップがファセットの外面より外へ
 出ないか、銀ケースの外形が凸か、スカートの傾き、窓の枠、球の裏の余白、プレートとスイッチを付けたままのカップの
 着脱の道すじ、背面ロック支柱の設計すき間、窓の屋根の橋の裏のすき間、配線のすき間、球の逃げ、納める
@@ -541,6 +541,88 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
     rep.expect(len(rows) == len(sizes) * len(ledges), "fit_test.stl の穴の数が設計と違う")
 
 
+# ---- 2b. 左右のプレートの鏡面対称 -----------------------------------------------------
+
+SYMMETRY_TOL = 0.0005   # 鏡面対称とみなす差（mm、mm³）
+
+
+def mirror_partner(name: str) -> str:
+    """左手のキーに対応する右手のキーの名前。主親指キーは、左を Space、右を Enter と呼ぶ。"""
+    return "enter" if name == "space" else name
+
+
+def measured_centre(m: Manifold, key: Key, sign: float, p: Params) -> tuple[np.ndarray, float, float] | None:
+    """印刷する向きの STL で測った穴の中心（左手の向きに戻した座標）と、穴の幅 u・奥行き v。"""
+    centre = np.array([sign * key.u, key.v])
+    got = measure_hole(m, centre, sign * key.rot, p.plate_t - key.sink, parts.ledge(p, key), p, p.hole)
+    r = got["size"]
+    if any(v is None for v in r):
+        return None
+    a = math.radians(sign * key.rot)
+    turn = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
+    shift = np.array([(r[0] - r[2]) / 2.0, (r[1] - r[3]) / 2.0])
+    return (centre + turn @ shift) * np.array([sign, 1.0]), r[0] + r[2], r[1] + r[3]
+
+
+def mirror_symmetry(rep: Report, p: Params, stl: Path) -> None:
+    from scipy.spatial import cKDTree
+
+    rep.add("## 左右のプレートの鏡面対称")
+    rep.add()
+    rep.add("左右のプレートは、どちらも内側を +u としてキー面の座標で作り、右手だけ書き出すときに x を反転する。"
+            "左手の各キーを、対応する右手のキー（主親指キーは左 Space・右 Enter）と比べた。机の座標の差は、"
+            "右手を x で反転して左手に重ねたときの差（dx, dy, dz）。STL では、穴の中心と大きさを左右で測って比べ、"
+            "左プレートと x を反転した右プレートの対称差の体積と、頂点どうしの最大距離も測った。"
+            "仮メイン基板はソケットと穴を実物のフットプリントのまま（鏡像にせず）置くので、この比較には入れない。")
+    rep.add()
+    left, right = assembly.layout(p, "left"), assembly.layout(p, "right")
+    _mesh, m_left = load_manifold(stl / "left_plate.stl")
+    _mesh, m_right = load_manifold(stl / "right_plate.stl")
+    rows, worst_pos, worst_rot, worst_cap, worst_hole = [], 0.0, 0.0, 0.0, 0.0
+    paired = 0
+    for key in left.keys:
+        try:
+            other = right.key(mirror_partner(key.name))
+        except KeyError:
+            rep.expect(False, f"左の {key_label(key.name)} に対応する右手のキーがない")
+            continue
+        paired += 1
+        d = shell.world_point(p, left, (key.u, key.v, -key.sink)) - shell.world_point(p, right, (other.u, other.v, -other.sink))
+        d_rot = key.rot - other.rot
+        d_cap = max(abs(key.cap_w - other.cap_w), abs(key.cap_d - other.cap_d))
+        worst_pos, worst_rot, worst_cap = max(worst_pos, float(np.abs(d).max())), max(worst_rot, abs(d_rot)), max(worst_cap, d_cap)
+        a, b = measured_centre(m_left, key, 1.0, p), measured_centre(m_right, other, -1.0, p)
+        if a is None or b is None:
+            rep.expect(False, f"{key_label(key.name)} の穴を左右の STL で測れない")
+            continue
+        d_hole = max(float(np.abs(a[0] - b[0]).max()), abs(a[1] - b[1]), abs(a[2] - b[2]))
+        worst_hole = max(worst_hole, d_hole)
+        if key.kind == "thumb":
+            size = (key.cap_w + p.pitch - p.cap) / p.pitch
+            rows.append([f"{key_label(key.name)}／{key_label(other.name)}", f"{size:.2f}u",
+                         f"({key.u:.2f}, {key.v:.2f}, {key.rot:+.1f}°)", f"({other.u:.2f}, {other.v:.2f}, {other.rot:+.1f}°)",
+                         f"{d[0]:+.3f}, {d[1]:+.3f}, {d[2]:+.3f}", f"{d_rot:+.3f}°",
+                         f"{a[1]:.3f} × {a[2]:.3f}", f"{float(np.abs(a[0] - b[0]).max()):.3f}"])
+    rep.table(["親指キー（左／右）", "大きさ", "左 (u, v, 角度)", "右 (u, v, 角度)", "机の座標の差 dx, dy, dz（mm）",
+               "角度の差", "左の穴（mm）", "穴の中心の差（mm）"], rows)
+    gap_lr = (m_left - m_right.mirror((1.0, 0.0, 0.0))).volume()
+    gap_rl = (m_right.mirror((1.0, 0.0, 0.0)) - m_left).volume()
+    v_left = np.asarray(m_left.to_mesh().vert_properties)[:, :3]
+    v_right = np.asarray(m_right.to_mesh().vert_properties)[:, :3] * np.array([-1.0, 1.0, 1.0])
+    reach = max(float(cKDTree(v_right).query(v_left)[0].max()), float(cKDTree(v_left).query(v_right)[0].max()))
+    rep.add(f"左 {len(left.keys)} キー・右 {len(right.keys)} キーのうち {paired} 組を比べた。中心の差は最大 {worst_pos:.3f} mm、"
+            f"角度の差は最大 {worst_rot:.3f}°、キャップの大きさの差は最大 {worst_cap:.3f} mm、STL で測った穴の中心と"
+            f"大きさの差は最大 {worst_hole:.3f} mm。左プレートと反転した右プレートの対称差は {gap_lr:.3f}＋{gap_rl:.3f} mm³、"
+            f"頂点どうしの最大距離は {reach:.3f} mm。")
+    rep.add()
+    rep.expect(len(left.keys) == len(right.keys) == paired, f"左右のプレートのキーの数（左 {len(left.keys)}、右 {len(right.keys)}）")
+    rep.expect(max(worst_pos, worst_rot, worst_cap) < SYMMETRY_TOL,
+               f"左右のキー配置の鏡面対称（中心 {worst_pos:.3f} mm、角度 {worst_rot:.3f}°、キャップ {worst_cap:.3f} mm）")
+    rep.expect(worst_hole < SYMMETRY_TOL, f"左右のプレートの穴の鏡面対称 {worst_hole:.3f} mm")
+    rep.expect(gap_lr + gap_rl < SYMMETRY_TOL and reach < SYMMETRY_TOL,
+               f"左右のプレートの STL の鏡面対称（対称差 {gap_lr + gap_rl:.3f} mm³、頂点 {reach:.3f} mm）")
+
+
 # ---- 3. 姿勢 --------------------------------------------------------------------
 
 def _wall_faces(mesh: trimesh.Trimesh, normal: np.ndarray, offset: float) -> np.ndarray:
@@ -657,7 +739,7 @@ def cap_stl(key) -> str:
     """そのキーに付ける印刷用のキャップの部品の名前。"""
     if key.kind == "voice":
         return "keycap_voice"
-    return {"space": "keycap_space", "enter": "keycap_enter"}.get(key.name, "keycap_1u")
+    return {"space": "keycap_enter", "enter": "keycap_enter"}.get(key.name, "keycap_1u")
 
 
 def off_grid(value: float, layer: float) -> float:
@@ -1774,6 +1856,7 @@ def main() -> None:
     meshes = shapes(rep, stl, files, p_plate, p)
     assembled(rep, p, stl, files)
     holes(rep, p, stl)
+    mirror_symmetry(rep, p, stl)
     posture(rep, p, meshes)
     clearances(rep, p, stl, files)
     insertion(rep, p)

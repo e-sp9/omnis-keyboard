@@ -39,7 +39,10 @@ from dataclasses import dataclass, replace
 #   PR #7 の試刷りで標準のスイッチ穴を14.0 mm角、爪掛かりを1.4 mmとした。
 #   A-5.4.3-35deg（PR #11）左手20穴に同じ寸法を採用し、4キー基板の切欠きを
 #          0.22 mm下げたエンコーダーの位置に合わせた。
-MODEL = "A-5.4.3-35deg"
+#   A-5.4.4-35deg  左手の親指キーを右手と左右対称にした。左の 1.75u Space をやめ、右の Enter と
+#          副親指キーと同じ位置・角度に 1.5u Space と 1u キーを置く（左プレート 17 キー）。
+#          右手と共通部品の STL は変えない。
+MODEL = "A-5.4.4-35deg"
 
 
 @dataclass(frozen=True)
@@ -146,10 +149,10 @@ class Params:
     cable_sill: float = 2.0
 
     # ---- 親指キー、音声入力キー --------------------------------------------------
-    space_rot: float = 5.0
-    enter_rot: float = -14.0    # 右の主親指キー（Enter、1.5u）
-    thumb2_rot: float = -6.0    # 右の副親指キー（1u）
-    space_w: float = 1.75
+    # 親指キーは左右で同じ値を使う（キー面の座標が同じなので、机の上では左右対称になる）。
+    enter_rot: float = -14.0    # 主親指キー（右 Enter・左 Space、1.5u）
+    thumb2_rot: float = -6.0    # 副親指キー（左右とも 1u）
+    speech_w: float = 1.75      # 左手の角の音声入力キー（1.75u）
     enter_w: float = 1.50
     voice_cap: float = 14.0
     voice_sink: float = 1.8
@@ -157,7 +160,6 @@ class Params:
 
     # ---- 配置 ------------------------------------------------------------------
     v_front: float = -40.35
-    space_at: tuple[float, float] = (41.0, -22.5)
     enter_at: tuple[float, float] = (61.5, -25.0)
     thumb2_at: tuple[float, float] = (39.0, -21.2)
     wheel_v: float = -24.0
@@ -197,7 +199,8 @@ class Params:
     left_main_fpc: tuple = (65.4, 6.25, 7.5, 3.0, 4.0)
     left_wire_guide_xy: tuple = (58.0,26.25)
     left_board_toe: tuple = (53.0, -34.8, 3.6, 4.0)
-    left_flip_keys: tuple = ("c2r2", "c3r0", "c3r2", "c4r0", "c4r1", "c4r2")
+    # 左 Space のソケットは 0° だとエンコーダー押さえの横ピンに当たるので、180° 回す。
+    left_flip_keys: tuple = ("c2r2", "c3r0", "c3r2", "c4r0", "c4r1", "c4r2", "space")
     corner_lower_land: tuple = (17.0, -23.6, 4.0, 3.2)
     lower_post_margin: float = 1.4
     dial_register_drop: float = 0.22

@@ -37,6 +37,28 @@ PALETTE = {
 }
 EYE = (1.15, -1.1, 0.77)
 
+# A-5.3.3（0324bff3）の主キー面。現行の寸法を --set で変えても、比較図の旧版側が変わらないよう固定する。
+LEGACY = "0324bff3"
+LEGACY_PITCH = 17.0
+LEGACY_STAGGER = (-14.0, -8.0, 0.0, -1.5, -0.5)
+LEGACY_ROWS = 3
+LEGACY_SPACE = (41.0, -22.5, 5.0)  # 1.75u の Space（29.25 × 16.50 mm）
+LEGACY_CAP_TOP = 12.0              # キャップの天面の高さ。印刷用 STL は天面を z = 0 に置く
+
+
+def legacy_caps(cap_1u, cap_space):
+    """A-5.3.3 の文字15キーと Space のキャップ（キー面の座標）。キャップは当時の印刷用 STL を使う。"""
+    def unprint(m):
+        return m.translate((0, 0, -LEGACY_CAP_TOP)).rotate((180, 0, 0))
+
+    def place(m, u, v, rot=0.0):
+        return geom.move(m, geom.rot_z(rot), np.array([u, v, 0.0]))
+
+    one = unprint(cap_1u)
+    caps = [place(one, LEGACY_PITCH * col, shift + LEGACY_PITCH * row)
+            for col, shift in enumerate(LEGACY_STAGGER) for row in range(LEGACY_ROWS)]
+    return geom.union_all([*caps, place(unprint(cap_space), *LEGACY_SPACE)])
+
 
 def render(p, stl, files, out, read):
     h = left_checks.pose(p, stl, files, read)
@@ -59,8 +81,8 @@ def render(p, stl, files, out, read):
     def section(im, pt, axes, box, bounds):
         return v.slice_scene(im, scene, pt, axes, box, bounds, PALETTE)
 
-    def finish(im, name):
-        v.legend(im, PALETTE)
+    def finish(im, name, palette=PALETTE):
+        v.legend(im, palette)
         im.save(out / f"left_{name}.png")
 
     im = v.sheet(
@@ -273,21 +295,25 @@ def render(p, stl, files, out, read):
 
     im = v.sheet(
         "左手の旧版と35°コーナー",
-        "左はA-5.3.3のプレート上に置いたホイール。右は3段の操作部をケース手前の角にまとめたA-5.4.3です。",
+        "左はA-5.3.3のプレート上に置いたホイール。右は3段の操作部をケース手前の角にまとめ、親指キーを右手と左右対称にしたA-5.4.4です。",
     )
     legacy = {}
-    folder = workdir.scratch("reference", "0324bff3")
+    folder = workdir.scratch("reference", LEGACY)
     folder.mkdir(parents=True, exist_ok=True)
-    for k in ("base", "foot", "plate", "wheel"):
-        path = folder / f"left_{k}.stl"
+
+    def legacy_stl(name):
+        path = folder / f"{name}.stl"
         with path.open("wb") as fp:
             subprocess.run(
-                ["git", "show", "0324bff3:case/a/stl/" + path.name],
+                ["git", "show", f"{LEGACY}:case/a/stl/{path.name}"],
                 stdout=fp,
                 check=True,
                 cwd=Path(__file__).parent,
             )
-        m = read(path)[1]
+        return read(path)[1]
+
+    for k in ("base", "foot", "plate", "wheel"):
+        m = legacy_stl(f"left_{k}")
         if k == "plate":
             m = shell.to_world(p, lay, m.translate((0, 0, p.bottom)))
         if k == "base":
@@ -308,15 +334,18 @@ def render(p, stl, files, out, read):
     legacy["voice_cap"] = shell.to_world(
         p, lay, parts.place_on_key(p, k, parts.keycap(p, k))
     )
-    legacy["macro_caps"] = h["caps"]
+    legacy["macro_caps"] = shell.to_world(
+        p, lay, legacy_caps(legacy_stl("keycap_1u"), legacy_stl("keycap_space"))
+    )
     new = listing(
         ("foot", "base", "plate", "wheel", "corner_module", "macro_caps", "voice_cap")
     )
     new.append(("macro_caps", h["caps"]))
     for i, (title, objects) in enumerate(
-        (("A-5.3.3", list(legacy.items())), ("A-5.4.3", new))
+        (("A-5.3.3", list(legacy.items())), ("A-5.4.4", new))
     ):
         x = 53 + 727 * i
         v.words(im, (x, 169), title, 25)
         project(im, objects, (x, 219, x + 663, 716), (0.15, -1.15, 1.8))
-    finish(im, "comparison")
+    # この図では文字キーと親指キーもマクロキーと同じ色で描く。
+    finish(im, "comparison", dict(PALETTE, macro_caps=(PALETTE["macro_caps"][0], "文字・親指・マクロキー")))

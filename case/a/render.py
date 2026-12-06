@@ -520,8 +520,8 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "sensor_mock": "センサー外形",
             "fit_test": "スイッチ試験片",
             "keycap_1u": "1uキャップ",
-            "keycap_space": "Space・音声入力",
-            "keycap_enter": "Enterキャップ",
+            "keycap_space": "音声入力キャップ",
+            "keycap_enter": "Enter・左Space",
             "keycap_voice": "旧音声キャップ",
         }
         side = "左" if name.startswith("left_") else "右" if name.startswith("right_") else ""
