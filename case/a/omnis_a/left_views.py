@@ -15,7 +15,7 @@ from . import (
     shell,
     workdir,
 )
-from .layout import _voice_key, wheel_axis_w
+from .layout import Key, _voice_key, wheel_axis_w
 
 PALETTE = {
     "base": ("#c4cbd1", "銀ケース"),
@@ -273,7 +273,7 @@ def render(p, stl, files, out, read):
 
     im = v.sheet(
         "左手の旧版と35°コーナー",
-        "左はA-5.3.3のプレート上に置いたホイール。右は3段の操作部をケース手前の角にまとめたA-5.4.3です。",
+        "左はA-5.3.3のプレート上に置いたホイール。右は3段の操作部をケース手前の角にまとめ、親指キーを右手と左右対称にしたA-5.4.4です。",
     )
     legacy = {}
     folder = workdir.scratch("reference", "0324bff3")
@@ -308,13 +308,17 @@ def render(p, stl, files, out, read):
     legacy["voice_cap"] = shell.to_world(
         p, lay, parts.place_on_key(p, k, parts.keycap(p, k))
     )
-    legacy["macro_caps"] = h["caps"]
+    # A-5.3.3 の左プレートの親指キーは、1.75u の Space 1 個（41.0, -22.5、5°）だった。
+    old_space = Key("space", "thumb", 41.0, -22.5, 5.0,
+                    cap_w=p.speech_w * p.pitch - (p.pitch - p.cap), cap_d=p.cap)
+    legacy["macro_caps"] = shell.to_world(p, lay, geom.union_all(
+        parts.place_on_key(p, key, parts.keycap(p, key)) for key in (*lay.alphas, old_space)))
     new = listing(
         ("foot", "base", "plate", "wheel", "corner_module", "macro_caps", "voice_cap")
     )
     new.append(("macro_caps", h["caps"]))
     for i, (title, objects) in enumerate(
-        (("A-5.3.3", list(legacy.items())), ("A-5.4.3", new))
+        (("A-5.3.3", list(legacy.items())), ("A-5.4.4", new))
     ):
         x = 53 + 727 * i
         v.words(im, (x, 169), title, 25)

@@ -62,11 +62,15 @@ def plate_parts(p: Params) -> dict:
 
 def keycap_parts(p: Params) -> dict:
     """印刷するキーキャップ（任意）。上面を下にした向き。"""
+    from omnis_a import left_corner
     left, right = assembly.layout(p, "left"), assembly.layout(p, "right")
     one = Key("1u", "alpha", 0.0, 0.0, cap_w=p.cap, cap_d=p.cap)
+    speech = left_corner.keys(p)[0]
     return {
         "keycap_1u": parts.keycap_printable(p, one),
-        "keycap_space": parts.keycap_printable(p, left.key("space")),
+        # 名前は旧版のまま。版 A-5.4.4 からは左手の角の音声入力キー（1.75u）だけに使う。
+        "keycap_space": parts.keycap_printable(p, speech),
+        # 右 Enter と左 Space（どちらも 1.5u）に共通。
         "keycap_enter": parts.keycap_printable(p, right.key("enter")),
         "keycap_voice": parts.keycap_printable(p, _voice_key(p, left.alphas)),
     }

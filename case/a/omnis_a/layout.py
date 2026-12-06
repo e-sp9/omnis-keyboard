@@ -98,13 +98,11 @@ def make_layout(p: Params, side: str) -> Layout:
     keys: list[Key] = list(alphas)
     wheel = lip = None
 
-    if side == "left":
-        w = p.space_w * p.pitch - (p.pitch - p.cap)
-        keys.append(Key("space", "thumb", *p.space_at, p.space_rot, cap_w=w, cap_d=p.cap))
-    else:
-        w1 = p.enter_w * p.pitch - (p.pitch - p.cap)
-        keys += [Key("enter", "thumb", p.enter_at[0], p.enter_at[1], p.enter_rot, cap_w=w1, cap_d=p.cap),
-                 Key("thumb2", "thumb", p.thumb2_at[0], p.thumb2_at[1], p.thumb2_rot, cap_w=p.cap, cap_d=p.cap)]
+    # 親指キーは左右とも同じキー面の座標に置く。主親指キーは右が Enter、左が Space。
+    w1 = p.enter_w * p.pitch - (p.pitch - p.cap)
+    main = "enter" if side == "right" else "space"
+    keys += [Key(main, "thumb", p.enter_at[0], p.enter_at[1], p.enter_rot, cap_w=w1, cap_d=p.cap),
+             Key("thumb2", "thumb", p.thumb2_at[0], p.thumb2_at[1], p.thumb2_rot, cap_w=p.cap, cap_d=p.cap)]
 
     outline = (
         (u_out, p.v_front),

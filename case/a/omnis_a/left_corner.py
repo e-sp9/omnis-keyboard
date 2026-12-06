@@ -10,7 +10,7 @@ from .layout import Key
 
 
 def keys(p):
-    voice_w = p.space_w * p.pitch - (p.pitch - p.cap)
+    voice_w = p.speech_w * p.pitch - (p.pitch - p.cap)
     return (
         Key(
             "speech",
