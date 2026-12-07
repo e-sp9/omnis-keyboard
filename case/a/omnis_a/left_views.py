@@ -67,6 +67,7 @@ def main_pcb_thumb_view(p, lay, printed, out):
     board = printed.rotate((0, 180, 0))
     mid = -p.pcb_t / 2
     holes = sum(alignment.signed_area(loop) < 0 for loop in board.slice(mid).to_polygons())
+    assert holes == 4 * len(lay.keys), f"Expected four holes per key, found {holes} holes"
     im = v.sheet(
         "左メイン仮基板の親指キー",
         f"STLを板厚の中央で切り、キー側から見た図です。{len(lay.keys)}キー分の{holes}穴があります。",
@@ -79,7 +80,10 @@ def main_pcb_thumb_view(p, lay, printed, out):
     v.words(im, (395, 166), "基板全体", 27, anchor="mt")
     v.words(im, (1100, 166), "親指キーの拡大", 27, anchor="mt")
     full = (bounds[0], bounds[1], bounds[3], bounds[4])
-    detail = (thumb.u - 13, min(space.v, thumb.v) - 13, space.u + 13, max(space.v, thumb.v) + 13)
+    detail = (
+        min(thumb.u, space.u) - 13, min(thumb.v, space.v) - 13,
+        max(thumb.u, space.u) + 13, max(thumb.v, space.v) + 13,
+    )
     for zoom, (box, limits) in enumerate((((68, 231, 723, 748), full), ((786, 231, 1417, 748), detail))):
         pixel = v.slice_scene(im, scene, np.array([0, 0, mid]), axes, box, limits, PALETTE)
         for key in (thumb, space):
@@ -97,10 +101,17 @@ def main_pcb_thumb_view(p, lay, printed, out):
             v.words(im, (label_x, 800), label, 20, anchor="mt")
         if zoom:
             # At this height, retain only the raised mark near Space, away from the other gauges.
-            for loop in board.slice(-p.pcb_t - 0.20).to_polygons():
-                if np.linalg.norm(loop - (space.u, space.v), axis=1).max() < 5:
-                    draw.polygon([pixel(pt) for pt in loop], fill="#f6c264")
-    v.words(im, (786, 858), "基板裏の凸矢印は、Spaceのスイッチを180°回す目印です。", 19)
+            arrows = [
+                loop for loop in board.slice(-p.pcb_t - 0.20).to_polygons()
+                if np.linalg.norm(loop - (space.u, space.v), axis=1).max() < 5
+            ]
+            assert arrows, "No raised Space arrow in the PCB section"
+            for loop in arrows:
+                draw.polygon([pixel(pt) for pt in loop], fill="#f6c264")
+    v.words(im, (786, 846), "基板裏の凸矢印はSpaceのスイッチとソケットを180°回す目印です。", 19)
+    other_flipped = sum(key.name in p.left_flip_keys for key in lay.keys if key is not space)
+    if other_flipped:
+        v.words(im, (786, 875), f"ほかの{other_flipped}キーの凸矢印は省略しています。", 19)
     im.save(out / "left_main_pcb_thumb.png")
 
 
