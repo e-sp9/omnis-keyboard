@@ -132,7 +132,8 @@ def corner_caps(rep, p, stl, files, read):
         rep.expect(diff < 0.001 and mismatch < 0.001, f"{k.name}のキャップが{name}.stlのまま載る")
         rep.add(
             f"- {k.name}：{name}.stl（{k.cap_w:.2f} × {k.cap_d:.2f} mm）を印刷向きから戻した形と組立の形の差 {diff:.4f} mm³。"
-            f"スイッチ本体 {c.switch_turn(k):+.0f}° に対する十字穴の差 {mismatch:.4f} mm³。"
+            f"スイッチ本体の向きはキャップに対して {c.switch_turn(k):+.0f}°、ファセットに対して {(k.rot + c.switch_turn(k)) % 360:+.0f}°で、"
+            f"この回しに対する十字穴の差 {mismatch:.4f} mm³。"
             f"キャップの下端と天面はベゼル面から {z0:.2f}／{z1:.2f} mm。"
         )
 
@@ -480,7 +481,7 @@ def encoder_loads(rep, p, rot, local):
     torsion = force * p.dial_d / 2 / (2 * shaft_w)
     shaft_stress = np.hypot(bend, np.sqrt(3) * torsion)
     rep.add(
-        f"- 15 Nで回転を止めた仮軸 {shaft_stress:.2f} MPa、押さえ横梁 {bar_stress:.2f} MPa、二面支持の横ピン {pin_stress:.2f} MPa、45°受け壁 {roof_stress:.2f} MPa。横梁・ピンの弾性変位は {bar_delta + pin_delta:.3f} mm。"
+        f"- 15 Nで回転を止めた仮軸 {shaft_stress:.2f} MPa、押さえ横梁 {bar_stress:.2f} MPa、二面支持の押さえピン {pin_stress:.2f} MPa、45°受け壁 {roof_stress:.2f} MPa。横梁・ピンの弾性変位は {bar_delta + pin_delta:.3f} mm。"
     )
     # A 4 mm thumb contact on the rim, with the two skins of the disk carrying bending.
     strip = 4.0
@@ -508,8 +509,8 @@ def encoder_loads(rep, p, rot, local):
                 detent_widths.extend(
                     a.bounds()[2] - a.bounds()[0] for a in cheeks.decompose()
                 )
-    rep.expect(min(detent_widths) >= 0.80, "横ピン突起受けの内壁0.80 mm以上")
-    rep.add(f"- 横ピンの突起受けは、内外の最小壁厚 {min(detent_widths):.3f} mm。")
+    rep.expect(min(detent_widths) >= 0.80, "押さえピンの突起受けの内壁0.80 mm以上")
+    rep.add(f"- 押さえピンの突起受けは、内外の最小壁厚 {min(detent_widths):.3f} mm。")
     fixed = module + pins
     rep.add(
         "- 前版のレビューでは、突起縁の奥／水平奥を0.439／0.476 mm、突起と背骨の差を一律0.064 mmとした背骨基準を0.503／0.540 mmと見積もった。以下は現物形状の方向別の計算値。"
@@ -790,42 +791,55 @@ def mechanics(rep, p, lay, h, stl, files, read):
         "wheel",
         "saddle",
         "saddle_pins",
+        "corner_switch",
+        "corner_legs",
     )
     attached = union(hardware)
     rigid = geom.move(module - parts.ball_snap_detents(p, expand=0.30), r, o)
+    exit_axis = shell.cup_exit_direction(p, lay, shell.CUP_TILT)
+    lifted = (h["corner_module"] + attached).translate(shell.CUP_PULL * n)
     path(
-        "左右の爪を寄せ、付属品付きモジュールを窓から離す",
+        "角のキャップを抜き、左右の爪を寄せ、スイッチと付属品付きのモジュールを窓から離す",
         rigid + attached,
         h["base"],
         n,
         shell.CUP_PULL,
         0.10,
     )
+    path("モジュール一式を銀ケース底から取り出す", lifted, h["base"], exit_axis, 90)
+    # The plate and the main board may stay in place once the harness is unplugged.
     path(
-        "モジュール一式を銀ケース底から取り出す",
-        (h["corner_module"] + attached).translate(shell.CUP_PULL * n),
-        h["base"],
-        shell.cup_exit_direction(p, lay, shell.CUP_TILT),
-        90,
+        "プレートとメイン基板を残したまま、モジュールを窓から離す",
+        rigid + attached,
+        moving,
+        n,
+        shell.CUP_PULL,
+        0.10,
     )
+    path("プレートとメイン基板を残したまま、モジュールを底から取り出す", lifted, moving, exit_axis, 90)
+    clearance = min(
+        [(rigid + attached).translate(t * n).min_gap(moving, 2.0) for t in np.arange(0, shell.CUP_PULL + 1e-9, 0.25)]
+        + [lifted.translate(t * exit_axis).min_gap(moving, 2.0) for t in np.arange(0, 90.01, 1.0)]
+    )
+    rep.add(f"- 同じ経路で、プレート・メイン基板・ソケット・スイッチまでの最小すき間 {clearance:.3f} mm。")
 
-    lifted = (h["corner_module"] + attached).translate(shell.CUP_PULL * n)
-    exit_axis = shell.cup_exit_direction(p, lay, shell.CUP_TILT)
-    for label, obstruction in (("線束", h["wire"]), ("プレートとメイン基板", moving)):
-        peak = max(
-            abs((lifted.translate(t * exit_axis) ^ obstruction).volume())
-            for t in np.arange(0, 12.1, 0.5)
-        )
-        if label == "線束":
-            rep.expect(peak > 0.01, "モジュールより先に" + label + "を外す必要がある")
-            rep.add(
-                f"- 旧分解順序：{label}を残してモジュールを底から抜くと最大 {peak:.3f} mm³ 干渉。"
-            )
-        else:
-            # A-5.5: the corner sits 4 mm further forward, so the module clears the plate.
-            rep.add(
-                f"- {label}を残したままモジュールを底から抜いても最大 {peak:.3f} mm³（手順は線束、プレートとメイン基板の順に外すまま）。"
-            )
+    # Old orders: the harness must be unplugged first, and the corner caps must come off first.
+    peak = max(
+        abs((lifted.translate(t * exit_axis) ^ h["wire"]).volume())
+        for t in np.arange(0, 12.1, 0.5)
+    )
+    rep.expect(peak > 0.01, "モジュールより先に線束を外す必要がある")
+    rep.add(f"- 旧分解順序：線束を残してモジュールを底から抜くと最大 {peak:.3f} mm³ 干渉。")
+    capped = union(("click_caps", "voice_cap"))
+    peak = max(
+        [abs(((rigid + attached + capped).translate(t * n) ^ h["base"]).volume()) for t in np.arange(0, shell.CUP_PULL + 1e-9, 0.10)]
+        + [
+            abs(((lifted + capped.translate(shell.CUP_PULL * n)).translate(t * exit_axis) ^ h["base"]).volume())
+            for t in np.arange(0, 90.01, 0.5)
+        ]
+    )
+    rep.expect(peak > 0.01, "モジュールより先に角のキャップを抜く必要がある")
+    rep.add(f"- 角のキャップ3個を付けたままモジュールを取り出すと、銀ケースと最大 {peak:.3f} mm³ 干渉（先に抜く）。")
 
     # The following operations take place on the bench with the casing removed.
     loose_board = local(board)
@@ -839,14 +853,15 @@ def mechanics(rep, p, lay, h, stl, files, read):
         for sign in (-1, 1)
     ]
     for sign in (-1, 1):
+        side = "左" if sign < 0 else "右"
         pin = c.mount_pin(p, sign, f.pin_print(p, released=True))
         obstacle = assembly_solid + saddle
         if sign == -1:
             obstacle += c.mount_pin(p, 1, f.pin_print(p))
-        path("押さえ横ピンを引く", pin, obstacle, y_axis, 12)
+        path(f"押さえピン（{side}）を頭の向きへ12 mm引く", pin, obstacle, y_axis, 12)
         jaw = c.mount_pin(p, sign, geom.union_all(jaws))
         path(
-            "横ピン頭の左右に幅1.50 mmのピンセットを当てて引く",
+            f"押さえピン（{side}）の頭の左右に幅1.50 mmのピンセットを当てて引く",
             jaw,
             obstacle,
             y_axis,
@@ -858,14 +873,14 @@ def mechanics(rep, p, lay, h, stl, files, read):
             for t in np.arange(0, 12.01, 0.25)
         )
         rep.add(
-            f"- 旧分解順序：ケース内で横ピン {sign:+d} を12 mm引くと最大 {peak:.3f} mm³ 干渉。"
+            f"- 旧分解順序：ケース内で押さえピン（{side}）を12 mm引くと最大 {peak:.3f} mm³ 干渉。"
         )
-        rep.expect(peak > 0.01, "旧順序の横ピン衝突を検出")
-    path("横ピン2本を外して押さえを抜く", saddle, assembly_solid, back, 32)
+        rep.expect(peak > 0.01, "旧順序の押さえピン衝突を検出")
+    path("押さえピン2本を外して押さえを抜く", saddle, assembly_solid, back, 32)
     released = c.pin_pose(p, f.pin_print(p, released=True))
     pin_obstacles = module + loose_board + electronics
     pull, stroke = c.pin_pull(p), p.corner_pin_pull
-    path(f"コーナー基板ピンを頭の向きへ{stroke:g} mm引く", released, pin_obstacles, pull, stroke)
+    path(f"基板ピンを頭の向きへ{stroke:g} mm引く", released, pin_obstacles, pull, stroke)
     path(
         "舌を離れた基板ピンを内側へ抜く",
         released.translate(pull * stroke),
@@ -874,7 +889,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
         32,
     )
     path(
-        "コーナー基板ピン頭を幅1.50 mmのピンセットでつかむ",
+        "基板ピンの頭を幅1.50 mmのピンセットでつかむ",
         c.pin_pose(p, geom.union_all(jaws)),
         pin_obstacles,
         pull,
@@ -902,7 +917,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
     rep.add(f"- 旧分解順序：押さえを残して基板を抜くと最大 {old_board:.3f} mm³ 干渉。")
     rep.expect(old_board > 0.01, "旧順序の基板と押さえの衝突を検出")
     retained = fc.first_hit(board, h["corner_pin"], lambda m, t: m.translate(n * t), 2)
-    rep.expect(retained < 0.3, "コーナー基板ピンの遊び")
+    rep.expect(retained < 0.3, "基板ピンの遊び")
     xy = np.array([p.ball_x, p.ball_y, p.foot_h])
     worst = 0
     for a in np.arange(0, 360, 45):
@@ -978,7 +993,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
     origin = o + r @ [x, y, p.corner_datum + p.pcb_t + p.card_gap]
     sites.append(
         (
-            "左基板",
+            "基板ピン",
             r @ geom.rot_z(p.corner_pin_turn),
             origin,
             h["corner_pin"],
@@ -992,7 +1007,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
         origin = o + r @ [*c.mount(p, sign), p.encoder_pin_z]
         sites.append(
             (
-                "小基板押さえ" + ("左" if sign < 0 else "右"),
+                "押さえピン" + ("左" if sign < 0 else "右"),
                 r,
                 origin,
                 pin,

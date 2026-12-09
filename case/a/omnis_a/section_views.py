@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from . import assembly, fixtures, fixture_checks, geom, shell, workdir
+from .params import MODEL
 
 COLOURS = {
     "base": ("#b5bdc7", "銀ケース"),
@@ -106,6 +107,9 @@ def source_geometry(read):
     parent = "91135b23fcb76f68120d7210a6a05f18337214c4"
     lay = assembly.layout(p, "right")
     r, o = shell.ball_cup_frame(p, lay)
+    # The specimen's ball sat at (76.5, -14.0, 43.5). Move its case with the ball so that both
+    # sides of the comparison show the supports around the same ball.
+    shift = tuple(shell.ball_centre(p) - np.array([76.5, -14.0, 43.5]))
     h = {}
     dest = workdir.scratch("reference", parent[:7])
     dest.mkdir(parents=True, exist_ok=True)
@@ -119,7 +123,7 @@ def source_geometry(read):
                 check=True,
             )
         m = read(path)[1]
-        h[name] = geom.move(m, r, o) if name == "ball_cup" else m.mirror((1, 0, 0))
+        h[name] = geom.move(m, r, o) if name == "ball_cup" else m.mirror((1, 0, 0)).translate(shift)
         if name == "base":
             h[name] = h[name].translate((0, 0, p.foot_h))
     return h
@@ -180,7 +184,7 @@ def render(p, stl, files, out, read):
         "背面の支持を旧版と比べる",
         "上段は球の高さで光学受けを通る水平断面。下段はカップ上側の耳を通る平行断面です。",
     )
-    for i, (scene, label) in enumerate(((old, "A-5.3.2"), (h, "A-5.3.3"))):
+    for i, (scene, label) in enumerate(((old, "A-5.3.2"), (h, MODEL.removesuffix("-35deg")))):
         left = 52 + 715 * i
         words(im, (left, 148), label, 27)
         slice_scene(im, scene, c, (face_x, back), (left, 206, left + 685, 450), (-17, 19, 17, 39))
@@ -352,6 +356,13 @@ def projection(im, scene, box, eye, palette=COLOURS):
         depth[region][visible] = d[visible]
         image[region][visible] = color
     im.paste(Image.fromarray(image), (x0, y0))
+
+    def to_pixel(points):
+        """Sheet pixel coordinates of 3D points in the same projection, for leader lines and arrows."""
+        uv = np.atleast_2d(np.asarray(points, dtype=float)) @ np.column_stack((ex, ey))
+        return (uv - mid) * [scale, -scale] + [(x1 + x0) / 2, (y1 + y0) / 2]
+
+    return to_pixel
 
 
 def exploded(h, out):

@@ -127,8 +127,8 @@ def render(p, stl, files, out, read):
     scene["sockets"] = h["sockets"] + h["corner_sockets"] + h["corner_switch"]
     scene["lock_pins"] = h["lock_pins"] + h["corner_pin"] + h["saddle_pins"]
 
-    def project(im, objects, box, eye=EYE):
-        v.projection(im, objects, box, eye, PALETTE)
+    def project(im, objects, box, eye=EYE, palette=PALETTE):
+        return v.projection(im, objects, box, eye, palette)
 
     def listing(names):
         return [(k, scene[k]) for k in names]
@@ -178,52 +178,77 @@ def render(p, stl, files, out, read):
 
     im = v.sheet(
         "左手の組み付け",
-        "分解時は黒ベース、線束、プレートとメイン基板を外し、モジュール一式をケース底から取り出します。",
+        "分解は下の1〜6の順です（case/a/README.md の手順と同じ）。組み付けは逆の順です。",
     )
+    # The two retainer pins and the board pin are parallel and all pull out towards their heads,
+    # up the facet. Give them their own colours here and pull the board pin clear of the retainer.
+    pins = dict(
+        PALETTE,
+        saddle_pins=("#3985a7", "押さえピン（2本）"),
+        corner_pin=("#d1495b", "基板ピン（1本）"),
+    )
+    del pins["lock_pins"]
+    up = r[:, 1]
+    shift = {
+        "plate": (0, 0, 47),
+        "main_pcb": (0, 0, 21),
+        "corner_pcb": r[:, 2] * 13,
+        "corner_pin": r @ [16, p.corner_pin_pull, 6],
+        "encoder": r[:, 2] * 5,
+        "saddle": r[:, 2] * 23,
+        "saddle_pins": r @ [0, 15, 23],
+    }
     groups = [
-        ("1　黒ベース", ("foot", "weights", "battery"), (-0.8, -1.1, 1.3)),
+        ("黒ベースとウエイト", ("foot", "weights", "battery"), (-0.8, -1.1, 1.3)),
         (
-            "2　コーナーの背面",
-            (
-                "corner_module",
-                "corner_pcb",
-                "encoder",
-                "corner_pin",
-                "saddle",
-                "saddle_pins",
-            ),
+            "コーナーの背面とピン",
+            ("corner_module", "corner_pcb", "encoder", "corner_pin", "saddle", "saddle_pins"),
             (-1.4, 0.9, 1.0),
         ),
-        ("3　メイン基板を載せる", ("base", "main_pcb", "plate"), (-1.2, -0.9, 0.9)),
+        ("プレートとメイン基板", ("base", "main_pcb", "plate"), (-1.2, -0.9, 0.9)),
     ]
+    draw = ImageDraw.Draw(im)
     for i, (title, names, eye) in enumerate(groups):
         x = 53 + i * 481
         v.words(im, (x, 171), title, 23)
-        components = []
-        for k in names:
-            m = h[k]
-            m = m.translate(
-                {
-                    "plate": (0, 0, 47),
-                    "main_pcb": (0, 0, 21),
-                    "corner_pcb": r[:, 2] * 13,
-                    "corner_pin": r @ (left_corner.pin_pull(p) * 13 + [0, 0, 15]),
-                    "encoder": r[:, 2] * 5,
-                    "saddle": r[:, 2] * 23,
-                    "saddle_pins": r @ [0, 15, 23],
-                }.get(k, (0, 0, 0))
-            )
-            components.append(
-                ("lock_pins" if k in ("corner_pin", "saddle_pins") else k, m)
-            )
-        project(im, components, (x, 241, x + 435, 696), eye)
-    v.words(
-        im,
-        (53, 722),
-        f"ケースから出した後、横ピン2本を12 mm引いて押さえを外します。基板ピンを頭の向きへ{p.corner_pin_pull:g} mm、内側へ32 mm抜いてから基板を外します。",
-        19,
+        components = [(k, h[k].translate(shift.get(k, (0, 0, 0)))) for k in names]
+        to_pixel = project(im, components, (x, 246, x + 435, 616), eye, pins)
+        if "corner_pin" not in names:
+            continue
+        heads = [
+            ("押さえピン（左）", (*left_corner.mount(p, -1), p.encoder_pin_z + 1.6), "saddle_pins"),
+            ("押さえピン（右）", (*left_corner.mount(p, 1), p.encoder_pin_z + 1.6), "saddle_pins"),
+            ("基板ピン", (*p.corner_pin_xy, p.corner_datum + p.pcb_t + p.card_gap + 1.6), "corner_pin"),
+        ]
+        tips = []
+        for label, local, key in heads:
+            head = o + r @ np.array(local) + shift[key]
+            a, b = to_pixel([head, head + up * 10])
+            colour = pins[key][0]
+            draw.line((*a, *b), fill=colour, width=4)
+            tip = (b - a) / np.linalg.norm(b - a)
+            side = np.array([-tip[1], tip[0]])
+            draw.polygon([tuple(b + tip * 10), tuple(b + side * 6), tuple(b - side * 6)], fill=colour)
+            tips.append((b[0], b + tip * 10, label, colour))
+        # One row of labels between the panel title and the model, left to right, each with a
+        # leader line in the pin's colour down to its arrow.
+        tips.sort(key=lambda row: row[0])
+        for j, (_, end, label, colour) in enumerate(tips):
+            cx = x + 70 + j * 150
+            draw.line((cx, 228, *end), fill=colour, width=2)
+            v.words(im, (cx, 206), label, 17, anchor="mt")
+    v.words(im, (530, 632), "矢印はピンを引く向き（3本とも頭の向き、ファセットを上る向き）", 17)
+    steps = (
+        "1　前後のケースピンを抜き、ウエイトごと黒ベースを外す",
+        "2　角のキャップ3個を抜く",
+        "3　プレートとメイン基板をキー面に垂直に25 mm持ち上げ、メイン基板の線束コネクターを外す",
+        "4　左右の爪を寄せ、モジュール一式を銀ケースの底から取り出す",
+        "5　ケースの外で押さえピン2本を12 mm引き、押さえを外す",
+        f"6　基板ピンを止まるまで（約{p.corner_pin_pull:g} mm）引いて内側へ32 mm抜き、コーナー基板を外す",
     )
-    finish(im, "internal_exploded")
+    for j, step in enumerate(steps):
+        v.words(im, (53, 662 + j * 19), step, 16)
+    finish(im, "internal_exploded", pins)
 
     im = v.sheet(
         "左手の内部と固定部",
