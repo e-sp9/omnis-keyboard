@@ -20,7 +20,9 @@ A-5.4.3までの左プレートの親指キーは1.75uのSpace 1個で、右手�
 - 変わったSTLは `left_plate.stl` と `left_main_pcb_mock.stl` の2点です。右手と左右共通の部品、左手のほかの部品、キーキャップのSTLは、A-5.4.3とバイト単位で一致します。
 - 左のSpaceのキャップには右手のEnterと同じ `keycap_enter.stl`（1.5u）、外側の1uのキーには `keycap_1u.stl` を使います。`keycap_space.stl`（1.75u）は、左手の角の音声入力キーだけに使います。キャップのSTLには刻印がないので、外側の1uのキーの役割はRMKのキーマップで後から決められます。
 
-A-5.4.3の左手をすでに刷った場合は、`left_plate.stl`、`keycap_enter.stl` 1個、`keycap_1u.stl` 1個を刷り直せば、親指キーを確かめられます（1時間14分21秒・20.24 g）。仮メイン基板でソケットの向きも確かめる場合は、`left_main_pcb_mock.stl` を加えます（合計1時間52分33秒・32.77 g）。Choc V2のスイッチは1個増えます。
+A-5.4.3の左手をすでに刷った場合は、[現行の左プレート](stl/left_plate.stl)、`keycap_enter.stl` 1個、`keycap_1u.stl` 1個を刷り直せば、親指キーを確かめられます（1時間14分21秒・20.24 g）。ソケットの向きも確かめる場合は、[現行の左メイン仮基板](stl/left_main_pcb_mock.stl)を加えます（合計1時間52分33秒・32.77 g）。Choc V2のスイッチは1個増えます。
+
+![左メイン仮基板の全68穴と、親指2キーの穴の拡大](preview/left_main_pcb_thumb.png)
 
 ## 左手を試し刷りする
 
@@ -142,7 +144,7 @@ G-codeの円弧を展開し、左手9点の全層で外壁・内壁・張り出�
 
 ## 右手 A-5.3.3-35deg の試作記録
 
-以下は右手の設計を確定したときの記録です。左手の配列・ウエイト・見積もりは上のA-5.4の表を参照してください。この節のSTLへのリンク、見積もり、再現の手順は、版 A-5.3.3-35deg にPR #7の14.0 mm角の穴を入れた [`ddac100`](https://github.com/e-sp9/omnis-keyboard/tree/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a) の一式のものです。
+以下は右手の設計を確定したときの記録です。この節のSTLへのリンク、見積もり、再現手順には、A-5.3.3-35degにPR #7の14.0 mm角の穴を入れた [`ddac100`](https://github.com/e-sp9/omnis-keyboard/tree/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a) の一式を使っています。現行の左手の親指キーは [A-5.4.4で変えた左手の親指キー](#a-544で変えた左手の親指キー)、部品と見積もりは [左手を試し刷りする](#左手を試し刷りする)、ウエイトは [寸法と操作時の余裕](#寸法と操作時の余裕) にあります。
 
 
 右手の55 mmトラックボールを押すと奥へ動く、という試作結果を受けて、カップと球にそれぞれ背面受けを設けました。球を入れた銀ケースを黒ベースに下ろし、前後からプリント製のピンを挿すと、カップの上下と球の背面を同時に支えられます。通常の操作には黒ベースと2本のピンが必要です。[試作時の報告 #8](https://github.com/e-sp9/omnis-keyboard/issues/8)・[35°案の経緯 #4](https://github.com/e-sp9/omnis-keyboard/issues/4)・[前版の設計と左手・キーキャップの組み立て方](https://github.com/e-sp9/omnis-keyboard/blob/91135b23fcb76f68120d7210a6a05f18337214c4/case/a/README.md)
@@ -249,7 +251,7 @@ G-codeの円弧を展開し、左手9点の全層で外壁・内壁・張り出�
 | --- | ---: | ---: | ---: | ---: |
 | [fit_test.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/fit_test.stl) | 16分34秒 | 3.63 g | 0本 | 0区間 |
 | [right_plate.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/right_plate.stl) | 51分22秒 | 18.28 g | 0本 | 22区間 |
-| [left_plate.stl](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/left_plate.stl) | 49分37秒 | 17.63 g | 0本 | 22区間 |
+| [旧版の left_plate.stl（親指キー1個）](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/stl/left_plate.stl) | 49分37秒 | 17.63 g | 0本 | 22区間 |
 
 | STL | 印刷時間 | PLA | 標準スライスの支持線 | 自動サポート有効時の区間 |
 | --- | ---: | ---: | ---: | ---: |
@@ -273,8 +275,7 @@ G-codeの円弧を展開し、左手9点の全層で外壁・内壁・張り出�
 標準スライスはサポートを無効にする設定（`enable_support=0`）で、全18 STLの支持線は0本です。`estimate.py --support-audit` で自動サポートを有効にすると、左右のプレートに各22区間、銀ケースの天井に368区間（支持材365、界面3）が出ます。残り15点は0区間です。初層は68穴に最小半径1.084 mmの空きがあり、穴と外縁の間に外周2本以上があります。受け溝の壁、カップ爪、支柱、固定ピンの外周も各2本以上です。縦に刷る単三ゲージには3〜5 mmのブリムを勧めます。
 
 ![新しい部品の印刷向き](preview/print_fixtures.png)
-![全部品と独立したラベル](preview/parts.jpg)
-![本体とピン込みの奥行き](preview/side.jpg)
+[当時の18部品の一覧](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/preview/parts.jpg)・[当時の本体とピン込みの奥行き](https://github.com/e-sp9/omnis-keyboard/blob/ddac1006d6df2a47b513079765d0f77f3fbbb53a/case/a/preview/side.jpg)
 
 ### 検査の再現と現物で見る箇所
 
