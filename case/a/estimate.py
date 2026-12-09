@@ -6,7 +6,7 @@
     .venv/bin/python estimate.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 スライスするのは、STL と同じ場所の build.json（build.py が書く記録）に登録された一式の部品
-（13 個）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
+（23 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
 別の版で作ってある、build.py が書いたあとで中身が変わっている、のどれかなら、そう知らせて
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
@@ -14,6 +14,10 @@
 スライスするだけで、プリンターには何も送らない。BambuStudio の設定フォルダは読むだけにし、
 CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き場の中に閉じ込める（--datadir）。
 置き場は環境変数 OMNIS_SCRATCH、なければ ~/.cache/omnis-case-a。リポジトリの中には書かない。
+
+--support-audit では自動サポートを有効にしてスライスし、サポートの区間数（G-code の「; FEATURE: Support」と
+「; FEATURE: Support interface」の数）を記録する。左右のプレートと銀ケースのほかに区間が出たら、銀ケースは
+下の SUPPORT_AUDIT_BASE の上限を超えたら、その部品を不合格にする。
 
 終了コード：すべて見積もれたら 0。部品の読み込みやスライスにひとつでも失敗したら 1。
 BambuStudio が入っていない環境では「見積もりなし」と出して 0 で終わる（何も試していないため）。
@@ -42,6 +46,18 @@ PRESETS = Path.home() / "Library/Application Support/BambuStudio/system/BBL"
 MACHINE = "Bambu Lab A1 mini 0.4 nozzle"
 PROCESS = "0.20mm Standard @BBL A1M"
 FILAMENT = "Bambu PLA Basic @BBL A1M"
+
+# --support-audit で銀ケース（*_base）に許すサポートの区間数の上限と、その基準。
+# A-5.4.4（origin/main 5e74f67）の銀ケースを、BambuStudio 02.09.02.65、上の3つのプリセット、自動サポート有効
+# （ツリー、角度30°）で数えた値の大きいほう。左は支持材 369＋界面 7＝376、右は 368＋6＝374。A-5.5.0 は左右とも
+# 368＋6＝374 で、界面は z = 63.0〜63.4 mm と 73.2〜73.6 mm の 6 層。
+# 前の上限 368 は BambuStudio 2.9.1.70 で数えた値（支持材 365＋界面 3）。区間の数え方はスライサーの版で変わるので、
+# 銀ケースの形の変化は check.py の上限（下向きの斜面 45°、天井の面積 144 mm²、橋の長さ 9.8 mm）で見る。
+SUPPORT_AUDIT_BASE = {
+    "limit": 376,
+    "slicer": "02.09.02.65",
+    "basis": "A-5.4.4（5e74f67）の銀ケース：左 376（支持材 369＋界面 7）、右 374（368＋6）",
+}
 
 # 表に出す順（README の部品の番号と同じ）
 ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "right_foot",
@@ -92,9 +108,10 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
             info = z.read("Metadata/slice_info.config").decode()
             from omnis_a import toolpaths
             lines = toolpaths.inspect(z, stl.stem, p, stl)
-            lines["support_sections"] = sum(
-                line.startswith(b"; FEATURE: Support")
-                for line in z.read("Metadata/plate_1.gcode").splitlines()
+            gcode = z.read("Metadata/plate_1.gcode").splitlines()
+            lines["support_sections"] = sum(line.startswith(b"; FEATURE: Support") for line in gcode)
+            lines["support_interface_sections"] = sum(
+                line.startswith(b"; FEATURE: Support interface") for line in gcode
             )
             if (
                 support_audit
@@ -103,8 +120,14 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
                 and lines["support_sections"]
             ):
                 return {"error": "自動サポート有効時に新設構造にサポートが必要", **lines}
-            if support_audit and stl.stem.endswith("_base") and lines["support_sections"] > 368:
-                return {"error": "既存の銀ケースよりサポート区間が増加", **lines}
+            if support_audit and stl.stem.endswith("_base") and lines["support_sections"] > SUPPORT_AUDIT_BASE["limit"]:
+                body = lines["support_sections"] - lines["support_interface_sections"]
+                return {
+                    "error": f"銀ケースのサポートが {lines['support_sections']} 区間（支持材 {body}＋界面 "
+                    f"{lines['support_interface_sections']}）で、上限 {SUPPORT_AUDIT_BASE['limit']} 区間を超えた"
+                    f"（上限は BambuStudio {SUPPORT_AUDIT_BASE['slicer']} で数えた {SUPPORT_AUDIT_BASE['basis']}）",
+                    **lines,
+                }
     except (zipfile.BadZipFile, KeyError, ValueError) as err:
         return {"error": f"3MF を読めなかった（{err}）"}
 
@@ -201,6 +224,15 @@ def main() -> None:
         print(f"| `{file}` | {clock(r['seconds'])} | {r['grams']:.2f} | {r['meters']:.2f} | {support} |")
     total = "合計" if not failed else f"合計（見積もれた {len(todo) - len(failed)} 個ぶん）"
     print(f"| {total} | {clock(seconds)} | {grams:.2f} | | |")
+    if args.support_audit:
+        counted = [(f, r) for f, r in results.items() if r.get("support_sections")]
+        print("\n自動サポートの区間（支持材＋界面）：" + ("、".join(
+            f"{f} {r['support_sections']}（{r['support_sections'] - r.get('support_interface_sections', 0)}＋"
+            f"{r.get('support_interface_sections', 0)}）" for f, r in counted) or "なし"))
+        print(f"銀ケースの上限は {SUPPORT_AUDIT_BASE['limit']} 区間。BambuStudio {SUPPORT_AUDIT_BASE['slicer']}、"
+              f"{MACHINE}、{PROCESS}、{FILAMENT} で数えた {SUPPORT_AUDIT_BASE['basis']}。")
+        if version != SUPPORT_AUDIT_BASE["slicer"]:
+            print(f"注意：今の BambuStudio は {version} で、上限を数えた版と違う。区間の数え方が変わることがある。")
     if not args.only:
         out_json.parent.mkdir(parents=True, exist_ok=True)
         out_json.write_text(

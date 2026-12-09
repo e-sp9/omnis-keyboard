@@ -41,6 +41,11 @@ PRINTED = manifest.PARTS
 JP = {"left": "左", "right": "右"}
 BRIDGE_MAX = 10.0       # 支えなしで渡してよい橋の長さ（mm）
 CANTILEVER_MAX = 0.8    # 支えなしで張り出してよい量（mm）。0.42 mm の線 2 本ぶんまで
+# 銀ケース（*_base）の形の上限。A-5.4.4 と A-5.5.0 の STL はどちらも 45.00°、143.79 mm²、9.800 mm。
+# estimate.py --support-audit の区間数はスライサーの版で数え方が変わるので、形が悪くならないことはこちらで見る。
+BASE_SLOPE_MAX = 45.0      # 下向きの斜面の最大（度、天井を除く）。三角形の座標の丸めぶん 0.01° を許す
+BASE_CEILING_MAX = 144.0   # 天井の面積（mm²）
+BASE_BRIDGE_MAX = 9.8      # 橋の長さの最大（mm）。丸めぶん 0.001 mm を許す
 RIM_MIN = 0.7           # プレートの差し込み部の側面に残す壁の厚み（mm）
 HOOK_MIN = 0.005        # 爪が板に掛かる幅がこれ以下なら、届いていないとみなす（mm）
 TOL = 1e-4              # 余裕を測るときの、測り方の細かさ（mm）。これより大きい不足は不合格にする
@@ -1639,7 +1644,7 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
     rep.add("「橋」は両側の支えの間に渡す天井で、支えから支えまでの間隔を測る。「張り出し」は片側にしか支えのない天井で、")
     rep.add(f"支えからの距離を測る。橋は {BRIDGE_MAX:g} mm、張り出しは {CANTILEVER_MAX:g} mm までを支えなしで印刷できるとした。")
     rep.add()
-    rows = []
+    rows, bases = [], []
     for name in PRINTED:
         oh = analysis.overhang(meshes[name])
         rows.append([f"`{files[name]}`", f"{oh.steepest:.0f}°", f"{oh.over_limit:.0f}", f"{oh.ceiling:.0f}",
@@ -1648,8 +1653,16 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
         rep.expect(oh.bridge <= BRIDGE_MAX + 1e-6, f"{files[name]} に {oh.bridge:.1f} mm の橋がある")
         rep.expect(oh.cantilever <= CANTILEVER_MAX + 1e-6, f"{files[name]} に {oh.cantilever:.2f} mm の張り出しがある")
         rep.expect(oh.over_limit <= 20.0, f"{files[name]} に 47.5° を超える斜面が {oh.over_limit:.0f} mm² ある")
+        if name.endswith("_base"):
+            rep.expect(oh.steepest <= BASE_SLOPE_MAX + 0.01, f"{files[name]} の下向きの斜面が {oh.steepest:.3f}°（{BASE_SLOPE_MAX:g}° まで）")
+            rep.expect(oh.ceiling <= BASE_CEILING_MAX, f"{files[name]} の天井が {oh.ceiling:.2f} mm²（{BASE_CEILING_MAX:g} mm² まで）")
+            rep.expect(oh.bridge <= BASE_BRIDGE_MAX + 0.001, f"{files[name]} の橋が {oh.bridge:.3f} mm（{BASE_BRIDGE_MAX:g} mm まで）")
+            bases.append(f"{files[name]} は {oh.steepest:.3f}°、{oh.ceiling:.2f} mm²、{oh.bridge:.3f} mm")
     rep.table(["ファイル", "下向きの斜面の最大（天井を除く）", "47.5° を超える斜面（mm²）", "天井の面積（mm²）",
                "橋の長さの最大（mm）", "張り出しの最大（mm）"], rows)
+    rep.add(f"銀ケースは、下向きの斜面 {BASE_SLOPE_MAX:g}°、天井の面積 {BASE_CEILING_MAX:g} mm²、橋の長さ {BASE_BRIDGE_MAX:g} mm を"
+            f"上限にした（A-5.4.4 と同じ形の上限）。" + "、".join(bases) + "。")
+    rep.add()
 
 
 # ---- 8. 倒れにくさ --------------------------------------------------------------

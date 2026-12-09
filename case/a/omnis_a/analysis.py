@@ -42,7 +42,7 @@ LEFT_STL = {"plate": "left_plate", "base": "left_base", "foot": "left_foot", "wh
             "main_pcb": "left_main_pcb_mock", "corner_module": "left_corner_module",
             "corner_pcb": "left_corner_pcb_mock", "encoder": "left_encoder_mock", "saddle": "left_encoder_retainer",
             "lock_pins": "right_lock_pin", "saddle_pins": "right_lock_pin", "corner_pin": "right_lock_pin",
-            "battery": "right_aa_mock", "macro_caps": "keycap_1u", "voice_cap": "keycap_space"}
+            "battery": "right_aa_mock", "click_caps": "keycap_space", "voice_cap": "keycap_voice"}
 
 
 def centroid(manifold) -> tuple[np.ndarray, float]:
@@ -124,7 +124,7 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                           ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("caps", PLA),
                           ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY),
                           ("main_pcb", PLA), ("ball_pcb", PLA), ("lock_pins", PLA),
-                          ("corner_module", PLA), ("macro_caps", PLA), ("corner_pcb", PLA), ("corner_pin", PLA),
+                          ("corner_module", PLA), ("click_caps", PLA), ("corner_pcb", PLA), ("corner_pin", PLA),
                           ("encoder", PLA), ("saddle", PLA), ("saddle_pins", PLA), ("battery", PLA * FILL["foot"]), ("sensor_chip", PLA)):
         if side == "left" and name == "caps":
             for key in lay.keys:
@@ -142,8 +142,9 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                 density = grams / nominal
             items.append((vol * density, c))
     if "corner_switch" in half:
+        from . import left_corner
         c, _ = centroid(half["corner_switch"])
-        items.append((4 * SWITCH_G, c))
+        items.append((len(left_corner.keys(p)) * SWITCH_G, c))
     c, _ = centroid(half["switch_upper"])
     items.append((SWITCH_G * len(lay.keys), c))
     if getattr(p, "weight_g", 0.0) > 0.0 and not loose:

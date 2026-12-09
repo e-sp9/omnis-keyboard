@@ -23,6 +23,7 @@ class Key:
     cap_w: float = 16.5
     cap_d: float = 16.5
     sink: float = 0.0    # スイッチが載る面をどれだけ下げるか
+    turn: float = 0.0    # キャップはそのままで、スイッチ本体（とソケット）だけを回す角度。左手のコーナーで使う
 
     def cap_poly(self, grow: float = 0.0) -> np.ndarray:
         return geom.rect_corners(self.u, self.v, self.cap_w + 2 * grow, self.cap_d + 2 * grow, self.rot)
