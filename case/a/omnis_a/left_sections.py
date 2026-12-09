@@ -26,18 +26,26 @@ def nearest_segments(a, b, c, d):
     return min(candidates, key=lambda item: item[0])
 
 
-def brow_neck(section, sign):
+def dial_offset(p):
+    """Dial centre on the facet relative to the A-5.4 datum (0, 25.43) the windows below were drawn for."""
+    return p.dial_x, p.dial_y - p.dial_register_drop - 25.43
+
+
+def brow_neck(section, sign, p):
     """Cross from the octagon roof diagonal to the upper corner of the dial cutout."""
+    ox, oy = dial_offset(p)
     if sign < 0:
         section = section.mirror((1, 0))
+    # The bezel is symmetric about x = 0; the dial need not be.
+    ox *= sign
     polys = section.simplify(0.001).to_polygons()
     if not polys:
         return None
     a = np.vstack(polys)
     b = np.vstack([np.roll(poly, -1, axis=0) for poly in polys])
-    region = (np.maximum(a[:, 0], b[:, 0]) > 7) & (np.minimum(a[:, 0], b[:, 0]) < 14)
-    region &= (np.maximum(a[:, 1], b[:, 1]) > 24) & (
-        np.minimum(a[:, 1], b[:, 1]) < 31.3
+    region = (np.maximum(a[:, 0], b[:, 0]) > 7 + ox) & (np.minimum(a[:, 0], b[:, 0]) < 14 + ox)
+    region &= (np.maximum(a[:, 1], b[:, 1]) > 24 + oy) & (
+        np.minimum(a[:, 1], b[:, 1]) < 31.3 + oy
     )
     a, b = a[region], b[region]
     dx, dy = (b - a).T
@@ -45,8 +53,8 @@ def brow_neck(section, sign):
     roof &= abs(a @ [0.98, 1] - 38.3) < 2
     cut = (
         ~roof
-        & (np.maximum(a[:, 1], b[:, 1]) > 25)
-        & (np.minimum(a[:, 1], b[:, 1]) < 30)
+        & (np.maximum(a[:, 1], b[:, 1]) > 25 + oy)
+        & (np.minimum(a[:, 1], b[:, 1]) < 30 + oy)
     )
     if not roof.any() or not cut.any():
         return None
@@ -103,15 +111,16 @@ def layer_webs(shape, p, module):
                     a, np.roll(a, -1, axis=0), b, np.roll(b, -1, axis=0)
                 )
                 mid = (u + v) / 2
+                dx, dy = dial_offset(p)
                 at_brow = (
                     module
                     and z < p.brow_depth
-                    and 7 < abs(mid[0]) < 14
-                    and 25 < mid[1] < 30
+                    and 7 < abs(mid[0] - dx) < 14
+                    and 25 + dy < mid[1] < 30 + dy
                 )
                 rows.append((length, z, at_brow))
         if module and z < p.brow_depth:
-            brow.append((z, [brow_neck(sec, sign) for sign in (-1, 1)]))
+            brow.append((z, [brow_neck(sec, sign, p) for sign in (-1, 1)]))
     return rows, brow, missing, lost_area, min(open_widths)
 
 

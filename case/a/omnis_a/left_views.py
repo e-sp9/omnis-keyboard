@@ -30,7 +30,7 @@ PALETTE = {
     "encoder": ("#a16a45", "縦軸エンコーダー"),
     "wheel": ("#424047", "水平ホイール"),
     "voice_cap": ("#c38d67", "音声入力キー"),
-    "macro_caps": ("#555761", "マクロキー"),
+    "click_caps": ("#555761", "クリックキー"),
     "sockets": ("#a87c4c", "ソケット"),
     "weights": ("#869cca", "ウエイト"),
     "battery": ("#739a53", "単三ゲージ"),
@@ -149,7 +149,7 @@ def render(p, stl, files, out, read):
     for i, (label, z) in enumerate(
         (
             ("ホイールの中央", dial_c[2]),
-            ("マクロキーの中央", (o + r @ [0, p.macro_y, 0])[2]),
+            ("下のクリックの中央", (o + r @ [left_corner.clicks(p)[-1].u, left_corner.clicks(p)[-1].v, 0])[2]),
             ("ケースの前後ピン", p.foot_h + 3),
         )
     ):
@@ -207,7 +207,7 @@ def render(p, stl, files, out, read):
                     "plate": (0, 0, 47),
                     "main_pcb": (0, 0, 21),
                     "corner_pcb": r[:, 2] * 13,
-                    "corner_pin": r @ [-13, 0, 15],
+                    "corner_pin": r @ (left_corner.pin_pull(p) * 13 + [0, 0, 15]),
                     "encoder": r[:, 2] * 5,
                     "saddle": r[:, 2] * 23,
                     "saddle_pins": r @ [0, 15, 23],
@@ -220,7 +220,7 @@ def render(p, stl, files, out, read):
     v.words(
         im,
         (53, 722),
-        "ケースから出した後、横ピン2本を12 mm引いて押さえを外します。基板ピンを横へ14.5 mm、内側へ32 mm抜いてから基板を外します。",
+        f"ケースから出した後、横ピン2本を12 mm引いて押さえを外します。基板ピンを頭の向きへ{p.corner_pin_pull:g} mm、内側へ32 mm抜いてから基板を外します。",
         19,
     )
     finish(im, "internal_exploded")
@@ -306,8 +306,9 @@ def render(p, stl, files, out, read):
     # Section through the lead at the closed end of the retainer notch.
     local_wire = left_corner.encoder_leads(p)[1]
     vertices = local_wire.to_mesh().vert_properties[:, :3]
-    notch_y = 17.3 - p.dial_register_drop
-    target = np.array([p.encoder_lead_x, notch_y - lead_gap])
+    x0, y0 = left_corner.rig(p)
+    notch_y = y0 - 3.0 - p.dial_register_drop
+    target = np.array([x0 + p.encoder_lead_x, notch_y - lead_gap])
     closest = vertices[np.linalg.norm(vertices[:, :2] - target, axis=1).argmin()]
     origin = o + r @ closest
     v.words(im, (1261, 290), "切欠きの断面", 21)
@@ -351,7 +352,7 @@ def render(p, stl, files, out, read):
 
     im = v.sheet(
         "左手の旧版と35°コーナー",
-        "左はA-5.3.3のプレート上に置いたホイール。右は3段の操作部をケース手前の角にまとめ、親指キーを右手と左右対称にしたA-5.4.4です。",
+        "左はA-5.3.3のプレート上に置いたホイール。右はA-5.5.0で、ケース手前の角に1.75uのクリック2段、音声入力キー、ダイヤルをまとめています。",
     )
     legacy = {}
     folder = workdir.scratch("reference", LEGACY)
@@ -390,18 +391,18 @@ def render(p, stl, files, out, read):
     legacy["voice_cap"] = shell.to_world(
         p, lay, parts.place_on_key(p, k, parts.keycap(p, k))
     )
-    legacy["macro_caps"] = shell.to_world(
+    legacy["click_caps"] = shell.to_world(
         p, lay, legacy_caps(legacy_stl("keycap_1u"), legacy_stl("keycap_space"))
     )
     new = listing(
-        ("foot", "base", "plate", "wheel", "corner_module", "macro_caps", "voice_cap")
+        ("foot", "base", "plate", "wheel", "corner_module", "click_caps", "voice_cap")
     )
-    new.append(("macro_caps", h["caps"]))
+    new.append(("click_caps", h["caps"]))
     for i, (title, objects) in enumerate(
-        (("A-5.3.3", list(legacy.items())), ("A-5.4.4", new))
+        (("A-5.3.3", list(legacy.items())), ("A-5.5.0", new))
     ):
         x = 53 + 727 * i
         v.words(im, (x, 169), title, 25)
         project(im, objects, (x, 219, x + 663, 716), (0.15, -1.15, 1.8))
-    # この図では文字キーと親指キーもマクロキーと同じ色で描く。
-    finish(im, "comparison", dict(PALETTE, macro_caps=(PALETTE["macro_caps"][0], "文字・親指・マクロキー")))
+    # この図では文字キーと親指キーもクリックキーと同じ色で描く。
+    finish(im, "comparison", dict(PALETTE, click_caps=(PALETTE["click_caps"][0], "文字・親指・クリックキー")))

@@ -548,24 +548,27 @@ def inspect(archive, name, p, stl=None):
         )
     if name == "left_corner_module":
         # Gauge both faces below the transverse bores, and the roof above each bore.
+        from .left_corner import rig
+
+        from .left_corner import mounts
+
         out["encoder_cheek_perimeters"] = min(
             _walls(layers[z], (x, y), (x, y + d), end_radius=0.08)
             for z in (12.0, 14.0, 16.0, 18.0, 25.6)
-            for x in (-p.encoder_mount_x, p.encoder_mount_x)
+            for _, x, yp in mounts(p)
             for y, d in (
-                (p.encoder_mount_y - 5.81, -1.22),
-                (p.encoder_mount_y - 1.98, 1.22),
+                (yp - 5.81, -1.22),
+                (yp - 1.98, 1.22),
             )
         )
-        y = p.encoder_mount_y - p.pin_bump_station - 0.10
         out["encoder_detent_perimeters"] = min(
             _walls(
                 layers[z],
-                (s * (p.encoder_mount_x - 4.05), y),
-                (s * (p.encoder_mount_x - 2.96), y),
+                (x - s * 4.05, yp - p.pin_bump_station - 0.10),
+                (x - s * 2.96, yp - p.pin_bump_station - 0.10),
                 end_radius=0.09,
             )
-            for s in (-1, 1)
+            for s, x, yp in mounts(p)
             for z in (20.8, 21.0, 21.2)
         )
         if shape is not None:
@@ -574,7 +577,7 @@ def inspect(archive, name, p, stl=None):
             roads = []
             for z in np.arange(p.layer, p.brow_depth + p.layer / 2, p.layer):
                 for sign in (-1, 1):
-                    neck = brow_neck(shape.slice(z - p.layer / 2), sign)
+                    neck = brow_neck(shape.slice(z - p.layer / 2), sign, p)
                     count = 0
                     if neck is not None:
                         _, a, b = neck
@@ -586,8 +589,13 @@ def inspect(archive, name, p, stl=None):
                 min(roads[i : i + 2]) == 0 for i in range(0, len(roads), 2)
             )
     if name == "left_encoder_retainer":
+        from .left_corner import rig
+
+        x0, y0 = rig(p)
+        top = y0 + p.encoder_bridge_top
+        # Printed upside down: model y is the negative of the facet y.
         out["encoder_crossbar_perimeters"] = min(
-            _walls(layers[z], (x, -22.48), (x, -21.20), end_radius=0.08)
+            _walls(layers[z], (x0 + x, -(top + 0.08)), (x0 + x, -(top - 1.20)), end_radius=0.08)
             for z in (0.4, 1.0, 2.0, 3.0)
             for x in (p.encoder_lead_x, 0.0, -p.encoder_lead_x)
         )
@@ -650,8 +658,12 @@ def inspect(archive, name, p, stl=None):
         x, y = p.corner_pin_xy
         z = round(p.corner_datum + p.pcb_t + p.card_gap + 1, 1)
         level = min(layers, key=lambda v: abs(v - z))
+        # Across the bore wall on each side, 6 mm down the shaft (pin coordinates).
+        turn = np.radians(p.corner_pin_turn)
+        rot = np.array([[np.cos(turn), -np.sin(turn)], [np.sin(turn), np.cos(turn)]])
+        at = lambda a, b: tuple(np.array([x, y]) + rot @ [a, b])
         out["card_keeper_perimeters"] = min(
-            _walls(layers[level], (x + 6.0, y + s * 2.5), (x + 6.0, y + s * 4.2))
+            _walls(layers[level], at(s * 2.5, -6.0), at(s * 4.2, -6.0))
             for s in (-1, 1)
         )
     if name == "left_foot":

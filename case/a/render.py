@@ -108,7 +108,7 @@ GROUP_MATERIAL.update(
     saddle_pins="foot",
     encoder_leads="switch",
     corner_sockets="switch",
-    macro_caps="caps",
+    click_caps="caps",
     corner_switch="switch",
     corner_legs="switch",
     corner_pin="foot",
@@ -460,14 +460,14 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
     im.paste(decks)
     for i, (side, label) in enumerate(
         (
-            ("left", "左コーナー　ホイール・音声入力・マクロ3キー"),
+            ("left", "左コーナー　ダイヤル・1.75uクリック2段・音声入力"),
             ("right", "右コーナー　55 mmトラックボール"),
         )
     ):
         h = assembly.half(p, side)
         r, _ = shell.ball_cup_frame(p, assembly.layout(p, side))
         names = (
-            ("corner_module", "wheel", "voice_cap", "macro_caps") if side == "left" else ("ball_cup", "ball")
+            ("corner_module", "wheel", "voice_cap", "click_caps") if side == "left" else ("ball_cup", "ball")
         )
         palette = left_views.PALETTE if side == "left" else v.COLOURS
         v.projection(
@@ -520,9 +520,9 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "sensor_mock": "センサー外形",
             "fit_test": "スイッチ試験片",
             "keycap_1u": "1uキャップ",
-            "keycap_space": "音声入力キャップ",
+            "keycap_space": "1.75uクリック×2",
             "keycap_enter": "Enter・左Space",
-            "keycap_voice": "旧音声キャップ",
+            "keycap_voice": "音声入力キャップ",
         }
         side = "左" if name.startswith("left_") else "右" if name.startswith("right_") else ""
         part = name.split("_", 1)[1] if side else name

@@ -42,7 +42,11 @@ from dataclasses import dataclass, replace
 #   A-5.4.4-35deg  左手の親指キーを右手と左右対称にした。左の 1.75u Space をやめ、右の Enter と
 #          副親指キーと同じ位置・角度に 1.5u Space と 1u キーを置く（左プレート 17 キー）。
 #          右手と共通部品の STL は変えない。
-MODEL = "A-5.4.4-35deg"
+#   A-5.5.0-35deg  左手のコーナーを、1.75u の黒いクリック 2 段（keycap_space.stl、スイッチ本体を -90° 回す）と
+#          14 mm 角の銅色の音声入力キー（keycap_voice.stl）の 3 キーにした（左 20 キー、両手 37 キー）。
+#          ダイヤルを (3.0, 22.5) へ下げ、エンコーダーの押さえと支柱、コーナー基板、配線を組み直した。
+#          右手の球と左右のコーナーファセットを 4 mm 手前へ出し、前の固定ピンを壁に沿わせた。
+MODEL = "A-5.5.0-35deg"
 
 
 @dataclass(frozen=True)
@@ -152,7 +156,7 @@ class Params:
     # 親指キーは左右で同じ値を使う（キー面の座標が同じなので、机の上では左右対称になる）。
     enter_rot: float = -14.0    # 主親指キー（右 Enter・左 Space、1.5u）
     thumb2_rot: float = -6.0    # 副親指キー（左右とも 1u）
-    speech_w: float = 1.75      # 左手の角の音声入力キー（1.75u）
+    click_w: float = 1.75       # 左手の角のクリック（1.75u、keycap_space.stl）
     enter_w: float = 1.50
     voice_cap: float = 14.0
     voice_sink: float = 1.8
@@ -177,11 +181,18 @@ class Params:
     lip_h: float = 0.0
     lip_w: float = 2.0
     # Facet coordinates: x across, y up the bezel, z into the case.
-    macro_pitch: float = 17.0
-    macro_y: float = -13.2
-    corner_voice_y: float = 3.6
+    # 左手のコーナーのキー。(名前, 種類, x, y, キャップの向き, スイッチ本体の回し)。
+    #   click  1.75u の黒いクリック。縦のピッチ 17.0 mm。スイッチ本体を -90° 回し、キャップは横長のまま。
+    #          ソケットはキーの奥側（-x）の下寄りに来て、エンコーダーの下を空ける
+    #   voice  14 mm 角の銅色の音声入力キー（Choc V2）。上のクリックと同じ段。180° 回してソケットを下へ逃がす
+    corner_keys: tuple = (
+        ("click1", "click", 7.0, 1.5, 180.0, -90.0),
+        ("click2", "click", 7.0, -15.5, 180.0, -90.0),
+        ("voice", "voice", -16.0, 1.5, 180.0, 0.0),
+    )
     corner_datum: float = 2.20
-    dial_y: float = 25.65
+    dial_x: float = 2.5   # 上のクリックの右上の脚の穴と、エンコーダーをよける基板の切欠きの間に 0.85 mm を残す
+    dial_y: float = 22.5
     dial_d: float = 20.4
     dial_t: float = 5.6
     dial_projection: float = 4.8
@@ -195,7 +206,7 @@ class Params:
     encoder_neck: float = 1.4
     encoder_lead_x: float = -4.0
     encoder_lead_radius: float = 5.4
-    encoder_lead_offset: float = 4.1  # Move the PCB pad clear of the speech socket.
+    encoder_lead_offset: float = 4.1  # S-bend offset of the PCB pad from the end of the lead arc.
     left_main_fpc: tuple = (65.4, 6.25, 7.5, 3.0, 4.0)
     left_wire_guide_xy: tuple = (58.0,26.25)
     left_board_toe: tuple = (53.0, -34.8, 3.6, 4.0)
@@ -206,20 +217,30 @@ class Params:
     dial_register_drop: float = 0.22
     brow_depth: float = 2.8
     brow_back_flare: float = 0.72
-    encoder_mount_x: float = 13.4
-    encoder_mount_y: float = 20.3
+    # エンコーダーの押さえ。小基板を受ける横梁と足（card）はダイヤルの y から、横ピンと支柱はピンの頭の面の y から測る。
+    # A-5.5 では横ピンと支柱をキーの穴とダイヤルの外へ出した。左は音声入力キーの穴より上、右は上のクリックの
+    # 外側で、メイン基板の下を避けて低く置く（左右で高さが違う）。
+    encoder_mount_x: tuple = (15.5, 18.0)   # ダイヤルの軸から横ピンの軸まで（左、右）
+    encoder_bridge_top: float = 3.7          # 横梁の上端（横梁の基準から）。ダイヤルの裏の円盤まで約 1 mm
+    encoder_card_dy: float = -5.35   # 押さえの横梁と足の基準。ダイヤルの y から測る
+    encoder_mount_dy: tuple = (-0.9, -8.5)  # 押さえの横ピンの頭の面。ダイヤルの y から測る（左、右）
     encoder_pin_z: float = 20.0
     encoder_seat_gap: float = 0.10
     left_cell_counts: tuple = (9, 8, 7, 8, 3)
     # Four hand-supported configurations of the same 78 mm harness (deck coordinates).
+    # A-5.5 で左のコーナーが 4 mm 手前へ出たので解き直した（長さ 78 mm、曲げ半径 5 mm 以上、コネクターから 7 mm 以上まっすぐ）。
     left_wire_service: tuple = (
-        (0, (45.949,20.381,-21.052), (1.929,7.943,3.291), 9.302,10.390,17.164),
-        (5, (47.349,19.189,-15.264), (2.009,7.890,3.253), 9.732,11.373,17.747),
-        (15,(50.908,17.518,-13.402), (2.114,7.873,3.210), 8.908,11.981,16.386),
-        (25,(57.870,14.344,-9.452), (2.175,7.603,3.418), 8.863,12.242,15.431),
+        (0, (50.3, 19.575, -19.551), (11.467, 5.511, 7.081), 9.281, 6.358, 17.111),
+        (5, (52.391, 17.742, -18.823), (9.551, 8.852, 13.331), 7.0, 14.852, 14.73),
+        (15, (55.628, 17.565, -8.753), (9.273, 7.814, 15.225), 8.081, 12.75, 9.263),
+        (25, (61.491, 15.821, -2.775), (3.966, 8.184, 20.112), 7.497, 10.283, 6.741),
     )
-    corner_pin_xy: tuple = (0.0, -25.25)
-    corner_fpc: tuple = (-12.0, 5.0, 6.0, 3.0, 3.0)
+    # コーナー基板の固定ピン（right_lock_pin.stl と同じ形）。A-5.5 では下のクリックの外側（+x）でモジュールの腕に縦に
+    # 差し、頭を基板の舌に掛ける。抜くときはファセットを上る向きへ corner_pin_pull だけ引き、内側へ抜く。
+    corner_pin_xy: tuple = (19.5, -11.5)   # ピンの頭の面の中心（ファセットの座標）
+    corner_pin_turn: float = 0.0           # ピンの軸の向き。0 で軸が下向き、頭が上（引く向きは +y）
+    corner_pin_pull: float = 11.0          # 横へ引く長さ。軸 10.1 mm が受けの穴から出きる
+    corner_fpc: tuple = (-12.0, 6.0, 6.0, 3.0, 3.0)  # 音声入力キーを 180° 回して空いた、キーの裏の上寄り
     pocket_r: float = 1.2
     pocket_ring: float = 0.5
     pocket_ring_depth: float = 0.5
@@ -231,7 +252,7 @@ class Params:
     facet_elev: float = 15.0    # ファセットの法線の仰角（水平から上へ、度）。カップの支持突起の重力の向きもこれで決まる
     ball_d: float = 55.0        # 市販最大規格 Ø 55 mm（Kensington SlimBlade/Expert・Perixx PERIPRO-304）
     ball_x: float = 76.5        # 球の中心（机の座標）
-    ball_y: float = -14.0
+    ball_y: float = -18.0       # A-5.5 で 4 mm 手前へ（左のコーナーファセットも同じ量だけ動く）
     ball_z: float = 43.5        # 球の上端 71.0 mm
     ball_prot: float = 15.0     # ファセット外面からの突出量（外面での球の断面 Ø 49.0 mm。カップの前面開口は STL で Ø 49.9 mm、かかり約 2.5 mm）
     ball_gap: float = 0.25      # 球とカップ内面のすき間（ガタを抑えつつ滑らかに転がる精密クリアランス）
@@ -293,7 +314,7 @@ class Params:
         (42, 23, True, 9),
         (59, 31, True, 8),
         (78, 35, False, 7),
-        (58, -1, True, 4),
+        (58, -5, True, 4),   # A-5.5 で球と一緒に 4 mm 手前へ
         (25, -29, False, 2),
     )
     def cells(self, side):
@@ -310,7 +331,7 @@ class Params:
     pin_bump_station: float = 8.75
     pin_exit_run: float = 0.26
     pin_head_len: float = 1.2
-    pin_sites_xy: tuple = ((33.0, 45.10, 0.0), (50.0, -43.8, 180.0))
+    pin_sites_xy: tuple = ((33.0, 45.10, 0.0), (50.0, -47.05, 180.0))  # 前のピンは手前の壁に沿わせる
     card_pin_x: float = 9.45
     optical_outer_wall: float = 3.55
     card_pin_rear: float = 10.75
@@ -336,10 +357,11 @@ class Params:
     wire_guide_tip: float = 1.20
     wire_guide_arc: tuple = (4.3, 115.0, 150.0)
     # 束を手で支えた代表姿勢。持ち上げ量、折り返し点・接線（基板座標）、各端の長さ。
+    # A-5.5 で球が 4 mm 手前へ出て収納長が 74.39 mm になったので、同じ長さで解き直した。
     wire_service: tuple = (
-        (5, (64.07, 35.76, -8.27), (11.13, -3.0, 4.18), 11.51, 21.75, 6.04),
-        (15, (61.96, 35.21, -2.28), (10.02, -0.74, 4.14), 11.51, 14.84, 10.61),
-        (25, (53.81, 30.54, 1.00), (-0.94, -5.91, 6.23), 11.51, 12.53, 7.77),
+        (5, (60.968, 36.122, -12.302), (4.497, -5.522, 9.487), 13.076, 20.511, 16.809),
+        (15, (59.217, 34.925, 0.459), (6.237, 0.606, 6.356), 13.071, 14.362, 15.91),
+        (25, (65.022, 29.883, 7.255), (0.383, -8.077, 9.937), 11.667, 16.384, 11.886),
     )
     wire_tangent: float = 8.0
     compression_modulus: float = 2000.0    # N/mm², assumed effective PLA wall modulus
@@ -361,6 +383,11 @@ class Params:
         return replace(self, **kw)
 
     # ---- 導いた値 -------------------------------------------------------------
+    @property
+    def encoder_card_y(self) -> float:
+        return self.dial_y + self.encoder_card_dy
+
+
     @property
     def floor_top(self) -> float:
         return self.foot_h

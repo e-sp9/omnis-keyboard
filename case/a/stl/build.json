@@ -1,8 +1,8 @@
 {
  "format": 2,
  "sets": {
-  "458ac4e444": {
-   "model": "A-5.4.4-35deg",
+  "fc3764c0d2": {
+   "model": "A-5.5.0-35deg",
    "params": {
     "tilt": 50.0,
     "slope": 0.0,
@@ -95,7 +95,7 @@
     "cable_sill": 2.0,
     "enter_rot": -14.0,
     "thumb2_rot": -6.0,
-    "speech_w": 1.75,
+    "click_w": 1.75,
     "enter_w": 1.5,
     "voice_cap": 14.0,
     "voice_sink": 1.8,
@@ -121,11 +121,35 @@
     "axle_d": 1.75,
     "lip_h": 0.0,
     "lip_w": 2.0,
-    "macro_pitch": 17.0,
-    "macro_y": -13.2,
-    "corner_voice_y": 3.6,
+    "corner_keys": [
+     [
+      "click1",
+      "click",
+      7.0,
+      1.5,
+      180.0,
+      -90.0
+     ],
+     [
+      "click2",
+      "click",
+      7.0,
+      -15.5,
+      180.0,
+      -90.0
+     ],
+     [
+      "voice",
+      "voice",
+      -16.0,
+      1.5,
+      180.0,
+      0.0
+     ]
+    ],
     "corner_datum": 2.2,
-    "dial_y": 25.65,
+    "dial_x": 2.5,
+    "dial_y": 22.5,
     "dial_d": 20.4,
     "dial_t": 5.6,
     "dial_projection": 4.8,
@@ -184,8 +208,16 @@
     "dial_register_drop": 0.22,
     "brow_depth": 2.8,
     "brow_back_flare": 0.72,
-    "encoder_mount_x": 13.4,
-    "encoder_mount_y": 20.3,
+    "encoder_mount_x": [
+     15.5,
+     18.0
+    ],
+    "encoder_bridge_top": 3.7,
+    "encoder_card_dy": -5.35,
+    "encoder_mount_dy": [
+     -0.9,
+     -8.5
+    ],
     "encoder_pin_z": 20.0,
     "encoder_seat_gap": 0.1,
     "left_cell_counts": [
@@ -199,75 +231,77 @@
      [
       0,
       [
-       45.949,
-       20.381,
-       -21.052
+       50.3,
+       19.575,
+       -19.551
       ],
       [
-       1.929,
-       7.943,
-       3.291
+       11.467,
+       5.511,
+       7.081
       ],
-      9.302,
-      10.39,
-      17.164
+      9.281,
+      6.358,
+      17.111
      ],
      [
       5,
       [
-       47.349,
-       19.189,
-       -15.264
+       52.391,
+       17.742,
+       -18.823
       ],
       [
-       2.009,
-       7.89,
-       3.253
+       9.551,
+       8.852,
+       13.331
       ],
-      9.732,
-      11.373,
-      17.747
+      7.0,
+      14.852,
+      14.73
      ],
      [
       15,
       [
-       50.908,
-       17.518,
-       -13.402
+       55.628,
+       17.565,
+       -8.753
       ],
       [
-       2.114,
-       7.873,
-       3.21
+       9.273,
+       7.814,
+       15.225
       ],
-      8.908,
-      11.981,
-      16.386
+      8.081,
+      12.75,
+      9.263
      ],
      [
       25,
       [
-       57.87,
-       14.344,
-       -9.452
+       61.491,
+       15.821,
+       -2.775
       ],
       [
-       2.175,
-       7.603,
-       3.418
+       3.966,
+       8.184,
+       20.112
       ],
-      8.863,
-      12.242,
-      15.431
+      7.497,
+      10.283,
+      6.741
      ]
     ],
     "corner_pin_xy": [
-     0.0,
-     -25.25
+     19.5,
+     -11.5
     ],
+    "corner_pin_turn": 0.0,
+    "corner_pin_pull": 11.0,
     "corner_fpc": [
      -12.0,
-     5.0,
+     6.0,
      6.0,
      3.0,
      3.0
@@ -279,7 +313,7 @@
     "facet_elev": 15.0,
     "ball_d": 55.0,
     "ball_x": 76.5,
-    "ball_y": -14.0,
+    "ball_y": -18.0,
     "ball_z": 43.5,
     "ball_prot": 15.0,
     "ball_gap": 0.25,
@@ -450,7 +484,7 @@
      ],
      [
       58,
-      -1,
+      -5,
       true,
       4
      ],
@@ -481,7 +515,7 @@
      ],
      [
       50.0,
-      -43.8,
+      -47.05,
       180.0
      ]
     ],
@@ -520,50 +554,50 @@
      [
       5,
       [
-       64.07,
-       35.76,
-       -8.27
+       60.968,
+       36.122,
+       -12.302
       ],
       [
-       11.13,
-       -3.0,
-       4.18
+       4.497,
+       -5.522,
+       9.487
       ],
-      11.51,
-      21.75,
-      6.04
+      13.076,
+      20.511,
+      16.809
      ],
      [
       15,
       [
-       61.96,
-       35.21,
-       -2.28
+       59.217,
+       34.925,
+       0.459
       ],
       [
-       10.02,
-       -0.74,
-       4.14
+       6.237,
+       0.606,
+       6.356
       ],
-      11.51,
-      14.84,
-      10.61
+      13.071,
+      14.362,
+      15.91
      ],
      [
       25,
       [
-       53.81,
-       30.54,
-       1.0
+       65.022,
+       29.883,
+       7.255
       ],
       [
-       -0.94,
-       -5.91,
-       6.23
+       0.383,
+       -8.077,
+       9.937
       ],
-      11.51,
-      12.53,
-      7.77
+      11.667,
+      16.384,
+      11.886
      ]
     ],
     "wire_tangent": 8.0,
@@ -588,95 +622,95 @@
  },
  "files": {
   "fit_test.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "d675d13d4c621e6a23837c0cc160bb1d7f9fcd7c36af043b823cb51148017c85"
   },
   "keycap_1u.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "15a8de2d45d9cc75afb74d55adb7db47ef44b592856e8ec0bd14a5af9aa9615d"
   },
   "keycap_enter.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "4841a7692df4abacf5b62cadb3fb5b67decba2fbf7688f3b8e21845cf8bd061d"
   },
   "keycap_space.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "b842ad2c154b3f7d5e26a94f1ce7aba9d24e10024ed9640cff9d76095322e825"
   },
   "keycap_voice.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "4c8bba8dc95706dda041be2ef62fabe552b2fa5c547f6288d2ac00a3b736de66"
   },
   "left_base.stl": {
-   "set": "458ac4e444",
-   "sha256": "daf2ad96873e08e4893c9ca0cd4839fcbc3549831386280dfd5645094f0675d6"
+   "set": "fc3764c0d2",
+   "sha256": "8ba132d7dff13e89f2d6a1ea7948f2f663abecf5971e5956b2a649ff523ab870"
   },
   "left_corner_module.stl": {
-   "set": "458ac4e444",
-   "sha256": "c2a019064b1e4e803d4f56ad71bc9db201711cd1a2044c25b28230b5c827a8b4"
+   "set": "fc3764c0d2",
+   "sha256": "ef04d311ce61f64b109105ca77c75469689c226041f589919d756fa6f82babce"
   },
   "left_corner_pcb_mock.stl": {
-   "set": "458ac4e444",
-   "sha256": "ce537db9817450a586d9537b23aa8eb1f6f61974769dea77046d626f61efe7ae"
+   "set": "fc3764c0d2",
+   "sha256": "ba261a4bb5fd16af45c6e8a6cd5397f1cf0462ec8c5218c0c898f2fad2de9204"
   },
   "left_encoder_mock.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "86f815b1e155b8f65d6f0886f059f2858ef9586a71b3c1c6ff5e1177fc2cee08"
   },
   "left_encoder_retainer.stl": {
-   "set": "458ac4e444",
-   "sha256": "de521bc42155b15ac5eca84e5548ca38e44b2e6a231225bdcdf24377dc3b4744"
+   "set": "fc3764c0d2",
+   "sha256": "53bf6f64f905e2b99bf093567a7d2230aa1ba9d41c7a831e7652fe491d622464"
   },
   "left_foot.stl": {
-   "set": "458ac4e444",
-   "sha256": "e6206e21131bbfcf86a8c88737bef4ada91c0215de225fe2b38ecda2da17c474"
+   "set": "fc3764c0d2",
+   "sha256": "7a6fe76ee45f95f9e0c79ee81aff5f515d015b2fe00888579cc43d427a63f8c0"
   },
   "left_main_pcb_mock.stl": {
-   "set": "458ac4e444",
-   "sha256": "50b1c1322140ca1863d5748fac3decddbfbdd9314939e343d2ad8f6970dc6457"
+   "set": "fc3764c0d2",
+   "sha256": "a7b71d7f75a75839a0f7b72f8c6e8908b677dbcd9bc87e085041bc34ae0b9a1f"
   },
   "left_plate.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "5c9c7900faecf9b522f9676dad9ad5cd1c476d778ac02966433a05619ddaf513"
   },
   "left_wheel.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "faa7080d7ce70bd5869c95af09ca0c52272ab0a92d7c117b2830bf351a89a66c"
   },
   "right_aa_mock.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "0bf85f9afa3fed3bd2378b672968f805aeea011cb992505fbe786d03103ab4d4"
   },
   "right_ball_cup.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "91d3e172edca395b6f508693313f74115c445a80fd99177e025d47a3927a79c0"
   },
   "right_ball_pcb_mock.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "52e3cc918f594f0fabfa8216a876f9e51fa45013cdf6e73055de6700fd00eaa7"
   },
   "right_base.stl": {
-   "set": "458ac4e444",
-   "sha256": "a1b2c530af0fcbe26698bfe2aa2dda3c2570b1e043df44d7ad2c652369ea06e8"
+   "set": "fc3764c0d2",
+   "sha256": "f8968b8745d29ab8219eeaa5a190612b6de9c9ee406915e152b10ade8cdd8e78"
   },
   "right_foot.stl": {
-   "set": "458ac4e444",
-   "sha256": "90414aa44f63d8150280158607c5fa0f3eabdbe8f1f83b577043e1495838e0c7"
+   "set": "fc3764c0d2",
+   "sha256": "9a543ef62864b0f0afad8a97ea5e1007b8f76a3968cf8ee5414cf9ae188567d5"
   },
   "right_lock_pin.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "8ef4a514a07e06093db42c4a623dbb9d22e2c76530ad028f4358fb710bb99144"
   },
   "right_main_pcb_mock.stl": {
-   "set": "458ac4e444",
-   "sha256": "4b3843f671dffeb09bc12440eaf7d8c8b9e273271b66de9092d30d343c2915c1"
+   "set": "fc3764c0d2",
+   "sha256": "b1e05adb3b1902d14fffde08aab352a841e9a2838e86771cf1adb4f21f9b7787"
   },
   "right_plate.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "47f98966683befae6e7c017dd08d8b89a34d39d6b3e44929e172bb889043acb9"
   },
   "right_sensor_mock.stl": {
-   "set": "458ac4e444",
+   "set": "fc3764c0d2",
    "sha256": "001667f9c96608e9c67fcad5a4a24da4bf965eb01d349304c1ea0697356be628"
   }
  }
