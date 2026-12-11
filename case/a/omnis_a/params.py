@@ -50,7 +50,8 @@ from dataclasses import dataclass, replace
 #          すき間を 0.35 mm から 0.60 mm に広げ（wide_well_gap）、副親指キーのくぼみとの間の壁の細い先を抜いた。
 #          左手の下のクリックを 0.9 mm 下げ（縦ピッチ 17.9 mm、クリックの間 1.40 mm）、キャップの柱と
 #          十字穴の嵌合を選ぶ試験片 cap_fit_test.stl を足した。銀ケース・黒ベース・キーキャップなどは変えない。
-MODEL = "A-5.5.1-35deg"
+#   A-5.5.2-35deg  試し刷りをもとに、キーキャップ4種の柱の外径を 5.20 mm、十字穴の幅を 1.32 mm にした。
+MODEL = "A-5.5.2-35deg"
 
 
 @dataclass(frozen=True)
@@ -386,8 +387,8 @@ class Params:
     cap_roof: float = 1.4
     cap_round: float = 1.6
     voice_cap_h: float = 2.8
-    stem_post: float = 5.3
-    stem_slot: tuple[float, float] = (4.15, 1.35)
+    stem_post: float = 5.2
+    stem_slot: tuple[float, float] = (4.15, 1.32)
     stem_depth: float = 3.8
 
     def with_(self, **kw) -> "Params":

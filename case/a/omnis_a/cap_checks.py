@@ -1,7 +1,7 @@
-"""幅広キーが回ったとき（ヨー）の余裕と、キャップの嵌合の試し刷り cap_fit_test.stl の検査。
+"""幅広キーが回ったときの余裕、キーキャップの柱と十字穴、嵌合試験片の検査。
 
-どちらも、build.py が書いた STL を印刷の向きから組み付けの向きに戻して測る。スイッチの上ハウジングだけは
-parts.switch のモデル（図面 CPG135301D03 の寸法）を使う。
+回転の余裕は印刷用 STL を組み付けの向きに戻して測る。スイッチの上ハウジングは
+parts.switch のモデル（図面 CPG135301D03 の寸法）を使う。柱と十字穴は印刷の向きで測る。
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ WEDGE_THIN_MAX = 0.02   # 主親指キーと副親指キーのくぼみの間の
 # Choc V2 の十字（腕の長さ × 幅）。図面 CPG135301D03 の 4.00 ± 0.05 × 1.30 ± 0.03（縦横とも同じ）。
 STEM_CROSS = {"公称": (4.00, 1.30), "細い側": (3.95, 1.27)}
 STEM_RING = 5.50        # 軸のリングの内径（図面）
-FIT_TOL = 0.002         # cap_fit_test.stl の柱と十字穴の寸法・中心の、設計値との差の上限（mm）
+FIT_TOL = 0.002         # 柱と十字穴の寸法・中心の、設計値との差の上限（mm）
 MARK_TOL = 0.01         # 浮き彫りの 1 文字・1 つの目印ごとの欠けと、設計にない浮き彫りの上限（mm²）。小数点 1 個は 1.0 mm²
 
 
@@ -324,6 +324,95 @@ def _bisect(test, lo: float, hi: float) -> float:
         else:
             lo = mid
     return (lo + hi) / 2.0
+
+
+def keycap_stems(rep, p: Params, stl, files: dict, read) -> None:
+    rep.add("## キーキャップの柱と十字穴")
+    rep.add()
+    rep.add(f"印刷用 STL の柱を頂点の高さで区切り、各区間の上下端近くと中央の断面を測る。"
+            f"外径、腕4本の幅、縦横の長さ、深さの設計値との差は {FIT_TOL:g} mm 未満。"
+            f"柱の中心から原点までと、十字穴の中心から柱の中心までのずれも、それぞれ {FIT_TOL:g} mm 未満。")
+    rep.add()
+    rows = []
+    length, width = p.stem_slot
+    reach = p.stem_post / 2 + 0.3
+    expected_hole = _cross(length, width)
+    for name in ("keycap_1u", "keycap_enter", "keycap_space", "keycap_voice"):
+        filename = files[name]
+        _, cap = read(stl / filename)
+        # キャップの天井と外周を除き、柱だけを切り出す。印刷座標の柱の中心は原点。
+        # Voice は他のキャップと天面高さが違うため、対応するキーの設計値を使う。
+        cap_top = parts.cap_heights(p, c.voice_key(p))[1] if name == "keycap_voice" else p.cap_top
+        tip = cap_top - p.sw_stem + p.stem_depth
+        bottom = tip - p.stem_depth
+        post = cap ^ geom.box(-reach, reach, -reach, reach, p.cap_roof + FIT_TOL, tip + 1.0)
+        if post.is_empty():
+            rep.expect(False, f"{filename}：柱がない")
+            continue
+        z_levels = np.unique(np.round(post.to_mesh().vert_properties[:, 2].astype(float), 6))
+        top = float(z_levels[-1])
+        rep.expect(abs(top - tip) < FIT_TOL, f"{filename}：柱の先の高さ {top:.4f} mm（設計値 {tip:.3f} mm）")
+        diameters, widths, lengths, offsets, post_offsets = [], [], [], [], []
+        open_levels = []
+        for lo, hi in zip(z_levels[:-1], z_levels[1:]):
+            open_sections = []
+            for fraction in (0.001, 0.5, 0.999):
+                section = post.slice(lo + (hi - lo) * fraction)
+                if section.is_empty():
+                    open_sections.append(False)
+                    rep.expect(False, f"{filename}：柱の断面が途切れている（z = {lo:.4f}〜{hi:.4f} mm）")
+                    continue
+                x0, y0, x1, y1 = section.bounds()
+                cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+                post_offsets.append(math.hypot(cx, cy))
+                diameters.extend((x1 - x0, y1 - y0, _outer_d(section, cx, cy)))
+                holes = [q for q in (section.hull() - section).decompose() if q.area() > 1e-6]
+                open_sections.append(bool(holes))
+                if not holes:
+                    continue
+                if len(holes) != 1:
+                    rep.expect(False, f"{filename}：柱の断面に複数の穴がある（z = {lo:.4f}〜{hi:.4f} mm）")
+                    continue
+                hole = holes[0]
+                hx0, hy0, hx1, hy1 = hole.bounds()
+                hx, hy = (hx0 + hx1) / 2, (hy0 + hy1) / 2
+                lengths.extend((hx1 - hx0, hy1 - hy0))
+                offsets.append(math.hypot(hx - cx, hy - cy))
+                mid = (length + width) / 4
+                for arm in (-mid, mid):
+                    h_arm = hole ^ geom.rect(hx + arm, hy, 0.1, length)
+                    v_arm = hole ^ geom.rect(hx, hy + arm, length, 0.1)
+                    if h_arm.is_empty() or v_arm.is_empty():
+                        rep.expect(False, f"{filename}：十字穴の腕が欠けている（z = {lo:.4f}〜{hi:.4f} mm）")
+                        continue
+                    h, v = h_arm.bounds(), v_arm.bounds()
+                    widths.extend((h[3] - h[1], v[2] - v[0]))
+                    offsets.extend((abs((h[3] + h[1]) / 2 - cy), abs((v[2] + v[0]) / 2 - cx)))
+                centred = hole.translate((-hx, -hy))
+                rep.expect((centred - geom.grow(expected_hole, FIT_TOL)).area() < 1e-6
+                           and (geom.grow(expected_hole, -FIT_TOL) - centred).area() < 1e-6,
+                           f"{filename}：十字穴の輪郭が設計値と違う（z = {lo:.4f}〜{hi:.4f} mm）")
+            if any(open_sections):
+                open_levels.append((lo, hi))
+        if post_offsets:
+            offset = max(post_offsets)
+            rep.expect(offset < FIT_TOL,
+                       f"{filename}：柱の中心とキャップの原点のずれ {offset:.4f} mm（{FIT_TOL:g} mm 未満）")
+        if not open_levels or not widths:
+            rep.expect(False, f"{filename}：十字穴の幅と深さを測れない")
+            continue
+        floor = open_levels[0][0]
+        depth = sum(hi - lo for lo, hi in open_levels)
+        rep.expect(abs(floor - bottom) < FIT_TOL and abs(depth - p.stem_depth) < FIT_TOL,
+                   f"{filename}：十字穴の底 {floor:.4f} mm、深さ {depth:.4f} mm（設計値 {bottom:.3f}、{p.stem_depth:.3f} mm）")
+        for label, values, design in (("柱の外径", diameters, p.stem_post), ("十字穴の腕の幅", widths, width),
+                                      ("十字穴の長さ", lengths, length), ("十字穴と柱の中心のずれ", offsets, 0.0)):
+            rep.expect(all(abs(v - design) < FIT_TOL for v in values),
+                       f"{filename}：{label} {min(values):.4f}〜{max(values):.4f} mm（設計値 {design:.3f} mm）")
+        rows.append([f"`{filename}`", *[f"{min(v):.4f}〜{max(v):.4f}" for v in (diameters, widths, lengths)],
+                     f"{depth:.4f}", f"{offset:.5f}", f"{max(offsets):.5f}"])
+    rep.table(["STL", "柱の外径（mm）", "腕4本の幅（mm）", "縦横の長さ（mm）", "深さ（mm）",
+               "柱と原点の最大のずれ（mm）", "十字穴と柱の最大のずれ（mm）"], rows)
 
 
 def cap_fit(rep, p: Params, stl, files: dict, read) -> None:

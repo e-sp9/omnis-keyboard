@@ -1872,6 +1872,7 @@ def main() -> None:
     assembled(rep, p, stl, files)
     holes(rep, p, stl)
     from omnis_a import cap_checks
+    cap_checks.keycap_stems(rep, p, stl, files, load_manifold)
     cap_checks.cap_fit(rep, p, stl, files, load_manifold)
     mirror_symmetry(rep, p, stl)
     posture(rep, p, meshes)
