@@ -18,9 +18,13 @@ CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き�
 --support-audit では自動サポートを有効にしてスライスし、サポートの区間数（G-code の「; FEATURE: Support」と
 「; FEATURE: Support interface」の数）を記録する。不合格にするのは次の 2 つ：
   - 左右のプレートと銀ケースのほかの部品（キーキャップ、試し刷りの fit_test と cap_fit_test、仮基板などを含む
-    21 点）に、区間が 1 つでも出たとき
+    20 点）に、区間が 1 つでも出たとき
   - 銀ケースの区間が、下の SUPPORT_AUDIT_BASE の上限を超えたとき
 左右のプレートは区間を記録するだけで、不合格にはしない。
+
+cap_fit_test.stl は、12 本の柱の十字穴のある層（19 層）で、腕先の壁（十字穴の端より外の、腕の幅の帯）を線が覆う割合、
+柱の線が層の中でいくつのかたまりに分かれるか、線の外側で測った外径を G-code から数えて表に出す。記録するだけで、
+終了コードには関わらない（標準の Classic では、外径 5.0 mm の段の腕先の壁に線がほとんど入らない）。
 
 終了コード：すべて見積もれたら 0。部品の読み込みやスライスにひとつでも失敗したら 1。
 BambuStudio が入っていない環境では「見積もりなし」と出して 0 で終わる（何も試していないため）。
@@ -223,6 +227,16 @@ def main() -> None:
         print(f"| `{file}` | {clock(r['seconds'])} | {r['grams']:.2f} | {r['meters']:.2f} | {support} |")
     total = "合計" if not failed else f"合計（見積もれた {len(todo) - len(failed)} 個ぶん）"
     print(f"| {total} | {clock(seconds)} | {grams:.2f} | | |")
+    posts = results.get(files.get("cap_fit_test", ""), {}).get("cap_fit_posts")
+    if posts:
+        print("\n`cap_fit_test.stl` の柱の十字穴のある層（19 層）の線の入り方（記録だけで、合否には使わない）：\n")
+        print("| 柱の外径（mm） | 十字穴の幅（mm） | 腕先の壁を線が覆う割合（%） | 1 層の線のかたまりの数 | 線の外側の外径 x・y の向き（mm）"
+              " | 中心からいちばん遠い線の縁の 2 倍（mm） |")
+        print("| --- | --- | --- | --- | --- | --- |")
+        for r in posts:
+            span = lambda v, f: f"{v[0]:{f}}" if v[0] == v[1] else f"{v[0]:{f}}〜{v[1]:{f}}"
+            print(f"| {r['post_d']:.1f} | {r['slot_w']:.2f} | {span(r['tip_cover_pct'], '.1f')} | {span(r['pieces_per_layer'], 'd')}"
+                  f" | {span(r['outer_d_mm'], '.3f')} | {span(r['reach_d_mm'], '.3f')} |")
     if args.support_audit:
         counted = [(f, r) for f, r in results.items() if r.get("support_sections")]
         print("\n自動サポートの区間（支持材＋界面）：" + ("、".join(

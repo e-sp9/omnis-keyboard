@@ -28,6 +28,8 @@ WEDGE_THIN_MAX = 0.02   # 主親指キーと副親指キーのくぼみの間の
 # Choc V2 の十字（腕の長さ × 幅）。図面 CPG135301D03 の 4.00 ± 0.05 × 1.30 ± 0.03（縦横とも同じ）。
 STEM_CROSS = {"公称": (4.00, 1.30), "細い側": (3.95, 1.27)}
 STEM_RING = 5.50        # 軸のリングの内径（図面）
+FIT_TOL = 0.002         # cap_fit_test.stl の柱と十字穴の寸法・中心の、設計値との差の上限（mm）
+MARK_TOL = 0.01         # 浮き彫りの 1 文字・1 つの目印ごとの欠けと、設計にない浮き彫りの上限（mm²）。小数点 1 個は 1.0 mm²
 
 
 # ---- 共通 ------------------------------------------------------------------------
@@ -271,8 +273,10 @@ def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
                           for s in (1.0, -1.0)))
     rep.table(["クリック", "位置（ファセットの座標）", "片方だけ回って当たる角度：押していないとき",
                f"同：公差の端 {edge:.2f} mm まで押したとき"], rows)
-    rep.add(f"クリックの縦ピッチ {pitch:.2f} mm、キャップの間のすき間 {gap:.3f} mm（STL）。2 個が逆向きに回ると、押していない"
-            f"ときはそれぞれ {deg(both[0])}、2 個とも公差の端まで押したときは {deg(both[1])} で触れる。")
+    rep.add(f"クリックの縦ピッチ {pitch:.2f} mm、キャップの間のすき間 {gap:.3f} mm（印刷用のキャップの STL `keycap_space.stl` を、"
+            "params.py の corner_keys の位置に置いて測った値。コーナーモジュールの STL の穴の位置は、「各 STL の形と外寸」の"
+            f"検査で記録の寸法と照らしている）。2 個が逆向きに回ると、押していないときはそれぞれ {deg(both[0])}、2 個とも公差の端"
+            f"まで押したときは {deg(both[1])} で触れる。")
     rep.add()
     rep.expect(gap >= CLICK_GAP_MIN - 1e-6, f"左手のクリックの間のすき間が {gap:.3f} mm（{CLICK_GAP_MIN:.2f} mm 以上にする）")
     least = worst(both)
@@ -348,22 +352,44 @@ def cap_fit(rep, p: Params, stl, files: dict, read) -> None:
     floor_full = m.slice(p.cap_roof / 2.0).area()
     rep.expect(abs(floor_full - width * depth) < 0.01, "cap_fit_test.stl の板が欠けている")
     solid = m.slice((p.cap_roof + bottom) / 2.0 + 1.0)
-    slotted = m.slice((bottom + tip) / 2.0)
-    rows = []
+    rows, worst_offset = [], 0.0
     a_design = p.stem_slot[0]
     for j, post in enumerate(parts.CAP_FIT_POSTS):
         for i, slot in enumerate(parts.CAP_FIT_SLOTS):
             cx, cy = parts.cap_fit_centre(i, j)
-            d_solid = _outer_d(_cell(solid, cx, cy), cx, cy)
-            ring = _cell(slotted, cx, cy)
-            d_ring = _outer_d(ring, cx, cy)
-            # 外形の凸包から柱の断面を引いた残りのうち、中心を含むかたまりが十字穴（凸包の丸めの細片は除く）
-            hole = max((ring.hull() - ring).decompose(), key=lambda q: q.area())
-            hb = hole.bounds()
-            arm_x = (hole ^ geom.rect(cx + 1.4, cy, 0.3, 4.0)).bounds()
-            arm_y = (hole ^ geom.rect(cx, cy + 1.4, 4.0, 0.3)).bounds()
-            wx, wy = arm_x[3] - arm_x[1], arm_y[2] - arm_y[0]
-            lx, ly = hb[2] - hb[0], hb[3] - hb[1]
+            body = _cell(solid, cx, cy)
+            d_solid = _outer_d(body, cx, cy)
+            # 柱の中心は、十字穴のない高さの断面の外形の中ほど
+            bb = body.bounds()
+            post_c = np.array([(bb[0] + bb[2]) / 2.0, (bb[1] + bb[3]) / 2.0])
+            arms, offsets, lengths, d_ring = [], [], [], []
+            # 十字穴は、穴の底の少し上と柱の先の少し下の 2 つの高さで、4 本の腕を 1 本ずつ測る
+            for z in (bottom + 0.5, tip - 0.5):
+                ring = _cell(m.slice(z), cx, cy)
+                d_ring.append(_outer_d(ring, cx, cy))
+                # 外形の凸包から柱の断面を引いた残りのうち、いちばん大きいかたまりが十字穴（凸包の丸めの細片は除く）
+                hole = max((ring.hull() - ring).decompose(), key=lambda q: q.area())
+                hb = hole.bounds()
+                hole_c = np.array([(hb[0] + hb[2]) / 2.0, (hb[1] + hb[3]) / 2.0])
+                offsets.append(float(np.hypot(*(hole_c - post_c))))
+                # 腕の長さは、柱の中心から十字穴の 4 つの端まで（+x、-x、+y、-y）
+                lengths.append((hb[2] - post_c[0], post_c[0] - hb[0], hb[3] - post_c[1], post_c[1] - hb[1]))
+                widths = []
+                for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    probe = (geom.rect(post_c[0] + sx * 1.4, post_c[1], 0.3, 4.0) if sx
+                             else geom.rect(post_c[0], post_c[1] + sy * 1.4, 4.0, 0.3))
+                    ab = (hole ^ probe).bounds()
+                    if sx:
+                        widths.append(ab[3] - ab[1])
+                        offsets.append(abs((ab[1] + ab[3]) / 2.0 - post_c[1]))   # 腕の中心線と柱の中心
+                    else:
+                        widths.append(ab[2] - ab[0])
+                        offsets.append(abs((ab[0] + ab[2]) / 2.0 - post_c[0]))
+                arms.append(widths)
+            offset = max(offsets + [float(np.hypot(*(post_c - np.array([cx, cy]))))])
+            worst_offset = max(worst_offset, offset)
+            arm_w = np.array(arms)
+            arm_l = np.array(lengths)
 
             def has_hole(z, cx=cx, cy=cy):
                 cell = _cell(m.slice(z), cx, cy)
@@ -374,19 +400,28 @@ def cap_fit(rep, p: Params, stl, files: dict, read) -> None:
 
             z_bottom = _bisect(has_hole, p.cap_roof + 1.0, (bottom + tip) / 2.0)
             z_tip = _bisect(has_post, (bottom + tip) / 2.0, tip + 1.0)
-            ok = (abs(d_solid - post) < 1e-3 and abs(d_ring - post) < 1e-3 and abs(wx - slot) < 1e-3
-                  and abs(wy - slot) < 1e-3 and abs(lx - a_design) < 1e-3 and abs(ly - a_design) < 1e-3
-                  and abs(z_tip - tip) < 1e-3 and abs(z_tip - z_bottom - p.stem_depth) < 1e-3)
-            rep.expect(ok, f"cap_fit_test.stl の柱（外径 {post:.1f}、十字穴の幅 {slot:.2f}）が設計値と違う")
+            ok = (abs(d_solid - post) < FIT_TOL and all(abs(d - post) < FIT_TOL for d in d_ring)
+                  and np.abs(arm_w - slot).max() < FIT_TOL and np.abs(arm_l - a_design / 2.0).max() < FIT_TOL
+                  and offset < FIT_TOL
+                  and abs(z_tip - tip) < FIT_TOL and abs(z_tip - z_bottom - p.stem_depth) < FIT_TOL)
+            rep.expect(ok, f"cap_fit_test.stl の柱（外径 {post:.1f}、十字穴の幅 {slot:.2f}）が設計値と違う"
+                           f"（腕の幅 {np.round(arm_w, 3).tolist()}、腕の長さ {np.round(arm_l, 3).tolist()}、"
+                           f"中心のずれ {offset:.4f} mm）")
             plays = [stem_play((a_design, slot), cross) for cross in STEM_CROSS.values()]
-            rows.append([j + 1, i + 1, f"{post:.2f}", f"{slot:.2f}", f"{d_solid:.3f}", f"{wx:.3f} × {wy:.3f}",
-                         f"{lx:.3f} × {ly:.3f}", f"{z_tip - z_bottom:.3f}", f"{z_tip:.2f}",
+            rows.append([j + 1, i + 1, f"{post:.2f}", f"{slot:.2f}", f"{d_solid:.3f}",
+                         f"{arm_w.min():.3f}〜{arm_w.max():.3f}", f"{2 * arm_l.min():.3f}〜{2 * arm_l.max():.3f}",
+                         f"{offset:.4f}", f"{z_tip - z_bottom:.3f}", f"{z_tip:.2f}",
                          f"{(STEM_RING - post) / 2:.3f}", f"{(slot - STEM_CROSS['公称'][1]) / 2:+.3f}",
                          " / ".join(f"±{v:.2f}°" for v in plays)])
-    rep.table(["段", "列", "柱の外径（設計、mm）", "十字穴の幅（設計、mm）", "柱の外径（STL、mm）", "十字穴の幅 横 × 縦（STL、mm）",
-               "十字穴の長さ 横 × 縦（STL、mm）", "十字穴の深さ（STL、mm）", "柱の先の高さ（STL、mm）",
+    rep.table(["段", "列", "柱の外径（設計、mm）", "十字穴の幅（設計、mm）", "柱の外径（STL、mm）",
+               "十字穴の 4 本の腕の幅（STL、2 つの高さ、mm）", "十字穴の長さ（中心から 4 つの端までの 2 倍、mm）",
+               "十字穴と柱の中心のずれ（mm）", "十字穴の深さ（STL、mm）", "柱の先の高さ（STL、mm）",
                "軸のリングとのすき間（片側、mm）", "十字の幅とのすき間（片側、公称、mm）", "回れる角度（公称 / 細い側の十字）"],
               rows)
+    rep.add(f"十字穴は、穴の底から 0.5 mm 上と柱の先から 0.5 mm 下の 2 つの高さで、+x、-x、+y、-y の 4 本の腕の幅、柱の中心から "
+            f"4 つの端までの長さ、腕の中心線と十字穴の外形の中心の、柱の中心からのずれを測った。どれも設計値との差が {FIT_TOL} mm "
+            f"以上なら不合格にする（12 本でいちばん大きいずれは {worst_offset:.5f} mm）。")
+    rep.add()
 
     # 数字と目印の線の幅、高さ、スイッチのつばの下に入らないこと
     marks = m.slice(p.cap_roof + parts.CAP_FIT_MARK / 2.0)
@@ -398,8 +433,28 @@ def cap_fit(rep, p: Params, stl, files: dict, read) -> None:
     flanges = geom.union_all([geom.rect(*parts.cap_fit_centre(i, j), p.sw_flange, p.sw_flange)
                               for j in range(len(parts.CAP_FIT_POSTS)) for i in range(len(parts.CAP_FIT_SLOTS))])
     under = (marks ^ flanges).area()
+    # 1 文字（小数点を含む）と 1 つの目印ずつ、浮き彫りの 3 つの高さの断面で設計の形と照らす
+    items = parts.cap_fit_mark_items(p)
+    designed = geom.union_all(shape for _name, shape in items)
+    missing, extra = {}, 0.0
+    for z in (p.cap_roof + 0.1, p.cap_roof + parts.CAP_FIT_MARK / 2.0, p.cap_roof + parts.CAP_FIT_MARK - 0.1):
+        level = m.slice(z) - posts
+        extra = max(extra, (level - designed).area())
+        for name, shape in items:
+            missing[name] = max(missing.get(name, 0.0), (shape - level).area())
+    lacking = [name for name, area in missing.items() if area > MARK_TOL]
+    glyphs = sum("目印" not in name for name, _shape in items)
+    found_glyphs = sum("目印" not in name and name not in lacking for name, _shape in items)
+    found_marks = sum("目印" in name and name not in lacking for name, _shape in items)
     rep.add(f"数字と目印：幅 0.84 mm で開閉した差 {lost:.4f} mm²（0.84 mm より細い線がない）、浮き彫りの上面は板の上面から "
             f"{top - p.cap_roof:.3f} mm、スイッチのつば（{p.sw_flange:.0f} mm 角）の真下に入る面積 {under:.4f} mm²。")
+    rep.add(f"浮き彫りを 1 文字（小数点を含む）と 1 つの目印ずつ、板の上面から 0.1 mm、{parts.CAP_FIT_MARK / 2:.1f} mm、"
+            f"{parts.CAP_FIT_MARK - 0.1:.1f} mm の 3 つの断面で設計の形と照らした：見出しの数字と小数点 {found_glyphs}/{glyphs} 個、"
+            f"角の目印 {found_marks}/{len(items) - glyphs} 個がそろう。欠けの最大 {max(missing.values()):.4f} mm²、"
+            f"設計にない浮き彫り {extra:.4f} mm²（どちらも {MARK_TOL} mm² を超えたら不合格）。")
+    rep.expect(not lacking, "cap_fit_test.stl の浮き彫りが欠けている：" + "、".join(lacking[:6])
+               + (f" ほか {len(lacking) - 6} 個" if len(lacking) > 6 else ""))
+    rep.expect(extra <= MARK_TOL, f"cap_fit_test.stl に設計にない浮き彫りが {extra:.4f} mm² ある")
     rep.expect(lost < 0.01, f"cap_fit_test.stl の数字か目印に、幅 0.84 mm 未満の線がある（{lost:.4f} mm²）")
     rep.expect(abs(top - p.cap_roof - parts.CAP_FIT_MARK) < 1e-3, "cap_fit_test.stl の浮き彫りの高さが設計値と違う")
     rep.expect(under < 1e-6, "cap_fit_test.stl の数字か目印が、スイッチのつばの真下に入る")

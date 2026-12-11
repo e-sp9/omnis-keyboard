@@ -405,6 +405,75 @@ def unsupported_walls(layers, plate_seats=(), shape=None, layer=0.2):
     }
 
 
+def _bead(a, b, width, sides=12):
+    """幅 width の線 1 本の通り道（両端を丸めた長方形）。反時計回りの多角形の並び。"""
+    out = []
+    d = b - a
+    length = float(np.hypot(*d))
+    if length > 1e-9:
+        n = np.array([-d[1], d[0]]) / length * width / 2.0
+        out.append(np.array([a - n, b - n, b + n, a + n]))
+    t = np.linspace(0.0, 2.0 * math.pi, sides, endpoint=False)
+    ring = np.column_stack((np.cos(t), np.sin(t))) * width / 2.0
+    out += [a + ring, b + ring]
+    return out
+
+
+def cap_fit_posts(layers, p):
+    """cap_fit_test.stl の 12 本の柱の、十字穴のある層の線の入り方。
+
+    層ごとに、柱のまわりの線を幅つきの通り道にして重ね、次を数える。
+      cover  腕先の壁（十字穴の端より外の、腕の幅の帯。柱の 48 角形の内側）を線が覆う割合（%）
+      pieces 柱の線が、層の中でいくつのかたまりに分かれるか（1 ならひとつながり）
+      outer  線の外側で測った柱の外径（x と y の向きの幅の平均、mm）
+      reach  柱の中心からいちばん遠い線の縁までの 2 倍（mm）。継ぎ目や線の端が外へ出ると大きくなる
+    """
+    from manifold3d import CrossSection, FillRule
+
+    z1 = p.cap_top
+    bottom, tip = z1 - p.sw_stem, z1 - (p.sw_stem - p.stem_depth)
+    zs = [round(float(z), 3) for z in np.arange(bottom + p.layer, tip + 1e-6, p.layer)]
+    a = p.stem_slot[0]
+    out = []
+    for j, post in enumerate(parts.CAP_FIT_POSTS):
+        for i, slot in enumerate(parts.CAP_FIT_SLOTS):
+            c = np.array(parts.cap_fit_centre(i, j))
+            body = CrossSection.circle(post / 2.0, 48)
+            length = post / 2.0 - a / 2.0 + 1.0
+            strips = None
+            for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                mid = (a / 2.0 + length / 2.0)
+                strip = (CrossSection.square((length, slot), True).translate((sx * mid, 0.0)) if sx
+                         else CrossSection.square((slot, length), True).translate((0.0, sy * mid)))
+                strips = strip if strips is None else strips + strip
+            tips = body ^ strips
+            cover, pieces, outer, reach = [], [], [], []
+            for z in zs:
+                polys = []
+                for s0, s1, width, _feature in layers.get(z, ()):
+                    q0, q1 = s0 - c, s1 - c
+                    if min(np.hypot(*q0), np.hypot(*q1)) < post / 2.0 + 1.0:
+                        polys += _bead(q0, q1, width)
+                if not polys:
+                    cover.append(0.0)
+                    pieces.append(0)
+                    outer.append(0.0)
+                    reach.append(0.0)
+                    continue
+                lines = CrossSection(polys, FillRule.NonZero)
+                cover.append(100.0 * (lines ^ tips).area() / tips.area())
+                pieces.append(len(lines.decompose()))
+                b = lines.bounds()
+                outer.append(((b[2] - b[0]) + (b[3] - b[1])) / 2.0)
+                reach.append(2.0 * max(float(np.hypot(*q.T).max()) for q in lines.to_polygons()))
+            out.append({"post_d": post, "slot_w": slot, "layers": len(zs),
+                        "tip_cover_pct": [round(min(cover), 1), round(max(cover), 1)],
+                        "pieces_per_layer": [min(pieces), max(pieces)],
+                        "outer_d_mm": [round(min(outer), 3), round(max(outer), 3)],
+                        "reach_d_mm": [round(min(reach), 3), round(max(reach), 3)]})
+    return out
+
+
 def archive_shape(archive):
     """Read the single sliced mesh and restore its component placement in STL space."""
     from manifold3d import Manifold, Mesh
@@ -477,6 +546,9 @@ def inspect(archive, name, p, stl=None):
     }
     if left:
         wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
+    if name == "cap_fit_test":
+        z1 = p.cap_top
+        wanted.update(np.round(np.arange(z1 - p.sw_stem + p.layer, z1 - p.sw_stem + p.stem_depth + 1e-6, p.layer), 3))
     layers, support = _segments(archive, wanted)
     out = {"support_lines": support}
     if left:
@@ -693,6 +765,8 @@ def inspect(archive, name, p, stl=None):
             for x, y, a in fixtures.pin_sites(p, lay)
         ]
         out["case_pin_free_radius_mm"] = _clear(layers[pin_z], probes)
+    if name == "cap_fit_test":
+        out["cap_fit_posts"] = cap_fit_posts(layers, p)
     if name == "left_wheel":
         out["axle_free_radius_mm"] = _clear(first, [np.zeros(2)])
     if name == "right_lock_pin":

@@ -575,24 +575,31 @@ def _box2(x0: float, x1: float, y0: float, y1: float) -> CrossSection:
     return geom.rect((x0 + x1) / 2.0, (y0 + y1) / 2.0, x1 - x0, y1 - y0)
 
 
-def digits(text: str, x: float, y: float, stroke: float = CAP_FIT_STROKE) -> CrossSection:
-    """7 本の線で書く数字（と小数点）。(x, y) は左下。"""
+def _glyphs(text: str, x: float, y: float, stroke: float = CAP_FIT_STROKE) -> list[tuple[str, list]]:
+    """7 本の線で書く数字（と小数点）を 1 文字ずつ、(文字, 線の長方形の並び) で返す。(x, y) は左下。"""
     w, h = CAP_FIT_DIGIT
     s, gap = stroke, 0.9
-    shapes = []
+    out = []
     for ch in text:
         if ch == ".":
-            shapes.append(_box2(x, x + s, y, y + s))
+            out.append((ch, [_box2(x, x + s, y, y + s)]))
             x += s + gap
             continue
         seg = {"a": (0, w, h - s, h), "b": (w - s, w, h / 2 - s / 2, h), "c": (w - s, w, 0, h / 2 + s / 2),
                "d": (0, w, 0, s), "e": (0, s, 0, h / 2 + s / 2), "f": (0, s, h / 2 - s / 2, h),
                "g": (0, w, h / 2 - s / 2, h / 2 + s / 2)}
+        boxes = []
         for name in SEGMENTS[ch]:
             x0, x1, y0, y1 = seg[name]
-            shapes.append(_box2(x + x0, x + x1, y + y0, y + y1))
+            boxes.append(_box2(x + x0, x + x1, y + y0, y + y1))
+        out.append((ch, boxes))
         x += w + gap
-    return geom.union_all(shapes)
+    return out
+
+
+def digits(text: str, x: float, y: float, stroke: float = CAP_FIT_STROKE) -> CrossSection:
+    """7 本の線で書く数字（と小数点）。(x, y) は左下。"""
+    return geom.union_all([box for _ch, boxes in _glyphs(text, x, y, stroke) for box in boxes])
 
 
 def text_width(text: str, stroke: float = CAP_FIT_STROKE) -> float:
@@ -613,22 +620,28 @@ def cap_fit_centre(i: int, j: int) -> tuple[float, float]:
             CAP_FIT_EDGE + CAP_FIT_PITCH * (len(CAP_FIT_POSTS) - j - 0.5))
 
 
-def cap_fit_marks(p: Params) -> CrossSection:
-    """浮き彫りにする数字と、角の目印（平面）。"""
+def _cap_fit_labels() -> list[tuple[str, str, float, float]]:
+    """見出しの数字。(呼び名, 文字列, 左下の x, y)。上の見出し（十字穴の幅）、左の見出し（柱の外径）の順。"""
     lw, th = CAP_FIT_HEAD
     _w, h = CAP_FIT_DIGIT
-    width, depth = cap_fit_size()
-    shapes = []
+    _width, depth = cap_fit_size()
+    out = []
     for i, slot in enumerate(CAP_FIT_SLOTS):
         cx, _cy = cap_fit_centre(i, 0)
         text = f"{slot:.2f}"
-        shapes.append(digits(text, cx - text_width(text) / 2.0, depth - th + (th - h) / 2.0))
+        out.append((f"上の見出し {i + 1}", text, cx - text_width(text) / 2.0, depth - th + (th - h) / 2.0))
     for j, post in enumerate(CAP_FIT_POSTS):
         _cx, cy = cap_fit_centre(0, j)
         text = f"{post:.1f}"
-        shapes.append(digits(text, (lw - text_width(text)) / 2.0, cy - h / 2.0))
+        out.append((f"左の見出し {j + 1}", text, (lw - text_width(text)) / 2.0, cy - h / 2.0))
+    return out
+
+
+def _cap_fit_brackets(p: Params) -> list[tuple[str, list]]:
+    """柱ごとに 4 か所の角の目印。(呼び名, L 字の 2 本の長方形)。"""
     half = p.sw_flange / 2.0 + CAP_FIT_FRAME
     s, arm = CAP_FIT_STROKE, CAP_FIT_ARM
+    out = []
     for j in range(len(CAP_FIT_POSTS)):
         for i in range(len(CAP_FIT_SLOTS)):
             cx, cy = cap_fit_centre(i, j)
@@ -636,11 +649,31 @@ def cap_fit_marks(p: Params) -> CrossSection:
                 for sy in (-1.0, 1.0):
                     xs = sorted((cx + sx * (half - arm), cx + sx * (half + s)))
                     ys = sorted((cy + sy * half, cy + sy * (half + s)))
-                    shapes.append(_box2(*xs, *ys))
+                    first = _box2(*xs, *ys)
                     xs = sorted((cx + sx * half, cx + sx * (half + s)))
                     ys = sorted((cy + sy * (half - arm), cy + sy * (half + s)))
-                    shapes.append(_box2(*xs, *ys))
+                    corner = ("左" if sx < 0 else "右") + ("下" if sy < 0 else "上")
+                    out.append((f"段 {j + 1} 列 {i + 1} の{corner}の目印", [first, _box2(*xs, *ys)]))
+    return out
+
+
+def cap_fit_marks(p: Params) -> CrossSection:
+    """浮き彫りにする数字と、角の目印（平面）。"""
+    shapes = [digits(text, x, y) for _name, text, x, y in _cap_fit_labels()]
+    for _name, boxes in _cap_fit_brackets(p):
+        shapes += boxes
     return geom.union_all(shapes)
+
+
+def cap_fit_mark_items(p: Params) -> list[tuple[str, CrossSection]]:
+    """浮き彫りを 1 文字（小数点を含む）と 1 つの目印ずつに分けたもの。検査で 1 つずつ照らす。"""
+    items = []
+    for name, text, x, y in _cap_fit_labels():
+        for k, (ch, boxes) in enumerate(_glyphs(text, x, y)):
+            items.append((f"{name}（{text}）の {k + 1} 文字め「{ch}」", geom.union_all(boxes)))
+    for name, boxes in _cap_fit_brackets(p):
+        items.append((name, geom.union_all(boxes)))
+    return items
 
 
 def cap_fit_test(p: Params) -> Manifold:
