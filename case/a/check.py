@@ -8,6 +8,8 @@
 から読む。古い形式の記録や、別の版のコードで作った STL は、同じ形を作り直せないので、確かめる前に
 そう知らせて止まる。
 確かめること：STL が記録どおりの寸法の形か、閉じた形か、外寸、底の台と上面の角の形、スイッチ穴と爪の掛かり、
+キャップの柱と十字穴の試し刷り cap_fit_test.stl（12 本の柱の外径・十字穴の幅と深さ、数字の線の幅、挿したスイッチと隣の当たり）、
+幅広キーが回って当たるまでの角度（1.5u の主親指キーのくぼみ、左手の角の 1.75u クリック 2 個の間）、
 左右のプレート（親指キーを含むキー配置、穴、STL の形）の鏡面対称、姿勢と壁の向き、部品どうしの当たり（キャップを押し切ったときの余裕は、STL を積層に切った形でも測る）、
 プレートを差し込む向き、右手のトラックボール（ファセットの向き、銀ケース・プレート・カップがファセットの外面より外へ
 出ないか、銀ケースの外形が凸か、スカートの傾き、窓の枠、球の裏の余白、プレートとスイッチを付けたままのカップの
@@ -1869,9 +1871,13 @@ def main() -> None:
     meshes = shapes(rep, stl, files, p_plate, p)
     assembled(rep, p, stl, files)
     holes(rep, p, stl)
+    from omnis_a import cap_checks
+    cap_checks.cap_fit(rep, p, stl, files, load_manifold)
     mirror_symmetry(rep, p, stl)
     posture(rep, p, meshes)
     clearances(rep, p, stl, files)
+    cap_checks.wide_thumbs(rep, p, stl, files, load_manifold)
+    cap_checks.corner_clicks(rep, p, stl, files, load_manifold)
     insertion(rep, p)
     trackball(rep, p, stl, files)
     from omnis_a import fixture_checks

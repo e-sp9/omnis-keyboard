@@ -6,8 +6,10 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
-from manifold3d import Manifold
+from manifold3d import CrossSection, Manifold
 
 from . import geom, layout as lay_mod, parts, shell
 from .geom import EPS
@@ -15,6 +17,9 @@ from .layout import CRADLE, Key, Layout
 from .params import Params
 
 MIN_WALL = 0.75
+THIN_WALL = 0.9   # 幅広キーのくぼみと隣のくぼみの間に残す壁の最小の幅（0.42 mm の線 2 本が入る）
+JOIN_REACH = 0.5  # 壁の先を抜く三角形を、くぼみの中へ入れる量
+JOIN_TIP = 0.3    # 三角形の先を、2 辺の延長の交点より手前へ出す量
 
 
 def blank(p: Params, lay: Layout) -> Manifold:
@@ -24,9 +29,73 @@ def blank(p: Params, lay: Layout) -> Manifold:
 
 # ---- キーのくぼみとスイッチ穴 -----------------------------------------------------
 
+def _edges(corners: np.ndarray) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """長方形の 4 辺。(始点, 終点, 外向きの法線)。corners は反時計回り。"""
+    out = []
+    for i in range(4):
+        a, b = corners[i], corners[(i + 1) % 4]
+        t = (b - a) / np.linalg.norm(b - a)
+        out.append((a, b, np.array([t[1], -t[0]])))
+    return out
+
+
+def _segment_gap(a0, a1, b0, b1) -> float:
+    def point(q, s0, s1):
+        t = np.clip(np.dot(q - s0, s1 - s0) / np.dot(s1 - s0, s1 - s0), 0.0, 1.0)
+        return np.linalg.norm(q - (s0 + t * (s1 - s0)))
+    return min(point(a0, b0, b1), point(a1, b0, b1), point(b0, a0, a1), point(b1, a0, a1))
+
+
+def well_joins(p: Params, lay: Layout) -> CrossSection | None:
+    """幅広キーのくぼみと隣のくぼみの間で、壁が THIN_WALL より細くなる先を抜く範囲。
+
+    主親指キー（-14°）と副親指キー（-6°）は向きが 8° 違うので、向かい合う 2 辺の間の壁はくさび形で、
+    手前の端ほど細い（A-5.5.0 で 0.25 mm）。幅広キーのくぼみを広げると、先はさらに細く、とがる。
+    2 辺の延長が交わる点の少し手前から、壁の幅が THIN_WALL になる所までを三角形で抜き、壁の端を
+    幅 THIN_WALL の平らな面で終わらせる。三角形の奥の 2 点はくぼみの中へ JOIN_REACH だけ入れ、
+    くぼみの縁と辺を重ねない（重ねると STL に書いたあと閉じた形でなくなる）。
+    """
+    keys = [k for k in lay.keys if k.kind != "voice"]
+    rects = dict(zip((k.name for k in keys), lay_mod.well_rects(p, lay), strict=True))
+    out = None
+    for k in keys:
+        if k.cap_w <= p.cap + 1e-9:
+            continue
+        for o in keys:
+            if o is k:
+                continue
+            for a0, a1, na in _edges(geom.rect_corners(*rects[k.name])):
+                for b0, b1, nb in _edges(geom.rect_corners(*rects[o.name])):
+                    if np.dot(na, nb) > -0.9 or _segment_gap(a0, a1, b0, b1) >= THIN_WALL:
+                        continue
+                    ua, ub = (a1 - a0) / np.linalg.norm(a1 - a0), (b1 - b0) / np.linalg.norm(b1 - b0)
+                    # 2 辺の延長が交わる点 x
+                    m = np.column_stack((ua, -ub))
+                    if abs(np.linalg.det(m)) < 1e-9:
+                        raise ValueError(f"{k.name} と {o.name} のくぼみの辺が平行で、壁の先を決められない")
+                    ta, _tb = np.linalg.solve(m, b0 - a0)
+                    x = a0 + ta * ua
+                    # 交点から、2 辺の中点の向きへ。壁はこの向きに太くなる
+                    da = geom.unit((a0 + a1) / 2.0 - x)
+                    db = geom.unit((b0 + b1) / 2.0 - x)
+                    half = math.acos(np.clip(np.dot(da, db), -1.0, 1.0)) / 2.0
+                    reach = THIN_WALL / (2.0 * math.sin(half))      # 交点から、壁の幅が THIN_WALL になる所まで
+                    qa = x + reach * da - JOIN_REACH * na
+                    qb = x + reach * db - JOIN_REACH * nb
+                    tip = x - JOIN_TIP * geom.unit(da + db)
+                    tri = geom.section([tuple(tip), tuple(qa), tuple(qb)])
+                    if tri.area() < 1e-6:
+                        tri = geom.section([tuple(tip), tuple(qb), tuple(qa)])
+                    out = tri if out is None else out + tri
+    return out
+
+
 def well_cut(p: Params, lay: Layout) -> Manifold:
     rects = list(lay_mod.well_rects(p, lay))
     cut = geom.union_all([geom.prism(geom.rect(*r), p.well_step, p.top + 5.0) for r in rects])
+    joins = well_joins(p, lay)
+    if joins is not None:
+        cut += geom.prism(joins, p.well_step, p.top + 5.0)
     size_f = p.sw_flange + 2 * p.flange_gap
     cut += geom.union_all([geom.prism(k.square(size_f), 0.0, p.well_step + 0.05) for k in lay.keys if k.kind != "voice"])
     c = p.well_chamfer

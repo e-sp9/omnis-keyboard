@@ -82,13 +82,23 @@ def keycap(p: Params, key: Key) -> Manifold:
         (_rounded(w - 2 * t, d - 2 * t, r_in), z0 + band),
         (_rounded(w - 2 * (taper + t), d - 2 * (taper + t), r_in), z1 - p.cap_roof),
     ])
+    return (outer - inner) + stem_socket(p, z1)
+
+
+def stem_socket(p: Params, z1: float, post_d: float | None = None, slot: tuple | None = None) -> Manifold:
+    """キャップの柱と十字穴（キャップの座標。z1 は天面の高さ）。
+
+    柱は天井の下面（z1 - cap_roof）に 0.2 mm 食い込み、スイッチが載る面から sw_stem - stem_depth の高さまで
+    下りる。十字穴は柱の先から stem_depth の深さ。cap_fit_test.stl も、柱の径と十字穴の幅だけを変えてこれを使う。
+    """
+    post_d = p.stem_post if post_d is None else post_d
+    a, b = p.stem_slot if slot is None else slot
     z_post = p.sw_stem - p.stem_depth
-    post = Manifold.cylinder(z1 - p.cap_roof + 0.2 - z_post, p.stem_post / 2.0, p.stem_post / 2.0, 48)
+    post = Manifold.cylinder(z1 - p.cap_roof + 0.2 - z_post, post_d / 2.0, post_d / 2.0, 48)
     post = post.translate((0.0, 0.0, z_post))
-    a, b = p.stem_slot
-    slot = geom.box(-a / 2, a / 2, -b / 2, b / 2, z_post - 1.0, p.sw_stem)
-    slot += geom.box(-b / 2, b / 2, -a / 2, a / 2, z_post - 1.0, p.sw_stem)
-    return (outer - inner) + (post - slot)
+    cut = geom.box(-a / 2, a / 2, -b / 2, b / 2, z_post - 1.0, p.sw_stem)
+    cut += geom.box(-b / 2, b / 2, -a / 2, a / 2, z_post - 1.0, p.sw_stem)
+    return post - cut
 
 
 def keycap_printable(p: Params, key: Key) -> Manifold:
@@ -537,4 +547,112 @@ def fit_test(p: Params) -> Manifold:
         cx, _cy = fit_centre(i, 0)
         for n in range(i + 1):
             m -= geom.box(cx - 3.0 + 2.2 * n, cx - 2.0 + 2.2 * n, -1.0, 0.9, -1.0, p.plate_t + 1.0)
+    return m
+
+
+# ---- キャップの柱と十字穴の試し刷り（cap_fit_test.stl）------------------------------
+# 床板（キャップの天井と同じ厚み cap_roof）に、柱の径と十字穴の幅を変えた柱を 4 段 × 3 列に立てる。印刷の向きは
+# キャップと同じで、床板を造形面に置き、柱は上を向く（柱の根元から先までの高さ、十字穴の深さ、柱が床板に
+# 食い込む量はキャップと同じ）。上の見出しが十字穴の幅、左の見出しが柱の外径。どちらも浮き彫りの数字。
+# 板の 4 辺は十字の腕と平行で、各柱のまわりには、スイッチのつば（15 mm 角）の外形を 0.3 mm 外へ広げた角の目印を置く。
+
+CAP_FIT_POSTS = (5.0, 5.1, 5.2, 5.3)    # 段（上から）：柱の外径（mm）。5.3 が A-5.5.0 のキャップ
+CAP_FIT_SLOTS = (1.30, 1.35, 1.40)      # 列（左から）：十字穴の幅（mm）。1.35 が A-5.5.0 のキャップ
+CAP_FIT_PITCH = 20.0                    # 柱の中心の間隔。スイッチのつば 15 mm 角を挿しても、隣と 5 mm 空く
+CAP_FIT_HEAD = (12.0, 9.0)              # 左の見出しの幅、上の見出しの高さ
+CAP_FIT_EDGE = 1.0                      # 右と下の縁
+CAP_FIT_MARK = 0.6                      # 数字と目印の浮き彫りの高さ（0.2 mm の層 3 枚）
+CAP_FIT_STROKE = 1.0                    # 数字と目印の線の幅（0.42 mm の線 2 本が入る）
+CAP_FIT_DIGIT = (3.6, 6.0)              # 数字 1 文字の幅と高さ
+CAP_FIT_FRAME = 0.3                     # スイッチのつばの外形から、角の目印の内側まで
+CAP_FIT_ARM = 3.0                       # 角の目印の腕の長さ
+
+SEGMENTS = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd",
+            "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg"}
+
+
+def _box2(x0: float, x1: float, y0: float, y1: float) -> CrossSection:
+    return geom.rect((x0 + x1) / 2.0, (y0 + y1) / 2.0, x1 - x0, y1 - y0)
+
+
+def digits(text: str, x: float, y: float, stroke: float = CAP_FIT_STROKE) -> CrossSection:
+    """7 本の線で書く数字（と小数点）。(x, y) は左下。"""
+    w, h = CAP_FIT_DIGIT
+    s, gap = stroke, 0.9
+    shapes = []
+    for ch in text:
+        if ch == ".":
+            shapes.append(_box2(x, x + s, y, y + s))
+            x += s + gap
+            continue
+        seg = {"a": (0, w, h - s, h), "b": (w - s, w, h / 2 - s / 2, h), "c": (w - s, w, 0, h / 2 + s / 2),
+               "d": (0, w, 0, s), "e": (0, s, 0, h / 2 + s / 2), "f": (0, s, h / 2 - s / 2, h),
+               "g": (0, w, h / 2 - s / 2, h / 2 + s / 2)}
+        for name in SEGMENTS[ch]:
+            x0, x1, y0, y1 = seg[name]
+            shapes.append(_box2(x + x0, x + x1, y + y0, y + y1))
+        x += w + gap
+    return geom.union_all(shapes)
+
+
+def text_width(text: str, stroke: float = CAP_FIT_STROKE) -> float:
+    w, _h = CAP_FIT_DIGIT
+    return sum(stroke if ch == "." else w for ch in text) + 0.9 * (len(text) - 1)
+
+
+def cap_fit_size() -> tuple[float, float]:
+    lw, th = CAP_FIT_HEAD
+    return (lw + CAP_FIT_PITCH * len(CAP_FIT_SLOTS) + CAP_FIT_EDGE,
+            CAP_FIT_EDGE + CAP_FIT_PITCH * len(CAP_FIT_POSTS) + th)
+
+
+def cap_fit_centre(i: int, j: int) -> tuple[float, float]:
+    """列 i（十字穴の幅）、段 j（柱の外径、上から）の柱の中心。印刷の向きの座標。"""
+    lw, _th = CAP_FIT_HEAD
+    return (lw + CAP_FIT_PITCH * (i + 0.5),
+            CAP_FIT_EDGE + CAP_FIT_PITCH * (len(CAP_FIT_POSTS) - j - 0.5))
+
+
+def cap_fit_marks(p: Params) -> CrossSection:
+    """浮き彫りにする数字と、角の目印（平面）。"""
+    lw, th = CAP_FIT_HEAD
+    _w, h = CAP_FIT_DIGIT
+    width, depth = cap_fit_size()
+    shapes = []
+    for i, slot in enumerate(CAP_FIT_SLOTS):
+        cx, _cy = cap_fit_centre(i, 0)
+        text = f"{slot:.2f}"
+        shapes.append(digits(text, cx - text_width(text) / 2.0, depth - th + (th - h) / 2.0))
+    for j, post in enumerate(CAP_FIT_POSTS):
+        _cx, cy = cap_fit_centre(0, j)
+        text = f"{post:.1f}"
+        shapes.append(digits(text, (lw - text_width(text)) / 2.0, cy - h / 2.0))
+    half = p.sw_flange / 2.0 + CAP_FIT_FRAME
+    s, arm = CAP_FIT_STROKE, CAP_FIT_ARM
+    for j in range(len(CAP_FIT_POSTS)):
+        for i in range(len(CAP_FIT_SLOTS)):
+            cx, cy = cap_fit_centre(i, j)
+            for sx in (-1.0, 1.0):
+                for sy in (-1.0, 1.0):
+                    xs = sorted((cx + sx * (half - arm), cx + sx * (half + s)))
+                    ys = sorted((cy + sy * half, cy + sy * (half + s)))
+                    shapes.append(_box2(*xs, *ys))
+                    xs = sorted((cx + sx * half, cx + sx * (half + s)))
+                    ys = sorted((cy + sy * (half - arm), cy + sy * (half + s)))
+                    shapes.append(_box2(*xs, *ys))
+    return geom.union_all(shapes)
+
+
+def cap_fit_test(p: Params) -> Manifold:
+    """キャップの柱の外径と十字穴の幅の組み合わせを、実物のスイッチで選ぶ試し刷り（印刷の向き）。"""
+    width, depth = cap_fit_size()
+    m = geom.box(0.0, width, 0.0, depth, 0.0, p.cap_roof)
+    m += geom.prism(cap_fit_marks(p), p.cap_roof - EPS, p.cap_roof + CAP_FIT_MARK)
+    z1 = p.cap_top
+    a, _b = p.stem_slot
+    for j, post in enumerate(CAP_FIT_POSTS):
+        for i, slot in enumerate(CAP_FIT_SLOTS):
+            cx, cy = cap_fit_centre(i, j)
+            socket = stem_socket(p, z1, post, (a, slot))
+            m += geom.move(socket, geom.rot_x(180.0), np.array([cx, cy, z1]))
     return m

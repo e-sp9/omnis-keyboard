@@ -6,7 +6,7 @@
     .venv/bin/python estimate.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 スライスするのは、STL と同じ場所の build.json（build.py が書く記録）に登録された一式の部品
-（23 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
+（24 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
 別の版で作ってある、build.py が書いたあとで中身が変わっている、のどれかなら、そう知らせて
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
@@ -16,8 +16,11 @@ CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き�
 置き場は環境変数 OMNIS_SCRATCH、なければ ~/.cache/omnis-case-a。リポジトリの中には書かない。
 
 --support-audit では自動サポートを有効にしてスライスし、サポートの区間数（G-code の「; FEATURE: Support」と
-「; FEATURE: Support interface」の数）を記録する。左右のプレートと銀ケースのほかに区間が出たら、銀ケースは
-下の SUPPORT_AUDIT_BASE の上限を超えたら、その部品を不合格にする。
+「; FEATURE: Support interface」の数）を記録する。不合格にするのは次の 2 つ：
+  - 左右のプレートと銀ケースのほかの部品（キーキャップ、試し刷りの fit_test と cap_fit_test、仮基板などを含む
+    21 点）に、区間が 1 つでも出たとき
+  - 銀ケースの区間が、下の SUPPORT_AUDIT_BASE の上限を超えたとき
+左右のプレートは区間を記録するだけで、不合格にはしない。
 
 終了コード：すべて見積もれたら 0。部品の読み込みやスライスにひとつでも失敗したら 1。
 BambuStudio が入っていない環境では「見積もりなし」と出して 0 で終わる（何も試していないため）。
@@ -61,7 +64,8 @@ SUPPORT_AUDIT_BASE = {
 
 # 表に出す順（README の部品の番号と同じ）
 ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "right_foot",
-         "right_ball_cup", "left_wheel", "fit_test", "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice")
+         "right_ball_cup", "left_wheel", "fit_test", "cap_fit_test",
+         "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice")
 
 
 ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "right_lock_pin", "right_aa_mock", "right_sensor_mock")
@@ -113,13 +117,8 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
             lines["support_interface_sections"] = sum(
                 line.startswith(b"; FEATURE: Support interface") for line in gcode
             )
-            if (
-                support_audit
-                and stl.stem.startswith(("right_", "left_"))
-                and not stl.stem.endswith(("_base", "_plate"))
-                and lines["support_sections"]
-            ):
-                return {"error": "自動サポート有効時に新設構造にサポートが必要", **lines}
+            if support_audit and not stl.stem.endswith(("_base", "_plate")) and lines["support_sections"]:
+                return {"error": "自動サポートを有効にすると、サポートが要る", **lines}
             if support_audit and stl.stem.endswith("_base") and lines["support_sections"] > SUPPORT_AUDIT_BASE["limit"]:
                 body = lines["support_sections"] - lines["support_interface_sections"]
                 return {

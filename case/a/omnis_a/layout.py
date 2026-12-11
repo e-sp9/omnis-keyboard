@@ -118,8 +118,13 @@ def make_layout(p: Params, side: str) -> Layout:
 
 # ---- くぼみ --------------------------------------------------------------------
 
+def well_gap(p: Params, key: Key) -> float:
+    """キャップとくぼみの壁の、片側のすき間。1u より幅の広いキー（主親指キーの 1.5u）だけ広げる。"""
+    return p.wide_well_gap if key.cap_w > p.cap + 1e-9 else p.well_gap
+
+
 def well_rects(p: Params, lay: Layout) -> list[tuple[float, float, float, float, float]]:
-    return [(k.u, k.v, k.cap_w + 2 * p.well_gap, k.cap_d + 2 * p.well_gap, k.rot)
+    return [(k.u, k.v, k.cap_w + 2 * well_gap(p, k), k.cap_d + 2 * well_gap(p, k), k.rot)
             for k in lay.keys if k.kind != "voice"]
 
 
