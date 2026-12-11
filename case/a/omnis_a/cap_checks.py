@@ -330,7 +330,8 @@ def keycap_stems(rep, p: Params, stl, files: dict, read) -> None:
     rep.add("## キーキャップの柱と十字穴")
     rep.add()
     rep.add(f"印刷用 STL の柱を頂点の高さで区切り、各区間の上下端近くと中央の断面を測る。"
-            f"外径、腕4本の幅、縦横の長さ、深さの設計値との差と、柱と十字穴の中心のずれは {FIT_TOL:g} mm 未満。")
+            f"外径、腕4本の幅、縦横の長さ、深さの設計値との差は {FIT_TOL:g} mm 未満。"
+            f"柱の中心から原点までと、十字穴の中心から柱の中心までのずれも、それぞれ {FIT_TOL:g} mm 未満。")
     rep.add()
     rows = []
     length, width = p.stem_slot
@@ -351,7 +352,7 @@ def keycap_stems(rep, p: Params, stl, files: dict, read) -> None:
         z_levels = np.unique(np.round(post.to_mesh().vert_properties[:, 2].astype(float), 6))
         top = float(z_levels[-1])
         rep.expect(abs(top - tip) < FIT_TOL, f"{filename}：柱の先の高さ {top:.4f} mm（設計値 {tip:.3f} mm）")
-        diameters, widths, lengths, offsets = [], [], [], []
+        diameters, widths, lengths, offsets, post_offsets = [], [], [], [], []
         open_levels = []
         for lo, hi in zip(z_levels[:-1], z_levels[1:]):
             open_sections = []
@@ -363,6 +364,7 @@ def keycap_stems(rep, p: Params, stl, files: dict, read) -> None:
                     continue
                 x0, y0, x1, y1 = section.bounds()
                 cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+                post_offsets.append(math.hypot(cx, cy))
                 diameters.extend((x1 - x0, y1 - y0, _outer_d(section, cx, cy)))
                 holes = [q for q in (section.hull() - section).decompose() if q.area() > 1e-6]
                 open_sections.append(bool(holes))
@@ -392,6 +394,10 @@ def keycap_stems(rep, p: Params, stl, files: dict, read) -> None:
                            f"{filename}：十字穴の輪郭が設計値と違う（z = {lo:.4f}〜{hi:.4f} mm）")
             if any(open_sections):
                 open_levels.append((lo, hi))
+        if post_offsets:
+            offset = max(post_offsets)
+            rep.expect(offset < FIT_TOL,
+                       f"{filename}：柱の中心とキャップの原点のずれ {offset:.4f} mm（{FIT_TOL:g} mm 未満）")
         if not open_levels or not widths:
             rep.expect(False, f"{filename}：十字穴の幅と深さを測れない")
             continue
@@ -404,8 +410,9 @@ def keycap_stems(rep, p: Params, stl, files: dict, read) -> None:
             rep.expect(all(abs(v - design) < FIT_TOL for v in values),
                        f"{filename}：{label} {min(values):.4f}〜{max(values):.4f} mm（設計値 {design:.3f} mm）")
         rows.append([f"`{filename}`", *[f"{min(v):.4f}〜{max(v):.4f}" for v in (diameters, widths, lengths)],
-                     f"{depth:.4f}", f"{max(offsets):.5f}"])
-    rep.table(["STL", "柱の外径（mm）", "腕4本の幅（mm）", "縦横の長さ（mm）", "深さ（mm）", "中心の最大のずれ（mm）"], rows)
+                     f"{depth:.4f}", f"{offset:.5f}", f"{max(offsets):.5f}"])
+    rep.table(["STL", "柱の外径（mm）", "腕4本の幅（mm）", "縦横の長さ（mm）", "深さ（mm）",
+               "柱と原点の最大のずれ（mm）", "十字穴と柱の最大のずれ（mm）"], rows)
 
 
 def cap_fit(rep, p: Params, stl, files: dict, read) -> None:
