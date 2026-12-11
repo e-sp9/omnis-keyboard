@@ -22,9 +22,11 @@ CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き�
   - 銀ケースの区間が、下の SUPPORT_AUDIT_BASE の上限を超えたとき
 左右のプレートは区間を記録するだけで、不合格にはしない。
 
-cap_fit_test.stl は、12 本の柱の十字穴のある層（19 層）で、腕先の壁（十字穴の端より外の、腕の幅の帯）を線が覆う割合、
-柱の線が層の中でいくつのかたまりに分かれるか、線の外側で測った外径を G-code から数えて表に出す。記録するだけで、
-終了コードには関わらない（標準の Classic では、外径 5.0 mm の段の腕先の壁に線がほとんど入らない）。
+cap_fit_test.stl は、12 本の柱の十字穴のある層で、腕先の壁（十字穴の端より外の、腕の幅の帯）を線が覆う割合、
+柱の線が層の中でいくつのかたまりに分かれるか、線の外側で測った外径を G-code から数えて表に出す。層は G-code の
+層の高さと厚みから、十字穴の断面を切った層を選ぶ（既定の寸法では 19 層）。数えた値は記録するだけで、終了コードには
+関わらない（標準の Classic では、外径 5.0 mm の段の腕先の壁に線がほとんど入らない）。ただし、十字穴の層を 1 層も
+選べないときと、線を 1 本も拾えない柱があるときは、集計できなかったとして見積もりを失敗にする。
 
 終了コード：すべて見積もれたら 0。部品の読み込みやスライスにひとつでも失敗したら 1。
 BambuStudio が入っていない環境では「見積もりなし」と出して 0 で終わる（何も試していないため）。
@@ -121,6 +123,14 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
             lines["support_interface_sections"] = sum(
                 line.startswith(b"; FEATURE: Support interface") for line in gcode
             )
+            audit = lines.get("cap_fit_layers")
+            if audit is not None and not audit["count"]:
+                return {"error": "cap_fit_test.stl の十字穴の断面を切った層を G-code から 1 層も選べず、柱の線の入り方を"
+                                 "集計できなかった", **lines}
+            blind = [r for r in lines.get("cap_fit_posts", []) if r["empty_layers"] == r["layers"]]
+            if blind:
+                return {"error": f"cap_fit_test.stl の柱 {len(blind)} 本のまわりに、十字穴の層の線を 1 本も拾えず、"
+                                 "集計できなかった", **lines}
             if support_audit and not stl.stem.endswith(("_base", "_plate")) and lines["support_sections"]:
                 return {"error": "自動サポートを有効にすると、サポートが要る", **lines}
             if support_audit and stl.stem.endswith("_base") and lines["support_sections"] > SUPPORT_AUDIT_BASE["limit"]:
@@ -227,16 +237,19 @@ def main() -> None:
         print(f"| `{file}` | {clock(r['seconds'])} | {r['grams']:.2f} | {r['meters']:.2f} | {support} |")
     total = "合計" if not failed else f"合計（見積もれた {len(todo) - len(failed)} 個ぶん）"
     print(f"| {total} | {clock(seconds)} | {grams:.2f} | | |")
-    posts = results.get(files.get("cap_fit_test", ""), {}).get("cap_fit_posts")
-    if posts:
-        print("\n`cap_fit_test.stl` の柱の十字穴のある層（19 層）の線の入り方（記録だけで、合否には使わない）：\n")
+    capfit = results.get(files.get("cap_fit_test", ""), {})
+    posts, audited = capfit.get("cap_fit_posts"), capfit.get("cap_fit_layers")
+    if posts and audited and audited["count"]:
+        z0, z_last = audited["z_mm"]
+        print(f"\n`cap_fit_test.stl` の柱の十字穴のある層（G-code の {audited['count']} 層、上端 z = {z0:g}〜{z_last:g} mm）の"
+              "線の入り方（記録だけで、合否には使わない）：\n")
         print("| 柱の外径（mm） | 十字穴の幅（mm） | 腕先の壁を線が覆う割合（%） | 1 層の線のかたまりの数 | 線の外側の外径 x・y の向き（mm）"
-              " | 中心からいちばん遠い線の縁の 2 倍（mm） |")
-        print("| --- | --- | --- | --- | --- | --- |")
+              " | 中心からいちばん遠い線の縁の 2 倍（mm） | 線のない層 |")
+        print("| --- | --- | --- | --- | --- | --- | --- |")
         for r in posts:
             span = lambda v, f: f"{v[0]:{f}}" if v[0] == v[1] else f"{v[0]:{f}}〜{v[1]:{f}}"
             print(f"| {r['post_d']:.1f} | {r['slot_w']:.2f} | {span(r['tip_cover_pct'], '.1f')} | {span(r['pieces_per_layer'], 'd')}"
-                  f" | {span(r['outer_d_mm'], '.3f')} | {span(r['reach_d_mm'], '.3f')} |")
+                  f" | {span(r['outer_d_mm'], '.3f')} | {span(r['reach_d_mm'], '.3f')} | {r['empty_layers']} |")
     if args.support_audit:
         counted = [(f, r) for f, r in results.items() if r.get("support_sections")]
         print("\n自動サポートの区間（支持材＋界面）：" + ("、".join(

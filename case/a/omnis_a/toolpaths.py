@@ -419,20 +419,43 @@ def _bead(a, b, width, sides=12):
     return out
 
 
-def cap_fit_posts(layers, p):
-    """cap_fit_test.stl の 12 本の柱の、十字穴のある層の線の入り方。
+def _layer_heights(archive):
+    """G-code の各層の上端の高さ（Z_HEIGHT）と層の厚み（LAYER_HEIGHT）。"""
+    out, z = [], None
+    for line in archive.read("Metadata/plate_1.gcode").decode().splitlines():
+        if line.startswith("; Z_HEIGHT:"):
+            z = round(float(line.split(":")[1]), 3)
+        elif line.startswith("; LAYER_HEIGHT:") and z is not None:
+            out.append((z, float(line.split(":")[1])))
+            z = None
+    return out
+
+
+def cap_fit_layers(archive, p):
+    """cap_fit_test.stl の十字穴の断面を切った、G-code に実際にある層（上端の高さ）。
+
+    スライサーは層のまん中の高さのすぐ下で形を切るので、その高さが十字穴の底と柱の先の間にある層を選ぶ。
+    寸法を 0.2 mm の倍数でない値に変えた一式でも、G-code の層の高さから選ぶ。
+    """
+    z1 = p.cap_top
+    bottom, tip = z1 - p.sw_stem, z1 - (p.sw_stem - p.stem_depth)
+    return sorted({z for z, h in _layer_heights(archive) if bottom < z - h / 2.0 - 1e-4 < tip})
+
+
+def cap_fit_posts(layers, p, zs):
+    """cap_fit_test.stl の 12 本の柱の、十字穴のある層（zs）の線の入り方。
 
     層ごとに、柱のまわりの線を幅つきの通り道にして重ね、次を数える。
       cover  腕先の壁（十字穴の端より外の、腕の幅の帯。柱の 48 角形の内側）を線が覆う割合（%）
       pieces 柱の線が、層の中でいくつのかたまりに分かれるか（1 ならひとつながり）
       outer  線の外側で測った柱の外径（x と y の向きの幅の平均、mm）
       reach  柱の中心からいちばん遠い線の縁までの 2 倍（mm）。継ぎ目や線の端が外へ出ると大きくなる
+      empty  その柱のまわりに線が 1 本もなかった層の数
     """
     from manifold3d import CrossSection, FillRule
 
-    z1 = p.cap_top
-    bottom, tip = z1 - p.sw_stem, z1 - (p.sw_stem - p.stem_depth)
-    zs = [round(float(z), 3) for z in np.arange(bottom + p.layer, tip + 1e-6, p.layer)]
+    if not zs:
+        return []
     a = p.stem_slot[0]
     out = []
     for j, post in enumerate(parts.CAP_FIT_POSTS):
@@ -447,7 +470,7 @@ def cap_fit_posts(layers, p):
                          else CrossSection.square((slot, length), True).translate((0.0, sy * mid)))
                 strips = strip if strips is None else strips + strip
             tips = body ^ strips
-            cover, pieces, outer, reach = [], [], [], []
+            cover, pieces, outer, reach, empty = [], [], [], [], 0
             for z in zs:
                 polys = []
                 for s0, s1, width, _feature in layers.get(z, ()):
@@ -455,6 +478,7 @@ def cap_fit_posts(layers, p):
                     if min(np.hypot(*q0), np.hypot(*q1)) < post / 2.0 + 1.0:
                         polys += _bead(q0, q1, width)
                 if not polys:
+                    empty += 1
                     cover.append(0.0)
                     pieces.append(0)
                     outer.append(0.0)
@@ -466,7 +490,7 @@ def cap_fit_posts(layers, p):
                 b = lines.bounds()
                 outer.append(((b[2] - b[0]) + (b[3] - b[1])) / 2.0)
                 reach.append(2.0 * max(float(np.hypot(*q.T).max()) for q in lines.to_polygons()))
-            out.append({"post_d": post, "slot_w": slot, "layers": len(zs),
+            out.append({"post_d": post, "slot_w": slot, "layers": len(zs), "empty_layers": empty,
                         "tip_cover_pct": [round(min(cover), 1), round(max(cover), 1)],
                         "pieces_per_layer": [min(pieces), max(pieces)],
                         "outer_d_mm": [round(min(outer), 3), round(max(outer), 3)],
@@ -546,9 +570,8 @@ def inspect(archive, name, p, stl=None):
     }
     if left:
         wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
-    if name == "cap_fit_test":
-        z1 = p.cap_top
-        wanted.update(np.round(np.arange(z1 - p.sw_stem + p.layer, z1 - p.sw_stem + p.stem_depth + 1e-6, p.layer), 3))
+    slot_layers = cap_fit_layers(archive, p) if name == "cap_fit_test" else []
+    wanted.update(slot_layers)
     layers, support = _segments(archive, wanted)
     out = {"support_lines": support}
     if left:
@@ -766,7 +789,9 @@ def inspect(archive, name, p, stl=None):
         ]
         out["case_pin_free_radius_mm"] = _clear(layers[pin_z], probes)
     if name == "cap_fit_test":
-        out["cap_fit_posts"] = cap_fit_posts(layers, p)
+        out["cap_fit_layers"] = {"count": len(slot_layers),
+                                 "z_mm": [slot_layers[0], slot_layers[-1]] if slot_layers else []}
+        out["cap_fit_posts"] = cap_fit_posts(layers, p, slot_layers)
     if name == "left_wheel":
         out["axle_free_radius_mm"] = _clear(first, [np.zeros(2)])
     if name == "right_lock_pin":
