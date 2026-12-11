@@ -46,7 +46,11 @@ from dataclasses import dataclass, replace
 #          14 mm 角の銅色の音声入力キー（keycap_voice.stl）の 3 キーにした（左 20 キー、両手 37 キー）。
 #          ダイヤルを (2.5, 22.5) へ下げ、エンコーダーの押さえと支柱、コーナー基板、配線を組み直した。
 #          右手の球と左右のコーナーファセットを 4 mm 手前へ出し、前の固定ピンを壁に沿わせた。
-MODEL = "A-5.5.0-35deg"
+#   A-5.5.1-35deg  幅広キーが回って当たる件の対策。1.5u の主親指キー（右 Enter・左 Space）のくぼみだけ、片側の
+#          すき間を 0.35 mm から 0.60 mm に広げ（wide_well_gap）、副親指キーのくぼみとの間の壁の細い先を抜いた。
+#          左手の下のクリックを 0.9 mm 下げ（縦ピッチ 17.9 mm、クリックの間 1.40 mm）、キャップの柱と
+#          十字穴の嵌合を選ぶ試験片 cap_fit_test.stl を足した。銀ケース・黒ベース・キーキャップなどは変えない。
+MODEL = "A-5.5.1-35deg"
 
 
 @dataclass(frozen=True)
@@ -103,6 +107,9 @@ class Params:
     bezel: float = 4.5
     plate_t: float = 3.2
     well_gap: float = 0.35
+    # 1.5u の主親指キー（右 Enter・左 Space）のくぼみだけの片側すき間。0.35 mm では 1.87° 回ると角が壁に当たり、
+    # 1u（3.12°）より早かった。0.60 mm で 1u 並み（3.2°）、片側 0.10 mm 狭く刷れても 2.7°
+    wide_well_gap: float = 0.60
     well_step: float = 0.88
     flange_gap: float = 0.25
     rim: float = 2.25
@@ -182,12 +189,14 @@ class Params:
     lip_w: float = 2.0
     # Facet coordinates: x across, y up the bezel, z into the case.
     # 左手のコーナーのキー。(名前, 種類, x, y, キャップの向き, スイッチ本体の回し)。
-    #   click  1.75u の黒いクリック。縦のピッチ 17.0 mm。スイッチ本体を -90° 回し、キャップは横長のまま。
+    #   click  1.75u の黒いクリック。縦のピッチ 17.9 mm（A-5.5.0 は 17.0 mm で、クリックの間 0.50 mm。2 個が逆向きに
+    #          1.1° 回ると当たった。A-5.5.1 で下のクリックを 0.9 mm 下げ、間を 1.40 mm にした）。スイッチ本体を -90° 回し、
+    #          キャップは横長のまま。
     #          ソケットはキーの奥側（-x）の下寄りに来て、エンコーダーの下を空ける
     #   voice  14 mm 角の銅色の音声入力キー（Choc V2）。上のクリックと同じ段。180° 回してソケットを下へ逃がす
     corner_keys: tuple = (
         ("click1", "click", 7.0, 1.5, 180.0, -90.0),
-        ("click2", "click", 7.0, -15.5, 180.0, -90.0),
+        ("click2", "click", 7.0, -16.4, 180.0, -90.0),
         ("voice", "voice", -16.0, 1.5, 180.0, 0.0),
     )
     corner_datum: float = 2.20

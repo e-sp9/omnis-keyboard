@@ -89,6 +89,7 @@ def all_parts(p: Params) -> dict:
     out["left_corner_pcb_mock"] = left_corner.board_print(p)
     out.update(keycap_parts(p))
     out["fit_test"] = parts.fit_test(p)
+    out["cap_fit_test"] = parts.cap_fit_test(p)
     from omnis_a import fixtures
     lay = assembly.layout(p, "right")
     out["left_main_pcb_mock"] = fixtures.main_print(p, left)

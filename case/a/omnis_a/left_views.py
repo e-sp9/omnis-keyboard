@@ -18,6 +18,7 @@ from . import (
     workdir,
 )
 from .layout import _voice_key, wheel_axis_w
+from .params import MODEL
 
 PALETTE = {
     "base": ("#c4cbd1", "銀ケース"),
@@ -377,7 +378,7 @@ def render(p, stl, files, out, read):
 
     im = v.sheet(
         "左手の旧版と35°コーナー",
-        "左はA-5.3.3のプレート上に置いたホイール。右はA-5.5.0で、ケース手前の角に1.75uのクリック2段、音声入力キー、ダイヤルをまとめています。",
+        f"左はA-5.3.3のプレート上に置いたホイール。右は{MODEL.removesuffix('-35deg')}で、ケース手前の角に1.75uのクリック2段、音声入力キー、ダイヤルをまとめています。",
     )
     legacy = {}
     folder = workdir.scratch("reference", LEGACY)
@@ -424,7 +425,7 @@ def render(p, stl, files, out, read):
     )
     new.append(("click_caps", h["caps"]))
     for i, (title, objects) in enumerate(
-        (("A-5.3.3", list(legacy.items())), ("A-5.5.0", new))
+        (("A-5.3.3", list(legacy.items())), (MODEL.removesuffix("-35deg"), new))
     ):
         x = 53 + 727 * i
         v.words(im, (x, 169), title, 25)

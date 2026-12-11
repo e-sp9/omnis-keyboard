@@ -519,6 +519,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "aa_mock": "単三ゲージ",
             "sensor_mock": "センサー外形",
             "fit_test": "スイッチ試験片",
+            "cap_fit_test": "キャップ嵌合試験片",
             "keycap_1u": "1uキャップ",
             "keycap_space": "1.75uクリック×2",
             "keycap_enter": "Enter・左Space",
