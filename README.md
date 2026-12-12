@@ -167,7 +167,7 @@ Omnis（オムニス）はこれ一台あれば何でもできる、自分にと
 | [case/a/preview/](case/a/preview/) | レンダリング画像、断面図、内部の図。このREADMEの「現在の3Dモデル」の節の画像もここにある |
 | [pcb/](pcb/) | 回路図、基板レイアウト、部品表、製造用データ（`main` はまだ空。設計書の草案を [Draft PR #19](https://github.com/e-sp9/omnis-keyboard/pull/19) で検討中） |
 | [firmware/](firmware/) | ファームウェアのソース、基板設定、キーマップ（RMK を使う予定。コードは未着手） |
-| [LICENSE](LICENSE) | ライセンス（MIT License） |
+| [LICENSE](LICENSE) | ライセンス（CC BY-NC-SA 4.0） |
 
 ## 3Dモデルの生成と検査
 
@@ -187,4 +187,12 @@ export OMNIS_SCRATCH="$(mktemp -d /tmp/omnis-case-XXXXXX)"
 
 ## ライセンス
 
-このリポジトリは MIT License で公開しています。全文は [LICENSE](LICENSE) を参照してください。
+このリポジトリの3Dモデル（STL）、ケース生成コード、画像、設計資料は [CC BY-NC-SA 4.0（表示 - 非営利 - 継承 4.0 国際）](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.ja) で公開しています。ライセンスの全文は [LICENSE](LICENSE) にあります。
+
+Copyright (c) 2026 e-sp9
+
+個人での自作、3Dプリント、改変は非営利の範囲で自由です。元のデータや改変したデータは、非営利の範囲で共有できます。改変したデータを共有するときは、同じ CC BY-NC-SA 4.0 で公開してください。共有する際は著作権者を表示し、ライセンスへのリンクを記載してください。改変した場合はその旨も示してください。
+
+製造販売、有償頒布、有償での3Dプリント代行などの商用利用には著作権者の許可が必要です。
+
+[firmware/](firmware/) に将来追加する RMK ベースのファームウェアには、別のソフトウェアライセンスを設定する予定です。
