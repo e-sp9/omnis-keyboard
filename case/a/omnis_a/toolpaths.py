@@ -570,6 +570,8 @@ def inspect(archive, name, p, stl=None):
         wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
     slot_layers = cap_fit_layers(archive, p) if name == "cap_fit_test" else []
     wanted.update(slot_layers)
+    if name == "left_wheel":
+        wanted.add(round(round((p.dial_t + p.dial_engagement / 2) / p.layer) * p.layer, 3))
     feeds = {} if name.endswith("_base") else None
     layers, support = _segments(archive, wanted, feeds=feeds)
     out = {"support_lines": support}
@@ -760,7 +762,10 @@ def inspect(archive, name, p, stl=None):
                                  "z_mm": [slot_layers[0], slot_layers[-1]] if slot_layers else []}
         out["cap_fit_posts"] = cap_fit_posts(layers, p, slot_layers)
     if name == "left_wheel":
-        out["axle_free_radius_mm"] = _clear(first, [np.zeros(2)])
+        # The wheel is printed face down. Probe the annulus between
+        # the D key and the sleeve halfway along the engagement.
+        z = round(round((p.dial_t + p.dial_engagement / 2) / p.layer) * p.layer, 3)
+        out["axle_free_radius_mm"] = _clear(layers[z], [np.array([2.25, 0.0])])
     if name in ("right_base", "left_base"):
         # Horizontal traverse at fixed G-code layer, through the material behind the groove.
         tests = []

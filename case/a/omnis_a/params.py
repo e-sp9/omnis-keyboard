@@ -54,7 +54,8 @@ from dataclasses import dataclass, replace
 #   A-5.6.0-35deg  左右とも親指を内側から 1.25u、1u、1u の 3 キーにし、仮メイン基板を各 18 キーに対応。
 #   A-5.7.0-35deg  M2 インサートと位置決め穴で固定。基板上面を −2.20 mm に変更。
 #   A-5.7.1-35deg  背面ベゼルを黒ベースと一体化。電源スライダーと背面試験片を追加。
-MODEL = "A-5.7.1-35deg"
+#   A-5.7.2-35deg  衛星基板、電池ラグの絶縁、配線経路を実基板に合わせた。
+MODEL = "A-5.7.2-35deg"
 
 
 @dataclass(frozen=True)
@@ -209,21 +210,34 @@ class Params:
     dial_y: float = 22.5
     dial_d: float = 20.4
     dial_t: float = 5.6
-    dial_projection: float = 4.8
+    dial_projection: float = 4.00  # 平らな外面を保ち、受けの前壁を内側へ0.80厚くする
     dial_teeth: int = 48
     dial_knurl: float = 0.44
     dial_axle_d: float = 6.0
     dial_radial_gap: float = 0.16
     dial_gap: float = 0.563
-    encoder_whd: tuple = (12.0, 12.0, 7.0)
+    # EC12E-085 STEP + D32。D-031で外径、内径、平面位置、差し込み深さを実測する。
+    dial_socket_d: float = 3.10
+    dial_flat_y: float = 0.55
+    dial_key_gap: float = 0.12
+    dial_engagement: float = 2.40
+    dial_hub_d: float = 9.20
+    encoder_whd: tuple = (12.4, 13.2, 5.80)
+    encoder_tip: float = 8.50
+    encoder_shoulder: float = 5.85
+    encoder_face_gap: float = 0.20
+    sk1_relief: float = 0.18
+    sk2_margin: float = 0.50
+    sk2_fit: float = 0.25
     encoder_board: tuple = (16.8, 16.0, 1.6)
     encoder_front: float = 7.0
-    encoder_neck: float = 1.4
+    encoder_neck: float = 2.6  # 受けの基準面から円盤下面までの高さは8.4
     encoder_lead_x: float = -4.0
     encoder_lead_radius: float = 5.4
     encoder_lead_offset: float = 4.1  # S-bend offset of the PCB pad from the end of the lead arc.
-    left_main_fpc: tuple = (53.95, 6.75, 11.0, 4.25, 2.95)
+    left_main_fpc: tuple = (60.083, -16.431, 11.0, 4.25, 2.95)
     left_wire_guide_xy: tuple = (58.55, 25.7)
+    left_wire_tip_xy: tuple = (55.2, 28.75)
     left_board_toe: tuple = (53.0, -34.8, 3.6, 4.0)
     # 左 Space のソケットは 0° だとエンコーダーの押さえに当たるので、180° 回す。
     left_flip_keys: tuple = ("c3r0", "c3r2", "c4r0", "c4r1", "c4r2", "space")
@@ -234,12 +248,13 @@ class Params:
     brow_back_flare: float = 0.72
     # 押さえの両端を裏側からM2ネジで固定する。
     encoder_mount_x: tuple = (15.5, 18.0)   # ダイヤルの軸から押さえのネジの軸まで（左、右）
-    encoder_bridge_top: float = 3.7          # 横梁の上端（横梁の基準から）。ダイヤルの裏の円盤まで約 1 mm
+    encoder_bridge_top: float = 5.1          # 横梁の上端（横梁の基準から）。ダイヤルの裏の円盤まで約 1 mm
     encoder_card_dy: float = -5.35   # 押さえの横梁と足の基準。ダイヤルの y から測る
     encoder_mount_dy: tuple = (1.65, -8.5)  # 押さえのネジ頭の面。ダイヤルの y から測る（左、右）
     encoder_head_z: float = 20.0
     encoder_seat_gap: float = 0.10
-    corner_pull: float = 10.4
+    corner_pull: float = 8.5
+    corner_roll: float = -4.1
     left_cell_counts: tuple = (9, 9, 9, 8)
     corner_fpc: tuple = (-13.6, 6.8, 11., 4.25, 2.95)  # 音声入力キーを 180° 回して空いた、キーの裏の上寄り
     pocket_r: float = 1.2
@@ -299,14 +314,23 @@ class Params:
     corner_screws: tuple = ((-17.0, -13.2), (19.5, -9.5))
     corner_locators: tuple = ((-6.7, -5.0), (15.9, 1.0))
     clamp_screws: tuple = ((-10.5, -35.2), (10.5, -35.2))
-    optical_screws: tuple = ((-10.6, -3.2), (10.6, -3.2))
-    optical_locators: tuple = ((-9.5, 2.6), (9.5, 2.6))
+    optical_screws: tuple = ((-10.6, -3.2), (14.2, -3.2))
+    optical_locators: tuple = ((-9.5, 2.6), (12.95, 2.6))
     rear_screws: tuple = ((-14.5, -7.85), (14.5, -7.85))
     rear_locators: tuple = ((-14.5, -3.1), (6.7, -4.6))
     rear_origin: tuple = (50.0, 42.45, 7.96)
     sh_stroke: float = 3.2
     switch_x: float = 12.8
-    aa_lug: tuple = (8.0, 6.0, 1.6)
+    aa_lug: tuple = (8.0, 6.35, 1.6)
+    lug_setback: float = 0.45
+    lug_wrap: float = 0.25
+    lug_floor_relief: float = 0.40
+    lug_end_relief: float = 1.0
+    battery_wire_d: float = 1.70
+    battery_radius: float = 2.65
+    battery_free_length: float = 84.
+    battery_pad_angle: float = 23.
+    lug_tolerance: float = .10
     aa_height: float = 14.0
     pcb_t: float = 1.6
     pcb_key_width: float = 16.0
@@ -323,24 +347,37 @@ class Params:
     mcu_size: tuple[float, ...] = (10.0, 15.0, 2.5)
     mcu_uv: tuple[float, ...] = (10.9, -30.0)
     left_mcu_uv: tuple[float, ...] = (10.9, -30.0)
-    main_fpc: tuple[float, ...] = (62.75, 10.1, 9.0, 4.25, 2.95)
+    main_fpc: tuple[float, ...] = (62.053, 10.949, 9.0, 4.25, 2.95)
     power_switch: tuple[float, ...] = (10.0, -33.0, 6.0, 3.0, 2.4)
     reset_switch: tuple[float, ...] = (9.0, -27.0, 4.0, 3.0, 2.0)
     aa_size: tuple[float, ...] = (17.0, 57.0)
-    aa_xy: tuple[float, ...] = (24.73, 0.45)
+    aa_xy: tuple[float, ...] = (24.73, -1.35)  # ラグの先端と底ねじ座ぐりの間にも外周を残す
+    lug_wire_xy: tuple = (2.41, 5.16)
+    battery_pads: tuple = ((14.70, 3.64), (18.90, 3.64))
+    battery_channel_offset: float = 5.72
+    battery_channel_gap: float = .18
+    battery_channel_wall: float = .90
+    battery_clips: tuple = ((7.0, 9.5), (11.5, 14.0))
     aa_play: float = 0.38
     aa_tape: float = 0.20
     aa_floor: float = 1.6
     sensor_yaw_offset: float = 5.0
     usb_size: tuple[float, ...] = (8.94, 7.35, 3.26)
-    sensor_wh: tuple[float, ...] = (27.0, 18.0)
-    sensor_window: tuple[float, ...] = (4.0, 4.0)
+    sensor_wh: tuple[float, ...] = (30.10, 18.0)
+    sensor_window: tuple[float, ...] = (16.96, 8.60)
+    sensor_window_x: float = 2.52
+    sensor_centre_x: float = 1.55
+    lens_x: float = 1.15
+    lens_gap: float = 0.20
+    lens_seat: float = 1.25
+    solder_gap: float = 0.25
+    solder_depth: float = 1.20
     lens_wh: tuple[float, ...] = (12.90, 8.25)
     lens_height: float = 3.4
-    sensor_package: tuple[float, ...] = (10.9, 16.2, 1.65)
+    sensor_package: tuple[float, ...] = (16.2, 10.1, 1.65)
     package_tongue: float = 1.2
     working_distance: float = 2.4
-    sensor_connector: tuple[float, ...] = (9.0, 4.25, 2.95)
+    sensor_connector: tuple[float, ...] = (9.0, 2.4, 2.95)  # 6線の直付け部と被覆の包絡
     sensor_port_x: float = .70
     card_gap: float = 0.12
     stop_gap: float = 0.275
@@ -371,12 +408,18 @@ class Params:
     weight_edge_gap: float = 0.35
     cheek_gap: float = 0.14
     wire_d: float = 1.8
+    # PR #7 e297799、SH樹脂本体の中心。左右を反転する前の (u,v,角度)。
+    main_angles: tuple = (68., 43.)
+    rear_headers: tuple = (
+        ((6.231, 34.401, 184.), (61.614, 38.318, 145.)),
+        ((6.331, 34.521, 184.), (61.200, 30.700, 180.)),
+    )
     wire_loop_radius: float = 6.7
     wire_fold_v: float = 32.7
     wire_fold_w: float = -18.0
     wire_guide_radius: float = 1.1
     wire_guide_root: float = 2.35
-    wire_guide_xy: tuple = (50.4, 27.0)
+    wire_guide_xy: tuple = (52.25, 26.8)
     wire_guide_tip: float = 1.20
     wire_guide_arc: tuple = (4.3, 135.0, 150.0)
     compression_modulus: float = 2000.0    # N/mm², assumed effective PLA wall modulus

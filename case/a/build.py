@@ -84,7 +84,7 @@ def all_parts(p: Params) -> dict:
     out["right_ball_cup"] = shell.ball_cup(p, assembly.layout(p, "right"))
     from omnis_a import left_corner
     left = assembly.layout(p, "left")
-    out["left_wheel"] = left_corner.dial(p)
+    out["left_wheel"] = left_corner.dial_print(p, left_corner.dial(p))
     out["left_encoder_retainer"] = left_corner.saddle_print(p, left_corner.encoder_saddle(p))
     out["left_encoder_mock"] = left_corner.encoder(p)
     out["left_corner_module"] = left_corner.module(p, left)

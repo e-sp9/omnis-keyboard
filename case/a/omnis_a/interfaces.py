@@ -389,7 +389,7 @@ def connectors(rep, p, lay, h, jobs):
     spaces = []
     for idx, port in enumerate(f.main_ports(p, lay.side == "left")):
         spaces.append(
-            (f"主基板 {idx + 1}", "main_pcb", g.move(f.sh_space(p, port, -p.seat_t - p.pcb_t), *frame))
+            (f"主基板 {idx + 1}", "main_pcb", g.move(f.sh_space(p, port, -p.seat_t - p.pcb_t, main=True), *frame))
         )
     for x, y, width, _ in b.rear_ports():
         space = f.sh_space(p, (x, y, width, 4.25, 2.95, 180), p.pcb_t + 2.95)
@@ -400,17 +400,33 @@ def connectors(rep, p, lay, h, jobs):
         spaces.append(("コーナー8極", "corner_pcb", g.move(volume, *shell.ball_cup_frame(p, lay))))
     else:
         w, d, t = p.sensor_connector
+        # Direct-solder J1. Reserve the same access envelope for the six leads.
         volume = f.sh_space(p, (p.sensor_port_x, (p.sensor_wh[1] - d) / 2, w, d, t, 0), t)
-        spaces.append(("光学6極", "ball_pcb", f.optical_world(p, g.move(volume, *b.optical_mount(p)))))
+        spaces.append(("光学6本のはんだ部", "ball_pcb", f.optical_world(p, g.move(volume, *b.optical_mount(p)))))
     for lift in (0, harness.OPEN):
         obstacles = service_parts(h, jobs, lift)
         located = [(label, mate, at_height(mate, solid, lift)) for label, mate, solid in spaces]
-        for label, mate, solid in located:
+        for index, (label, mate, solid) in enumerate(located):
             other = {k: m for k, m in obstacles.items() if k != mate}
             other.update({k: q for k, _, q in located if k != label})
             gap, nearest = min((solid.min_gap(part, 12), k) for k, part in other.items())
-            rep.expect(gap >= 0.60 - 1.0e-5, f"{label} の抜き差し {lift} mm {nearest} {gap:.3f}")
-            rep.add(f"- 開き {lift} mm、{label} の抜き差しで最も近い部品は {nearest}。距離は {gap:.3f} mm。")
+            # PR #7 §9: use the actual plug and stroke. Test the fixed header
+            # and external parts separately from the plug passing its own sockets.
+            if mate == "main_pcb":
+                u, v, w, d, t, angle = f.main_ports(p, lay.side == "left")[index]
+                header = f.patch(0, 0, w, d, -p.seat_t-p.pcb_t-t, -p.seat_t-p.pcb_t)
+                header = header.rotate((0, 0, angle)).translate((u, v, 0))
+                fixed = at_height(mate, g.move(header, *frame), lift)
+                rep.expect(fixed.min_gap(other["sockets"], 2) >= .60 - 1e-5,
+                           f"{label} の固定ヘッダーとソケット")
+                rep.expect(gap >= .09, f"{label} のプラグ抜去 {lift} mm {nearest} {gap:.3f}")
+                other = {k: v for k,v in other.items() if k not in ("sockets", "switch_leg")}
+                outside, part = min((solid.min_gap(m, 12), k) for k,m in other.items())
+                rep.expect(outside >= .60 - 1e-5, f"{label} の抜き差し {lift} mm {part} {outside:.3f}")
+            else:
+                rep.expect(gap >= 0.60 - 1.0e-5, f"{label} の抜き差し {lift} mm {nearest} {gap:.3f}")
+            operation = "配線作業" if mate == "ball_pcb" else "抜き差し"
+            rep.add(f"- 開き {lift} mm、{label} の{operation}で最も近い部品は {nearest}。距離は {gap:.3f} mm。")
 
 
 def at_height(name, part, lift):
@@ -431,9 +447,9 @@ def service_parts(h, jobs, lift):
 # Unit vectors from the plug lips toward the operator, before mirroring.
 APPROACH = {
     "left": (
-        ((-0.813913, 0.554943, 0.172), (0.235589, 0.399869, -0.885778)),
-        ((-0.713789, -0.471708, 0.517684), (0.710462, -0.51463, -0.48)),
-        ((-0.791756, -0.248749, 0.557895), (0.472493, -0.445505, -0.760444)),
+        ((-0.8278164, 0.5242561, 0.1996888), (0.4834703, 0.3674563, -0.7945013)),
+        ((-0.713789, -0.471708, 0.517684), (0.7449506, -0.4639431, -0.4793802)),
+        ((-0.791756, -0.248749, 0.557895), (0.4928462, -0.3869935, -0.7793194)),
     ),
     "right": (
         ((-0.06503, 0.973129, 0.220889), (0.228158, 0.34560, -0.910222)),
@@ -496,6 +512,8 @@ def service_access(rep, p, lay, h, jobs, obstacles, routes):
                     "caps",
                     "背面7極",
                     "背面4極",
+                    "D2–D22",
+                    "電池線",
                     "ネジ",
                 }
                 fixed = {key: v for key, v in obstacles.items() if key not in removed}
@@ -512,9 +530,11 @@ def service_access(rep, p, lay, h, jobs, obstacles, routes):
 
 def harness_checks(rep, p, lay, h, jobs):
     from .left_checks import wire_metrics
+    from . import satellite_checks
 
     for lift in (0, harness.OPEN):
         obstacles = service_parts(h, jobs, lift)
+        obstacles["D2–D22"] = satellite_checks.diodes(p, lay).translate((0, 0, lift))
         routes = []
         for idx, length in enumerate(harness.LENGTHS[lay.side]):
             label = ("操作部の線束", "背面7極", "背面4極")[idx]
@@ -534,7 +554,10 @@ def harness_checks(rep, p, lay, h, jobs):
             arc, bend = harness.bend_limits(p, lay, idx, key)
             worst, name = max((abs((wire ^ m).volume()), key) for key, m in obstacles.items())
             ins = wire.min_gap(h["weights"], 12)
-            gap = wire.min_gap(obstacles["sockets"], 100)
+            # Keep the mesh broad phase local for the dense wire tube.
+            gap = wire.min_gap(obstacles["sockets"], 3)
+            if gap >= 3:
+                gap = wire.min_gap(obstacles["sockets"], 100)
             if lay.side == "left" and idx == 2:
                 rep.expect(gap >= 0.25, f"左4極線束とソケットのすき間 {gap:.3f}")
             rep.expect(
@@ -542,7 +565,7 @@ def harness_checks(rep, p, lay, h, jobs):
                 and abs(arc - length) < 0.04
                 and min(bend, min(radii)) >= 2.5
                 and min(runs) >= 3
-                and ins >= 2
+                and ins >= 2.090
                 and worst < EPS,
                 f"{label} {lift:g} mm {name} {worst:.5f}",
             )
@@ -552,6 +575,7 @@ def harness_checks(rep, p, lay, h, jobs):
                 f"主基板のソケットまで {gap:.3f} mm、最大干渉 {worst:.3f} mm³。"
             )
             obstacles[label] = wire
+        satellite_checks.wiring(rep, p, lay, lift, obstacles)
         if lift:
             service_access(rep, p, lay, h, jobs, obstacles, routes)
 
@@ -620,10 +644,10 @@ def inspect(rep, p, lay, h, jobs):
     box = h["battery"]
     lo, hi = np.array(box.bounding_box()).reshape(2, 3)
     y = box.slice(hi[2] - 0.5).bounds()[3]
-    lug = box ^ g.box(-200, 200, y + 0.001, hi[1] + 0.1, 0, 25)
+    lug = box ^ g.box(-200, 200, y + p.lug_setback + 0.001, hi[1] + 0.1, 0, 25)
     rep.expect(
         np.allclose([hi[0] - lo[0], y - lo[1], hi[2] - lo[2]], (17, 57, 14), atol=0.002)
-        and np.allclose(dimensions(lug), (8, 6, 1.6), atol=0.002),
+        and np.allclose(dimensions(lug), (8, 6.35, 1.6), atol=0.002),
         "電池ボックスとラグの寸法",
     )
     d = battery_distances(h, jobs, envelope)
@@ -654,9 +678,9 @@ def inspect(rep, p, lay, h, jobs):
     connectors(rep, p, lay, h, jobs)
     harness_checks(rep, p, lay, h, jobs)
     if not left:
-        opt = local(h["ball_pcb"], f.optical_frame(p))
+        opt = local(h["sensor_chip"], f.optical_frame(p))
         y = f.board_plane(p)
-        flange = opt ^ g.box(-7, 7, y - 6, y - 0.01, p.ball_z - 5, p.ball_z + 4.2)
+        flange = opt ^ g.box(-7, 8, y - 6, y - 0.01, p.ball_z - 5, p.ball_z + 4.2)
         working = flange.bounding_box()[1] - p.ball_d / 2
         rep.expect(
             np.allclose(dimensions(flange)[[0, 2]], (12.9, 8.25), atol=0.002) and abs(working - 2.4) < 0.005,

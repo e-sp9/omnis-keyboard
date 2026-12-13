@@ -15,12 +15,14 @@ def render(p, stl, files, out, read):
             left_views.main_pcb_thumb_view(p, lay, read(stl / files["left_main_pcb_mock"])[1], out)
         prefix, hand = ("left_", "左手") if left else ("", "右手")
         palette = v.COLOURS | (left_views.PALETTE if left else {})
-        from . import harness
+        from . import battery, harness
 
         slider = read(stl / files["rear_switch_slider"])[1]
         slider = slider.rotate((180, 0, 0)).translate((p.switch_x, 0, 6.85))
         h["slider"] = geom.move(slider, *fasteners.rear_frame(p, lay))
         h["rear_wire"] = harness.rear(p, lay)
+        h["vbatt"] = battery.lead(p, lay, 0)[0]
+        palette["vbatt"] = ("#b93949", "電池線（＋）")
         if not left:
             hand = "右手（実物は図を左右反転）"
         jobs = fasteners.joints(p, lay)
@@ -237,9 +239,13 @@ def render(p, stl, files, out, read):
         keys = ["base", "foot", "battery", "main_pcb", "rear_pcb", "slider", "weights"]
         scene = [(k, at_height(k, h[k], harness.OPEN)) for k in keys]
         scene.append(("rear_wire", harness.rear(p, lay, harness.OPEN)))
+        scene.append(("vbatt", battery.lead(p, lay, harness.OPEN)[0]))
+        keys.append("vbatt")
         if left:
             scene.append(("wire", h["wire"].translate((0, 0, harness.OPEN))))
-            keys.append("wire")
+        else:
+            scene.append(("wire", harness.tube(p, lay, 0, "rear")))
+        keys.append("wire")
         cell = (
             geom.Manifold.cylinder(50.5, 7.25, 7.25, 64, True)
             .rotate((90, 0, 0))
@@ -280,7 +286,7 @@ def render(p, stl, files, out, read):
             hand + "の内部", "左図は組み立てた状態の断面です。右図は操作部の基板に沿って切った拡大図です。"
         )
         caption(380, "縦断面")
-        caption(1110, "エンコーダーと押さえ" if left else "レンズ端の抜け止め（光軸から 6 mm）")
+        caption(1110, "エンコーダーと押さえ" if left else "レンズ受けの段（光軸から 7 mm）")
         v.slice_scene(
             im, section, xyz[1] * p.ball_y, (xyz[0], xyz[2]), (50, 210, 718, 735), (-5, -4, 115, 88), palette
         )
@@ -288,7 +294,7 @@ def render(p, stl, files, out, read):
         v.slice_scene(
             im,
             closeup,
-            hub + face[:, 0] * (p.dial_x if left else 6.0),
+            hub + face[:, 0] * (p.dial_x if left else 7.0),
             (face[:, 1], face[:, 2]),
             (775, 210, 1445, 735),
             (0, -5, 36, 24) if left else (-15, -10, 15, 12),
@@ -303,12 +309,12 @@ def render(p, stl, files, out, read):
                 [
                     (
                         "黒ベースを上から見る",
-                        ["foot", "battery", "rear_pcb", "slider", "weights", "rear_wire", "wire"],
+                        ["foot", "battery", "rear_pcb", "slider", "weights", "rear_wire", "wire", "vbatt"],
                         [0.03, -0.12, 1.0],
                     ),
                     (
                         "メイン基板の部品面",
-                        ["main_pcb", "sockets", "rear_wire", "wire"],
+                        ["main_pcb", "sockets", "rear_wire", "wire", "vbatt"],
                         deck @ [0.04, -0.24, -1],
                     ),
                 ],

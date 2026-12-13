@@ -1864,12 +1864,13 @@ def main() -> None:
     fixture_checks.inspect(rep, p, stl, files, load_manifold, args.plate14)
     from omnis_a import left_checks
     left_checks.inspect(rep, p, stl, files, load_manifold)
-    from omnis_a import joint_checks, rear_checks
+    from omnis_a import joint_checks, rear_checks, satellite_checks
     for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, load_manifold)
         joint_checks.inspect(rep, p, lay, h)
         joint_checks.boundaries(rep, p, lay, h)
+        satellite_checks.inspect(rep, p, lay, h)
         rear_checks.inspect(rep, p, lay, h, stl, files, load_manifold)
     if args.rear_gcode:
         from omnis_a import rear_roads

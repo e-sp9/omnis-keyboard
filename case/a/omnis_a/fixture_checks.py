@@ -193,17 +193,17 @@ def inspect(rep, p, stl, files, read, alternate=None):
     rep.expect(push < 0.17 and lean < 0.25, "カップの法線・傾きの保持限界")
     # Measure aperture and board datum on the delivered card via axial rays.
     opt, origin = f.optical_frame(p)
-    for name, x, want in (
-        ("レンズ", p.sensor_window[0] / 2 + 0.6, p.working_distance),
-        ("基板", p.lens_wh[0] / 2 + 1, p.working_distance + p.lens_height),
+    for name, target, x, want in (
+        ("レンズ", "sensor_chip", 3., p.working_distance),
+        ("基板", "ball_pcb", -8., p.working_distance + p.lens_height),
     ):
         q = origin + opt @ np.array([x, 0, p.ball_z])
-        hits = h["ball_pcb"].ray_cast(tuple(q), tuple(q + opt[:, 1] * 60))
+        hits = h[target].ray_cast(tuple(q), tuple(q + opt[:, 1] * 60))
         got = float(np.dot(np.array(hits[0].position) - q, opt[:, 1])) - p.ball_d / 2
         rep.add(f"- 球の背面接平面から{name}の面まで {got:.3f} mm。")
         rep.expect(abs(got - want) < 0.005, f"{name}の基準面 {got:.3f} mm")
     c = shell.ball_centre(p)
-    card = h["ball_pcb"]
+    card = h["sensor_chip"]
     # Four radial rays in the machined window recover its actual centre.
     q = c + opt[:, 1] * (p.ball_d / 2 + p.working_distance + 0.5)
     gates = []

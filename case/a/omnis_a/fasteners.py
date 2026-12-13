@@ -393,9 +393,11 @@ def bezel_notch(p, lay):
 def battery(p):
     w, length = p.aa_size
     a, b, c = p.aa_lug
-    return g.prism(g.rect(0, 0, w, length), 0, p.aa_height) + g.prism(
-        g.rect(0, length / 2 + b / 2, a, b), 0, c
-    )
+    # Represent the exposed root by a narrow web, keeping the gauge printable.
+    root = length / 2 + p.lug_setback
+    return (g.prism(g.rect(0, 0, w, length), 0, p.aa_height)
+            + g.box(-1, 1, length / 2 - .1, root + .1, 0, c)
+            + g.prism(g.rect(0, root + b / 2, a, b), 0, c))
 
 
 def cradle(p):
@@ -405,13 +407,43 @@ def cradle(p):
     return g.prism(outline, p.foot_h - 0.1, p.foot_h + 1.6)
 
 
+def battery_exit(p, lay):
+    # One physical lug PCB, face up in both halves. Undo the final reflection.
+    sign = 1 if lay.side == "left" else -1
+    x, y = p.aa_xy
+    y += p.aa_size[1] / 2 + p.lug_setback + p.lug_wire_xy[1]
+    return x + sign * p.battery_channel_offset, y, sign
+
+
+def strain_relief(p, lay, foot):
+    """Open U channel. The two bonding lands are separated by a flared waist."""
+    x, y, sign = battery_exit(p, lay)
+    bore = p.battery_wire_d / 2 + p.battery_channel_gap
+    edge = bore + p.battery_channel_wall
+    low, high = p.battery_clips
+    # Turn up from the solder pad into the channel. The inside stays open
+    # for assembly and for applying adhesive to the two jacket lands.
+    cut = g.box(-2.4, bore, -bore, bore, p.aa_floor + p.aa_lug[2] - .35, high[1] + .1)
+    post = g.box(-.65, edge, -edge, edge, p.aa_floor, high[1])
+    waist = g.box(-1., -.2, -edge-.1, edge+.1, low[1], high[0]-.5)
+    tip = g.box(-1., -.65, -edge-.1, edge+.1, high[0]-.1, high[0])
+    post -= Manifold.batch_hull([waist, tip])
+    if sign < 0:
+        post, cut = post.mirror((1,0,0)), cut.mirror((1,0,0))
+    return (foot + post.translate((x,y,0))) - cut.translate((x,y,0))
+
+
 def foot(p, lay, m):
     x, y = p.aa_xy
     w, length = p.aa_size
     z = p.aa_floor
     m += cradle(p) + rear_seat(p, lay)
     m -= g.prism(g.rect(x, y, w + 2 * p.aa_play, length + 2 * p.aa_play), z - p.aa_tape, p.foot_h + 3)
-    m -= g.prism(g.rect(x, y + length / 2 + 3, p.aa_lug[0] + 2 * p.aa_play, 7.0), z, p.foot_h + 3)
+    root = y + length / 2 + p.lug_setback
+    end = root + p.aa_lug[1]
+    half = p.aa_lug[0] / 2 + p.aa_play + p.lug_wrap + .25
+    m -= g.box(x - half, x + half, root - .85, end + p.lug_end_relief,
+               z - p.lug_floor_relief, p.foot_h + 3)
     # Keep two perimeters between the finger recess and the rear counterbore.
     m -= shaft(5, z, p.foot_h + 3, (x - 0.30, y + length / 2 + 5.70))
     m -= g.prism(g.rect(x + 3, y + length / 2 + 5, 7, 2.6), z + 1.6, p.foot_h + 3)
@@ -435,6 +467,7 @@ def foot(p, lay, m):
         seats = corner_keepers(p, washer(p), clamp(p))["clamps"]
         recess = g.move(seats, *shell.ball_cup_frame(p, lay)).project()
         m -= g.prism(g.grow(recess, 0.5, True), p.foot_h - 0.52, p.foot_h + 3.0)
+    m = strain_relief(p, lay, m)
     m -= bottom_holes(p)
     return m - g.move(repeated(pilot(p, p.insert_depth), p.rear_screws), *rear_frame(p, lay))
 

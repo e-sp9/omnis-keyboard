@@ -152,7 +152,7 @@ def hit(a, b):
 def battery_web(foot):
     """Separate the two voids at every layer shared by lug and counterbore."""
     gaps = []
-    for z in (1.7, 1.9, 2.1, 2.3, 2.5):
+    for z in (1.3, 1.5, 1.7, 1.9, 2.1, 2.3, 2.5):
         voids = (g.rect(27, 37, 10, 10) - foot.slice(z)).decompose()
         if len(voids) != 2:
             return 0.0
@@ -402,7 +402,7 @@ def inspect(rep, p, lay, h, stl, files, read):
         narrow = foot + g.box(x + 2.08, x + 2.5, 0.6, 1.6, 3, 5.3)
         shortened = opening(narrow, x, 4.14)[0] - thumb[3]
         for label, detected in [
-            ("底ねじ横の壁を薄くする", battery_web(h["foot"] - g.box(28, 29, 35, 35.8, 1.6, 2.6)) < 0.75),
+            ("底ねじ横の壁を薄くする", battery_web(h["foot"] - g.box(28, 29, 34, 35.8, 1.2, 2.6)) < 0.75),
             ("腕の下面を直角に戻す", not fork_entry(part + g.box(1.3, 1.9, -4.5, -4, 5.55, 6), min(floors))),
             ("前後ガイドを広げる", tilted_push(slit[0], points, yg + 0.45, zg)["tilted_push"] < 1.05),
             ("上下ガイドを広げる", tilted_push(slit[0], points, yg, zg + 0.5)["tilted_push"] < 1.05),

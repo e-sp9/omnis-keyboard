@@ -252,7 +252,7 @@ def inspect(rep, p, lay, h):
         opt, org = f.optical_frame(p)
         lip = g.move(h['foot'], opt.T, -opt.T @ org)
         y = f.board_plane(p)
-        flange = f.patch(0, 0, 12.9, 8.25, 0, p.lens_height).rotate((90,0,0)).translate((0,y,p.ball_z))
+        flange = f.patch(p.lens_x, 0, 12.9, 8.25, 0, p.lens_height).rotate((90,0,0)).translate((0,y,p.ball_z))
         stop = abs((flange.translate((0,-.2,0)) ^ lip).volume())
         rep.expect(abs((flange ^ lip).volume()) < EPS and stop > .1, "レンズの段付き保持")
         rep.add(f"- レンズを球側へ0.2 mm移動すると段に {stop:.3f} mm³ 当たる。")

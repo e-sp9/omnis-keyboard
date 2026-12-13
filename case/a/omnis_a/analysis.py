@@ -24,13 +24,13 @@ FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 RIGHT_FILL = {
     "plate": 0.8495711,
     "base": 0.9033501,
-    "foot": 0.6513975,
+    "foot": 0.6536362,
     "ball_cup": 0.6859185,
-    "main_pcb": 0.9820768,
-    "ball_pcb": 0.9656526,
+    "main_pcb": 0.9817748,
+    "ball_pcb": 1.0740753,
     "rear_pcb": 0.9181720,
-    "battery": 0.3505335,
-    "sensor_chip": 1.1678961
+    "battery": 0.3497906,
+    "sensor_chip": 0.9326461
 }
 
 # [grams, volume in mm³] from the standard 0.20 mm / 15% individual-part slices.

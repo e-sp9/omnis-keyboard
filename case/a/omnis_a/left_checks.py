@@ -31,7 +31,7 @@ def pose(p, stl, files, read):
             solid("left_corner_pcb_mock").translate((0, 0, p.corner_datum))
         ),
         encoder=corner(geom.move(solid("left_encoder_mock"), *c.encoder_transform(p))),
-        wheel=corner(geom.move(solid("left_wheel"), *c.dial_frame(p))),
+        wheel=corner(geom.move(c.dial_print(p, solid("left_wheel")), *c.dial_frame(p))),
         saddle=corner(c.saddle_print(p, solid("left_encoder_retainer"))),
     )
     h["keys"] = shell.to_world(p,lay,fasteners.keys_in_place(p,solid("plate_key")))
@@ -242,7 +242,7 @@ def inspect(rep, p, stl, files, read):
         )
         hole = contours[index]
         rep.expect(
-            np.allclose(np.ptp(hole, axis=0), [p.hole, p.hole], atol=0.001),
+            np.allclose(np.ptp(hole, axis=0), [p.hole, p.hole + (p.sk1_relief if k == kks[0] else 0)], atol=0.001),
             "コーナーの実スイッチ穴",
         )
         web = min(
@@ -387,7 +387,7 @@ def lead_notch_gaps(h, lateral_axis):
     for sign in (-1, 1):
         axis = sign * lateral_axis
         move = lambda solid, t: solid.translate(t * axis)
-        travel = fc.first_hit(h["encoder"], h["corner_module"], move, 1)
+        travel = fc.first_hit(h["encoder"], h["corner_module"] + retainer, move, 1)
         gaps.append(move(lead, travel).min_gap(retainer, 2))
     return lead.min_gap(retainer, 2), min(gaps)
 
@@ -659,9 +659,9 @@ def mechanics(rep, p, lay, h, stl, files, read):
     )
     board = union(("corner_pcb", "corner_sockets"))
 
-    def path(label, body, obstacle, axis, distance, step=0.5):
+    def path(label, body, obstacle, axis, distance, step=0.5, *, tilt_out=False):
         peak = max(
-            abs((body.translate(t * axis) ^ obstacle).volume())
+            abs(((withdraw(body, t) if tilt_out else body.translate(t * axis)) ^ obstacle).volume())
             for t in np.linspace(0, distance, int(np.ceil(distance / step)) + 1)
         )
         rep.add(f"- {label}、{distance:g} mm移動で最大 {peak:.3f} mm³。")
@@ -690,7 +690,16 @@ def mechanics(rep, p, lay, h, stl, files, read):
     attached = union(hardware)
     rigid = geom.move(module - parts.ball_snap_detents(p, expand=0.30), r, o)
     exit_axis = shell.cup_exit_direction(p, lay, shell.CUP_TILT)
-    lifted = (h["corner_module"] + attached).translate(p.corner_pull * n)
+    # Lead with the bottom edge. The upper rim then clears the new J4
+    # housing while the bezel leaves the two lower silver returns.
+    centre = o + 5 * n
+
+    def withdraw(obj, distance):
+        turn = r @ geom.rot_x(p.corner_roll * distance / p.corner_pull) @ r.T
+        return geom.move(obj, turn, centre - turn @ centre + distance * n)
+
+    lifted = withdraw(h["corner_module"] + attached, p.corner_pull)
+    rep.add(f"- 下端を先に引き込み、窓の中心から奥へ5 mmの水平軸で {-p.corner_roll:.1f}° 傾ける。")
     path(
         "角のキャップを抜き、左右の爪を寄せ、スイッチと付属品付きのモジュールを窓から離す",
         rigid + attached,
@@ -698,6 +707,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
         n,
         p.corner_pull,
         0.10,
+        tilt_out=True,
     )
     path("モジュール一式を銀ケース底から取り出す", lifted, h["base"], exit_axis, 90)
     # The plate and the main board may stay in place once the harness is unplugged.
@@ -708,10 +718,11 @@ def mechanics(rep, p, lay, h, stl, files, read):
         n,
         p.corner_pull,
         0.10,
+        tilt_out=True,
     )
     path("プレートとメイン基板を残したまま、モジュールを底から取り出す", lifted, moving, exit_axis, 90)
     clearance = min(
-        [(rigid + attached).translate(t * n).min_gap(moving, 2.0) for t in np.arange(0, p.corner_pull + 1e-9, 0.25)]
+        [withdraw(rigid + attached, t).min_gap(moving, 2.0) for t in np.arange(0, p.corner_pull + 1e-9, 0.25)]
         + [lifted.translate(t * exit_axis).min_gap(moving, 2.0) for t in np.arange(0, 90.01, 1.0)]
     )
     rep.add(f"- 同じ経路で、プレート・メイン基板・ソケット・スイッチまでの最小すき間 {clearance:.3f} mm。")
@@ -725,9 +736,9 @@ def mechanics(rep, p, lay, h, stl, files, read):
     rep.add(f"- 旧分解順序：線束を残してモジュールを底から抜くと最大 {peak:.3f} mm³ 干渉。")
     capped = union(("click_caps", "voice_cap"))
     peak = max(
-        [abs(((rigid + attached + capped).translate(t * n) ^ h["base"]).volume()) for t in np.arange(0, p.corner_pull + 1e-9, 0.10)]
+        [abs((withdraw(rigid + attached + capped, t) ^ h["base"]).volume()) for t in np.arange(0, p.corner_pull + 1e-9, 0.10)]
         + [
-            abs(((lifted + capped.translate(p.corner_pull * n)).translate(t * exit_axis) ^ h["base"]).volume())
+            abs(((lifted + withdraw(capped, p.corner_pull)).translate(t * exit_axis) ^ h["base"]).volume())
             for t in np.arange(0, 90.01, 0.5)
         ]
     )

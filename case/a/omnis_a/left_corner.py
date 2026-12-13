@@ -58,6 +58,18 @@ def mount_span(p):
     return sum(p.encoder_mount_x)
 
 
+def shaft_key(p, gap=0.0):
+    # Alps EC12E-085 STEP. The D bore at h=8.25 has R1.55 and a chord
+    # between (±1.4491, +0.55). The last 0.20 mm is an entry chamfer.
+    disk = CrossSection.circle(p.dial_socket_d / 2 - gap, 96)
+    return disk - geom.rect(0, p.dial_flat_y - gap + 2, 6, 4)
+
+
+def dial_print(p, solid):
+    """Involution between assembly and printing. Both the skirt and key grow upwards."""
+    return solid.mirror((0, 0, 1)).translate((0, 0, p.dial_t))
+
+
 def dial(p):
     angles = np.arange(p.dial_teeth * 2) * np.pi / p.dial_teeth
     radii = p.dial_d / 2 - (np.arange(len(angles)) % 2) * p.dial_knurl
@@ -65,7 +77,13 @@ def dial(p):
         np.column_stack((radii * np.cos(angles), radii * np.sin(angles)))
     )
     bore = CrossSection.circle(p.dial_axle_d / 2 + p.dial_radial_gap, 64)
-    return geom.prism(rim - bore, 0, p.dial_t)
+    datum = p.encoder_whd[2] + p.encoder_neck
+    low = p.encoder_tip - datum - p.dial_engagement
+    ceiling = p.encoder_tip - datum + 0.15
+    skirt = CrossSection.circle(p.dial_hub_d / 2, 96)
+    disk = geom.prism(rim, 0, p.dial_t) + geom.prism(skirt, low, 0.1)
+    disk -= geom.prism(bore, low - 0.1, ceiling)
+    return disk + geom.prism(shaft_key(p, p.dial_key_gap), low, ceiling + 0.05)
 
 
 def encoder(p):
@@ -76,14 +94,13 @@ def encoder(p):
     x, y, c = bw/2, p.encoder_front, 2.8
     body = geom.prism(geom.section([(-x,y-bd), (x,y-bd), (x,y-c),
                                     (x-c,y), (c-x,y), (-x,y-c)]), 0, t)
-    base = t + h
-    body += f.patch(0, 0, w, d, t - 0.05, base)
-    body += Manifold.cylinder(p.encoder_neck + 0.05, 4.8, 4.8, 64).translate(
-        (0, 0, base - 0.05)
-    )
-    return body + Manifold.cylinder(
-        p.dial_t - 0.4, p.dial_axle_d / 2, p.dial_axle_d / 2, 64
-    ).translate((0, 0, base + p.encoder_neck - 0.05))
+    # Solid gauge fills the recess between the two feet, so its bottom
+    # prints flat. Test the actual stepped package separately on the STL.
+    body += f.patch(0, 0, w, d, t - 0.05, t + h)
+    body += f.patch(0, 0, 14., 2., t - 0.02, t + 5.6)
+    body += fasteners.shaft(6.70, t + 5, t + p.encoder_shoulder)
+    body += fasteners.shaft(p.dial_axle_d, t + h, t + p.encoder_tip)
+    return body - geom.prism(shaft_key(p), t + 2.3, t + p.encoder_tip + 0.05)
 
 
 def dial_frame(p):
@@ -144,9 +161,16 @@ def sockets(p):
     )
 
 
+def sk2_pad(p):
+    key = clicks(p)[1]
+    # Rev C pad 1, local (8.575, -3.75) on the B side.
+    return geom.rect(key.u - 3.75, key.v - 8.575, 2.6, 2.6)
+
+
 def board_outline(p):
     lands = [geom.rect(k.u, k.v, 15.6, 16.0) for k in keys(p)]
     hull = CrossSection.batch_hull(lands) + geom.grow(sockets(p).project(), 0.55, True)
+    hull += geom.grow(sk2_pad(p), p.sk2_margin, True)
     for q in p.corner_screws:
         land = fasteners.disc(q, 10.6)
         hull += CrossSection.batch_hull([land, geom.rect(q[0] * .60, q[1] + 6., 4., 5.)])
@@ -189,7 +213,7 @@ def encoder_saddle(p):
     # each lug follows its screw bearing surface.
     x0, y0 = rig(p)
     z = p.encoder_head_z - p.encoder_seat_gap
-    bridge = geom.box(-9.2, 9.2, y0 - 5.6, y0 + p.encoder_bridge_top, 15.1, z)
+    bridge = geom.box(-9.2, 9.2, y0 - 5.6, y0 + p.encoder_bridge_top, 14.30, z)
     shoe = geom.box(5.3, 9.6, y0 - 10.8, y0 + 0.2, 7.0, z)
     saddle = bridge + shoe + shoe.mirror((1, 0, 0))
     for sign, x, yp in mounts(p):
@@ -208,7 +232,7 @@ def encoder_saddle(p):
     saddle -= geom.box(-5.3, 5.3, y0 - 20.3, y0 - 4.65, 0, 15.9)
     for sign in (-1, 1):
         a, b = sorted((sign * 5.2, sign * 7.5))
-        saddle -= geom.box(a, b, y0 - 3.3, y0 + 0.7, 0, 15.1)
+        saddle -= geom.box(a, b, y0 - 3.3, y0 + 0.7, 0, 14.30)
     saddle = saddle.translate((x0, 0, 0))
     room = encoder(p).minkowski_sum(Manifold.cube((2 * p.encoder_seat_gap,) * 3, True))
     clearance = geom.move(room, *encoder_transform(p))
@@ -224,9 +248,12 @@ def encoder_saddle(p):
     saddle -= Manifold.batch_hull([clearance, clearance.translate((0, 0, -32))])
     # Clear the solder banks through to the open end.
     for sign in (-1, 1):
-        saddle -= f.patch(x0 + sign * 6.6, y0 - 6.2, 3.2, 9.5, 6.9, 15.15)
-    saddle -= geom.box(x0-2.35,x0+5.65,y0-6.5,y0-4.,14.,18.05)
-    return saddle
+        saddle -= f.patch(x0 + sign * 6.6, y0 - 6.2, 3.2, 9.5, 6.9, 16.0)
+    saddle -= geom.box(x0-2.35,x0+5.65,y0-6.5,y0-4.,14.,18.9)
+    # Chamfer the end nearest J4 on the way out through the bottom.
+    clip = geom.Plane.through((1, 1.2, 1.), (x0+9.2, y0+2.55, z))
+    tip = geom.box(x0+4, x0+10, y0, y0+6, 13, z+.1)
+    return saddle - (tip - geom.convex([clip]))
 
 
 def saddle_print(p, shape):
@@ -280,7 +307,7 @@ def module(p, lay):
     # A convex hull around both shoes would remove the solid between the shoes and the ears.
     gap = p.card_gap
     pockets = geom.box(
-        -9.2 - gap, 9.2 + gap, y0 - 5.6 - gap, y0 + p.encoder_bridge_top + gap, 15.1 - gap, 42
+        -9.2 - gap, 9.2 + gap, y0 - 5.6 - gap, y0 + p.encoder_bridge_top + gap, 14.30 - gap, 42
     )
     for sign in (-1, 1):
         lo, hi = sorted((sign * 5.3, sign * 9.6))
@@ -299,10 +326,23 @@ def module(p, lay):
                 p.clip_t,
                 p.corner_datum + 0.05,
             )
+    # Keep the clip seats on the other edges. Open only the encoder-facing
+    # end of SK1 and remove the entire insertion sweep of the SK2 land.
+    click = clicks(p)[0]
+    panel -= geom.box(click.u - 7, click.u + 7, click.v + 6.9,
+                      click.v + 7 + p.sk1_relief, -0.1, p.corner_datum + 0.1)
+    panel -= geom.prism(geom.grow(sk2_pad(p), p.sk2_margin + p.sk2_fit, True),
+                        p.corner_datum, 45)
     # The body and daughterboard register on their front edges. Side walls locate x and y.
     r, o = encoder_transform(p)
     enc = encoder(p)
     panel -= rear_channel(geom.move(enc, r, o), p.card_gap)
+    w, d, height = p.encoder_whd
+    t = p.encoder_board[2]
+    cut = geom.box(-w/2 - .2, w/2 + .2, 5., d/2 + p.encoder_face_gap,
+                   t, t + height + .20)
+    relief = geom.move(cut, r, o)
+    panel -= Manifold.batch_hull([relief, relief.translate((0, 0, 48))])
     r, o = dial_frame(p)
     # Round the swept clearance at the upper corners of the opening.
     actual = Manifold.cylinder(p.dial_t, p.dial_d / 2, p.dial_d / 2, 128)
