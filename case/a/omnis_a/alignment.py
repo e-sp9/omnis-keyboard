@@ -1,5 +1,6 @@
-"""Independent measurements of the delivered right-hand meshes at both board datums."""
+"""Measurements on the delivered meshes and main board footprints."""
 
+from itertools import combinations
 import math
 
 import numpy as np
@@ -19,12 +20,52 @@ def edges(point, loop):
     return np.linalg.norm(loop + t[:, None] * delta - point, axis=1)
 
 
+def rev_c_clearance(rep, p, lay, printed):
+    """Both boards in key coordinates, plate-facing surface at z=0, components at +z."""
+    left = lay.side == "left"
+    side = "左" if left else "右"
+    # Only the outside contour matters for overhang. The collars enter drilled holes.
+    outline = CrossSection([q for q in printed.slice(p.pcb_t / 2).to_polygons() if signed_area(q) > 0])
+    socket, pads = f.rev_c_socket(p, left)
+    footprints = {}
+    for key in lay.keys:
+        body = f.on_board_key(p, key, socket, left)
+        lands = f.on_board_key(p, key, pads, left)
+        footprints[key.name] = body, lands, body.project() + lands.project()
+
+    max_overlap = 0.0
+    body_gap = pad_gap = mixed_gap = 20.0
+    for a, b in combinations(footprints, 2):
+        body_a, pads_a, area_a = footprints[a]
+        body_b, pads_b, area_b = footprints[b]
+        overlap = (area_a ^ area_b).area()
+        max_overlap = max(max_overlap, overlap)
+        rep.expect(overlap < 1e-6, f"{side} Rev C {a}/{b} のソケット・ランドが {overlap:.6f} mm² 重なる")
+        body_gap = min(body_gap, body_a.min_gap(body_b, body_gap))
+        pad_gap = min(pad_gap, pads_a.min_gap(pads_b, pad_gap))
+        mixed_gap = min(mixed_gap, body_a.min_gap(pads_b, mixed_gap), body_b.min_gap(pads_a, mixed_gap))
+
+    outside = (geom.union_all(area for _, _, area in footprints.values()) - outline).area()
+    board = printed.mirror((0, 0, 1)).translate((0, 0, f.main_datum(p)))
+    occupied = geom.union_all(body + lands for body, lands, _ in footprints.values())
+    clash = abs((occupied ^ board).volume())
+    count = len(footprints)
+    rep.add(f"- {side} Kailh CPG135001S30 Rev C、{count}キー全{math.comb(count, 2)}組。"
+            f"最小すき間は本体・端子間 {body_gap:.3f} mm、ランド間 {pad_gap:.3f} mm、"
+            f"本体・端子と隣のランドの間 {mixed_gap:.3f} mm。投影の重なりは最大 {max_overlap:.6f} mm²、"
+            f"基板外へのはみ出しは合計 {outside:.6f} mm²、仮基板との干渉は {clash:.6f} mm³。")
+    rep.expect(min(body_gap, pad_gap, mixed_gap) > 0, f"{side} Rev C 隣接キーのソケット・ランドが接触")
+    rep.expect(outside < 1e-6, f"{side} Rev C ソケット・ランドが基板外に {outside:.6f} mm² はみ出す")
+    rep.expect(clash < 0.0005, f"{side} Rev C ソケット・ランドと仮基板が {clash:.6f} mm³ 干渉")
+
+
 def boards(rep, p, lay, h, printed):
     rot, origin = shell.frame(p, lay)
     polys = printed.slice(p.pcb_t / 2).to_polygons()
     outer = [a for a in polys if signed_area(a) > 0]
     holes = [a for a in polys if signed_area(a) < 0]
-    rep.expect(len(outer) == 1 and len(holes) == 68, "基板外形1周と独立した68穴")
+    count = 4 * len(lay.keys)
+    rep.expect(len(outer) == 1 and len(holes) == count, f"基板外形1周と独立した{count}穴")
     outline = CrossSection(outer)
     # KiCad SW_Kailh_Choc_V2_1.00u, key-side physical copper coordinates.
     # The printed mock is viewed from its underside. Undo that reflection once.
@@ -50,7 +91,7 @@ def boards(rep, p, lay, h, printed):
                 max(abs(outer_r - diameter / 2), abs(inner_r - diameter / 2 * math.cos(math.pi / n)))
             )
             webs.append(min(edges(centre, outer[0])) - diameter / 2)
-    rep.expect(len(used) == 68 and max(errors) < 0.008, "17キー68穴の向き、独立性、直径")
+    rep.expect(len(used) == count and max(errors) < 0.008, f"{len(lay.keys)}キー{count}穴の向き、独立性、直径")
     rep.expect(min(webs) >= 0.85, "脚穴から外形まで0.85 mm以上")
     sockets = geom.move(h["sockets"], rot.T, -rot.T @ origin).project()
     area = (sockets - outline).area()
@@ -62,9 +103,10 @@ def boards(rep, p, lay, h, printed):
         else:
             lo = mid
     rep.add(
-        f"- KiCad基準で68穴を照合。円の半径誤差 {max(errors):.4f} mm、穴から外縁まで最小 {min(webs):.3f} mm。ソケットのはみ出し {area:.5f} mm²、外形全体の最小縁余白 {lo:.3f} mm。"
+        f"- KiCad基準で{count}穴を照合。円の半径誤差 {max(errors):.4f} mm、穴から外縁まで最小 {min(webs):.3f} mm。ソケットのはみ出し {area:.5f} mm²、外形全体の最小縁余白 {lo:.3f} mm。"
     )
-    rep.expect(area < 0.00001, "全17ソケットのはんだ耳と筐体が基板内")
+    rep.expect(area < 0.00001, f"全{len(lay.keys)}ソケットのはんだ耳と筐体が基板内")
+    rev_c_clearance(rep, p, lay, printed)
     delta = rot[:, 2] * (-2.2 - f.main_datum(p))
     shifted = {k: h[k].translate(tuple(delta)) for k in ("main_pcb", "sockets")}
     worst = abs((shifted["main_pcb"] ^ shifted["sockets"]).volume())

@@ -20,15 +20,14 @@ BALL_DENSITY = 1.35e-3
 # 印刷物は中が粗く埋まるので、体積から出した重さより軽い。BambuStudio の見積もり
 # （0.20mm Standard、壁 2 本、充填 15%）と体積の比から決めた。
 FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
-# Effective densities from the A-5.3.3 single-part Bambu slices, including
+# Effective densities from A-5.3.3 (plate and main PCB updated in A-5.6.0), including
 # startup extrusion. Distribute each mass uniformly within its solid for CG.
 RIGHT_FILL = {
-    "plate": 0.612463,
+    "plate": 0.650750,
     "base": 0.806452,
     "foot": 0.516853,
     "ball_cup": 0.685919,
-    "caps": 1.0561,
-    "main_pcb": 0.918738,
+    "main_pcb": 0.948576,
     "ball_pcb": 0.972039,
     "lock_pins": 1.436462,
     "battery": 0.402591,
@@ -126,11 +125,11 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                           ("main_pcb", PLA), ("ball_pcb", PLA), ("lock_pins", PLA),
                           ("corner_module", PLA), ("click_caps", PLA), ("corner_pcb", PLA), ("corner_pin", PLA),
                           ("encoder", PLA), ("saddle", PLA), ("saddle_pins", PLA), ("battery", PLA * FILL["foot"]), ("sensor_chip", PLA)):
-        if side == "left" and name == "caps":
+        if name == "caps":
             for key in lay.keys:
                 m = shell.to_world(p, lay, parts.place_on_key(p, key, parts.keycap(p, key)))
                 c, vol = centroid(m)
-                grams, nominal = LEFT_PRINT_MASSES["keycap_enter" if key.name == "space" else "keycap_1u"]
+                grams, nominal = LEFT_PRINT_MASSES["keycap_enter" if key.name in ("space", "enter") else "keycap_1u"]
                 items.append((grams * vol / nominal, c))
             continue
         if name in half and not (loose and name in ("foot", "ball_pcb", "lock_pins", "battery", "sensor_chip")):

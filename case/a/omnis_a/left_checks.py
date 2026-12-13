@@ -157,6 +157,7 @@ def inspect(rep, p, stl, files, read):
     union = lambda names: geom.union_all(h[k] for k in names)
     rep.add("## 左手のコーナーと仮基板")
     main = on_deck(h["main_pcb"]).mirror((0, 0, 1)).translate((0, 0, f.main_datum(p)))
+    al.rev_c_clearance(rep, p, lay, main)
     pcb(
         rep,
         p,

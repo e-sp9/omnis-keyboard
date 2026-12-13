@@ -102,8 +102,9 @@ def make_layout(p: Params, side: str) -> Layout:
     # 親指キーは左右とも同じキー面の座標に置く。主親指キーは右が Enter、左が Space。
     w1 = p.enter_w * p.pitch - (p.pitch - p.cap)
     main = "enter" if side == "right" else "space"
-    keys += [Key(main, "thumb", p.enter_at[0], p.enter_at[1], p.enter_rot, cap_w=w1, cap_d=p.cap),
-             Key("thumb2", "thumb", p.thumb2_at[0], p.thumb2_at[1], p.thumb2_rot, cap_w=p.cap, cap_d=p.cap)]
+    keys += [Key(main, "thumb", *p.enter_at, p.enter_rot, cap_w=w1, cap_d=p.cap),
+             Key("thumb2", "thumb", *p.thumb2_at, p.thumb2_rot, cap_w=p.cap, cap_d=p.cap),
+             Key("thumb3", "thumb", *p.thumb3_at, p.thumb3_rot, cap_w=p.cap, cap_d=p.cap)]
 
     outline = (
         (u_out, p.v_front),
@@ -119,7 +120,7 @@ def make_layout(p: Params, side: str) -> Layout:
 # ---- くぼみ --------------------------------------------------------------------
 
 def well_gap(p: Params, key: Key) -> float:
-    """キャップとくぼみの壁の、片側のすき間。1u より幅の広いキー（主親指キーの 1.5u）だけ広げる。"""
+    """キャップとくぼみの壁の片側のすき間。1u より幅の広い主親指キーだけ広げる。"""
     return p.wide_well_gap if key.cap_w > p.cap + 1e-9 else p.well_gap
 
 

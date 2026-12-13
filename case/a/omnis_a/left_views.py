@@ -77,29 +77,26 @@ def main_pcb_thumb_view(p, lay, printed, out):
     axes = (np.array([1, 0, 0]), np.array([0, 1, 0]))
     scene = {"main_pcb": board}
     bounds = board.bounding_box()
-    space, thumb = lay.key("space"), lay.key("thumb2")
+    space = lay.key("space")
+    labels = {"space": f"内側 Space {p.enter_w:g}u", "thumb2": "第2キー 1u", "thumb3": "第3キー 1u"}
     v.words(im, (395, 166), "基板全体", 27, anchor="mt")
     v.words(im, (1100, 166), "親指キーの拡大", 27, anchor="mt")
     full = (bounds[0], bounds[1], bounds[3], bounds[4])
-    detail = (
-        min(thumb.u, space.u) - 13, min(thumb.v, space.v) - 13,
-        max(thumb.u, space.u) + 13, max(thumb.v, space.v) + 13,
-    )
+    centres = np.array([(key.u, key.v) for key in lay.thumbs])
+    detail = (*centres.min(axis=0) - 13, *centres.max(axis=0) + 13)
     for zoom, (box, limits) in enumerate((((68, 231, 723, 748), full), ((786, 231, 1417, 748), detail))):
         pixel = v.slice_scene(im, scene, np.array([0, 0, mid]), axes, box, limits, PALETTE)
-        for key in (thumb, space):
+        for key in lay.thumbs:
             x, y = pixel((key.u, key.v))
             radius = abs(pixel((key.u + p.pcb_post_d / 2 + 0.26, key.v))[0] - x)
             draw.ellipse((x - radius, y - radius, x + radius, y + radius), outline="#f6c264", width=3)
             if key is space:
                 label_x = x + radius + 6
                 draw.line((x + radius, y, label_x, y, label_x, 782), fill="#aa611b", width=2)
-                label = "内側 Space 1.5u"
             else:
                 label_x = x
                 draw.line((x, y + radius, x, 782), fill="#aa611b", width=2)
-                label = "外側 1u"
-            v.words(im, (label_x, 800), label, 20, anchor="mt")
+            v.words(im, (label_x, 800), labels[key.name], 20, anchor="mt")
         if zoom:
             # At this height, retain only the raised mark near Space, away from the other gauges.
             arrows = [
