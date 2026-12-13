@@ -214,47 +214,59 @@ def optical(rep, p, parts):
 
 def insertion(rep, p, parts, positive, negative):
     """Each prism bounds one rigid part over the whole XY play and 35 mm stroke."""
-    from .interfaces import battery_play, battery_shims
+    from .interfaces import battery_play
 
     x, y = p.aa_xy
     box, foot = parts["battery"], parts["foot"]
     holder = g.box(x-8.88, x+8.88, y-28.88, y+28.88, p.aa_floor, p.aa_floor+14.)
     assembly = holder + positive + negative
     play, envelope = battery_play(parts, p)
-    stops = foot + battery_shims(p)
-    rep.expect(np.allclose(play, .38, atol=.00001) and volume(assembly, stops) < EPS
-               and volume(envelope, stops) < EPS, "電池箱の四辺と両端子の全高で遊び0.380 mm")
+    seated = max(volume(assembly, foot), volume(envelope, foot))
+    rep.expect(np.allclose(play, .38, atol=.00001) and seated < EPS,
+               "電池箱の四辺と両端子の全高で遊び0.380 mm")
+    rep.add(f"- 印刷壁だけで前後左右に各0.380 mm移動。全高での干渉 {seated:.3f} mm³。")
     for dx, dy in ((1,0),(-1,0),(0,1),(0,-1)):
-        detects(rep, volume(box.translate((dx*.39,dy*.39,0)), stops) > EPS,
+        detects(rep, volume(box.translate((dx*.39,dy*.39,0)), foot) > EPS,
                 f"電池箱を({dx}, {dy})方向へ0.39 mm移動")
     rib = g.box(x+5.5, x+7, y-29.3, y-28.8, 8, 10)
     detects(rep, volume(envelope, foot+rib) > EPS, "負極リブを前壁より0.08 mm出す")
 
-    def stroke(body, margin):
-        a,b,c,d,e,f = body.bounding_box()
-        return g.box(a-margin, d+margin, b-margin, e+margin, c, f+35.)
+    # These three independent boxes already include ±0.380 mm in both
+    # axes. Contract XY only to recover the centred position. Never
+    # contract the insulation allowance, manufacturing tolerance or Z.
+    def stroke(body, travel):
+        x0, y0, z0, x1, y1, z1 = body.bounding_box()
+        inset = .38 - travel
+        return g.box(x0+inset, x1-inset, y0+inset, y1-inset, z0, z1+35.)
 
-    raw = [holder, positive, negative]
-    path = g.union_all(stroke(obj, 0.) for obj in raw)
+    raw = (holder, positive, negative)
+    centre = [stroke(obj, 0.) for obj in raw]
     gauge = g.union_all(stroke(obj, .20) for obj in raw)
+    path = g.union_all(stroke(obj, .38) for obj in raw)
+    nominal = volume(g.union_all(centre), foot)
     hit = volume(path, foot)
-    # Measure XY separately. The floor under the insulation is closer in Z.
+    # The floor under the insulation is closer in Z. Clip to each
+    # prism's vertical range when reporting horizontal clearance.
     margins = []
-    for obj in raw:
-        sample = stroke(obj, 0.)
+    for sample in centre:
         lo, hi = np.array(sample.bounding_box()).reshape(2, 3)
         slab = foot ^ g.box(lo[0]-1, hi[0]+1, lo[1]-1, hi[1]+1, lo[2], hi[2])
         margins.append(sample.min_gap(slab, 1.))
-    rep.expect(hit < EPS and volume(gauge, foot) < EPS and min(margins) >= .20-1e-5,
-               f"ラグ付き電池箱を垂直に35 mm抜き差し {margins}")
-    x0,y0,_,_,_,_ = positive.bounding_box()
-    for dx in (.10, -.10):
-        obstruction = g.box(x0-.6, x0+dx, y0+1, y0+3, 9, 11)
-        detects(rep, volume(gauge, foot+obstruction) > EPS and
-                (volume(path, obstruction) > EPS) == (dx > 0),
-                f"ラグ直上の張り出しを外周から{dx:+.2f} mmにする")
-    rep.add(f"- 0.20 mmのシムを外し、両方向の遊びを同時に使って35 mm垂直移動。干渉 {hit:.3f} mm³。"
+    rep.expect(nominal < EPS and volume(gauge, foot) < EPS and min(margins) >= .20-1e-5,
+               f"条件A　中心から35 mm垂直移動、水平すき間 {margins}")
+    rep.expect(hit < EPS, "条件B　縦横の遊び全域で35 mm垂直移動")
+    x0, y0 = centre[1].bounding_box()[:2]
+    # A shelf above the seated lug first infringes the clearance gauge,
+    # then only the outer travel, then the centred path itself.
+    for dx in (-.10, -.30, .10):
+        shelf = g.box(x0-.8, x0+dx, y0+1, y0+3, 9, 11)
+        detects(rep, volume(path, shelf) > EPS and
+                (volume(gauge, shelf) > EPS) == (dx > -.20) and
+                (volume(centre[1], shelf) > EPS) == (dx > 0),
+                f"ラグ直上の張り出しを中心位置の外周から{dx:+.2f} mmにする")
+    rep.add(f"- 条件A　公称中心から35 mm垂直移動。干渉 {nominal:.3f} mm³。"
             f"水平すき間は本体 {margins[0]:.3f} mm、正極 {margins[1]:.3f} mm、負極 {margins[2]:.3f} mm。")
+    rep.add(f"- 条件B　縦横の遊び各±0.380 mmの全域で35 mm垂直移動。干渉 {hit:.3f} mm³。")
     plus = g.box(x-4.38,x+4.38,y+28.5+p.lug_setback-.38,y+28.5+p.lug_setback+6.73,
                  p.aa_floor,p.aa_floor+1.6)
     tab = b.negative_tab(p).translate((x,y,p.aa_floor)).minkowski_sum(g.box(-.38,.38,-.38,.38,-1e-5,1e-5))
@@ -296,7 +308,7 @@ def lug(rep, p, lay, parts):
     w, reach, height = p.minus_tab
     minus = g.box(x-w/2-play, x+w/2+play, front-reach-play, front+play,
                   p.aa_floor-wrap, p.aa_floor+height+wrap)
-    web = min(front-reach-.98 - (p.base_screws[0][1]+p.m2_head_d/2),
+    web = min(front-reach-.90 - (p.base_screws[0][1]+p.m2_head_d/2),
               front-reach-play - (p.base_screws[0][1]+p.m2_head_d/2))
     # Inspect the two physical walls as well as the nominal design.
     for z in np.arange(1.3, 2.61, .1):

@@ -376,7 +376,6 @@ class Params:
     tie_reach: float = 4.10
     tie_upper_reach: float = 3.38    # 正極の上段だけプレートねじ頭をよける
     tie_depth: float = 3.60
-    aa_shim: float = .20     # 四辺の組立すき間。箱を納めてから入れる位置決めシム
     aa_play: float = 0.38
     aa_tape: float = 0.20
     aa_floor: float = 1.6

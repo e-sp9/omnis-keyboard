@@ -411,7 +411,7 @@ def negative_tab(p):
 def cradle(p):
     w, length = p.aa_size
     x, y = p.aa_xy
-    span = 2*(1.22 + p.aa_play + p.aa_shim)
+    span = 2 * (1.42 + p.aa_play)
     outline = g.rect(x, y, w + span, length + span)
     return g.prism(outline, p.foot_h - 0.1, p.foot_h + 1.6)
 
@@ -475,7 +475,7 @@ def foot(p, lay, m):
     w, length = p.aa_size
     z = p.aa_floor
     m += cradle(p) + rear_seat(p, lay)
-    m -= g.prism(g.rect(x, y, w + 2 * (p.aa_play+p.aa_shim), length + 2 * (p.aa_play+p.aa_shim)), z - p.aa_tape, p.foot_h + 3)
+    m -= g.prism(g.rect(x, y, w + 2 * p.aa_play, length + 2 * p.aa_play), z - p.aa_tape, p.foot_h + 3)
     root = y + length / 2 + p.lug_setback
     end = root + p.aa_lug[1]
     half = p.aa_lug[0] / 2 + p.aa_play + p.lug_wrap + p.lug_tolerance + .25
@@ -509,7 +509,7 @@ def foot(p, lay, m):
     x, y = p.aa_xy
     tab_w, reach, _ = p.minus_tab
     front = y - length/2
-    m -= g.box(x-tab_w/2-.98, x+tab_w/2+.98, front-reach-.98, front+.95, z-.4, 10)
+    m -= g.box(x-tab_w/2-.98, x+tab_w/2+.98, front-reach-.90, front+.95, z-.4, 10)
     m -= g.box(x+1, x+7.5, front-5.2, front+.1, z+3.6, 10)
     m = strain_relief(p, lay, m)
     m = strain_relief(p, lay, m, True)

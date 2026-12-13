@@ -156,24 +156,13 @@ def closing_case(case, card):
     return sweep.min_gap(case, 20)
 
 
-def battery_shims(p):
-    """PET strips fitted to the walls after lowering the complete holder."""
-    x, y = p.aa_xy
-    dx, dy = np.array(p.aa_size)/2 + p.aa_play + p.aa_shim/2
-    strips = [g.rect(x+s*dx, 0, p.aa_shim, 4.) for s in (-1, 1)]
-    strips += [g.rect(x-6.6, y+s*dy, 2., p.aa_shim) for s in (-1, 1)]
-    return g.union_all(g.prism(strip, 2., 5.) for strip in strips)
-
-
 def battery_play(h, p=None):
     from .params import DEFAULT
     p = DEFAULT if p is None else p
     box = h["battery"]
-    shims = battery_shims(p)
     # Test the actual mesh at every height, including ribs above the wall
     # and simultaneous movement towards two walls. Keep the four stop readings.
     foot = h["foot"]
-    stops = foot + shims
     x0, _, z0, x1, _, z1 = box.bounding_box()
     _, y0, _, y1 = box.slice(z1 - 0.5).bounds()
     x = (x0+x1)/2-6.6
@@ -182,9 +171,10 @@ def battery_play(h, p=None):
         hits = foot.ray_cast((u, v, z0+1), (u+dx*3, v+dy*3, z0+1))
         if not hits:
             raise ValueError("電池の受け壁がありません")
-        gaps.append(np.linalg.norm(np.array(hits[0].position[:2]) - [u, v])-p.aa_shim)
-    envelope = box.minkowski_sum(g.box(-.38, .38, -.38, .38, -.00001, .00001))
-    if abs((shims ^ foot).volume()) > EPS or abs((envelope ^ stops).volume()) > EPS:
+        gaps.append(np.linalg.norm(np.array(hits[0].position[:2]) - [u, v]))
+    play = p.aa_play
+    envelope = box.minkowski_sum(g.box(-play, play, -play, play, -.00001, .00001))
+    if abs((envelope ^ foot).volume()) > EPS:
         raise ValueError("電池箱の全周で遊び0.38 mmを確保できません")
     return gaps, envelope
 
