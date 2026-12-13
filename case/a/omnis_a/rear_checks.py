@@ -8,6 +8,21 @@ from . import rear
 from .interfaces import local
 
 EPS = 0.0005
+LIMIT = 1.25
+
+
+def effective_stem_push(half_travel, half_play):
+    """Subtract lost motion before the driving fork face reaches the stem."""
+    return half_travel - half_play
+
+
+def stroke_ok(push):
+    return 1.10 - 1e-5 <= push <= 1.30 + 1e-5
+
+
+def tolerance_margin(half_travel):
+    # Narrowest stem, widest groove, longest required switch travel.
+    return effective_stem_push(half_travel, (1.77 - 1.45) / 2) - 1.05
 
 
 def dimensions(m):
@@ -32,14 +47,14 @@ def opening(m, x, z):
 def shadows(slot, slider, x, overlap):
     # The rectangular skirt covers the intersection at every intermediate X.
     cover = section(slider, 0.13)
-    common = cover.translate((x - 1.08, 0)) ^ cover.translate((x + 1.08, 0))
+    common = cover.translate((x - LIMIT, 0)) ^ cover.translate((x + LIMIT, 0))
     return (g.grow(slot, overlap, True) - common).area()
 
 
 def slot_light(foot, slide, x, slot):
-    skirt = slide ^ g.box(x - 4.14, x + 4.14, -0.95, 0.135, 2.4, 7)
+    skirt = slide ^ g.box(x - 4.30, x + 4.30, -0.95, 0.135, 2.4, 7)
     wall = foot ^ g.box(x - 5, x + 5, -0.2, 1.6, 1, 8)
-    wall += skirt.translate((-1.08, 0, 0)) ^ skirt.translate((1.08, 0, 0))
+    wall += skirt.translate((-LIMIT, 0, 0)) ^ skirt.translate((LIMIT, 0, 0))
     areas = []
     for angle in (30, 45):
         for theta in np.arange(8) * (np.pi / 4):
@@ -161,7 +176,7 @@ def inspect(rep, p, lay, h, stl, files, read):
         "シェル先端と基板端",
     )
     rep.expect(
-        np.allclose(slit, [2.08, 2.08, 1.1, 1.1], atol=0.001)
+        np.allclose(slit, [2.25, 2.25, 1.1, 1.1], atol=0.001)
         and abs(face(foot, [x + 3, 3, 4.2]) - 1.6) < 0.001
         and abs(slide.bounding_box()[4] - 2.25) < 0.001,
         "つまみと指掛け寸法",
@@ -209,7 +224,7 @@ def inspect(rep, p, lay, h, stl, files, read):
     rep.expect(0.72 <= head_gap < 2 and head_gap - 0.15 >= 0.55, "ねじ頭と電源ランド")
     rep.expect(hit(screws, board) < EPS, "背面ねじと基板部品")
     fixed = (board - g.box(8, 19, -6, 0, 5.1001, 8)) + screws + foot
-    swept = travel(slide, 0, -1, 1)
+    swept = travel(slide, 0, -LIMIT, LIMIT)
     worst = max(hit(fixed, swept), hit(slide, peg), hit(foot, board))
     lifted = travel(swept, 2, -48, 0)
     roof = lifted.min_gap(shell, 5)
@@ -220,11 +235,27 @@ def inspect(rep, p, lay, h, stl, files, read):
     )
     slot = g.rect(x, 4.14, 6, 3) - section(foot, 1.59)
     exposed = max(shadows(slot, part, x, 0.60), slot_light(foot, slide, x, slot))
-    rep.expect(abs(slot.area() - 9.13) < 0.01 and exposed < EPS, f"スリットの全周遮蔽 {exposed:.5f}")
+    rep.expect(abs(slot.area() - 9.878) < 0.01 and exposed < EPS, f"スリットの全周遮蔽 {exposed:.5f}")
+    thumb = (part ^ g.box(-2, 2, 0.60, 1.60, 3, 7)).bounding_box()
+    stem = peg.bounding_box()
+    pushes, margins, plays = [], [], {}
     for sign in (-1, 1):
+        # The opposite fork face drives the stem. Use the STL on each side,
+        # including any asymmetry of the actual thumb and groove.
+        edge = thumb[3 if sign > 0 else 0]
+        fork = part.ray_cast([0, -3.1, 6], [-sign * 3, -3.1, 6])[0].position[0]
+        play = sign * (stem[0 if sign > 0 else 3] - x - fork)
+        plays[sign] = play
+        half_travel = slit[0 if sign > 0 else 1] - sign * edge
+        pushes.append(effective_stem_push(half_travel, play))
+        margins.append(tolerance_margin(half_travel))
+        rep.expect(stroke_ok(pushes[-1]) and margins[-1] >= 0.03999, "電源の有効押し込み量")
+        # Relative stem displacement ranges from zero to fork contact.
+        relative = travel(peg, 0, min(0, -sign * play), max(0, -sign * play))
+        rep.expect(hit(slide, relative) < EPS, "フォークと突起の係合")
         rep.expect(
-            hit(foot, slide.translate((sign * 1.08, 0, 0))) < EPS
-            and hit(foot, slide.translate((sign * 1.09, 0, 0))) > EPS,
+            hit(foot, slide.translate((sign * LIMIT, 0, 0))) < EPS
+            and hit(foot, slide.translate((sign * 1.26, 0, 0))) > EPS,
             "つまみの終端",
         )
         for y, z, width in ((-3.1, 6, 0.87), (-4.48, 6, 1.17), (-3.1, 6.84, 1.06)):
@@ -233,7 +264,7 @@ def inspect(rep, p, lay, h, stl, files, read):
     # Once locked, each attempted escape intersects the stop over at least
     # 0.50 mm in both transverse directions, even at either travel limit.
     stops = []
-    for dx in (-1, 0, 1):
+    for dx in (-LIMIT, 0, LIMIT):
         moving = slide.translate((dx, 0, 0))
         for axis, offset in ((0, 1.65 - dx), (0, -1.65 - dx), (1, 0.8), (1, -0.75), (2, 0.95), (2, -0.95)):
             obstruction = moving.translate(np.eye(3)[axis] * offset) ^ fixed
@@ -251,13 +282,21 @@ def inspect(rep, p, lay, h, stl, files, read):
         f"- 前側ランドから基板端まで {land:.3f} mm、ねじ頭から電源ランドまで {head_gap:.3f} mm"
         f"（偏心時 {head_gap - 0.15:.3f} mm）。はんだ逃げ 6 か所、基板の浮かせ高さ 0.21〜0.34 mm。"
     )
+    rep.add(
+        f"- つまみの片道 {LIMIT:.2f} mm、有効押し込み量 {min(pushes):.3f}〜{max(pushes):.3f} mm、"
+        f"公称の余裕 {min(pushes) - 1:.3f} mm、公差込みの余裕 {min(margins):.3f} mm。"
+    )
     if lay.side == "right":
+        narrow = foot + g.box(x + 2.08, x + 2.5, 0.6, 1.6, 3, 5.3)
+        shortened = opening(narrow, x, 4.14)[0] - thumb[3]
         for label, detected in [
             ("USB 下壁を切削", (sill - (foot - g.box(-2, 2, 0, 1, 0, 1))).volume() > EPS),
             ("脚の下を埋める", hit(fillets, foot + g.box(4, 5, -6, -5, -1, 0)) > EPS),
             ("ねじを前に移動", screws.translate((0, 0.35, 0)).min_gap(lands, 2) < 0.72),
             ("下唇を下げる", hit(board.translate((0, 0, 0.34)), g.box(10, 15, -0.2, 0.2, 1.82, 2)) > EPS),
-            ("スリットを広げる", hit(foot - g.box(14, 16, 0, 3, 3, 6.5), slide.translate((1.09, 0, 0))) < EPS),
+            ("スリットを狭める", not stroke_ok(effective_stem_push(shortened, plays[1]))),
+            ("押し込み過ぎ", not stroke_ok(effective_stem_push(1.45, plays[1]))),
+            ("スリットを広げる", hit(foot - g.box(14, 16, 0, 3, 3, 6.5), slide.translate((1.26, 0, 0))) < EPS),
             ("遮光板を短縮", shadows(slot, part - g.box(3, 6, -2, 1, 0, 8), x, 0) > EPS),
             ("目地の裏を切削", front_gap(case - g.box(-9, -8, -2, 3, 0, 3), foot) > EPS),
             ("プラグを横にずらす", hit(plug.translate((1, 0, 0)), foot) > EPS),

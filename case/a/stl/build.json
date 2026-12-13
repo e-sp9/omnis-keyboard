@@ -686,7 +686,7 @@
   },
   "left_foot.stl": {
    "set": "87040fe14c",
-   "sha256": "2a6e61cc0497924ef70909cf39939a8b0243a2e6d48c055342edaab261c3cff3"
+   "sha256": "d19709dca22f8ba5431ae35afde9ed15f99058861c2040d241c2d47b2456c975"
   },
   "left_main_pcb_mock.stl": {
    "set": "87040fe14c",
@@ -706,11 +706,11 @@
   },
   "rear_fit_test.stl": {
    "set": "87040fe14c",
-   "sha256": "0b5d9a33baa9dbaa2549de85a29d48453cc2b8a8f2c193157fbeec1b8daec19a"
+   "sha256": "c470a842ea703e84ef509321134046fc6192ed76c83f022cb14747d1a618a041"
   },
   "rear_switch_slider.stl": {
    "set": "87040fe14c",
-   "sha256": "0bf21db1b1085e8e9923a3c4e1de725f1e4a6201d0724744234ebf5e1675d542"
+   "sha256": "938181e631f6b38e53a01e8f12486321a9d13f7d92032c5cde2c16582078378c"
   },
   "rear_usb_pcb_mock.stl": {
    "set": "87040fe14c",
@@ -730,11 +730,11 @@
   },
   "right_base.stl": {
    "set": "87040fe14c",
-   "sha256": "2f1a0c4546c78712e87645f2028d2eb6eb034adee7f187cc3a26fb618219dbb9"
+   "sha256": "f7d30f04bee93bfa7334bf1848c637d2c8a728b7ae5fab32cac3fbb3a1ec271e"
   },
   "right_foot.stl": {
    "set": "87040fe14c",
-   "sha256": "1ef18ee536aeb34a365022e15800b74094e3c9127af0ba50335a810e0faa7e79"
+   "sha256": "ece9864f57d6a9701297791b8e910b173ddaba38d1206121f7783ad493f2c329"
   },
   "right_main_pcb_mock.stl": {
    "set": "87040fe14c",

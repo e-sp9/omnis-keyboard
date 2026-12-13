@@ -38,9 +38,9 @@ def relief(x, z, w, h, r):
 
 
 def openings(p):
-    slit = along_y(rounded(p.switch_x, 4.14, 4.16, 2.2, 0.16), -1, 4)
+    slit = along_y(rounded(p.switch_x, 4.14, 4.50, 2.2, 0.16), -1, 4)
     # Chamfer the underside of the upper guide to follow the thumb gusset.
-    slit += along_x([(0.4, 4), (1.58, 4), (1.58, 5.24), (0.4, 6.42)], p.switch_x - 2.08, p.switch_x + 2.08)
+    slit += along_x([(0.4, 4), (1.58, 4), (1.58, 5.24), (0.4, 6.42)], p.switch_x - 2.25, p.switch_x + 2.25)
     return usb(p) + relief(0, 3.24, 13.3, 7.3, 2.4) + slit + relief(p.switch_x, 4.14, 10, 4.5, 1.3)
 
 
@@ -81,7 +81,7 @@ def board(p):
 
 def slider():
     """The full-width skirt stops on the switch body. The fork opens in -Y."""
-    skirt = g.box(-4.14, 4.14, -0.96, 0.14, 2.43, 6.85)
+    skirt = g.box(-4.30, 4.30, -0.96, 0.14, 2.43, 6.85)
     thumb = along_x([(0.1, 3.29), (2.25, 3.29), (2.25, 4.29), (0.1, 6.44)], -1, 1)
     arms = g.box(-2.25, 2.25, -4.5, -0.8, 5.55, 6.85)
     # Open the mouth by 0.32 per side. Relieve the bed-facing edges
@@ -118,6 +118,8 @@ def base(p, lay, m):
     frame = f.rear_frame(p, lay)
     top = g.box(-9, 21, 0.51, 0.94, 6.65, 7.7)
     if lay.side == "right":
+        # Clear the skirt at the positive stop throughout vertical removal.
+        m -= g.move(g.box(18.2, 18.75, -1.4, 0, -2.4, 7), *frame)
         # Fill the inside corner beside the rear bottom insert. This gives
         # both first-layer perimeters room to turn without leaving a void.
         x, y = RIGHT + SEAM, -0.1 - SEAM

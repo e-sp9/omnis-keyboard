@@ -52,6 +52,8 @@ def slider(lines, step):
             (first if z == step else gaps).append((box[0] if sign > 0 else -box[2]) - 0.75)
             walls.append(_walls(lines[z], (0, 3.1), (sign * 2.6, 3.1)))
     thumb = limits(layers, g.rect(0, -1.53, 1.6, 0.04))
+    # Maximum X extent of the printed thumb inside the 1 mm throat.
+    tongue = limits(layers, g.rect(0, -1.1, 4, 1))
     apron = limits(layers, g.rect(3, 0.4, 0.5, 2))
     require(len(first) == 2 and min(first) >= 0.15, "フォーク初層の逃げ")
     require(min(gaps) >= 0.10 and max(gaps) <= 0.13, f"フォーク {min(gaps):.3f}〜{max(gaps):.3f}")
@@ -63,6 +65,8 @@ def slider(lines, step):
         "fork_min_mm": min(gaps),
         "fork_max_mm": max(gaps),
         "fork_perimeters": min(walls),
+        "thumb_left": max(-box[0] for _, box in tongue),
+        "thumb_right": max(box[2] for _, box in tongue),
         "thumb_bottom": 6.85 - max(z for z, _ in thumb),
         "thumb_top": 6.85 - min(z for z, _ in thumb) + step,
         "skirt_bottom": 6.85 - max(z for z, _ in apron),
@@ -135,6 +139,16 @@ def bezel(lines, name, p):
     slit = limits(layers, g.rect(p.switch_x, 1.52, 3.9, 0.08))
     low = max(k for k, _ in slit if k < 4.2)
     high = min(k for k, _ in slit if k >= 4.2) - p.layer
+    # Keep each layer separate so the fillet below the thumb cannot
+    # shorten the measured stroke. The sloping roof is checked separately.
+    stops = []
+    for k, layer in layers.items():
+        if low < k <= high:
+            left = layer ^ g.rect(p.switch_x - 1.5, 1.1, 3, 1)
+            right = layer ^ g.rect(p.switch_x + 1.5, 1.1, 3, 1)
+            require(not left.is_empty() and not right.is_empty(), "スリット端の欠損")
+            stops.append((k, round(p.switch_x - left.bounds()[2], 4),
+                          round(right.bounds()[0] - p.switch_x, 4)))
     rail = limits(layers, g.rect(13, 0, 6, 0.1))
     passage = min(k for k, _ in rail if k > 1) - p.layer - pin - p.pcb_t
     require(passage >= 0.15, f"ピン上の通過余裕 {passage:.3f}")
@@ -155,6 +169,7 @@ def bezel(lines, name, p):
         "usb_lower_mm": seat + 1.61 - floor,
         "slit_floor": low,
         "slit_roof": high,
+        "stops": stops,
         "guide_floor": max(k for k, _ in rail),
         "guide_back": min(box[1] for _, box in guide),
     }
@@ -167,7 +182,7 @@ def inspect(lines, name, p):
         result = bezel(lines, name, p)
     else:
         return {}
-    return {key: value if key == "ramp" else round(float(value), 4) for key, value in result.items()}
+    return {key: value if key in ("ramp", "stops") else round(float(value), 4) for key, value in result.items()}
 
 
 def guide(name, host, moving):
@@ -185,6 +200,21 @@ def guide(name, host, moving):
         min(gaps.values()) >= 0.12 and gaps["upper"] >= 0.30 and gaps["chamfer"] > 0.15,
         f"{name} ガイド {gaps}",
     )
+    from .rear_checks import effective_stem_push, stroke_ok, tolerance_margin
+
+    # Bound both directions using the narrowest throat and widest thumb.
+    # Use both extrema of the measured play to check under- and over-travel.
+    occupied = [(left, right) for k, left, right in host["stops"] if k > moving["thumb_bottom"]]
+    require(bool(occupied), "スリット端の造形線")
+    for i, side in enumerate(("left", "right")):
+        travel = min(row[i] for row in occupied) - moving["thumb_" + side]
+        low = effective_stem_push(travel, moving["fork_max_mm"])
+        high = effective_stem_push(travel, moving["fork_min_mm"])
+        margin = tolerance_margin(travel)
+        require(stroke_ok(low) and stroke_ok(high) and margin > 0, f"{name} 有効押し込み {low:.4f}〜{high:.4f}")
+        gaps[side + "_travel"] = travel
+        gaps[side + "_push"] = low
+        gaps[side + "_margin"] = margin
     return {k: round(v, 4) for k, v in gaps.items()}
 
 
@@ -193,6 +223,10 @@ def audit(results):
     for name in ("left_foot.stl", "right_foot.stl", "rear_fit_test.stl"):
         host = results[name]
         gaps = host["guide_mm"] = guide(name, host, moving)
+        print(
+            f"{name} 有効押し込み {gaps['left_push']:.4f}/{gaps['right_push']:.4f} mm、"
+            f"公差込み余裕 {gaps['left_margin']:.4f}/{gaps['right_margin']:.4f} mm"
+        )
         print(
             f"{name} 下壁 {host['sill_walls']:.0f}本 {host['sill_width_mm']:.3f} mm、"
             f"ピン通過 {host['passage_mm']:.3f} mm、USB 上下 {host['usb_upper_mm']:.3f}/{host['usb_lower_mm']:.3f} mm、"
@@ -228,6 +262,12 @@ def boundaries(p, coupon, slider_lines, moving):
         rejects(
             label, message, lambda lines=changed: guide("試験片", bezel(lines, "rear_fit_test", p), moving)
         )
+
+    edge = p.switch_x + 2.36
+    wall = (np.array([edge, 0.8]), np.array([edge, 1.4]), 0.42, "Outer wall")
+    changed = coupon | {10.0: [*coupon[10.0], wall]}
+    rejects("スリット端の押出線を内側へ", "有効押し込み",
+            lambda: guide("試験片", bezel(changed, "rear_fit_test", p), moving))
 
     for u, v, message in [(0, 0.81, "USB 下壁"), (5.8, 1.36, "リブ裏")]:
         height = 6.8 if not u else 9.8
