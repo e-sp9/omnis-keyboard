@@ -21,6 +21,7 @@ COLOURS = {
     "battery": ("#7a9549", "電池ボックス"),
     "weights": ("#829bc4", "ウエイト"),
     "wire": ("#db9a21", "配線"),
+    "slider": ("#ae5d29", "電源スライダー"),
     "rear_pcb": ("#36979e", "背面基板"),
     "screws": ("#28323a", "M2ネジ"),
     "inserts": ("#e39d24", "インサート"),
@@ -51,9 +52,9 @@ def sheet(title, subtitle):
     return im
 
 
-def legend(im, palette=COLOURS):
+def legend(im, palette=COLOURS, y0=783):
     for i, (colour, label) in enumerate(palette.values()):
-        x, y = 55 + (i % 5) * 288, 783 + (i // 5) * (32 if len(palette) > 15 else 39)
+        x, y = 55 + (i % 5) * 288, y0 + (i // 5) * (32 if len(palette) > 15 else 39)
         ImageDraw.Draw(im).rectangle((x, y + 6, x + 19, y + 24), fill=colour)
         words(im, (x + 28, y), label, 18)
 
@@ -101,7 +102,7 @@ def dash(im, a, b, ink="#586774"):
         )
 
 
-def projection(im, scene, box, eye, palette=COLOURS):
+def projection(im, scene, box, eye, palette=COLOURS, shown=None):
     # Orthographic triangle projection. Depth-sort faces and shade by face normal.
     ez = geom.unit(np.array(eye, dtype=float))
     ex = geom.unit(np.cross((0, 0, 1), ez))
@@ -122,7 +123,7 @@ def projection(im, scene, box, eye, palette=COLOURS):
         col = np.frombuffer(bytes.fromhex(colour[1:]), dtype=np.uint8)
         uv = pts @ np.column_stack((ex, ey))
         for t, d, factor in zip(uv[faces[good]], tris[good] @ ez, shade):
-            mesh.append((d, t, tuple((col * factor).astype(int))))
+            mesh.append((d, t, tuple((col * factor).astype(int)), k))
     xyz = np.concatenate([row[1] for row in mesh])
     lo, hi = xyz.min(axis=0), xyz.max(axis=0)
     x0, y0, x1, y1 = box
@@ -132,7 +133,9 @@ def projection(im, scene, box, eye, palette=COLOURS):
     # centre gives stripes where a long planar face crosses a curved object.
     image = np.asarray(im.crop(box)).copy()
     depth = np.full(image.shape[:2], -np.inf)
-    for z, tri, color in mesh:
+    owners = np.full(depth.shape, -1, dtype=int)
+    labels = {k: i for i, k in enumerate(palette)}
+    for z, tri, color, key in mesh:
         xy = (tri - mid) * [scale, -scale] + [(x1 - x0) / 2, (y1 - y0) / 2]
         low = np.maximum(0, np.floor(xy.min(axis=0)).astype(int))
         high = np.minimum([x1 - x0, y1 - y0], np.ceil(xy.max(axis=0)).astype(int) + 1)
@@ -154,6 +157,10 @@ def projection(im, scene, box, eye, palette=COLOURS):
         visible = (u >= -1e-6) & (v >= -1e-6) & (u + v <= 1.000001) & (d > depth[region])
         depth[region][visible] = d[visible]
         image[region][visible] = color
+        if shown is not None:
+            owners[region][visible] = labels[key]
+    if shown is not None:
+        shown.update(k for k, i in labels.items() if np.count_nonzero(owners == i) >= 10)
     im.paste(Image.fromarray(image), (x0, y0))
 
     def to_pixel(points):
@@ -162,3 +169,14 @@ def projection(im, scene, box, eye, palette=COLOURS):
         return (uv - mid) * [scale, -scale] + [(x1 + x0) / 2, (y1 + y0) / 2]
 
     return to_pixel
+
+
+def rear_section(parts, p, rotation, origin):
+    """Show the installed shell and separate the switch from the board colour."""
+    from . import rear
+
+    scene = parts.copy()
+    body = geom.move(geom.box(8, 18, -5, -1, 1.6001, 8), rotation, origin)
+    scene["switch_lower"] = (scene["rear_pcb"] ^ body) + scene.get("switch_lower", geom.Manifold())
+    scene["rear_pcb"] = (scene["rear_pcb"] - body) + geom.move(rear.metal(p), rotation, origin)
+    return scene

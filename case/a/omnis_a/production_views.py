@@ -17,6 +17,9 @@ def render(p, stl, files, out, read):
         palette = v.COLOURS | (left_views.PALETTE if left else {})
         from . import harness
 
+        slider = read(stl / files["rear_switch_slider"])[1]
+        slider = slider.rotate((180, 0, 0)).translate((p.switch_x, 0, 6.85))
+        h["slider"] = geom.move(slider, *fasteners.rear_frame(p, lay))
         h["rear_wire"] = harness.rear(p, lay)
         if not left:
             hand = "右手（実物は図を左右反転）"
@@ -37,7 +40,7 @@ def render(p, stl, files, out, read):
             face, hub = rot @ local, pivot + rot @ q
 
         def save(im, name, keys):
-            if name in ("section_horizontal", "section_vertical", "internal_cutaway"):
+            if name in ("section_horizontal", "internal_cutaway"):
                 # Only include colours actually visible after clipping.
                 colours = {colour for count, colour in im.crop((40, 200, 1460, 755)).getcolors(65536)}
                 keys = [
@@ -56,7 +59,6 @@ def render(p, stl, files, out, read):
             scene, lines = [], []
             for k, d in offsets.items():
                 scene.append((k, h[k].translate(axis * d)))
-                shown.add(k)
             for j in jobs:
                 if j.group not in groups:
                     continue
@@ -64,7 +66,7 @@ def render(p, stl, files, out, read):
                 d = j.rotation[:, 2]
                 scene += [("screws", j.screw().translate(d * gap)), ("inserts", j.brass(p).translate(d * 5))]
                 lines.append([j.origin, j.origin + d * (gap + j.grip)])
-            px = v.projection(im, scene, (x - 214, 218, x + 214, 730), eye, palette)
+            px = v.projection(im, scene, (x - 214, 218, x + 214, 730), eye, palette, shown)
             for line in lines:
                 v.dash(im, *px(line), "#c8812c")
 
@@ -72,7 +74,7 @@ def render(p, stl, files, out, read):
             hand + "の分解図",
             "破線はネジの軸です。左から順に、各ユニットを取り付ける向きに分けて示します。図ごとに縮尺が異なります。",
         )
-        shown = {"screws", "inserts"}
+        shown = set()
         explode(
             0,
             "プレートとメイン基板",
@@ -113,7 +115,7 @@ def render(p, stl, files, out, read):
             2,
             "銀ケースと黒ベース",
             np.array([0, 0, -1.0]),
-            {"base": 0, "foot": 36, "rear_pcb": 36},
+            {"base": 0, "foot": 36, "rear_pcb": 36, "slider": 36},
             {"底面": 64},
             (0.7, -1, -0.26),
         )
@@ -134,7 +136,7 @@ def render(p, stl, files, out, read):
             "switch_lower",
             "weights",
             "battery",
-            "rear_pcb",
+            "rear_pcb", "slider",
         ]
         front = (
             ["corner_module", "corner_pcb", "encoder", "saddle", "wheel", "washer", "clamps"]
@@ -143,7 +145,7 @@ def render(p, stl, files, out, read):
         )
         im = v.sheet(
             hand + "の縦断面",
-            "基板上面はプレート上面から 2.20 mm 下です。下段は高い側の外縁を別の位置で切っています。",
+            "基板上面はプレート上面から 2.20 mm 下です。中段は高い側の外縁、下段は背面基板の断面です。",
         )
         xyz = np.eye(3)
         from .interfaces import plate_lock, register_gap
@@ -186,7 +188,41 @@ def render(p, stl, files, out, read):
         v.words(im, (1110, 456), "基板の下から高い側の内壁へ続くリブ", 20, anchor="mt")
         cut(p.tongues[0], (55, 503, 710, 752), (73.2, -3.65, 83.4, 2.4))
         cut(p.supports(side)[2][1], (777, 503, 1440, 752), (58, -26, 94, 3))
-        save(im, "section_vertical", full)
+        # Keep the existing joint details and add two matched rear sections.
+        from PIL import Image
+
+        taller = Image.new("RGB", (im.width, 1260), v.BG)
+        taller.paste(im)
+        im = taller
+        frame, datum = fasteners.rear_frame(p, lay)
+        installed = v.rear_section(section, p, frame, datum)
+        for i, (u, label) in enumerate(
+            ((0, "USB-C の張り出し 1.30 mm"), (p.switch_x, "電源スイッチとスライダー"))
+        ):
+            v.words(im, (270 + 480 * i, 766), label, 22, anchor="mt")
+            v.slice_scene(
+                im,
+                installed,
+                datum + frame[:, 0] * u,
+                (xyz[1], xyz[2]),
+                (55 + i * 480, 810, 485 + i * 480, 1084),
+                (-11, -2, 6, 10),
+                palette,
+            )
+        v.words(im, (1230, 766), "上から見たフォークと突起", 22, anchor="mt")
+        v.slice_scene(
+            im,
+            installed,
+            datum + frame @ [p.switch_x, 0, 6],
+            (xyz[0], xyz[1]),
+            (1015, 810, 1445, 1084),
+            (-6, -5, 6, 2.7),
+            palette,
+        )
+        visible = {colour for _, colour in im.crop((40, 200, 1460, 1090)).getcolors(65536)}
+        v.legend(im, {k: item for k, item in palette.items()
+                      if tuple(bytes.fromhex(item[0][1:])) in visible}, y0=1120)
+        im.save(out / (prefix + "section_vertical.png"))
 
         im = v.sheet(
             hand + "の電池交換",
@@ -198,7 +234,7 @@ def render(p, stl, files, out, read):
         caption(1110, "背面基板の出口と曲げ（閉じた状態）")
         from .interfaces import at_height
 
-        keys = ["base", "foot", "battery", "main_pcb", "rear_pcb", "weights"]
+        keys = ["base", "foot", "battery", "main_pcb", "rear_pcb", "slider", "weights"]
         scene = [(k, at_height(k, h[k], harness.OPEN)) for k in keys]
         scene.append(("rear_wire", harness.rear(p, lay, harness.OPEN)))
         if left:
@@ -214,7 +250,7 @@ def render(p, stl, files, out, read):
         a, b = px(np.array([[p.aa_xy[0], -25, 26.5], [-29, -25, 26.5]]))
         v.dash(im, a, b, "#355a98")
         clip = geom.box(27, 76, 11, 41, 0, 34)
-        scene = [(k, h[k] ^ clip) for k in ("rear_pcb", "weights", "foot")]
+        scene = [(k, h[k] ^ clip) for k in ("rear_pcb", "slider", "weights", "foot")]
         for idx in (1, 2):
             path = harness.path(p, lay, idx)
             take = np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1)).searchsorted(19.0) + 2
@@ -267,7 +303,7 @@ def render(p, stl, files, out, read):
                 [
                     (
                         "黒ベースを上から見る",
-                        ["foot", "battery", "rear_pcb", "weights", "rear_wire", "wire"],
+                        ["foot", "battery", "rear_pcb", "slider", "weights", "rear_wire", "wire"],
                         [0.03, -0.12, 1.0],
                     ),
                     (
@@ -287,7 +323,7 @@ def render(p, stl, files, out, read):
                         front + ["frame"] if left else ["foot", "ball_pcb", "sensor_chip"],
                         face @ [0.25, -0.35, 1.0] if left else [0.5, 1.0, 0.54],
                     ),
-                    ("背面基板と位置決めピン", ["rear_pcb", "foot"], [0.4, 1.0, 0.6]),
+                    ("背面基板と位置決めピン", ["rear_pcb", "slider", "foot"], [0.4, 1.0, 0.6]),
                 ],
             ),
             (
@@ -327,8 +363,7 @@ def render(p, stl, files, out, read):
                         m = m.translate((0, 0, 13))
                     if not m.is_empty():
                         scene.append((k, m))
-                        shown.add(k)
-                lines = []
+                        lines = []
                 for j in jobs:
                     if (rear and j.group == "背面") or (
                         focus and j.group in ("光学", "押さえ", "ファセット", "コーナー基板")

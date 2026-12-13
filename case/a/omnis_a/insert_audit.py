@@ -9,6 +9,9 @@ from . import fasteners, geom, shell
 def bands(p, lay, name):
     """Include the conical mouth and the two sloping sides of each teardrop."""
     axes = []
+    if name == "rear_fit_test":
+        for x, y in p.rear_screws:
+            axes.append((fasteners.pilot(p, p.insert_depth), p.insert_depth, np.eye(3), [x, y, 6.16]))
     if name == "insert_fit_test":
         for i in range(5):
             x, d = 1 + 8.2 * i, 2.8 + 0.1 * i

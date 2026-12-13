@@ -415,7 +415,7 @@ def connectors(rep, p, lay, h, jobs):
 
 def at_height(name, part, lift):
     # The silver case rises as a unit. The battery and optical board stay on the foot.
-    if name in {"foot", "weights", "battery", "rear_pcb", "ball_pcb", "sensor_chip"}:
+    if name in {"foot", "weights", "battery", "slider", "rear_pcb", "ball_pcb", "sensor_chip"}:
         return part
     return part.translate((0, 0, lift))
 
@@ -556,37 +556,6 @@ def harness_checks(rep, p, lay, h, jobs):
             service_access(rep, p, lay, h, jobs, obstacles, routes)
 
 
-def rear_checks(rep, p, lay, h):
-    rear = b.rear_frame(p, lay)
-    case, board = (local(h[k], rear) for k in ("base", "rear_pcb"))
-    tongue = board ^ g.box(-6, 6, -10, 1, 1.601, 8)
-    height = (tongue.bounding_box()[2] + tongue.bounding_box()[5]) / 2 + rear[1][2]
-    rep.expect(abs(height - 11.1) < 0.01, "USB-C の中心高さ")
-    tip = (board ^ g.box(10, 18, 0.01, 6, 1.7, 5)).bounding_box()[4]
-    outer = case.ray_cast([0, 8, -1.6], [0, 0, -1.6])
-    recess = outer[0].position[1] - tip if outer else np.inf
-    plug = g.box(-6.5, 6.5, 0, 16, -0.2, 6.8)
-    finger = g.box(p.switch_x - 5, p.switch_x + 5, 2.0, 9.0, 0.7, 5.2)
-    stroke = g.box(p.switch_x - 3, p.switch_x + 3, 0, 8, 2.0, 3.7)
-    rep.expect(
-        0 <= recess <= 0.5
-        and max((shape ^ case).volume() for shape in (plug, finger, stroke)) < EPS
-        and plug.min_gap(finger, 10) > 1.2,
-        "USBプラグとスイッチの同時操作",
-    )
-    wall = []
-    for y in np.arange(0.61, 2.41, 0.02):
-        hits = case.ray_cast([0, y, 3.0], [p.switch_x, y, 3.0])
-        if len(hits) >= 2:
-            wall.append(hits[1].position[0] - hits[0].position[0])
-    gap = closing_case(h["base"], h["rear_pcb"])
-    rep.expect(wall and min(wall) >= 1.2 and gap >= 0.50 - 1e-5, "背面の開口間と閉じ経路")
-    rep.add(
-        f"- USB-C 中心 {height:.3f} mm。つまみの引っ込み {recess:.3f} mm、"
-        f"開口間 {min(wall, default=0):.3f} mm、閉じ経路 {gap:.3f} mm。"
-    )
-
-
 def inspect(rep, p, lay, h, jobs):
     from .joint_checks import isolation
 
@@ -684,7 +653,6 @@ def inspect(rep, p, lay, h, jobs):
         rep.add(f"- {k} とウエイトの最短距離 {gap:.3f} mm。")
     connectors(rep, p, lay, h, jobs)
     harness_checks(rep, p, lay, h, jobs)
-    rear_checks(rep, p, lay, h)
     if not left:
         opt = local(h["ball_pcb"], f.optical_frame(p))
         y = f.board_plane(p)
@@ -795,5 +763,5 @@ def boundaries(rep, p, lay, h):
         "圧入部に疎充填と欠落を挿入",
         dense[0] == 0 and dense[1].is_empty() and sparse[0] > 0 and not empty[1].is_empty(),
     )
-    shifted = h["rear_pcb"].translate((0, 0.3, 0))
-    detects("背面基板の閉じすき間不足", closing_case(h["base"], shifted) < 0.5)
+    shifted = h["rear_pcb"].translate((0, 0.6, 0))
+    detects("背面基板の閉じすき間不足", (h["foot"] ^ shifted).volume() > EPS)

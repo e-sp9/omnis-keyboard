@@ -819,8 +819,12 @@ def mechanics(rep, p, lay, h, stl, files, read):
     )
     right_foot = read(stl / files["right_foot"])[1].mirror((1, 0, 0))
     for z in np.arange(0.1, p.foot_h, p.layer):
-        left_outline = h["foot"].slice(z).hull()
-        right_outline = right_foot.slice(z).hull()
+        # Both rear panels have the same handedness in printer coordinates.
+        l, r = h["foot"].slice(z), right_foot.slice(z)
+        strip = geom.rect(p.rear_origin[0], 46.5, 43, 7.9)
+        tail = (r ^ strip).mirror((1, 0)).translate((2 * p.rear_origin[0], 0))
+        rep.expect(((l ^ strip) - tail).area() + (tail - (l ^ strip)).area() < .001, "背面ベゼル根元の一致")
+        left_outline, right_outline = (l - strip).hull(), (r - strip).hull()
         difference = (left_outline - right_outline).area() + (
             right_outline - left_outline
         ).area()
@@ -830,9 +834,9 @@ def mechanics(rep, p, lay, h, stl, files, read):
     )
     # The switch window and internal stops differ. The outer silhouette must agree.
     for z in (6., 15., 30., 50.):
-        left = (h["base"] + (fasteners.switch_window(p,lay) ^ shell.monolith(p,lay))).slice(z).hull()
+        left = (h["base"] + (fasteners.bezel_notch(p,lay) ^ shell.monolith(p,lay))).slice(z).hull()
         rhs = assembly.layout(p,"right")
-        right = (right_base + (fasteners.switch_window(p,rhs) ^ shell.monolith(p,rhs))).slice(z).hull()
+        right = (right_base + (fasteners.bezel_notch(p,rhs) ^ shell.monolith(p,rhs))).slice(z).hull()
         # Allow 1 µm for separate float32 triangulations of the two hulls.
         a, b = left.to_polygons()[0], right.to_polygons()[0]
         deviation = max(min(al.edges(point, target))

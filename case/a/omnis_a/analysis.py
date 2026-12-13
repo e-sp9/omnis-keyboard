@@ -23,12 +23,12 @@ FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 # Normalize the printed parts to solid PLA. The loose keys are counted separately.
 RIGHT_FILL = {
     "plate": 0.8495711,
-    "base": 0.9027242,
-    "foot": 0.6598564,
+    "base": 0.9033501,
+    "foot": 0.6513975,
     "ball_cup": 0.6859185,
     "main_pcb": 0.9820768,
     "ball_pcb": 0.9656526,
-    "rear_pcb": 0.9014661,
+    "rear_pcb": 0.9181720,
     "battery": 0.3505335,
     "sensor_chip": 1.1678961
 }
@@ -138,7 +138,12 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                 grams, nominal = LEFT_PRINT_MASSES[LEFT_STL[name]]
                 density = grams / nominal
             items.append((vol * density, c))
-    from . import fasteners
+    from . import fasteners, rear
+    if not loose:
+        slider = geom.move(rear.slider().translate((p.switch_x, 0, 0)), *fasteners.rear_frame(p, lay))
+        c, vol = centroid(slider)
+        grams, nominal = LEFT_PRINT_MASSES["rear_switch_slider"]
+        items.append((grams * vol / nominal, c))
     register=shell.to_world(p,lay,fasteners.keys_in_place(p,fasteners.key_blank(p)))
     c,vol=centroid(register)
     gram,nominal=LEFT_PRINT_MASSES["plate_key"]

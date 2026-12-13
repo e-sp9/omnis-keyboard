@@ -53,7 +53,8 @@ from dataclasses import dataclass, replace
 #   A-5.5.2-35deg  試し刷りをもとに、キーキャップ4種の柱の外径を 5.20 mm、十字穴の幅を 1.32 mm にした。
 #   A-5.6.0-35deg  左右とも親指を内側から 1.25u、1u、1u の 3 キーにし、仮メイン基板を各 18 キーに対応。
 #   A-5.7.0-35deg  M2 インサートと位置決め穴で固定。基板上面を −2.20 mm に変更。
-MODEL = "A-5.7.0-35deg"
+#   A-5.7.1-35deg  背面ベゼルを黒ベースと一体化。電源スライダーと背面試験片を追加。
+MODEL = "A-5.7.1-35deg"
 
 
 @dataclass(frozen=True)
@@ -157,9 +158,9 @@ class Params:
     pad_edge: float = 0.6
     pad_mark_w: float = 0.8
     pad_mark_depth: float = 0.4
-    cable_w: float = 13.6
-    cable_h: float = 7.6
-    cable_sill: float = 1.7
+    cable_w: float = 9.6
+    cable_h: float = 4.0
+    cable_sill: float = 1.7  # 旧版との互換用。長丸穴の高さは背面基板の座面から決まる。
 
     # ---- 親指キー、音声入力キー --------------------------------------------------
     # 親指キーは左右で同じ値を使う（キー面の座標が同じなので、机の上では左右対称になる）。
@@ -294,18 +295,17 @@ class Params:
         return ((-7.6, 11.), (26.55 if side=='right' else 25., 40.), (72.25, 18.40 if side == "left" else 18.55))
 
     deck_screws: tuple = ((-5.0, -32.5), (-3.5, 32.65))
-    base_screws: tuple = ((24.0, -36.6), (28.5, 39.0), (88.5, 35.0))
+    base_screws: tuple = ((24.0, -36.6), (28.5, 38.5), (88.5, 35.0))
     corner_screws: tuple = ((-17.0, -13.2), (19.5, -9.5))
     corner_locators: tuple = ((-6.7, -5.0), (15.9, 1.0))
     clamp_screws: tuple = ((-10.5, -35.2), (10.5, -35.2))
     optical_screws: tuple = ((-10.6, -3.2), (10.6, -3.2))
     optical_locators: tuple = ((-9.5, 2.6), (9.5, 2.6))
-    rear_screws: tuple = ((-14.5, -7.5), (14.5, -7.5))
-    rear_locators: tuple = ((-14.5, -3.1), (10.0, -4.6))
-    rear_origin: tuple = (50.0, 42.45, 7.80)
+    rear_screws: tuple = ((-14.5, -7.85), (14.5, -7.85))
+    rear_locators: tuple = ((-14.5, -3.1), (6.7, -4.6))
+    rear_origin: tuple = (50.0, 42.45, 7.96)
     sh_stroke: float = 3.2
-    switch_x: float = 14.5
-    switch_reach: float = 2.1
+    switch_x: float = 12.8
     aa_lug: tuple = (8.0, 6.0, 1.6)
     aa_height: float = 14.0
     pcb_t: float = 1.6
@@ -332,7 +332,7 @@ class Params:
     aa_tape: float = 0.20
     aa_floor: float = 1.6
     sensor_yaw_offset: float = 5.0
-    usb_size: tuple[float, ...] = (9.2, 8.5, 3.4)
+    usb_size: tuple[float, ...] = (8.94, 7.35, 3.26)
     sensor_wh: tuple[float, ...] = (27.0, 18.0)
     sensor_window: tuple[float, ...] = (4.0, 4.0)
     lens_wh: tuple[float, ...] = (12.90, 8.25)

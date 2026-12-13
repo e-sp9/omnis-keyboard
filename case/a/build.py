@@ -99,6 +99,9 @@ def all_parts(p: Params) -> dict:
     out["right_ball_pcb_mock"] = fixtures.sensor_print(p)
     from omnis_a import fasteners
     out["insert_fit_test"] = parts.insert_fit_test(p)
+    from omnis_a import rear
+    out["rear_switch_slider"] = rear.slider_print()
+    out["rear_fit_test"] = rear.coupon(p)
     out["rear_usb_pcb_mock"] = fasteners.rear_board(p)
     out["left_corner_clamp"] = fasteners.clamp(p)
     out["left_corner_washer"] = fasteners.washer(p)

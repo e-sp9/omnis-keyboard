@@ -232,7 +232,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         rows.append([JP[side], f"{closed_area:.0f}", holes, f"{floor.area() - marks.area():.0f}",
                      f"{bb[3] - bb[0]:.1f} × {bb[5] - bb[2]:.1f}", f"{bb[2] - p.floor_top:.1f}"])
         rep.expect(holes == len(p.base_screws), f"{side} の底面の通し穴数")
-        rep.expect(abs((bb[3] - bb[0]) - p.cable_w) < 0.01 and abs((bb[5] - bb[2]) - p.cable_h - shell.CABLE_SHOULDER) < 0.01,
+        rep.expect(abs((bb[3] - bb[0]) - p.cable_w) < 0.01 and abs((bb[5] - bb[2]) - p.cable_h) < 0.01,
                    f"{side} のケーブルの窓が設計値と違う")
     rep.table(["側", "底の台の面積（mm²）", "底を貫く穴の数", "ゴム足の目印の溝の面積（mm²）",
                "ケーブルの窓 幅 × 高さ（mm）", "底の板の上面から窓の下端まで（mm）"], rows)
@@ -1301,7 +1301,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
             + shell.ball_window(p, lay))
 
     from omnis_a import fasteners
-    filled = base + cuts + fasteners.switch_window(p, lay)
+    filled = base + cuts + fasteners.bezel_notch(p, lay)
     # Subtract only the designed internal reliefs, clipped inside the shell.
     filled += shell.monolith(p,lay) - fasteners.base(p,lay,shell.monolith(p,lay))
     dent = (geom.point_hull(np.asarray(base.to_mesh().vert_properties)[:, :3]) - filled).volume()
@@ -1833,6 +1833,7 @@ def main() -> None:
     ap.add_argument("--tilt", type=float, help="この左右の傾きで出した傾斜台（left_base_tilt20_slope0.stl など）を確かめる")
     ap.add_argument("--slope", type=float, help="この前後の傾きで出した傾斜台を確かめる")
     ap.add_argument("--report", type=Path, help="表を書くファイル（既定は使い捨ての置き場）")
+    ap.add_argument("--rear-gcode", type=Path, help="背面6部品の造形線も検査する（estimate.py の --work で指定した場所）")
     ap.add_argument("--plate14", type=Path, help="干渉を追加で調べる 14.0 mm 角の右プレート STL（印刷向き）")
     args = ap.parse_args()
     stl = args.stl.expanduser().resolve()
@@ -1863,12 +1864,22 @@ def main() -> None:
     fixture_checks.inspect(rep, p, stl, files, load_manifold, args.plate14)
     from omnis_a import left_checks
     left_checks.inspect(rep, p, stl, files, load_manifold)
-    from omnis_a import joint_checks
+    from omnis_a import joint_checks, rear_checks
     for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, load_manifold)
         joint_checks.inspect(rep, p, lay, h)
         joint_checks.boundaries(rep, p, lay, h)
+        rear_checks.inspect(rep, p, lay, h, stl, files, load_manifold)
+    if args.rear_gcode:
+        from omnis_a import rear_roads
+
+        roads = rear_roads.archives(args.rear_gcode.expanduser().resolve(), p)
+        for name, values in roads.items():
+            if "guide_mm" in values:
+                gaps = values["guide_mm"]
+                rep.add(f"- {name} の造形線から求めた有効押し込み量は左 {gaps['left_push']:.4f} mm、"
+                        f"右 {gaps['right_push']:.4f} mm。")
     joint_checks.coupon(rep, p, load_manifold(stl / files["insert_fit_test"])[1])
     printing(rep, meshes, files)
     weights(rep, p)
