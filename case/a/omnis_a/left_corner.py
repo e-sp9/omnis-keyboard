@@ -5,7 +5,7 @@ from functools import lru_cache
 import numpy as np
 from manifold3d import CrossSection, Manifold
 
-from . import fixtures as f, geom, parts, shell
+from . import fasteners, fixtures as f, geom, parts, shell
 from .layout import Key
 
 
@@ -54,7 +54,7 @@ def mount(p, sign):
     return next(m for m in mounts(p) if m[0] == sign)[1:]
 
 
-def pin_span(p):
+def mount_span(p):
     return sum(p.encoder_mount_x)
 
 
@@ -72,7 +72,10 @@ def encoder(p):
     """Separate upright printed gauge. Its horizontal daughterboard keys the pocket."""
     w, d, h = p.encoder_whd
     bw, bd, t = p.encoder_board
-    body = f.patch(0, 0, bw, bd, 0, t)
+    # Chamfer the front two corners clear of the click terminals.
+    x, y, c = bw/2, p.encoder_front, 2.8
+    body = geom.prism(geom.section([(-x,y-bd), (x,y-bd), (x,y-c),
+                                    (x-c,y), (c-x,y), (-x,y-c)]), 0, t)
     base = t + h
     body += f.patch(0, 0, w, d, t - 0.05, base)
     body += Manifold.cylinder(p.encoder_neck + 0.05, 4.8, 4.8, 64).translate(
@@ -103,10 +106,10 @@ def encoder_transform(p):
 
 
 def encoder_leads(p):
-    """Short flexible lead bundle from the edge of the horizontal card to the four-key PCB."""
+    """Short flexible lead bundle from the edge of the horizontal card to the corner PCB."""
     r, o = encoder_transform(p)
     _, depth, thickness = p.encoder_board
-    a = o + r @ [p.encoder_lead_x, -depth / 2, thickness / 2]
+    a = o + r @ [p.encoder_lead_x, p.encoder_front - depth, thickness / 2]
     start = np.arctan2(-r[2, 1], -r[1, 1])
     angles = np.linspace(start, 1.5 * np.pi, 64)
     arc = a + p.encoder_lead_radius * np.column_stack(
@@ -144,8 +147,11 @@ def sockets(p):
 def board_outline(p):
     lands = [geom.rect(k.u, k.v, 15.6, 16.0) for k in keys(p)]
     hull = CrossSection.batch_hull(lands) + geom.grow(sockets(p).project(), 0.55, True)
-    # The pin head overlaps this tongue. The stationary catch stands beyond its end.
-    hull += pin_frame(p, geom.rect(-2.1, 1.0, 7.0, 3.2))
+    for q in p.corner_screws:
+        land = fasteners.disc(q, 10.6)
+        hull += CrossSection.batch_hull([land, geom.rect(q[0] * .60, q[1] + 6., 4., 5.)])
+    for q in p.corner_locators:
+        hull += fasteners.disc(q, 4.)
     hull += geom.rect(*p.corner_fpc[:2], p.corner_fpc[2] + 1.1, p.corner_fpc[3] + 1.1)
     # Board area beside the solder pad where the encoder lead lands.
     lead, _ = encoder_leads(p)
@@ -157,77 +163,77 @@ def board_outline(p):
         -25, 25, -35, 40, p.corner_datum - 0.4, p.corner_datum + p.pcb_t + 0.4
     )
     near = Manifold.batch_hull([near, near.translate((0, -ENCODER_SAG, 0))])
-    return hull - geom.grow(near.project(), 0.65, True)
+    holes = geom.union_all(f.switch_holes(p).rotate(k.rot + switch_turn(k)).translate((k.u, k.v))
+                           for k in keys(p))
+    hull += geom.grow(holes, 1.05, True)
+    for q in p.clamp_screws:
+        hull -= fasteners.disc(q, p.insert_boss_d + .4)
+    return hull - geom.grow(near.project(), .65, True)
 
 
 def board_print(p):
     holes = geom.union_all(
         f.switch_holes(p).rotate(k.rot + switch_turn(k)).translate((k.u, k.v)) for k in keys(p)
     )
+    holes += fasteners.mounting_holes(p, (), p.corner_locators)
+    holes += geom.union_all(fasteners.disc(q, p.insert_boss_d + .4) for q in p.corner_screws)
     board = geom.prism(board_outline(p) - holes, 0, p.pcb_t)
     x, y, w, d, h = p.corner_fpc
     return board + f.patch(x, y, w, d, p.pcb_t - 0.02, p.pcb_t + h)
 
 
-def mount_pin(p, sign, pin):
-    x, y = mount(p, sign)
-    return pin.translate((x, y, p.encoder_pin_z))
-
 
 def encoder_saddle(p):
-    """A removable crossbar with two broad seats under the daughterboard. Pins bridge its side tabs."""
+    """A removable crossbar with two broad seats under the daughterboard. Two socket screws load the side tabs."""
     # Drawn about the dial axis. The crossbar and shoes follow the card datum y0;
-    # each lug follows the head face of its own pin.
+    # each lug follows its screw bearing surface.
     x0, y0 = rig(p)
-    z = p.encoder_pin_z - p.encoder_seat_gap
+    z = p.encoder_head_z - p.encoder_seat_gap
     bridge = geom.box(-9.2, 9.2, y0 - 5.6, y0 + p.encoder_bridge_top, 15.1, z)
-    shoe = geom.box(5.3, 9.2, y0 - 10.8, y0 + 0.2, 7.0, z)
+    shoe = geom.box(5.3, 9.6, y0 - 10.8, y0 + 0.2, 7.0, z)
     saddle = bridge + shoe + shoe.mirror((1, 0, 0))
     for sign, x, yp in mounts(p):
         a, b = sorted((sign * 8.8, x - x0 + sign * 3.6))
-        saddle += geom.box(a, b, yp - 5.75, yp - 2.05, 10.5, z)
+        saddle += geom.box(a, b, yp - (6.5 if sign < 0 else 6.95), yp - .85, 10.5, z)
     # The lead exits through the open side of the bridge when the saddle is withdrawn.
     saddle -= geom.box(
-        p.encoder_lead_x - 1.3,
-        p.encoder_lead_x + 1.3,
+        p.encoder_lead_x - 1.78,
+        p.encoder_lead_x + 1.78,
         y0 - 20.3,
-        y0 - 3.0 - p.dial_register_drop,
+        y0 - 2.40 - p.dial_register_drop,
         0,
         32,
     )
     # Remove the tapered ends of the bridge and the feet beyond the bearing surfaces.
     saddle -= geom.box(-5.3, 5.3, y0 - 20.3, y0 - 4.65, 0, 15.9)
     for sign in (-1, 1):
-        a, b = sorted((sign * 5.2, sign * 7.65))
+        a, b = sorted((sign * 5.2, sign * 7.5))
         saddle -= geom.box(a, b, y0 - 3.3, y0 + 0.7, 0, 15.1)
     saddle = saddle.translate((x0, 0, 0))
     room = encoder(p).minkowski_sum(Manifold.cube((2 * p.encoder_seat_gap,) * 3, True))
     clearance = geom.move(room, *encoder_transform(p))
-    return saddle - Manifold.batch_hull([clearance, clearance.translate((0, 0, -32))])
+    for x, y in fasteners.saddle_sites(p):
+        saddle -= fasteners.shaft(p.m2_clear_d, 10., z + .1, (x, y))
+    # Clearance under the two banks of soldered leads, leaving the edges seated.
+    r, o = encoder_transform(p)
+    for x in (-6.6, 6.6):
+        saddle -= geom.move(f.patch(x, 0, 3.2, 11, -2.2, .05), r, o)
+    saddle -= geom.move(f.patch(0,-7.5, 8., 2.6,-2.2,.05),r,o)
+    dial_room = Manifold.cylinder(p.dial_t + .4, p.dial_d / 2 + .2, p.dial_d / 2 + .2, 96)
+    saddle -= geom.move(dial_room.translate((0, 0, -.2)), *dial_frame(p))
+    saddle -= Manifold.batch_hull([clearance, clearance.translate((0, 0, -32))])
+    # Clear the solder banks through to the open end.
+    for sign in (-1, 1):
+        saddle -= f.patch(x0 + sign * 6.6, y0 - 6.2, 3.2, 9.5, 6.9, 15.15)
+    saddle -= geom.box(x0-2.35,x0+5.65,y0-6.5,y0-4.,14.,18.05)
+    return saddle
 
 
 def saddle_print(p, shape):
     return shape.rotate((180, 0, 0)).translate(
-        (0, 0, p.encoder_pin_z - p.encoder_seat_gap)
+        (0, 0, p.encoder_head_z - p.encoder_seat_gap)
     )
 
-
-def pin_frame(p, section):
-    """Corner pin coordinates (shaft along -y, head at the origin) to facet coordinates, in plan."""
-    return section.rotate(p.corner_pin_turn).translate(p.corner_pin_xy)
-
-
-def pin_pull(p):
-    """Unit withdrawal direction of the corner pin in facet coordinates (towards its head)."""
-    a = np.radians(p.corner_pin_turn)
-    return np.array([-np.sin(a), np.cos(a), 0.0])
-
-
-def pin_pose(p, pin):
-    x, y = p.corner_pin_xy
-    return pin.rotate((0, 0, p.corner_pin_turn)).translate(
-        (x, y, p.corner_datum + p.pcb_t + p.card_gap)
-    )
 
 
 def rear_channel(shape, gap):
@@ -269,7 +275,7 @@ def module(p, lay):
     brow += geom.prism(wider, p.wall + 0.61, p.brow_depth)
     panel += brow ^ geom.box(-35, 35, y0 - 2.3, 40, 0, p.brow_depth)
     for sign, x, yp in mounts(p):
-        panel += f.patch(x, yp - 5.6, 8.0, 11.2, 1.0, p.encoder_pin_z + 6.0)
+        panel += fasteners.shaft(7., 1., 10.5, (x, yp-3.9)) if sign<0 else f.patch(x, yp - 3.9, 7.0, 7.0, 1.0, 10.5)
     # Independent straight pockets preserve the full cross section of both pin bearings.
     # A convex hull around both shoes would remove the solid between the shoes and the ears.
     gap = p.card_gap
@@ -277,21 +283,12 @@ def module(p, lay):
         -9.2 - gap, 9.2 + gap, y0 - 5.6 - gap, y0 + p.encoder_bridge_top + gap, 15.1 - gap, 42
     )
     for sign in (-1, 1):
-        lo, hi = sorted((sign * 5.3, sign * 9.2))
+        lo, hi = sorted((sign * 5.3, sign * 9.6))
         pockets += geom.box(lo - gap, hi + gap, y0 - 10.8 - gap, y0 + 0.2 + gap, 7.0 - gap, 42)
     panel -= pockets.translate((x0, 0, 0))
     for sign, x, yp in mounts(p):
         lo, hi = sorted((x0 + sign * 8.8, x + sign * 4.6))
-        panel -= geom.box(lo - gap, hi + gap, yp - 5.75 - gap, yp - 2.05 + gap, 10.5 - gap, 42)
-        panel -= mount_pin(p, sign, f.pin_print(p, 0.15))
-        panel -= geom.box(
-            x - 4.0,
-            x + 4.0,
-            yp - 0.22,
-            41,
-            p.encoder_pin_z - 0.2,
-            p.encoder_pin_z + 4.0,
-        )
+        panel -= geom.box(lo - gap, hi + gap, yp - 6.95 - gap, yp - .85 + gap, 10.5, 42)
     panel -= geom.prism(geom.grow(board, p.card_gap, True), p.corner_datum, 50)
     for k in keys(p):
         panel -= geom.prism(k.square(p.hole), -1, p.corner_datum + 1)
@@ -320,16 +317,23 @@ def module(p, lay):
     for sign in (-1, 1):
         a, b = sorted((sign * 24, sign * 41))
         panel -= geom.box(a, b, -41, -17, p.corner_datum, 50)
-    # Pin head retains the PCB. Enclose the spring arms in a keyed, pitched tunnel.
-    # The entrance stays open behind the board tongue: the head, the tweezer jaws and the
-    # withdrawal stroke, then straight out of the back.
-    access = geom.prism(
-        pin_frame(p, geom.rect(-0.2, (p.corner_pin_pull + 0.2) / 2, 11.6, p.corner_pin_pull + 2.6)),
-        p.corner_datum,
-        48,
-    )
-    panel -= access
-    panel -= pin_pose(p, f.pin_print(p, 0.18))
+    for x, y in p.corner_screws:
+        panel -= fasteners.shaft(10.1, p.corner_datum, 42, (x, y))
+        panel += fasteners.shaft(p.insert_boss_d, 1.6, 6.2, (x, y))
+    # Clear the narrow lips between the PCB rim, the daughterboard and the clips.
+    panel -= geom.box(x0-9.55, x0+9.55, 7.15, 9.75, p.corner_datum, 40)
+    panel -= geom.box(14., 16.5, -3.2, -.65, p.corner_datum, 42)
+    panel -= geom.box(14., 15.8, -13.5, -12., p.corner_datum, 42)
+    x,y,w,d,_ = p.corner_fpc
+    panel -= geom.box(x-w/2-.7,x+w/2+.7,y,y+d/2+p.sh_stroke+.7,3.1,35.)
+    panel -= geom.box(x-2.8,x+7,y+3.,y+10.15,3.8,35.)
+    # Join the two rear pockets and relieve the tip of the ear where it
+    # passes the fitted thumb socket during withdrawal.
+    panel -= geom.box(-7.5,-5.95,9.55,15.,3.75,38.)
+    panel -= geom.box(27.45,31.,8.55,11.,25.45,28.)
+    panel += fasteners.register(p, p.corner_locators).translate((0, 0, p.corner_datum))
+    panel -= fasteners.repeated(fasteners.pilot(p,p.insert_depth),p.corner_screws,6.2)
+    panel -= fasteners.repeated(fasteners.pilot(p,p.encoder_depth),fasteners.saddle_sites(p),10.5)
     return geom.weld(panel)
 
 
@@ -347,9 +351,8 @@ def corner_items(p, lay, press=0, tall=0):
     return dict(
         corner_module=world(module(p, lay)),
         saddle=world(encoder_saddle(p)),
-        saddle_pins=world(
-            geom.union_all(mount_pin(p, sign, f.pin_print(p)) for sign in (-1, 1))
-        ),
+        **{k: world(m) for k, m in fasteners.corner_keepers(p, fasteners.washer(p),
+                                                          fasteners.clamp(p)).items()},
         corner_pcb=world(board_print(p).translate((0, 0, p.corner_datum))),
         corner_sockets=world(sockets(p)),
         encoder_leads=world(encoder_leads(p)[1]),
@@ -365,5 +368,4 @@ def corner_items(p, lay, press=0, tall=0):
         corner_legs=world(
             geom.union_all(placed(k, geom.union_all(parts.legs(p)), turn=switch_turn(k)) for k in kk)
         ),
-        corner_pin=world(pin_pose(p, f.pin_print(p))),
     )

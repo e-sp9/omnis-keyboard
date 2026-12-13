@@ -95,7 +95,7 @@ def _plate_local(read, stl, files: dict, side: str, p: Params) -> Manifold:
     m = read(stl / files[f"{side}_plate"])[1]
     if side == "right":
         m = m.mirror((1.0, 0.0, 0.0))
-    return m.translate((0.0, 0.0, -p.plate_t))
+    return m.translate((0.0, 0.0, -p.seat_t))
 
 
 GAP_REACH = 3.0         # くぼみの壁を探す範囲（キャップの縁から外へ、mm）。この中に壁がなければ「壁なし」

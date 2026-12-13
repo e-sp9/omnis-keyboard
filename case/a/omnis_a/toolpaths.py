@@ -89,7 +89,7 @@ def _segments(archive, wanted):
     return layers, supported
 
 
-def _clear(lines, probes):
+def _free_radius(lines, probes):
     a, b, w = [np.array([line[i] for line in lines]) for i in range(3)]
     ab = b - a
     norm = np.maximum(np.sum(ab * ab, axis=1), 1e-12)
@@ -99,7 +99,11 @@ def _clear(lines, probes):
         free.append(
             float(np.min(np.linalg.norm(a + t[:, None] * ab - q, axis=1) - w / 2))
         )
-    return round(min(free), 3)
+    return min(free)
+
+
+def _clear(lines, probes):
+    return round(_free_radius(lines, probes), 3)
 
 
 def _walls(lines, a, b, end_radius=0.0):
@@ -177,7 +181,7 @@ def wall_foundations(layers, levels, rot, orig, p):
         if previous is not None:
             mask = (np.abs(xy[:, 0]) >= 4.3) & (xy[:, 0] >= -15.5) & (xy[:, 0] <= 13.8)
             mask &= (xy[:, 1] >= 24) & (
-                xy[:, 1] <= fixtures.sensor_pin_origin(p)[1] + 0.25
+                xy[:, 1] <= fixtures.board_plane(p) + 5.25
             )
             for i in starts:
                 if not mask[i]:
@@ -203,52 +207,6 @@ def wall_foundations(layers, levels, rot, orig, p):
                 tested += len(air)
         previous = (cKDTree(xy), width)
     return missing, tested, round(float(-worst), 3), starts_tested, floating
-
-
-def pin_toolpaths(layers, levels, p):
-    split = 2.5 - p.pin_flex_t - p.pin_split_width / 2
-    counts, gaps, teeth = [], [], []
-    for z in levels:
-        lines = layers[z]
-        for sign in (-1, 1):
-            gaps.append(
-                2
-                * _clear(
-                    lines,
-                    [np.array([sign * split, y]) for y in np.arange(-9, -0.48, 0.1)],
-                )
-            )
-            if z > p.pin_arm_height + 1e-6:
-                continue  # Only the rigid central gable continues above the arms.
-            for y in (-4, -6):
-                counts.append(
-                    _walls(
-                        lines,
-                        (sign * 2.58, y),
-                        (sign * (2.5 - p.pin_flex_t - 0.04), y),
-                        end_radius=0.10,
-                    )
-                )
-            edges = []
-            for low, high in (
-                (-p.pin_bump_station - 0.65, -p.pin_bump_station + 0.50),
-                (-6, -4),
-            ):
-                side = []
-                for a, b, w, kind in lines:
-                    if "wall" not in kind.lower():
-                        continue
-                    for t in (0, 0.5, 1):
-                        pt = a + t * (b - a)
-                        if low <= pt[1] <= high:
-                            side.append(sign * pt[0] + w / 2)
-                edges.append(max(side))
-            teeth.append(edges[0] - edges[1])
-    return {
-        "pin_perimeters": min(counts),
-        "pin_split_clear_mm": round(min(gaps), 3),
-        "pin_bump_min_mm": round(min(teeth), 3),
-    }
 
 
 def inside_section(points, section):
@@ -529,14 +487,55 @@ def archive_shape(archive):
     return Manifold(Mesh(vertices.astype(np.float32), triangles))
 
 
+def shelf_roads(shape,layers,p,lay):
+    """Inspect the printed shelf at every layer up to its PCB contact.
+
+    The wall is measured on either side of the web. A connected region of
+    deposited beads must reach from the emerging shelf to this wall.
+    """
+    from manifold3d import CrossSection, FillRule
+    from . import geom
+    r,o=shell.frame(p,lay)
+    u,v=p.supports(lay.side)[2]
+    x,_,top=o+r@[u,v,-p.seat_t-p.pcb_t]
+    sign=1 if lay.side=="left" else -1
+    count=0
+    missed=[]
+    for level,lines in sorted(layers.items()):
+        h=level-p.layer/2
+        if not top-34 < h+p.foot_h < top+1.0:
+            continue
+        def inner(y):
+            hits=shape.ray_cast((sign*(x-4),y,h),(sign*112,y,h))
+            return sign*hits[0].position[0] if hits else np.inf
+        tip=inner(v)
+        wall=min(inner(v-1.16),inner(v+1.16))
+        if not np.isfinite(wall) or wall-tip<.65:
+            continue
+        count+=1
+        beads=[]
+        for a,b,width,kind in lines:
+            if min(a[1],b[1])>v+1.8 or max(a[1],b[1])<v-1.8 or 'support' in kind.lower():
+                continue
+            if max(sign*a[0],sign*b[0])<tip-1 or min(sign*a[0],sign*b[0])>wall+3:
+                continue
+            beads.extend(_bead(a,b,width))
+        roads=CrossSection(beads,FillRule.Positive)
+        roi=geom.rect(sign*(tip+wall)/2,v,wall-tip+4,3.0)
+        # Allow 0.04 mm per flank for polygonisation and road overlap.
+        runs=geom.grow(roads^roi,.04,True).decompose()
+        if not any(q.bounds()[0]<=min(sign*tip,sign*wall)+.36 and
+                   q.bounds()[2]>=max(sign*tip,sign*wall)-.36 for q in runs):
+            missed.append((round(h,2),round(tip,2),round(wall,2)))
+    return count,missed
+
+
 def inspect(archive, name, p, stl=None):
     left = name.startswith("left_")
     lay = assembly.layout(p, "left" if left else "right")
     r, o = shell.ball_cup_frame(p, lay)
     where = o + r @ np.array([p.ball_win_hw + 0.22, -7.4, 1.4])
     base_z = round(round((where[2] - p.foot_h) / p.layer) * p.layer, 3)
-    pin_z = round(p.foot_h + 3.0, 1)
-    card_z = round(round((p.ball_z + p.card_pin_z + 1) / p.layer) * p.layer, 2)
     band = (
         np.round(
             np.arange(p.ball_z - 3 - p.layer / 2, p.ball_z + 3 + p.layer, p.layer), 2
@@ -549,11 +548,6 @@ def inspect(archive, name, p, stl=None):
         if name == "right_foot"
         else ()
     )
-    pin_layers = (
-        np.round(np.arange(p.layer, 4.5, p.layer), 2)
-        if name == "right_lock_pin"
-        else ()
-    )
     wanted = {
         0.2,
         0.6,
@@ -562,18 +556,29 @@ def inspect(archive, name, p, stl=None):
         3.0,
         20.0,
         base_z,
-        pin_z,
-        card_z,
         *band,
         *height,
-        *pin_layers,
     }
-    if left:
+    from . import insert_audit
+    zones = list(insert_audit.bands(p, lay, name))
+    if left or zones or name == 'plate_key':
         wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
     slot_layers = cap_fit_layers(archive, p) if name == "cap_fit_test" else []
     wanted.update(slot_layers)
     layers, support = _segments(archive, wanted)
     out = {"support_lines": support}
+    if name == "plate_key" or name.endswith(("_base", "_plate")):
+        from . import plate_audit
+        out.update(plate_audit.profile(layers, name, p, lay))
+    if zones:
+        out.update(insert_audit.inspect(zones,layers,p.layer))
+    if name.endswith("_base"):
+        from check import load_manifold
+        shape = load_manifold(stl)[1] if stl is not None else archive_shape(archive)
+        count, broken=shelf_roads(shape,layers,p,lay)
+        if not count or broken:
+            raise ValueError(f"高い側の受けが内壁に続いていない層 {broken[:6]}、調べた層 {count}")
+        out["shelf_layers"]=count
     if left:
         from check import load_manifold
 
@@ -582,7 +587,7 @@ def inspect(archive, name, p, stl=None):
         if name == "left_plate":
             seam, low = shell.seat_levels(p)
             seats = [
-                round((np.floor((w + p.plate_t) / p.layer + 1e-6) + 1) * p.layer, 3)
+                round((np.floor((w + p.seat_t) / p.layer + 1e-6) + 1) * p.layer, 3)
                 for w in (seam, low - shell.SEAT_OVER)
             ]
         out.update(unsupported_walls(layers, seats, shape, p.layer))
@@ -642,29 +647,9 @@ def inspect(archive, name, p, stl=None):
             for s in (-1, 1)
         )
     if name == "left_corner_module":
-        # Gauge both faces below the transverse bores, and the roof above each bore.
-        from .left_corner import rig
-
-        from .left_corner import mounts
-
-        out["encoder_cheek_perimeters"] = min(
-            _walls(layers[z], (x, y), (x, y + d), end_radius=0.08)
-            for z in (12.0, 14.0, 16.0, 18.0, 25.6)
-            for _, x, yp in mounts(p)
-            for y, d in (
-                (yp - 5.81, -1.22),
-                (yp - 1.98, 1.22),
-            )
-        )
-        out["encoder_detent_perimeters"] = min(
-            _walls(
-                layers[z],
-                (x - s * 4.05, yp - p.pin_bump_station - 0.10),
-                (x - s * 2.96, yp - p.pin_bump_station - 0.10),
-                end_radius=0.09,
-            )
-            for s, x, yp in mounts(p)
-            for z in (20.8, 21.0, 21.2)
+        from .fasteners import saddle_sites
+        out["encoder_boss_perimeters"] = min(
+            _walls(layers[8.0], (x + .1, y), (x + 3.6, y)) for x, y in saddle_sites(p)
         )
         if shape is not None:
             from .left_sections import brow_neck
@@ -697,17 +682,12 @@ def inspect(archive, name, p, stl=None):
     if name == "right_foot":
         rot, orig = fixtures.optical_frame(p)
         world = lambda x, y: ((orig + rot @ np.array([x, y, 20])) * [-1, 1, 1])[:2]
-        y = fixtures.board_plane(p) + p.pcb_t + p.card_gap + p.stand_back_wall
+        y = fixtures.board_plane(p) + 4.4
         w = p.sensor_wh[0] / 2 - 2.0
         out["stand_perimeters"] = min(
             _walls(layers[20.0], world(s * w, y + 0.1), world(s * w, y - 1.2))
             for s in (-1, 1)
         )
-        probes = [
-            np.array([-x, y - 7 * math.cos(math.radians(a))])
-            for x, y, a in fixtures.pin_sites(p, lay)
-        ]
-        out["case_pin_free_radius_mm"] = _clear(layers[pin_z], probes)
         counts = []
         for cx, cy in fixtures.stop_centres(p):
             n = np.array([cx, cy]) / math.hypot(cx, cy)
@@ -739,27 +719,11 @@ def inspect(archive, name, p, stl=None):
             mid = poly[i] + edges[i] / 2
             counts.append(_walls(layers[20.0], mid - 0.1 * inward, mid + 1.05 * inward))
         out["cup_tower_perimeters"] = min(counts)
-        probes = [
-            world(p.card_pin_x, fixtures.sensor_pin_origin(p)[1] - dy)
-            for dy in (1.5, 2.4)
-        ]
-        out["card_pin_free_radius_mm"] = _clear(layers[card_z], probes)
     if name == "left_corner_module":
         from . import left_corner
 
         out["switch_first_layer_free_radius_mm"] = _clear(
             first, [np.array([k.u, k.v]) for k in left_corner.keys(p)]
-        )
-        x, y = p.corner_pin_xy
-        z = round(p.corner_datum + p.pcb_t + p.card_gap + 1, 1)
-        level = min(layers, key=lambda v: abs(v - z))
-        # Across the bore wall on each side, 6 mm down the shaft (pin coordinates).
-        turn = np.radians(p.corner_pin_turn)
-        rot = np.array([[np.cos(turn), -np.sin(turn)], [np.sin(turn), np.cos(turn)]])
-        at = lambda a, b: tuple(np.array([x, y]) + rot @ [a, b])
-        out["card_keeper_perimeters"] = min(
-            _walls(layers[level], at(s * 2.5, -6.0), at(s * 4.2, -6.0))
-            for s in (-1, 1)
         )
     if name == "left_foot":
         counts = []
@@ -783,19 +747,12 @@ def inspect(archive, name, p, stl=None):
                 _walls(layers[14.0], mid - 0.12 * normal, mid + 1.15 * normal)
             )
         out["lower_tower_perimeters"] = min(counts)
-        probes = [
-            np.array([x, y - 7 * np.cos(np.radians(a))])
-            for x, y, a in fixtures.pin_sites(p, lay)
-        ]
-        out["case_pin_free_radius_mm"] = _clear(layers[pin_z], probes)
     if name == "cap_fit_test":
         out["cap_fit_layers"] = {"count": len(slot_layers),
                                  "z_mm": [slot_layers[0], slot_layers[-1]] if slot_layers else []}
         out["cap_fit_posts"] = cap_fit_posts(layers, p, slot_layers)
     if name == "left_wheel":
         out["axle_free_radius_mm"] = _clear(first, [np.zeros(2)])
-    if name == "right_lock_pin":
-        out.update(pin_toolpaths(layers, pin_layers, p))
     if name in ("right_base", "left_base"):
         # Horizontal traverse at fixed G-code layer, through the material behind the groove.
         tests = []

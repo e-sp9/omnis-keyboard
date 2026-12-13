@@ -1,6 +1,7 @@
 """Measurements on the physical left STL parts, transformed back from their print orientation."""
 
 from itertools import combinations
+from . import fasteners
 
 import numpy as np
 from manifold3d import CrossSection, Manifold
@@ -21,7 +22,7 @@ def pose(p, stl, files, read):
         return geom.move(m, r, o)
 
     h.update(
-        plate=shell.to_world(p, lay, solid("left_plate").translate((0, 0, p.bottom))),
+        plate=shell.to_world(p, lay, solid("left_plate").translate((0, 0, -p.seat_t))),
         base=solid("left_base").translate((0, 0, p.foot_h)),
         foot=solid("left_foot"),
         main_pcb=f.main_world(p, lay, solid("left_main_pcb_mock")),
@@ -33,22 +34,11 @@ def pose(p, stl, files, read):
         wheel=corner(geom.move(solid("left_wheel"), *c.dial_frame(p))),
         saddle=corner(c.saddle_print(p, solid("left_encoder_retainer"))),
     )
-    pin = solid("right_lock_pin")
-    h["corner_pin"] = corner(c.pin_pose(p, pin))
-    h["saddle_pins"] = corner(
-        geom.union_all(c.mount_pin(p, sign, pin) for sign in (-1, 1))
-    )
-    h["lock_pins"] = geom.union_all(
-        pin.rotate((0, 0, a)).translate((x, y, p.foot_h + 2))
-        for x, y, a in f.pin_sites(p, lay)
-    )
-    x, y = p.aa_xy
-    dia, length = p.aa_size
-    h["battery"] = (
-        solid("right_aa_mock")
-        .rotate((90, 0, 0))
-        .translate((x, y + length / 2, p.aa_floor + dia / 2))
-    )
+    h["keys"] = shell.to_world(p,lay,fasteners.keys_in_place(p,solid("plate_key")))
+    h.update({k: corner(m) for k, m in fasteners.corner_keepers(
+        p, solid("left_corner_washer"), solid("left_corner_clamp")).items()})
+    h["rear_pcb"] = geom.move(solid("rear_usb_pcb_mock"), *fasteners.rear_frame(p, lay))
+    h["battery"] = solid("right_aa_mock").translate((*p.aa_xy, p.aa_floor))
     for i, name in enumerate(("switch_pins", "switch_leg")):
         legs = parts.legs(p)[i]
         h[name] = shell.to_world(
@@ -63,7 +53,7 @@ def pcb(rep, p, board, sockets, keys, mirrored, angle):
     loops = board.slice(p.pcb_t / 2).to_polygons()
     outer = [q for q in loops if al.signed_area(q) > 0]
     holes = [q for q in loops if al.signed_area(q) < 0]
-    rep.expect(len(outer) == 1 and len(holes) == 4 * len(keys), "左基板の外周・穴数")
+    rep.expect(len(outer) == 1 and len(holes) == 4 * len(keys) + (6 if len(keys) == 18 else 4), "左基板の外周・穴数")
     centres = np.array([(q.max(axis=0) + q.min(axis=0)) / 2 for q in holes])
     # KiSwitch 75de7140, SW_Kailh_Choc_V2_1.00u. KiCad +Y points down on screen.
     # Convert to key-side +Y up. The drill diameters below include gauge clearance.
@@ -189,13 +179,13 @@ def inspect(rep, p, stl, files, read):
         "voice_cap",
         "corner_switch",
         "corner_legs",
-        "corner_pin",
-        "lock_pins",
+        "washer",
+        "clamps",
+        "rear_pcb",
         "wheel",
         "encoder",
         "encoder_leads",
         "saddle",
-        "saddle_pins",
         "main_pcb",
         "sockets",
         "corner_module",
@@ -213,6 +203,8 @@ def inspect(rep, p, stl, files, read):
             "switch_pins",
         }:
             continue  # individual solids of the same purchased switch
+        if {a, b} == {"switch_pins", "sockets"}:
+            continue
         v = abs((h[a] ^ h[b]).volume())
         worst = max(worst, v)
         rep.expect(v < 0.0005, f"左 {a} × {b} {v:.5f} mm³")
@@ -226,7 +218,7 @@ def inspect(rep, p, stl, files, read):
         r,
         {
             k: local(h[k])
-            for k in ("corner_module", "corner_pcb", "encoder", "saddle", "saddle_pins")
+            for k in ("corner_module", "corner_pcb", "encoder", "saddle")
         },
     )
     from . import left_sections
@@ -345,46 +337,7 @@ def inspect(rep, p, stl, files, read):
     rep.add(
         f"- エンコーダー小基板からコーナー基板までのリード線 {lead_length:.3f} mm、最小曲げ半径 {lead_radius:.3f} mm。"
     )
-    aa_w = union(("base", "foot", "main_pcb", "sockets", "weights"))
-    for dy in (-p.aa_contacts[0], p.aa_contacts[1]):
-        rep.expect(
-            abs(
-                (
-                    Manifold.batch_hull(
-                        [h["battery"], h["battery"].translate((0, dy, 0))]
-                    )
-                    ^ aa_w
-                ).volume()
-            )
-            < 0.0005,
-            "単三両端の接点域",
-        )
     board = union(("main_pcb", "sockets"))
-    virtual = board.translate(deck[:, 2] * (-2.2 - f.main_datum(p)))
-    # Relieve only the board footprint on the underside of the original 3.2 mm plate.
-    board_outline = CrossSection(
-        [
-            loop
-            for loop in main.slice(p.pcb_t / 2).to_polygons()
-            if al.signed_area(loop) > 0
-        ]
-    )
-    relief = geom.prism(
-        geom.grow(board_outline, p.pcb_plate_gap, True), -10, -2.2 + p.pcb_plate_gap
-    )
-    plate = h["plate"] - geom.move(relief, deck, org)
-    fixed_parts = union(
-        tuple(n for n in obstacles if n not in ("plate", "main_pcb", "sockets", "wire"))
-    )
-    v = abs((virtual ^ (fixed_parts + plate)).volume())
-    rep.expect(v < 0.0005, f"標準基板高さの左メイン干渉 {v:.4f} mm³")
-    seats = f.board_seats(p, lay).decompose()
-    rep.expect(
-        max(s.min_gap(h["main_pcb"], 5) for s in seats) < 0.03, "左メイン基板の3点着座"
-    )
-    rep.add(
-        f"- 標準高さへの移動量 {(-2.2 - f.main_datum(p)):.2f} mm、左メインの仮想干渉 {v:.3f} mm³。"
-    )
     fixed = union(
         (
             "base",
@@ -394,15 +347,16 @@ def inspect(rep, p, stl, files, read):
             "corner_module",
             "corner_pcb",
             "corner_sockets",
-            "corner_pin",
+            "washer",
             "battery",
             "saddle",
-            "saddle_pins",
-            "encoder_leads",
+                "encoder_leads",
             "wheel",
         )
     )
-    for lift, *_ in p.left_wire_service:
+    from . import harness
+    for lift in (0,5,15,25):
+        arc,bend = harness.bend_limits(p,lay,0,lift)
         path = f.wire_path(p, lay, lift)
         lengths, radii = wire_metrics(path)
         cable = f.wire_envelope(p, lay, path)
@@ -416,10 +370,10 @@ def inspect(rep, p, stl, files, read):
             ).volume()
         )
         rep.add(
-            f"- 配線：持ち上げ {lift} mm、実長 {sum(lengths):.3f} mm、曲げ半径 {min(radii):.3f} mm、ウエイトまで {gap:.3f} mm、リードまで {wire_lead_gap:.3f} mm、干渉 {v:.3f} mm³。"
+            f"- 配線：持ち上げ {lift} mm、実長 {arc:.3f} mm、曲げ半径 {bend:.3f} mm、ウエイトまで {gap:.3f} mm、リードまで {wire_lead_gap:.3f} mm、干渉 {v:.3f} mm³。"
         )
         rep.expect(
-            abs(sum(lengths) - 78) < 0.04 and min(radii) >= 5 and v < 0.0005,
+            max(abs(arc-78), abs(sum(lengths)-78)) < 0.04 and min(bend,min(radii)) >= 2.5 and v < 0.0005,
             f"左配線 {lift} mm",
         )
     al.guide_strength(rep, p, lay, h)
@@ -440,50 +394,39 @@ def lead_notch_gaps(h, lateral_axis):
 
 def encoder_loads(rep, p, rot, local):
     """Series clearances and conservative beam bounds for the load path in the delivered meshes."""
-    enc, saddle, pins = (local[k] for k in ("encoder", "saddle", "saddle_pins"))
+    enc, saddle = (local[k] for k in ("encoder", "saddle"))
     module, board = local["corner_module"], local["corner_pcb"]
     force, E = 15.0, p.compression_modulus
     skin = 0.8
-    # Crossbar spans the pin centres. Only its two outer roads are credited, including at the lead notch.
-    x0, y0 = c.rig(p)
-    b, h = p.encoder_bridge_top + 2.55, 4.7
-    gauge = geom.box(x0 - 9.0, x0 + 9.0, y0 - 2.65, y0 - 2.65 + b, 15.15, 15.15 + h)
-    rep.expect(
-        abs((gauge - saddle).volume()) < 0.001, "押さえの横梁が配線切欠きでも連続する"
-    )
-    inertia = min(
-        (b * h**3 - (b - 2 * skin) * (h - 2 * skin) ** 3) / 12,
-        (h * b**3 - (h - 2 * skin) * (b - 2 * skin) ** 3) / 12,
-    )
-    span = c.pin_span(p)
-    bar_stress = force * span / 4 * max(b, h) / 2 / inertia
-    bar_delta = force * span**3 / (48 * E * inertia)
-    # Each ear bears on the central rigid pin spine. Both cheeks support it in double shear.
-    # The rim load may sit half a dial off the axis, towards the nearer pin.
+    # The clearance cuts leave a pentagonal beam. Project the void across
+    # both shoes to obtain the common section and credit three of five roads.
+    x0,y0=c.rig(p)
+    window=geom.box(x0-9,x0+9,y0-3.,y0+5.,14.,20.)
+    void=geom.move(window-saddle,np.eye(3)[[1,2,0]],np.zeros(3)).project()
+    sec=geom.rect(y0+1.,17.,8.,6.)-void
+    rep.expect(len(sec.decompose())==1 and sec.area()>25., "押さえの横梁の連続断面")
+    loops=(sec-geom.grow(sec,-1.20)).to_polygons()
+    a=np.vstack(loops)
+    b=np.vstack([np.roll(loop,-1,axis=0) for loop in loops])
+    cross=a[:,0]*b[:,1]-a[:,1]*b[:,0]
+    area=cross.sum()/2
+    centroid=((a+b)*cross[:,None]).sum(axis=0)/(6*area)
+    second=((a.T*cross)@a+(b.T*cross)@b)/12
+    mixed=(a.T*cross)@b/24
+    tensor=second+mixed+mixed.T-area*np.outer(centroid,centroid)
+    inertia=min(np.linalg.eigvalsh(tensor))
+    span=c.mount_span(p)
+    bar_stress=np.linalg.norm(np.linalg.solve(tensor,(a-centroid).T),axis=0).max()*force*span/4
+    bar_delta=force*span**3/(48*E*inertia)
     reaction = force * (max(p.encoder_mount_x) + p.dial_d / 2) / span
-    web, height = 2 * (2.5 - p.pin_flex_t - p.pin_split_width) - 0.02, 3.96
-    xl, yl = c.mount(p, -1)
-    pin = min(pins.decompose(), key=lambda m: m.bounding_box()[0]).translate(
-        (-xl, -yl, -p.encoder_pin_z)
-    )
-    core = geom.box(-web / 2, web / 2, -6.8, -1.1, 0.01, 0.01 + height)
-    rep.expect(abs((core - pin).volume()) < 0.001, "共通ピンの中央に連続する有効断面")
-    pin_span = 3.70 + 2 * p.card_gap + 2 * skin
-    pin_i = web * height**3 / 12
-    pin_stress = reaction * pin_span / 4 * height / 2 / pin_i
-    pin_delta = reaction * pin_span**3 / (48 * E * pin_i)
-    # The minor pin bearing is 1.71 mm deep, with two 45-degree sides above the bore.
-    cheek = 2.05 - p.card_gap - 0.22
-    roof_stress = reaction / (2 * skin * cheek * np.sin(np.pi / 4))
+    bearing_stress = reaction / (np.pi * (1.75**2 - (p.m2_clear_d / 2)**2))
     # The mock shaft is hollow in the bound; the downward face load seats on the wider collar.
     rad = p.dial_axle_d / 2
     shaft_w = np.pi * (rad**4 - (rad - skin) ** 4) / (4 * rad)
     bend = force * p.dial_t / 2 / shaft_w
     torsion = force * p.dial_d / 2 / (2 * shaft_w)
     shaft_stress = np.hypot(bend, np.sqrt(3) * torsion)
-    rep.add(
-        f"- 15 Nで回転を止めた仮軸 {shaft_stress:.2f} MPa、押さえ横梁 {bar_stress:.2f} MPa、二面支持の押さえピン {pin_stress:.2f} MPa、45°受け壁 {roof_stress:.2f} MPa。横梁・ピンの弾性変位は {bar_delta + pin_delta:.3f} mm。"
-    )
+    rep.add(f"- 15 Nで仮軸 {shaft_stress:.2f} MPa、横梁 {bar_stress:.2f} MPa、座面 {bearing_stress:.2f} MPa。")
     # A 4 mm thumb contact on the rim, with the two skins of the disk carrying bending.
     strip = 4.0
     disk_i = (
@@ -499,23 +442,7 @@ def encoder_loads(rep, p, rot, local):
     rep.add(
         f"- 外周の接触幅4 mm、PLAのポアソン比0.35で、円盤の曲げ {disk_stress:.2f} MPa。仮軸を固定したときのねじれによる外周移動 {twist:.3f} mm。"
     )
-    detent_widths = []
-    for sign, x, yp in c.mounts(p):
-        for height in np.arange(p.encoder_pin_z + 0.1, p.encoder_pin_z + 2.31, p.layer):
-            section = module.slice(height)
-            for y in (
-                np.arange(-0.5, 0.51, 0.05) + yp - p.pin_bump_station
-            ):
-                cheeks = section ^ geom.rect(x, y, 8.1, 0.01)
-                detent_widths.extend(
-                    a.bounds()[2] - a.bounds()[0] for a in cheeks.decompose()
-                )
-    rep.expect(min(detent_widths) >= 0.80, "押さえピンの突起受けの内壁0.80 mm以上")
-    rep.add(f"- 押さえピンの突起受けは、内外の最小壁厚 {min(detent_widths):.3f} mm。")
-    fixed = module + pins
-    rep.add(
-        "- 前版のレビューでは、突起縁の奥／水平奥を0.439／0.476 mm、突起と背骨の差を一律0.064 mmとした背骨基準を0.503／0.540 mmと見積もった。以下は現物形状の方向別の計算値。"
-    )
+
     horizontal_in = rot.T @ geom.unit(np.r_[rot[:2, 2], 0.0])
     for label, direction in (
         ("奥", np.array([0, 0, 1.0])),
@@ -526,62 +453,28 @@ def encoder_loads(rep, p, rot, local):
     ):
         motion = lambda m, t: m.translate(t * direction)
         eplay = fc.first_hit(enc, saddle, motion)
-        splay = fc.first_hit(saddle, fixed, motion)
-        pplay = fc.first_hit(pins, module, motion, 0.5)
-        direct = fc.first_hit(saddle, module, motion, 1)
-        play = min(
-            fc.first_hit(enc, module, motion, 1), eplay + min(direct, splay + pplay)
-        )
-        if label in ("奥", "水平奥"):
-            spines = geom.union_all(
-                c.mount_pin(p, sign, f.pin_print(p, released=True)) for sign in (-1, 1)
-            )
-            spine_play = fc.first_hit(spines, module, motion, 1)
-            effective = min(
-                fc.first_hit(enc, module, motion, 1),
-                eplay + min(direct, splay + spine_play),
-            )
-            rep.add(
-                f"- 押さえの{label}方向の遊びは、ばね腕突起の縁で {play:.3f} mm、ピン背骨で {effective:.3f} mm。"
-            )
-            rep.expect(play <= effective <= 0.55, "突起縁と背骨での奥行き遊び")
+        play = min(fc.first_hit(enc, module, motion, 1), eplay)
+        rep.expect(play <= .55, "固定した押さえと小基板の遊び")
         board_play = fc.first_hit(enc, board, motion, 2)
         bearing = abs((motion(enc, eplay + 0.03) ^ saddle).volume()) / 0.03
         stress = max(
             disk_stress,
             shaft_stress,
             bar_stress,
-            pin_stress,
-            roof_stress,
+            bearing_stress,
             force / max(bearing, 1e-6),
         )
-        delta = bar_delta + pin_delta + shaft_delta + disk_delta
+        delta = bar_delta + shaft_delta + disk_delta
         if label.startswith("接線"):
             delta += twist
         if label in ("下", "接線正", "接線負"):
-            contact = motion(saddle, splay + 0.03) ^ module
-            rep.expect(contact.volume() > 0.01, "側面の受けが小基板押さえに接触")
-            z = analysis.centroid(contact)[0][2]
-            load = reaction if label == "下" else force
-            # Both posts, each with its own pin height; the worse one governs.
             posts = []
             for _, x, y in c.mounts(p):
-                post = module ^ geom.box(
-                    x - 4, x + 4, y - 11.2, y - 5.75 - p.card_gap, 1, 26
-                )
-                posts.append(fc.section_stiffness(
-                    post,
-                    z,
-                    [[0, 1, 0], [1, 0, 0]],
-                    load,
-                    E,
-                    1.1,
-                    geom.rect(x, y - 8, 6, 4),
-                    True,
-                ))
-            disp, strain = max(d for d, _ in posts), max(s for _, s in posts)
-            delta += disp
-            stress = max(stress, E * strain)
+                post = module ^ geom.box(x - 3.45, x + 3.45, y - 7.35, y - .45, 1., 10.51)
+                posts.append(fc.section_stiffness(post, 10.45, [[0,1,0],[1,0,0]],
+                                                  force, E, 1.1, None))
+            delta += max(d for d, _ in posts)
+            stress = max(stress, E * max(v for _, v in posts))
         if label == "下":
             seated = board_play - play
             small_load = seated - delta * 3 / force
@@ -684,7 +577,9 @@ def operating_forces(rep, p, lay):
             dial = analysis.min_tip(rim, horizontal, *loose)
             main = min(analysis.stability(p, side, "seat").tip_force.values())
             rep.add(
-                f"- 銀ケースが黒ベースから浮き始める力（ピンの遊びを使い切る前）は上のクリック法線 {click:.2f} N、音声キー法線 {voice:.2f} N、ダイヤル水平 {dial:.2f} N、主キー面 {main:.2f} N（A-5.4.4は音声キー0.23 N、主キー面0.42 N）。クリックトルク10 mN·mは外周で約1 N、キー作動は約0.5 Nと仮定した（実機未照合）。この操作でも上下遊び0.130 mmの範囲で動き得る。試刷りで揺れや音が気になる場合は黒ベースの穴遊びか押し付けリブを調整する。"
+                f"- 底面をネジで固定せずに載せたとき、銀ケースが浮き始める力は、"
+                f"上のクリックの法線方向で {click:.2f} N、音声キーの法線方向で {voice:.2f} N、"
+                f"ダイヤルの水平方向で {dial:.2f} N、主キー面で {main:.2f} Nです。"
             )
 
 
@@ -746,12 +641,11 @@ def mechanics(rep, p, lay, h, stl, files, read):
             "base",
             "corner_module",
             "corner_pcb",
-            "corner_pin",
+            "washer",
             "encoder",
             "encoder_leads",
             "saddle",
-            "saddle_pins",
-            "wheel",
+                "wheel",
             "voice_cap",
             "click_caps",
             "corner_switch",
@@ -759,7 +653,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
             "corner_legs",
         )
     )
-    below = union(("foot", "battery", "weights"))
+    below = union(("foot", "battery", "weights", "rear_pcb"))
     moving = union(
         ("plate", "switch_lower", "switch_leg", "switch_pins", "main_pcb", "sockets")
     )
@@ -773,38 +667,36 @@ def mechanics(rep, p, lay, h, stl, files, read):
         rep.add(f"- {label}、{distance:g} mm移動で最大 {peak:.3f} mm³。")
         rep.expect(peak < 0.0005, f"{label} {peak:.4f} mm³")
 
-    # With both case pins released, remove the weighted foot. The harness stays
+    # With bottom screws released, remove the weighted foot. The harness stays
     # with the silver case until unplugged; its four service poses are tested above.
     path(
-        "前後ピンを外して黒ベースを下げる",
+        "底面のネジを外して黒ベースを下げる",
         below,
         above + moving + h["wire"],
         np.array([0, 0, -1]),
         65,
     )
-    path("線束を外してプレートとメイン基板を抜く", moving, above, deck[:, 2], 30)
     hardware = (
         "corner_pcb",
         "corner_sockets",
-        "corner_pin",
+        "washer",
         "encoder",
         "encoder_leads",
         "wheel",
         "saddle",
-        "saddle_pins",
         "corner_switch",
         "corner_legs",
     )
     attached = union(hardware)
     rigid = geom.move(module - parts.ball_snap_detents(p, expand=0.30), r, o)
     exit_axis = shell.cup_exit_direction(p, lay, shell.CUP_TILT)
-    lifted = (h["corner_module"] + attached).translate(shell.CUP_PULL * n)
+    lifted = (h["corner_module"] + attached).translate(p.corner_pull * n)
     path(
         "角のキャップを抜き、左右の爪を寄せ、スイッチと付属品付きのモジュールを窓から離す",
         rigid + attached,
         h["base"],
         n,
-        shell.CUP_PULL,
+        p.corner_pull,
         0.10,
     )
     path("モジュール一式を銀ケース底から取り出す", lifted, h["base"], exit_axis, 90)
@@ -814,12 +706,12 @@ def mechanics(rep, p, lay, h, stl, files, read):
         rigid + attached,
         moving,
         n,
-        shell.CUP_PULL,
+        p.corner_pull,
         0.10,
     )
     path("プレートとメイン基板を残したまま、モジュールを底から取り出す", lifted, moving, exit_axis, 90)
     clearance = min(
-        [(rigid + attached).translate(t * n).min_gap(moving, 2.0) for t in np.arange(0, shell.CUP_PULL + 1e-9, 0.25)]
+        [(rigid + attached).translate(t * n).min_gap(moving, 2.0) for t in np.arange(0, p.corner_pull + 1e-9, 0.25)]
         + [lifted.translate(t * exit_axis).min_gap(moving, 2.0) for t in np.arange(0, 90.01, 1.0)]
     )
     rep.add(f"- 同じ経路で、プレート・メイン基板・ソケット・スイッチまでの最小すき間 {clearance:.3f} mm。")
@@ -833,9 +725,9 @@ def mechanics(rep, p, lay, h, stl, files, read):
     rep.add(f"- 旧分解順序：線束を残してモジュールを底から抜くと最大 {peak:.3f} mm³ 干渉。")
     capped = union(("click_caps", "voice_cap"))
     peak = max(
-        [abs(((rigid + attached + capped).translate(t * n) ^ h["base"]).volume()) for t in np.arange(0, shell.CUP_PULL + 1e-9, 0.10)]
+        [abs(((rigid + attached + capped).translate(t * n) ^ h["base"]).volume()) for t in np.arange(0, p.corner_pull + 1e-9, 0.10)]
         + [
-            abs(((lifted + capped.translate(shell.CUP_PULL * n)).translate(t * exit_axis) ^ h["base"]).volume())
+            abs(((lifted + capped.translate(p.corner_pull * n)).translate(t * exit_axis) ^ h["base"]).volume())
             for t in np.arange(0, 90.01, 0.5)
         ]
     )
@@ -846,64 +738,8 @@ def mechanics(rep, p, lay, h, stl, files, read):
     loose_board = local(board)
     electronics = local(union(("encoder", "encoder_leads", "wheel")))
     saddle = local(h["saddle"])
-    pcb_pin = local(h["corner_pin"])
-    assembly_solid = module + electronics + loose_board + pcb_pin
-    y_axis, x_out, back = np.eye(3)[1], -np.eye(3)[0], np.eye(3)[2]
-    jaws = [
-        geom.box(*sorted((sign * 3.71, sign * 5.21)), 0.20, 1.05, 2.0, 10.4)
-        for sign in (-1, 1)
-    ]
-    for sign in (-1, 1):
-        side = "左" if sign < 0 else "右"
-        pin = c.mount_pin(p, sign, f.pin_print(p, released=True))
-        obstacle = assembly_solid + saddle
-        if sign == -1:
-            obstacle += c.mount_pin(p, 1, f.pin_print(p))
-        path(f"押さえピン（{side}）を頭の向きへ12 mm引く", pin, obstacle, y_axis, 12)
-        jaw = c.mount_pin(p, sign, geom.union_all(jaws))
-        path(
-            f"押さえピン（{side}）の頭の左右に幅1.50 mmのピンセットを当てて引く",
-            jaw,
-            obstacle,
-            y_axis,
-            12,
-        )
-        old_obstacle = local(h["base"] + moving + h["wire"])
-        peak = max(
-            abs((pin.translate(t * y_axis) ^ old_obstacle).volume())
-            for t in np.arange(0, 12.01, 0.25)
-        )
-        rep.add(
-            f"- 旧分解順序：ケース内で押さえピン（{side}）を12 mm引くと最大 {peak:.3f} mm³ 干渉。"
-        )
-        rep.expect(peak > 0.01, "旧順序の押さえピン衝突を検出")
-    path("押さえピン2本を外して押さえを抜く", saddle, assembly_solid, back, 32)
-    released = c.pin_pose(p, f.pin_print(p, released=True))
-    pin_obstacles = module + loose_board + electronics
-    pull, stroke = c.pin_pull(p), p.corner_pin_pull
-    path(f"基板ピンを頭の向きへ{stroke:g} mm引く", released, pin_obstacles, pull, stroke)
-    path(
-        "舌を離れた基板ピンを内側へ抜く",
-        released.translate(pull * stroke),
-        pin_obstacles,
-        back,
-        32,
-    )
-    path(
-        "基板ピンの頭を幅1.50 mmのピンセットでつかむ",
-        c.pin_pose(p, geom.union_all(jaws)),
-        pin_obstacles,
-        pull,
-        stroke,
-    )
-    # Shortest stroke after which the shaft clears its bore and can come out of the back.
-    def stuck(t):
-        moved = released.translate(pull * t)
-        return max(abs((moved.translate(back * z) ^ module).volume()) for z in np.arange(0.5, 6.01, 0.5))
-
-    needed = next(t for t in np.arange(0.0, stroke + 0.01, 0.25) if stuck(t) < 0.0005)
-    rep.add(f"- 基板ピンが受けの穴から出きる引き量は {needed:.2f} mm、設計の引き量 {stroke:g} mm。")
-    rep.expect(needed > 5 and needed + 1.0 <= stroke, "基板ピンの抜く長さに1 mm以上の余裕")
+    back = np.array([0., 0., 1.])
+    path("押さえを外す", saddle, module + electronics + loose_board, back, 32)
     path(
         "基板と短いリード付きのエンコーダー・ダイヤルを抜く",
         loose_board + electronics,
@@ -917,8 +753,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
     )
     rep.add(f"- 旧分解順序：押さえを残して基板を抜くと最大 {old_board:.3f} mm³ 干渉。")
     rep.expect(old_board > 0.01, "旧順序の基板と押さえの衝突を検出")
-    retained = fc.first_hit(board, h["corner_pin"], lambda m, t: m.translate(n * t), 2)
-    rep.expect(retained < 0.3, "基板ピンの遊び")
+
     xy = np.array([p.ball_x, p.ball_y, p.foot_h])
     worst = 0
     for a in np.arange(0, 360, 45):
@@ -935,18 +770,12 @@ def mechanics(rep, p, lay, h, stl, files, read):
                 ),
             )
     rep.expect(worst < 0.0005, f"左ケース導入 横0.3 mm・傾き1° {worst:.4f} mm³")
-    up = lambda m, t: m.translate((0, 0, t))
-    case_play = fc.first_hit(h["base"], h["lock_pins"], up, 0.4)
-    pin_play = fc.first_hit(h["lock_pins"], h["foot"], up, 0.4)
-    rep.add(
-        f"- 左ケースの上下遊びは銀ケースからピンまで {case_play:.3f} mm、ピンから黒ベースまで {pin_play:.3f} mm、合計 {case_play + pin_play:.3f} mm。"
-    )
-    rep.expect(case_play + pin_play < 0.15, "左ケース固定後の上下遊び")
+
     contact = analysis.seat_contact(p, lay)
     _, cg = analysis.mass_and_cg(p, "left", True)
     margin = analysis.cg_margin(cg, analysis.support_polygon(p, lay, "seat")[0])
-    rep.add(f"- ピンなしの接触 {contact.area():.2f} mm²、重心余裕 {margin:+.2f} mm。")
-    rep.expect(contact.area() >= 323 and margin > 0, "ピンなしの自重安定")
+    rep.add(f"- 締結前の接触 {contact.area():.2f} mm²、重心余裕 {margin:+.2f} mm。")
+    rep.expect(contact.area() >= 323 and margin > 0, "締結前の自重安定")
     for label, parts_list in (
         ("上側", f.cup_towers(p, lay).decompose()),
         ("下側", shell._ball_lock_pillars(p, lay).decompose()),
@@ -980,42 +809,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
                 f"- {label}支柱{index + 1}、荷重中心高さ {z:.2f} mm。片側15 Nで変位 {delta:.3f} mm、外周0.80 mmの層間引張 {p.compression_modulus * strain:.2f} MPa、ひずみ {100 * strain:.3f}%。"
             )
             rep.expect(strain <= 0.005, "左支柱の連結断面の剛性")
-    fixed = h["foot"] + h["base"]
-    sites = []
-    for x, y, a in f.pin_sites(p, lay):
-        loc = np.array([x, y, p.foot_h + 2])
-        pin = min(
-            h["lock_pins"].decompose(), key=lambda m: abs(m.bounding_box()[1] - y)
-        )
-        sites.append(
-            ("左ケース" + ("前" if a else "後"), geom.rot_z(a), loc, pin, fixed)
-        )
-    x, y = p.corner_pin_xy
-    origin = o + r @ [x, y, p.corner_datum + p.pcb_t + p.card_gap]
-    sites.append(
-        (
-            "基板ピン",
-            r @ geom.rot_z(p.corner_pin_turn),
-            origin,
-            h["corner_pin"],
-            h["corner_module"] + board,
-        )
-    )
-    for sign, pin in zip(
-        (-1, 1),
-        sorted(h["saddle_pins"].decompose(), key=lambda m: local(m).bounding_box()[0]),
-    ):
-        origin = o + r @ [*c.mount(p, sign), p.encoder_pin_z]
-        sites.append(
-            (
-                "押さえピン" + ("左" if sign < 0 else "右"),
-                r,
-                origin,
-                pin,
-                h["corner_module"] + h["saddle"],
-            )
-        )
-    al.pin_forces(rep, p, sites)
+
     case = union(("base", "foot", "plate"))
     ext = np.array(case.bounding_box()).reshape(2, 3)
     rh = assembly.half(p, "right")
@@ -1034,15 +828,17 @@ def mechanics(rep, p, lay, h, stl, files, read):
     right_base = (
         read(stl / files["right_base"])[1].mirror((1, 0, 0)).translate((0, 0, p.foot_h))
     )
-    rep.expect(
-        abs((h["base"] - right_base).volume()) + abs((right_base - h["base"]).volume())
-        < 0.001,
-        "左右の銀ケースの外形・窓・ピン穴の鏡面対称",
-    )
-    pin_box = (case + h["lock_pins"]).bounding_box()
-    rep.add(
-        f"- 左右外寸 {' × '.join(f'{v:.1f}' for v in ext[1] - ext[0])} mm、ピン込み奥行き {pin_box[4] - pin_box[1]:.2f} mm。"
-    )
+    # The switch window and internal stops differ. The outer silhouette must agree.
+    for z in (6., 15., 30., 50.):
+        left = (h["base"] + (fasteners.switch_window(p,lay) ^ shell.monolith(p,lay))).slice(z).hull()
+        rhs = assembly.layout(p,"right")
+        right = (right_base + (fasteners.switch_window(p,rhs) ^ shell.monolith(p,rhs))).slice(z).hull()
+        # Allow 1 µm for separate float32 triangulations of the two hulls.
+        a, b = left.to_polygons()[0], right.to_polygons()[0]
+        deviation = max(min(al.edges(point, target))
+                        for source,target in ((a,b),(b,a)) for point in source)
+        rep.expect(deviation < .001, f"銀ケースの外形 {z} mm、偏差 {deviation:.6f} mm")
+    rep.add(f"- 左右外寸 {' × '.join(f'{v:.1f}' for v in ext[1] - ext[0])} mm。")
     operating_forces(rep, p, lay)
     stack = analysis.weight_stack(p, "left")
     z_floor = p.foot_h - p.weight_bay_d

@@ -1,6 +1,7 @@
 """Measured fit, installation and rearward stops for the right-hand mock assembly."""
 
 from itertools import combinations
+from . import fasteners
 
 import numpy as np
 
@@ -22,7 +23,7 @@ def pose_parts(p, stl, files, read):
     solid = lambda name: read(stl / files[name])[1]
     r, o = shell.ball_cup_frame(p, lay)
     h.update(
-        plate=shell.to_world(p, lay, solid("right_plate").mirror((1, 0, 0)).translate((0, 0, -p.plate_t))),
+        plate=shell.to_world(p, lay, solid("right_plate").mirror((1, 0, 0)).translate((0, 0, -p.seat_t))),
         base=solid("right_base").mirror((1, 0, 0)).translate((0, 0, p.foot_h)),
         foot=solid("right_foot").mirror((1, 0, 0)),
         ball_cup=geom.move(solid("right_ball_cup"), r, o),
@@ -30,17 +31,9 @@ def pose_parts(p, stl, files, read):
         ball_pcb=f.sensor_world(p, solid("right_ball_pcb_mock")),
         sensor_chip=f.package_world(p, solid("right_sensor_mock")),
     )
-    x, y = p.aa_xy
-    d, length = p.aa_size
-    h["battery"] = (
-        solid("right_aa_mock").rotate((90, 0, 0)).translate((x, y + length / 2, p.aa_floor + d / 2))
-    )
-    pin = solid("right_lock_pin").mirror((1, 0, 0))
-    pins = [pin.rotate((0, 0, a)).translate((x, y, p.foot_h + 2)) for x, y, a in f.pin_sites(p, lay)]
-    # Same printed pin also traps the sensor board in its guide.
-    h["card_pin"] = f.optical_world(p, f.sensor_pin_pose(p, pin))
-    h["case_pins"] = geom.union_all(pins)
-    del h["lock_pins"]
+    h["keys"] = shell.to_world(p,lay,fasteners.keys_in_place(p,solid("plate_key")))
+    h["battery"] = solid("right_aa_mock").translate((*p.aa_xy, p.aa_floor))
+    h["rear_pcb"] = geom.move(solid("rear_usb_pcb_mock"), *fasteners.rear_frame(p, lay))
     # A real switch has one orientation. The legacy shell test separately checks
     # the union of all four possible pin orientations against the bare shell.
     legs = parts.legs(p, 0, True)
@@ -132,8 +125,7 @@ def inspect(rep, p, stl, files, read, alternate=None):
         "ball_pcb",
         "sensor_chip",
         "battery",
-        "case_pins",
-        "card_pin",
+        "rear_pcb",
         "weights",
         "wire",
         "sockets",
@@ -143,6 +135,8 @@ def inspect(rep, p, stl, files, read, alternate=None):
     for a, b in combinations((*new, *fixed), 2):
         if a not in new and (a, b) not in (("base", "foot"), ("ball_cup", "ball")):
             continue
+        if {a, b} == {"switch_pins", "sockets"}:
+            continue  # designed contact inside the hot-swap socket
         v = abs((h[a] ^ h[b]).volume())
         rep.expect(v < 0.0005, f"{a} × {b} = {v:.5f} mm³")
         if a in ("main_pcb", "ball_pcb", "wire") and b in fixed + ("sockets", "weights"):
@@ -160,55 +154,29 @@ def inspect(rep, p, stl, files, read, alternate=None):
             rep.expect(not hits, f"{key.name} の脚穴 {x}, {y} が基板を貫通")
     rep.add("## 仮基板と背面受け")
     rep.table(["部品", "相手", "重なり mm³", "最短距離 mm"], rows)
-    # Check assembly order: lower case onto populated foot, pin, then insert
-    # board and switch plate normal to the deck. Disconnect wiring before removal.
+    # Disconnect wiring and undo the bottom screws before separating the assemblies.
     upper = h["base"] + h["ball_cup"] + h["ball"]
     lower = geom.union_all(
-        [h[k] for k in ("foot", "card_pin", "ball_pcb", "sensor_chip", "weights", "battery")]
+        [h[k] for k in ("foot", "rear_pcb", "ball_pcb", "sensor_chip", "weights", "battery")]
     )
     plate_set = geom.union_all([h[k] for k in ("plate", "switch_lower", "switch_pins", "switch_leg")])
     pcb_set = h["main_pcb"] + h["sockets"]
     deck = shell.frame(p, lay)[0][:, 2]
+    opt, _ = f.optical_frame(p)
     moves = [
-        ("ケースを持ち上げる", upper, lower, [0, 0, 1], 75),
-        ("プレートを外す", plate_set, upper + lower + pcb_set, deck, 30),
-        ("メイン基板を外す", pcb_set, upper + lower, deck, 35),
+        ("ケースを持ち上げる", upper + plate_set + pcb_set, lower, [0, 0, 1], 75),
         (
-            "カードを上へ抜く",
+            "光学基板を裏へ外す",
             h["ball_pcb"] + h["sensor_chip"],
-            h["foot"] + h["weights"] + h["battery"],
-            [0, 0, 1],
-            50,
+            h["foot"], opt[:, 1], 30,
         ),
         ("球をカップから出す", h["ball"], h["ball_cup"], r @ geom.rot_x(-parts.ENTRY_DEG)[:, 2], 63),
     ]
-    pin_block = upper + lower + pcb_set + plate_set
-    for i, (x, y, a) in enumerate(f.pin_sites(p, lay)):
-        pin = f.pin_print(p, released=True).rotate((0, 0, a)).translate((x, y, p.foot_h + 2))
-        moves.append((f"ケース固定ピン{i + 1}を抜く", pin, pin_block, geom.rot_z(a)[:, 1], 12))
-    opt, _ = f.optical_frame(p)
-    released = f.optical_world(p, f.sensor_pin_pose(p, f.pin_print(p, released=True)))
-    pin_obstacles = geom.union_all(
-        [h[k] for k in ("foot", "ball_pcb", "sensor_chip", "battery", "weights", "wire")]
-    )
-    pin_obstacles += upper + pcb_set + plate_set
-    free = released.translate(tuple(opt[:, 1] * p.card_withdraw))
-    moves.append(("光学ピンを背面へ抜く", released, pin_obstacles, opt[:, 1], p.card_withdraw))
-    moves.append(("抜いた光学ピンを外側へ移す", free, pin_obstacles, opt[:, 0], p.card_side_step))
-    swept = geom.Manifold.batch_hull([free, free.translate(tuple(opt[:, 0] * p.card_side_step))])
-    rep.expect(abs((swept ^ pin_obstacles).volume()) < 0.0005, "光学ピンの横移動の連続掃引")
     for name, m, block, distance, travel in moves:
         steps = np.arange(0, travel + 0.01, 0.5)
         worst = max(abs((m.translate(tuple(np.asarray(distance) * t)) ^ block).volume()) for t in steps)
         rep.add(f"- {name}（0〜{travel} mm、0.5 mm刻み） {worst:.3f} mm³")
         rep.expect(worst < 0.0005, f"{name}の経路 {worst:.4f} mm³")
-    rise = lambda m, t: m.translate((0, 0, t))
-    shell_lift = first_hit(h["base"], h["case_pins"], rise, 1)
-    pin_lift = first_hit(h["case_pins"], h["foot"], rise, 1)
-    rep.add(
-        f"- 銀ケースの浮きはピン下面まで {shell_lift:.3f} mm、ピン上面から黒ベースまで {pin_lift:.3f} mm。"
-    )
-    rep.expect(shell_lift + pin_lift < 0.15, "前後のピンを通した後の浮き")
     alignment.retention(rep, p, lay, h, upper, lower)
     alignment.accessories(rep, p, lay, h)
 
@@ -260,43 +228,22 @@ def inspect(rep, p, stl, files, read, alternate=None):
         cheek = local_foot ^ side
         cheeks.append((cheek, (cx, cy)))
         separate = 0
-        widths = []
         levels = np.arange(30.01, p.ball_z + p.rail_top, 0.10)
         for z in levels:
             island = load_island(cheek.slice(z), (cx, cy))
-            # Above the negative rail's cropped rear lip only the front web remains.
-            rear = (
-                f.board_plane(p) - 0.60
-                if cx < 0 and z > p.ball_z + 2.9
-                else f.board_plane(p) + p.pcb_t + 0.15
-            )
-            separate += island.bounds()[3] < rear
-            pin_z = f.sensor_pin_origin(p)[2]
-            if cx > 0 and pin_z - 0.18 <= z <= pin_z + 4.86:
-                # Span of the loaded side outside the PCB. Measure right across
-                # the slot and through the pair of detent recesses.
-                inner = p.sensor_wh[0] / 2 + p.card_gap
-                outer = inner + p.optical_outer_wall + 0.1
-                for y in np.arange(
-                    f.board_plane(p) - 0.10, f.board_plane(p) + p.pcb_t + p.card_gap + 1.01, 0.08
-                ):
-                    spans = (island ^ geom.rect((inner + outer) / 2, y, outer - inner, 0.001)).decompose()
-                    widths.append(max((s.bounds()[2] - s.bounds()[0] for s in spans), default=0))
-        rep.add(
-            f"- 光学リブ x={cx:+.2f} mm、30.0 mmから上端まで{len(levels)}断面中、後方の壁と分かれる断面 {separate}。"
-        )
-        if widths:
-            rep.add(f"- ピン通路の高さで基板溝の外側に残る連続壁は最小 {min(widths):.3f} mm。")
-            rep.expect(min(widths) >= 0.84, "ピン通路の外側に外周2本分の壁が連続")
-        rep.expect(not separate, f"光学リブ x={cx:.2f} mm と後方の壁の連結、未接続 {separate} 断面")
+            # The PCB bears on the now-open rear face, not inside a slot.
+            separate += island.bounds()[3] < f.board_plane(p) - .05
+        rep.add(f"- 光学リブ x={cx:+.2f} mm、{len(levels)}断面中、座面から離れた断面 {separate}。")
+        rep.expect(not separate, f"光学リブ x={cx:.2f} mm の連続性")
     for label, posts, z, axis in (
         ("光学受け", cheeks, p.ball_z, opt.T @ normal),
-        ("カップ上側", [(m, None) for m in f.cup_towers(p, lay).decompose()], 45.0, normal),
+        ("カップ上側", [(m, m.slice(44.95)) for m in f.cup_towers(p, lay).decompose()], 45.0, normal),
     ):
         for angle in (0, 31.3):
             axes = [geom.rot_z(a) @ axis for a in np.linspace(-angle, angle, 253)] if angle else [axis]
             estimates = [
-                section_stiffness(post, z, axes, 15, p.compression_modulus, p.foot_h, anchor)
+                section_stiffness(post, z, axes, 15, p.compression_modulus, p.foot_h, anchor,
+                                  track=not isinstance(anchor, tuple))
                 for post, anchor in posts
             ]
             deflect = max(v[0] for v in estimates)
@@ -311,7 +258,7 @@ def inspect(rep, p, stl, files, read, alternate=None):
                 f"{label}の15 N曲げ {deflect:.3f} mm / {100 * strain:.3f}%",
             )
     if alternate:
-        alt = read(alternate)[1].mirror((1, 0, 0)).translate((0, 0, -p.plate_t))
+        alt = read(alternate)[1].mirror((1, 0, 0)).translate((0, 0, -p.seat_t))
         alt = shell.to_world(p, lay, alt)
         for k in (*new, "base", "foot", "ball_cup", "ball", "switch_lower", "switch_pins", "switch_leg"):
             v = abs((alt ^ h[k]).volume())

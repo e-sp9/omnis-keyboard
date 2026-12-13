@@ -96,14 +96,11 @@ def half(p: Params, side: str, press: float = 0.0, knurl: bool = True, tall: flo
         out["main_pcb"] = world(fixtures.main_board(p, lay))
         out["ball_pcb"] = fixtures.sensor_world(p, fixtures.sensor_print(p))
         out["sensor_chip"] = fixtures.package_world(p, fixtures.package_print(p))
-        out["lock_pins"] = geom.union_all(fixtures.pins(p, lay)) + fixtures.optical_world(p, fixtures.sensor_pin_local(p))
         out["sockets"] = fixtures.socket_envelopes(p, lay)
-        out["battery"], _ = fixtures.accessory_gauges(p, lay)
     if side == "left":
         from . import fixtures, left_corner
         out.update(left_corner.corner_items(p, lay, press, tall))
         out["main_pcb"] = world(fixtures.main_board(p, lay))
         out["sockets"] = fixtures.socket_envelopes(p, lay)
-        out["battery"], _ = fixtures.accessory_gauges(p, lay)
-        out["lock_pins"] = geom.union_all(fixtures.pins(p, lay))
+    out["battery"], out["rear_pcb"] = fixtures.accessory_gauges(p, lay)
     return out

@@ -11,7 +11,7 @@
 キャップの柱と十字穴の試し刷り cap_fit_test.stl（12 本の柱の外径・十字穴の幅と深さ、数字の線の幅、挿したスイッチと隣の当たり）、
 親指 3 キーと左手の角の 1.75u クリックが回って当たるまでの角度、Rev C ソケットとランドの重なり、
 左右のプレート（親指キーを含むキー配置、穴、STL の形）の鏡面対称、姿勢と壁の向き、部品どうしの当たり（キャップを押し切ったときの余裕は、STL を積層に切った形でも測る）、
-プレートを差し込む向き、右手のトラックボール（ファセットの向き、銀ケース・プレート・カップがファセットの外面より外へ
+プレートの着脱と固定、右手のトラックボール（ファセットの向き、銀ケース・プレート・カップがファセットの外面より外へ
 出ないか、銀ケースの外形が凸か、スカートの傾き、窓の枠、球の裏の余白、プレートとスイッチを付けたままのカップの
 着脱の道すじ、背面ロック支柱の設計すき間、窓の屋根の橋の裏のすき間、配線のすき間、球の逃げ、納める
 right_ball_cup.stl そのもので測る 3 点支持）、傾斜台の壁の厚み、支えなしで印刷できるか、ウエイトの積み方（溝の上の空き）、
@@ -159,7 +159,7 @@ def top_corners(plate: Manifold, p: Params) -> dict:
     数えない。まっすぐ続く辺（折れ角 0.3° 未満）はひと続きにまとめ、長さ 1.5 mm を超える辺を「直線の辺」、
     その間の短い辺の並びを「丸めた角」と数える。
     """
-    poly = analysis.hull(_outer(plate.slice(p.plate_t + p.top - 0.02)))
+    poly = analysis.hull(_outer(plate.slice(p.seat_t + p.top - 0.02)))
 
     def turns(pts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         d = np.roll(pts, -1, axis=0) - pts
@@ -194,7 +194,7 @@ def seam_step(plate: Manifold, base: Manifold, p: Params, lay) -> float:
     キー面の座標にそろえ、合わせ目のすぐ上とすぐ下の輪郭を比べる。
     """
     rot, trans = shell.frame(p, lay)
-    deck = plate.translate((0.0, 0.0, -p.plate_t))
+    deck = plate.translate((0.0, 0.0, -p.seat_t))
     stand = geom.move(base, rot.T, -rot.T @ trans)
     w = p.top - p.seam
     a, b = _outer(deck.slice(w + 0.01)), _outer(stand.slice(w - 0.01))
@@ -216,7 +216,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
             bb = m.bounding_box()
             rows.append([JP[side], label, f"{bb[3] - bb[0]:.1f}", f"{bb[4] - bb[1]:.1f}", f"{bb[5]:.1f}"])
     rep.table(["側", "範囲", "幅 X（mm）", "奥行き Y（mm）", "高さ Z（mm）"], rows)
-    rep.add(f"底は厚さ {p.floor_top:.1f} mm の板で閉じている。開口は奥の壁のケーブルの窓だけ：")
+    rep.add(f"底は厚さ {p.floor_top:.1f} mm の板で閉じている。底の通し穴と背面のコネクタ開口を測った。")
     rep.add()
     rows = []
     for side in assembly.SIDES:
@@ -227,11 +227,12 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         marks = foot.slice(p.pad_mark_depth / 2.0)
         closed_area = floor.area()
         window = shell.cable_window(p, lay) ^ shell.body(p, lay)
+        window ^= geom.box(-100, 120, -80, p.rear_origin[1], 0, 100)
         bb = window.bounding_box()
         rows.append([JP[side], f"{closed_area:.0f}", holes, f"{floor.area() - marks.area():.0f}",
                      f"{bb[3] - bb[0]:.1f} × {bb[5] - bb[2]:.1f}", f"{bb[2] - p.floor_top:.1f}"])
-        rep.expect(holes == 0, f"{side} のフットの底に穴がある")
-        rep.expect(abs((bb[3] - bb[0]) - p.cable_w) < 0.01 and abs((bb[5] - bb[2]) - p.cable_h) < 0.01,
+        rep.expect(holes == len(p.base_screws), f"{side} の底面の通し穴数")
+        rep.expect(abs((bb[3] - bb[0]) - p.cable_w) < 0.01 and abs((bb[5] - bb[2]) - p.cable_h - shell.CABLE_SHOULDER) < 0.01,
                    f"{side} のケーブルの窓が設計値と違う")
     rep.table(["側", "底の台の面積（mm²）", "底を貫く穴の数", "ゴム足の目印の溝の面積（mm²）",
                "ケーブルの窓 幅 × 高さ（mm）", "底の板の上面から窓の下端まで（mm）"], rows)
@@ -440,7 +441,7 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
         centres = {}
         for key in lay.keys:
             centre = np.array([sign * key.u, key.v])
-            z_top = p.plate_t - key.sink
+            z_top = p.seat_t - key.sink
             thick = parts.ledge(p, key)
             got = measure_hole(m, centre, sign * key.rot, z_top, thick, p, p.hole)
             if any(v is None for v in got["size"]) or any(v is None for v in got["ledge"]):
@@ -468,7 +469,7 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
             worst = max(worst, abs(r[0] + r[2] - p.hole), abs(r[1] + r[3] - p.hole))
             placed = []
             for quarter in (0, 1):
-                latch = parts.place_on_key(p, key, parts.latch(p, quarter)).translate((0.0, 0.0, p.plate_t))
+                latch = parts.place_on_key(p, key, parts.latch(p, quarter)).translate((0.0, 0.0, p.seat_t))
                 placed.append(latch if side == "left" else latch.mirror((1.0, 0.0, 0.0)))
             gap, hook, caught = latch_grip(m, placed, p.sw_clip - thick, p)
             g["gap"].append(gap)
@@ -561,7 +562,7 @@ def mirror_partner(name: str) -> str:
 def measured_centre(m: Manifold, key: Key, sign: float, p: Params) -> tuple[np.ndarray, float, float] | None:
     """印刷する向きの STL で測った穴の中心（左手の向きに戻した座標）と、穴の幅 u・奥行き v。"""
     centre = np.array([sign * key.u, key.v])
-    got = measure_hole(m, centre, sign * key.rot, p.plate_t - key.sink, parts.ledge(p, key), p, p.hole)
+    got = measure_hole(m, centre, sign * key.rot, p.seat_t - key.sink, parts.ledge(p, key), p, p.hole)
     r = got["size"]
     if any(v is None for v in r):
         return None
@@ -959,33 +960,6 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
 
 # ---- 5. 差し込む向き ------------------------------------------------------------
 
-def insertion(rep: Report, p: Params) -> None:
-    rep.add("## プレートを差し込む向き")
-    rep.add()
-    rep.add("スイッチ（脚は 4 つの向きを重ねた形）、ホイール、球を付けたプレートを、載せる位置から離して、傾斜台と重なる体積を見た。")
-    rep.add("傾斜面（キー面）に垂直な向きなら、どの距離でも重ならない。真上へ持ち上げると、プレートの差し込み部が、"
-            "寝ている壁（キー面が高い側の壁）に食い込む。")
-    rep.add()
-    lifts = (0.5, 1.0, 2.0, 5.0, 10.0, 20.0)
-    rows = []
-    for side in assembly.SIDES:
-        lay = assembly.layout(p, side)
-        half = assembly.half(p, side, knurl=False)
-        base = half["base"] + half["foot"]
-        moving = half["plate"] + half["switch_lower"] + half["switch_pins"] + half["switch_leg"]
-        if lay.wheel is not None:
-            moving += half["wheel"]
-        base_fixed = base + half["ball_cup"] + half["ball"] if "ball_cup" in half else base
-        rot, _trans = shell.frame(p, lay)
-        for label, direction, must_clear in (("傾斜面に垂直", rot @ np.array([0.0, 0.0, 1.0]), True),
-                                             ("真上", np.array([0.0, 0.0, 1.0]), False)):
-            volumes = [(base_fixed ^ moving.translate(tuple(direction * d))).volume() for d in lifts]
-            rows.append([JP[side], label] + [f"{v:.1f}" for v in volumes])
-            if must_clear:
-                rep.expect(max(volumes) < 0.05, f"{side}: 傾斜面に垂直に差し込んでも {max(volumes):.1f} mm³ 重なる")
-    rep.table(["側", "離す向き"] + [f"{d:g} mm（mm³）" for d in lifts], rows)
-
-
 # ---- 6. 右手のトラックボール ------------------------------------------------------
 
 SENSOR_R = 10.0         # 余白を測る円柱の半径（mm）。幅 20 mm の基板が入るか
@@ -1300,7 +1274,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     face_elev = math.degrees(math.asin(float(face_n[2])))
     beyond = geom.convex([geom.Plane(-n_f, -(facet.d + GAP_TOL))])     # STL の座標の丸めぶんだけ外から
     _m, plate_stl = load_manifold(stl / files["right_plate"])
-    plate_world = shell.to_world(p, lay, plate_stl.mirror((1.0, 0.0, 0.0)).translate((0.0, 0.0, -p.plate_t)))
+    plate_world = shell.to_world(p, lay, plate_stl.mirror((1.0, 0.0, 0.0)).translate((0.0, 0.0, -p.seat_t)))
     over = {"銀ケース（right_base.stl）": (base ^ beyond).volume(),
             "プレート（right_plate.stl）": (plate_world ^ beyond).volume(),
             "カップ（right_ball_cup.stl）": (cup ^ beyond).volume()}
@@ -1325,9 +1299,11 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.add()
     cuts = (shell.cavity(p, lay) + shell.to_world(p, lay, shell.seat_solid(p, lay).translate((0,0,-.008))) + shell.cable_window(p, lay)
             + shell.ball_window(p, lay))
-    from omnis_a import fixtures
 
-    filled = base + cuts + geom.union_all(fixtures.case_pin_bores(p, lay))
+    from omnis_a import fasteners
+    filled = base + cuts + fasteners.switch_window(p, lay)
+    # Subtract only the designed internal reliefs, clipped inside the shell.
+    filled += shell.monolith(p,lay) - fasteners.base(p,lay,shell.monolith(p,lay))
     dent = (geom.point_hull(np.asarray(base.to_mesh().vert_properties)[:, :3]) - filled).volume()
     f = shell.facet_frame(p, lay)
     low = f[np.argsort(f[:, 2])[:2]]
@@ -1376,7 +1352,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.add()
     rep.add("球の裏の余白。球のいちばん奥の点（中心からファセットの法線の逆向きへ半径ぶん）から、さらに同じ向きへ、"
             "傾斜台・黒フット（背面ロック支柱を含む）・カップ・プレート・スイッチのどれかに触れるまでの長さを測った。"
-            f"光学センサー（PMW3360 や PMW3610 など）の基板を、球の裏に置くための空き：")
+            "光学センサー（PMW3360 や PMW3610 など）の基板を、球の裏に置くための空き：")
     rep.add()
     rep.table(["測り方", "触れるまでの長さ（mm）"],
               [["中心の軸（太さ 1 mm の棒）", f"{axis_len:.1f}"],
@@ -1454,12 +1430,12 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
              f"{snap_max:.2f} mm³（{snap_t:.2f} mm 奥）"],
             ["同じ道すじで、爪を除いたカップと球が銀ケースと重なる体積の最大", f"{snap_rigid:.3f} mm³"],
             [f"{shell.CUP_PULL:g} mm 引いて {shell.CUP_TILT:g}° の向きに下ろす：銀ケースとの重なりの最大", f"{main_base:.3f} mm³"],
-            [f"同じ道すじ：プレート・スイッチとの重なりの最大", f"{main_upper:.3f} mm³"]]
+            ["同じ道すじ：プレート・スイッチとの重なりの最大", f"{main_upper:.3f} mm³"]]
     for pull, tilt, vb, vu in corners:
         rows.append([f"{pull:g} mm 引いて {tilt:g}° の向きに下ろす：銀ケース / プレート・スイッチとの重なりの最大",
                      f"{vb:.3f} / {vu:.3f} mm³"])
     rows += [[f"プレートを外してから、{shell.CUP_SLIDE:g} mm 引いて真下へ下ろす：銀ケースとの重なりの最大", f"{straight_base:.3f} mm³"],
-             [f"（参考）プレートを付けたまま同じ道すじ：プレート・スイッチとの重なりの最大", f"{straight_upper:.1f} mm³"],
+             ["（参考）プレートを付けたまま同じ道すじ：プレート・スイッチとの重なりの最大", f"{straight_upper:.1f} mm³"],
              ["銀ケースをカップ・球ごと真上へ持ち上げたときの、黒フットとの重なり（" + "、".join(f"{d:g}" for d in lifts) + " mm）",
               " / ".join(f"{v:.2f}" for v in lift) + " mm³"],
              ["球を押し込んだとき、爪が窓の縁の受け溝の奥の斜面に当たるまでに、カップが法線に沿って動く量", f"{push_lug:.2f} mm"],
@@ -1509,7 +1485,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
         rows.append([f"カップが {deg:+g}° 傾いたときの爪の掛かり／0° から {deg:+g}° までの途中の掛かりのいちばん深い所"
                      "／爪を除いたカップと銀ケースの重なり（掛かりは左右の浅いほう）",
                      f"{hook:.2f} mm ／ {on_way:.2f} mm ／ {body:.3f} mm³"])
-    rows += [[f"爪を引っ込めずに引いたとき、掛かりがなくなる（爪が窓の縁を過ぎる）まで引く長さ", f"{snap['clear_at']:.2f} mm"],
+    rows += [["爪を引っ込めずに引いたとき、掛かりがなくなる（爪が窓の縁を過ぎる）まで引く長さ", f"{snap['clear_at']:.2f} mm"],
              ["梁の裏のスリットの幅", f"{parts.FLEX_SLOT:.2f} mm"],
              [f"梁の理論で、爪の下の端（根もとから {parts.SNAP_Y[0] - parts.FLEX_Y[0]:g} mm）のたわみに対する、梁の上端"
               f"（根もとから {parts.FLEX_Y[1] - parts.FLEX_Y[0]:g} mm）のたわみの比（力を上端に掛けたとき。いちばん大きい）",
@@ -1731,7 +1707,7 @@ def tipping(rep: Report, p: Params) -> None:
     rep.add("どれだけ強く押しても倒れない。外側にあるときは、支えの縁を支点にして倒れ始める力を出した。")
     rep.add("押す位置がキーの中央からずれると、力の向きが机に届く点もずれる。キャップの端を押した場合は、下の別の表に書く。")
     rep.add(
-        "左右とも前後のピンで傾斜台と黒ベースを固定したときは、両者とウエイトが一緒に動くとして計算した。"
+        "左右とも底のネジで傾斜台と黒ベースを固定したときは、両者とウエイトが一緒に動くとして計算した。"
         "左の印刷部品は標準15%充填で各STLを単体スライスした質量を使い、各部品内の密度を一様とした。ウエイトは左右別の枚数と重心を使う。"
         "載せただけのときの値は、この節の最後の表に書く。"
     )
@@ -1824,7 +1800,7 @@ def tipping(rep: Report, p: Params) -> None:
     rep.table(["側", "触れている面積（mm²）", "触れている範囲 x（mm）", "触れている範囲 y（mm）",
                "浮き上がる側の重さ（g）", "その重心 x, y（mm）", "重心から接触の範囲の縁まで（mm、内側が正）",
                "いちばん浮きやすいキー", "浮き始める力"], rows)
-    rep.add("左右とも固定前の重心が接触面の内側にあることを確認した。操作時は前後のピンを挿す。")
+    rep.add("左右とも固定前の重心が接触面の内側にあることを確認した。操作前に底のネジを締める。")
     rep.add()
 
     rep.add("左手のキー面を押したときの転倒力。ゴム足は上と同じ。")
@@ -1861,7 +1837,8 @@ def main() -> None:
     args = ap.parse_args()
     stl = args.stl.expanduser().resolve()
     tag = manifest.posture_tag(args.tilt, args.slope)
-    report = args.report or workdir.scratch(f"check-report{tag}.md")
+    suffix = "" if stl == (HERE / "stl").resolve() else "-" + stl.name
+    report = args.report or workdir.scratch(f"check-report{tag}{suffix}.md")
 
     p_plate, p, files = manifest.load_set(stl, args.tilt, args.slope)     # 古い記録や別の版なら、ここで知らせて止まる
     rep = Report()
@@ -1881,12 +1858,18 @@ def main() -> None:
     clearances(rep, p, stl, files)
     cap_checks.wide_thumbs(rep, p, stl, files, load_manifold)
     cap_checks.corner_clicks(rep, p, stl, files, load_manifold)
-    insertion(rep, p)
     trackball(rep, p, stl, files)
     from omnis_a import fixture_checks
     fixture_checks.inspect(rep, p, stl, files, load_manifold, args.plate14)
     from omnis_a import left_checks
     left_checks.inspect(rep, p, stl, files, load_manifold)
+    from omnis_a import joint_checks
+    for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
+        lay = assembly.layout(p, side)
+        h = pose(p, stl, files, load_manifold)
+        joint_checks.inspect(rep, p, lay, h)
+        joint_checks.boundaries(rep, p, lay, h)
+    joint_checks.coupon(rep, p, load_manifold(stl / files["insert_fit_test"])[1])
     printing(rep, meshes, files)
     weights(rep, p)
     tipping(rep, p)

@@ -6,11 +6,13 @@
     .venv/bin/python estimate.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 スライスするのは、STL と同じ場所の build.json（build.py が書く記録）に登録された一式の部品
-（24 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
+（28 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
 別の版で作ってある、build.py が書いたあとで中身が変わっている、のどれかなら、そう知らせて
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
 
+圧入穴のある部品と左エンコーダー押さえは壁ループ5本、左右のプレートはArachneで刷る。
+下穴から1.20 mmの帯に疎充填やノズル径以上の空白を検出した場合は不合格にする。
 スライスするだけで、プリンターには何も送らない。BambuStudio の設定フォルダは読むだけにし、
 CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き場の中に閉じ込める（--datadir）。
 置き場は環境変数 OMNIS_SCRATCH、なければ ~/.cache/omnis-case-a。リポジトリの中には書かない。
@@ -18,7 +20,7 @@ CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き�
 --support-audit では自動サポートを有効にしてスライスし、サポートの区間数（G-code の「; FEATURE: Support」と
 「; FEATURE: Support interface」の数）を記録する。不合格にするのは次の 2 つ：
   - 左右のプレートと銀ケースのほかの部品（キーキャップ、試し刷りの fit_test と cap_fit_test、仮基板などを含む
-    20 点）に、区間が 1 つでも出たとき
+    24 点）に、区間が 1 つでも出たとき
   - 銀ケースの区間が、下の SUPPORT_AUDIT_BASE の上限を超えたとき
 左右のプレートは区間を記録するだけで、不合格にはしない。
 
@@ -74,9 +76,10 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
          "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice")
 
 
-ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "right_lock_pin", "right_aa_mock", "right_sensor_mock")
+ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear_usb_pcb_mock", "left_corner_clamp", "left_corner_washer", "right_aa_mock", "right_sensor_mock")
 
 
+ORDER += ("plate_key",)
 ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
 
 
@@ -99,6 +102,14 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
     process = settings["process"]
+    if stl.stem.endswith(("_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test")):
+        # Reinforce the entire load-bearing host. Never change user presets.
+        preset = json.loads(process.read_text())
+        preset["wall_loops"] = "5"
+        if stl.stem.endswith("_plate"):
+            preset["wall_generator"] = "arachne"
+        process = work / "insert-process.json"
+        process.write_text(json.dumps(preset, ensure_ascii=False, indent=1))
     cmd = [str(APP), "--datadir", str(work / "datadir"),
            "--load-settings", f"{settings['machine']};{process}",
            "--load-filaments", str(settings["filament"]),
@@ -154,12 +165,11 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
     if not support_audit and (lines["support_lines"] or grab(r'key="support_used" value="(\w+)"') != "false"):
         return {"error": "サポートを使用", **lines}
     if (
-        lines.get("unsupported_rib_roads", 0)
+        lines.get("sparse_mm2", 0) or lines.get("missing_road_mm2", 0)
+        or lines.get("unsupported_rib_roads", 0)
         or lines.get("floating_starts", 0)
         or lines.get("floating_vertical_void_mm", 0) > 0
         or lines.get("unbraced_wall_mm", 0) > {"left_base": 10, "left_plate": 8, "left_foot": 8}.get(stl.stem, 0.0)
-        or lines.get("pin_split_clear_mm", 1) < 0.60
-        or lines.get("pin_bump_min_mm", 1) < p.pin_detent - 0.15
         or any(v < 2 for k, v in lines.items() if k.endswith("_perimeters"))
         or any(v <= 0 for k, v in lines.items() if k.endswith("_radius_mm"))
     ):
@@ -237,6 +247,19 @@ def main() -> None:
         print(f"| `{file}` | {clock(r['seconds'])} | {r['grams']:.2f} | {r['meters']:.2f} | {support} |")
     total = "合計" if not failed else f"合計（見積もれた {len(todo) - len(failed)} 個ぶん）"
     print(f"| {total} | {clock(seconds)} | {grams:.2f} | | |")
+    bands = [r for r in results.values() if r.get("inserts")]
+    if not args.only and not failed and sum(r["inserts"] for r in bands) != 45:
+        failed.append("圧入穴の検査数が本体30か所と試験片15か所の合計に一致しない")
+    if bands:
+        print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレートはArachne。"
+              f"幅1.20 mmの帯に入る疎充填 {sum(r['sparse_mm2'] for r in bands):.5f} mm²、"
+              f"ノズル径以上の空白の中心領域 {sum(r['missing_road_mm2'] for r in bands):.5f} mm²。")
+    if not (failed or args.only or args.support_audit):
+        from omnis_a import plate_audit
+        try:
+            plate_audit.audit(results, files, p.layer)
+        except (KeyError, ValueError) as error:
+            failed.append(f"段付きキーと舌片の造形線を検査できない（{error}）")
     capfit = results.get(files.get("cap_fit_test", ""), {})
     posts, audited = capfit.get("cap_fit_posts"), capfit.get("cap_fit_layers")
     if posts and audited and audited["count"]:
@@ -269,6 +292,7 @@ def main() -> None:
                     "machine": MACHINE,
                     "process": PROCESS,
                     "filament": FILAMENT,
+                    "reinforcement": {"wall_loops": 5, "plate_wall_generator": "arachne"},
                     "model": MODEL,
                     "fingerprint": mark,
                     "parts": results,

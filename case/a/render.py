@@ -99,19 +99,18 @@ GROUP_MATERIAL = {
     "ball": "ball", "wheel": "wheel", "axle": "wheel", "switch_upper": "switch",
     "switch_lower": "switch", "switch_pins": "switch", "switch_leg": "switch", "stems": "switch",
 }
-GROUP_MATERIAL.update(main_pcb="voice", ball_pcb="voice", lock_pins="foot", sockets="switch", battery="wheel", sensor_chip="switch")
+GROUP_MATERIAL.update(main_pcb="voice", ball_pcb="voice", rear_pcb="voice", sockets="switch", battery="wheel", sensor_chip="switch")
 GROUP_MATERIAL.update(
     corner_module="caps",
     corner_pcb="voice",
     encoder="switch",
     saddle="foot",
-    saddle_pins="foot",
+    clamps="foot", washer="foot",
     encoder_leads="switch",
     corner_sockets="switch",
     click_caps="caps",
     corner_switch="switch",
     corner_legs="switch",
-    corner_pin="foot",
 )
 SMOOTH = ()
 
@@ -383,14 +382,8 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
     draw = ImageDraw.Draw(img)
     from omnis_a.section_views import font as jp_font
 
-    pin_box = half["lock_pins"].bounding_box()
-    front_y, rear_y = min(lo[1], pin_box[1]), max(hi[1], pin_box[4])
-    _dimension(draw, px(front_y, -7), px(rear_y, -7), f"{rear_y - front_y:.2f} mm（ピン込み）", jp_font(20))
-    body_depth = hi[1] - lo[1]
-    from omnis_a import fixtures
-
-    back_span, front_span = [fixtures.pin_projection(p, site, half["base"]) for site in p.pin_sites_xy]
-    footer = f"本体 {body_depth:.2f} mm　／　壁面からのピン頭の突出　前 {front_span[0]:.2f}〜{front_span[1]:.2f} mm、後 {back_span[1]:.2f} mm"
+    _dimension(draw, px(lo[1], -7), px(hi[1], -7), f"{hi[1] - lo[1]:.2f} mm", jp_font(20))
+    footer = "底面からM2ネジで固定。側面にネジ頭やピンは出ません。"
     _dimension(draw, px(lo[1] - 7, 0), px(lo[1] - 7, hi_all[2]), f"{hi_all[2]:.1f} mm", font)
     _dimension(draw, px(hi[1] + 7, 0), px(hi[1] + 7, hi[2]), f"{hi[2]:.1f} mm", font, side="right")
     framed = Image.new("RGB", (img.width, img.height + 53), (243, 242, 240))
@@ -419,7 +412,7 @@ def detail(p: Params, side: str, spp: int | None = None) -> Image.Image:
 def _flat_plate(p: Params, side_name: str) -> list[tuple[str, str, object]]:
     """プレートを平らに置き、スイッチとキーキャップを付けた状態（下面が z = 0）。"""
     lay = assembly.layout(p, side_name)
-    lift = (0.0, 0.0, p.plate_t)
+    lift = (0.0, 0.0, p.seat_t)
     items = [("plate", "case", assembly.plate_deck(p, side_name).translate(lift))]
     caps = housings = None
     upper = parts.switch(p)[0]
@@ -477,6 +470,41 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
     return im
 
 
+def rear(p, spp):
+    """Rear face of each hand, seen from outside with both switches installed."""
+    from omnis_a import fasteners, section_views as v
+
+    out = v.sheet("背面の USB-C と電源スイッチ", "背面から見た配置です。つまみの先端は外壁から 0.30 mm 奥にあります。")
+    for i, side in enumerate(("right", "left")):
+        lay = assembly.layout(p,side)
+        h = assembly.half(p,side,knurl=False)
+        frame, centre = fasteners.rear_frame(p,lay)
+        def world(m):
+            return geom.move(m,frame,centre)
+
+        # Recess and tongue illustrate the mating face inside the gauge envelope.
+        w,d,t = p.usb_size
+        profile = geom.grow(geom.rect(0,0,w-t,.1), (t-.6)/2, True)
+        cut = geom.prism(profile,-1,d-.75).rotate((90,0,0))
+        connector = geom.box(-w/2,w/2,-d,0.,-t/2,t/2)-cut
+        connector += geom.box(-3.1,3.1,-d,-.65,-.29,.29)
+        usb = world(connector.translate((0,0,p.pcb_t+t/2)))
+        switch = world(fasteners.rear_parts(p) ^ geom.box(10,19,-4,5,0,8))
+        stage = [(key,GROUP_MATERIAL[key],h[key]) for key in ("base","foot")]
+        stage += [("port","case",usb),("control","caps",switch),
+                  ("board","wheel",world(fasteners.rear_board(p) ^ geom.box(-18,18,-16,0,0,p.pcb_t)))]
+        target = centre+frame@[6.5,1.,3.5]
+        if side=="right":
+            stage=[(k,mat,m.mirror((1,0,0)))for k,mat,m in stage]
+            target *= [-1,1,1]
+        x = 40+725*i
+        v.words(out,(x+347,164),"右手" if not i else "左手",25,anchor="mt")
+        for j,offset in enumerate(((0,180,0),(68,155,38))):
+            view=shoot(stage,target+offset,target,(694,316),spp or 128,ortho_width=40,exposure=1.35)
+            out.paste(view,(x,215+333*j))
+    return out
+
+
 def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
     """Render every print orientation in its own panel, with a separate label."""
     from omnis_a import section_views as v
@@ -496,8 +524,6 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             if "pcb" in name
             else "ball_cup"
             if "cup" in name
-            else "case_pins"
-            if "pin" in name
             else "battery"
             if "aa_" in name
             else "plate"
@@ -505,6 +531,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
         v.projection(img, [(material, todo[name])], (x + 15, y + 34, x + 245, y + 258), (1, -1, 1.2))
         labels = {
             "plate": "プレート",
+            "plate_key": "段付きキー ×4",
             "base": "銀ケース",
             "foot": "黒ベース",
             "ball_cup": "ボールカップ",
@@ -513,27 +540,81 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "main_pcb_mock": "仮メイン基板",
             "corner_pcb_mock": "仮コーナー基板",
             "ball_pcb_mock": "仮光学基板",
-            "lock_pin": "共通固定ピン",
+            "insert_fit_test": "圧入試験片",
+            "rear_usb_pcb_mock": "背面基板 ×2",
+            "corner_washer": "基板押さえ ×2",
+            "corner_clamp": "窓枠押さえ ×2",
             "encoder_mock": "仮エンコーダー",
             "encoder_retainer": "エンコーダー押さえ",
-            "aa_mock": "単三ゲージ",
+            "aa_mock": "電池ボックス ×2",
             "sensor_mock": "センサー外形",
             "fit_test": "スイッチ試験片",
             "cap_fit_test": "キャップ嵌合試験片",
-            "keycap_1u": "1uキャップ",
+            "keycap_1u": "1uキャップ ×34",
             "keycap_space": "1.75uクリック×2",
             "keycap_enter": f"{p.enter_w:g}u 右Enter・左Space",
             "keycap_voice": "音声入力キャップ",
         }
         side = "左" if name.startswith("left_") else "右" if name.startswith("right_") else ""
         part = name.split("_", 1)[1] if side else name
+        if part == "aa_mock":
+            side = ""
         v.words(img, (x + 130, y + 281), side + labels[part], 19, anchor="mt")
         v.words(img,(x+130,y+313),name+".stl",15,anchor="mt")
     return img
 
 
 MATERIALS["caps_flat"] = MATERIALS["caps"]      # 印刷用のキャップ（角のある形）は面で分けて描く
-VIEWS = ("hero", "left", "right", "seat", "front", "side", "layout", "parts", "sections")
+VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "layout", "parts", "sections")
+
+
+def compare_previous(p, stl, files, earlier, spp):
+    """Use the original print meshes for all changed visible parts in A-5.6."""
+    from check import load_manifold
+    from omnis_a import fasteners, fixture_checks, section_views as v
+
+    def old(name):
+        return load_manifold(earlier / ("right_" + name + ".stl"))[1]
+
+    lay = assembly.layout(p, "right")
+    h = fixture_checks.pose_parts(p, stl, files, load_manifold)
+    pin = old("lock_pin").mirror((1, 0, 0))
+    previous = dict(h)
+    previous.update(base=old("base").mirror((1, 0, 0)).translate((0, 0, p.foot_h)),
+                    foot=old("foot").mirror((1, 0, 0)),
+                    plate=shell.to_world(p, lay, old("plate").mirror((1, 0, 0)).translate((0, 0, -3.2))),
+                    main_pcb=shell.to_world(p, lay, old("main_pcb_mock").mirror((0, 0, 1)).translate((0, 0, -3.35))),
+                    pins=pin.rotate((0, 0, 180)).translate((50, -47.05, 7.6)) + pin.translate((33, 45.1, 7.6)))
+    jobs = fasteners.joints(p, lay)
+    h["bolts"] = geom.union_all(j.screw() for j in jobs)
+    h["brass"] = geom.union_all(j.brass(p) for j in jobs)
+    material = GROUP_MATERIAL | {"pins": "foot", "brass": "voice", "bolts": "wheel", "main_pcb": "voice"}
+    image = Image.new("RGB", (1840, 1410), v.BG)
+    v.words(image, (50, 32), "右手の締結部とメイン基板の高さ", 40)
+    r, o = shell.frame(p, lay)
+    for i, (body, label) in enumerate(((previous, "A-5.6.0-35deg"), (h, MODEL))):
+        x = 40 + 902*i
+        v.words(image, (x+430, 110), label, 32, anchor="mt")
+        parts = ("base", "plate", "caps", "switch_upper", "ball_cup", "ball", "foot", "pins")
+        items = [(k, material[k], body[k].mirror((1, 0, 0))) for k in parts if k in body]
+        image.paste(shoot(items, (8, -275, 98), (-54, -5, 44), (858, 576), spp,
+                          ortho_width=161, exposure=1.08), (x, 165))
+        # An identically framed detail lets the viewer see the former pin hole.
+        detail = shoot(items, (-23, -260, 36), (-50, -45, 10), (858, 228), spp, ortho_width=70)
+        image.paste(detail, (x, 745))
+        v.words(image, (x+430, 989), ("手前の壁に割りピン" if i==0 else "側面の穴を廃止。底からネジ止め"), 23, anchor="mt")
+        section = []
+        for k in ("plate", "main_pcb", "brass", "bolts"):
+            if k not in body:
+                continue
+            deck = geom.move(body[k], r.T, -r.T @ o)
+            m = deck ^ geom.box(10, 54, -13, -4, -9, 7)
+            if not m.is_empty():
+                section.append((k, material[k], m.translate((0, 0, 10))))
+        image.paste(shoot(section, (32, -165, 10), (32, -13, 9), (858, 278), spp,
+                          ortho_width=47, desk="bed", exposure=1.12), (x, 1047))
+        v.words(image, (x+430, 1344), "基板上面  " + ("−3.35 mm" if not i else "−2.20 mm    M2 × 5 mm"), 24, anchor="mt")
+    image.save(workdir.scratch("compare_a560_vs_a570.png"))
 
 
 def main() -> None:
@@ -544,6 +625,7 @@ def main() -> None:
     ap.add_argument("--tilt", type=float, help="この左右の傾きで出した傾斜台の形で描く")
     ap.add_argument("--slope", type=float, help="この前後の傾きで出した傾斜台の形で描く")
     ap.add_argument("--out", type=Path, help="画像の出し先")
+    ap.add_argument("--compare-stl", type=Path, help="A-5.6.0-35deg の STL と比較する")
     args = ap.parse_args()
     wanted = args.views or list(VIEWS)
     unknown = [v for v in wanted if v not in VIEWS]
@@ -565,6 +647,8 @@ def main() -> None:
         img.save(args.out / name, quality=90)
         print(f"  {name}  {img.width} × {img.height}")
 
+    if args.compare_stl:
+        compare_previous(p, stl, _files, args.compare_stl, args.spp or 128)
     for name in wanted:
         if name == "hero":
             img = hero(p, args.spp)
@@ -574,6 +658,8 @@ def main() -> None:
             save(detail(p, name, args.spp), f"{name}.jpg")
         elif name == "seat":
             save(seat(p, args.spp), "seat.jpg")
+        elif name == "rear":
+            save(rear(p,args.spp), "rear.jpg")
         elif name == "front":
             save(front(p, args.spp), "front.jpg")
         elif name == "side":
@@ -582,11 +668,8 @@ def main() -> None:
             save(layout(p, args.spp), "layout.jpg")
         elif name == "sections":
             from check import load_manifold
-            from omnis_a import section_views
-            section_views.render(p, stl, _files, args.out, load_manifold)
-            from omnis_a import left_views
-
-            left_views.render(p, stl, _files, args.out, load_manifold)
+            from omnis_a import production_views
+            production_views.render(p, stl, _files, args.out, load_manifold)
         elif name == "parts":
             save(parts_sheet(p, args.spp), "parts.jpg")
 

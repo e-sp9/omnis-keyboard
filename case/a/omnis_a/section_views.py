@@ -1,13 +1,11 @@
 """Dimensioned sections and assembly views, cut from the same manifolds as check.py."""
 
 from pathlib import Path
-import subprocess
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from . import assembly, fixtures, fixture_checks, geom, shell, workdir
-from .params import MODEL
+from . import geom
 
 COLOURS = {
     "base": ("#b5bdc7", "銀ケース"),
@@ -20,11 +18,14 @@ COLOURS = {
     "sensor_chip": ("#763c32", "センサー外形"),
     "sockets": ("#bc874b", "ソケット"),
     "switch_lower": ("#806c53", "スイッチ"),
-    "battery": ("#7a9549", "単三ゲージ"),
+    "battery": ("#7a9549", "電池ボックス"),
     "weights": ("#829bc4", "ウエイト"),
     "wire": ("#db9a21", "配線"),
-    "case_pins": ("#5492b2", "ケース固定ピン"),
-    "card_pin": ("#5492b2", "基板固定ピン"),
+    "rear_pcb": ("#36979e", "背面基板"),
+    "screws": ("#28323a", "M2ネジ"),
+    "inserts": ("#e39d24", "インサート"),
+    "keys": ("#967fa9", "段付きキー"),
+    "rear_wire": ("#da6475", "背面の線束"),
 }
 BG = "#f8f9fa"
 INK = "#243449"
@@ -100,208 +101,6 @@ def dash(im, a, b, ink="#586774"):
         )
 
 
-def source_geometry(read):
-    from .params import DEFAULT as p
-
-    # The checked-in parent geometry is the comparison specimen. Extract into scratch.
-    parent = "91135b23fcb76f68120d7210a6a05f18337214c4"
-    lay = assembly.layout(p, "right")
-    r, o = shell.ball_cup_frame(p, lay)
-    # The specimen's ball sat at (76.5, -14.0, 43.5). Move its case with the ball so that both
-    # sides of the comparison show the supports around the same ball.
-    shift = tuple(shell.ball_centre(p) - np.array([76.5, -14.0, 43.5]))
-    h = {}
-    dest = workdir.scratch("reference", parent[:7])
-    dest.mkdir(parents=True, exist_ok=True)
-    for name in ("base", "foot", "ball_cup"):
-        path = dest / f"right_{name}.stl"
-        with path.open("wb") as stream:
-            subprocess.run(
-                ["git", "show", f"{parent}:case/a/stl/{path.name}"],
-                cwd=Path(__file__).resolve().parent,
-                stdout=stream,
-                check=True,
-            )
-        m = read(path)[1]
-        h[name] = geom.move(m, r, o) if name == "ball_cup" else m.mirror((1, 0, 0)).translate(shift)
-        if name == "base":
-            h[name] = h[name].translate((0, 0, p.foot_h))
-    return h
-
-
-def render(p, stl, files, out, read):
-    h = fixture_checks.pose_parts(p, stl, files, read)
-    c = shell.ball_centre(p)
-    lay = assembly.layout(p, "right")
-    r, o = shell.ball_cup_frame(p, lay)
-    opt, _ = fixtures.optical_frame(p)
-    vertical = np.array([0.0, 0.0, 1.0])
-    back = geom.unit(np.r_[r[:2, 2], 0.0])
-    face_x = geom.unit(np.cross(back, vertical))
-    for name, title, axes, bounds in (
-        (
-            "section_horizontal",
-            "球中心を通る水平断面",
-            (np.array([1, 0, 0]), np.array([0, 1, 0])),
-            (-80, -42, 38, 66),
-        ),
-        ("section_vertical", "球中心とファセット法線を通る垂直断面", (back, vertical), (-40, -47, 82, 48)),
-    ):
-        im = sheet(title, "右手・反転前の設計座標。右の拡大図では、光学基板の +x 側が右、背面が上です。")
-        px = slice_scene(im, h, c, axes, (52, 172, 863, 741), bounds)
-        a = px((0, 0))
-        ImageDraw.Draw(im).ellipse((a[0] - 4, a[1] - 4, a[0] + 4, a[1] + 4), fill=INK)
-        words(im, (a[0], a[1] + 12), "Ø 55", 20, anchor="mt")
-        if name.endswith("horizontal"):
-            pt = opt[:, 1] * (p.ball_d / 2 + p.working_distance + p.lens_height + 5)
-            dash(im, a, px(pt[:2]))
-            words(im, (64, 716), f"断面高さ  {p.ball_z:.1f} mm", 20)
-        else:
-            dash(im, px((0, -p.ball_z)), a)
-            words(im, (64, 745), f"床から球中心まで  {p.ball_z:.1f} mm", 20)
-        section_height = p.ball_z if name.endswith("horizontal") else fixtures.sensor_pin_origin(p)[2] + 1
-        words(im, (920, 169), f"丸リブと後ろの壁　高さ {section_height:.1f} mm", 22)
-        slice_scene(
-            im,
-            h,
-            np.r_[c[:2], section_height],
-            (opt[:, 0], opt[:, 1]),
-            (909, 205, 1448, 505),
-            (-17, 23, 15, 46.5),
-        )
-        words(im, (920, 520), f"R {p.rib_radius:g} mm　左右±{p.rib_angle:g}°　すき間 {p.stop_gap:.3f} mm", 18)
-        words(im, (920, 552), f"球面 → レンズ   {p.working_distance:.1f} mm", 24)
-        words(im, (920, 602), f"球面 → 基板       {p.working_distance + p.lens_height:.1f} mm", 24)
-        words(im, (920, 659), f"光軸は水平。奥向き法線から平面上で{p.sensor_yaw_offset:g}°。", 17)
-        words(im, (920, 692), "右のリブから奥まで黒ベースの壁が続きます。", 17)
-        if name == "section_vertical":
-            words(im, (920, 720), "ピン頭の右の小断面は通路の外壁で、上下で主壁につながります。", 16)
-        legend(im)
-        im.save(out / f"{name}.png")
-    old = source_geometry(read)
-    old.update({k: h[k] for k in ("ball", "plate", "switch_lower")})
-    im = sheet(
-        "背面の支持を旧版と比べる",
-        "上段は球の高さで光学受けを通る水平断面。下段はカップ上側の耳を通る平行断面です。",
-    )
-    for i, (scene, label) in enumerate(((old, "A-5.3.2"), (h, MODEL.removesuffix("-35deg")))):
-        left = 52 + 715 * i
-        words(im, (left, 148), label, 27)
-        slice_scene(im, scene, c, (face_x, back), (left, 206, left + 685, 450), (-17, 19, 17, 39))
-        words(
-            im,
-            (left, 456),
-            "32°挿入口へ 3.88 mm" if i == 0 else "左右対称の丸リブ、球との公称すき間0.275 mm",
-            22,
-        )
-        slice_scene(
-            im, scene, o + r[:, 1] * 6, (r[:, 0], r[:, 2]), (left, 515, left + 685, 692), (-38, 0, 38, 34)
-        )
-        words(
-            im,
-            (left, 701),
-            "上側の耳と受けはありません。" if i == 0 else "左右の耳と黒ベースの支柱が向かい合います。",
-            19,
-        )
-    legend(im)
-    im.save(out / "retention_comparison.png")
-    exploded(h, out)
-    cut = sheet(
-        "銀ケースの内側と配線",
-        "左は組んだ状態で手前の壁とプレートの半分を取り除いた図。右は仮基板をプレート側から外した状態です。",
-    )
-    clip = geom.convex([geom.Plane((-0.6, -0.8, 0), -24)])
-    scene = [
-        (k, h[k])
-        for k in (
-            "foot",
-            "battery",
-            "weights",
-            "ball_pcb",
-            "sensor_chip",
-            "card_pin",
-            "wire",
-            "case_pins",
-            "ball_cup",
-            "ball",
-            "main_pcb",
-        )
-    ]
-    scene.extend([(k, h[k] ^ clip) for k in ("base", "plate")])
-    projection(cut, scene, (54, 217, 755, 703), (-1.2, -0.65, 0.93))
-    words(cut, (55, 160), "ケースの切り欠きから見た組み付け", 25)
-    deck, org = shell.frame(p, lay)
-    underside = fixtures.main_datum(p) - p.pcb_t - 0.02
-    gauges = h["main_pcb"] ^ geom.convex([geom.Plane.through(deck[:, 2], org + deck[:, 2] * underside)])
-    board_scene = [("main_pcb", h["main_pcb"] - gauges), ("pcb_gauges", gauges)]
-    projection(
-        cut,
-        board_scene + [(k, h[k]) for k in ("sockets", "wire", "ball_pcb", "sensor_chip")],
-        (814, 232, 1443, 682),
-        (1.15, 0.15, -0.9),
-    )
-    words(cut, (805, 160), f"透視　仮基板の裏から見た{len(lay.keys)}キーと配線", 23)
-    words(cut, (820, 713), "薄緑は基板裏のマイコン・スイッチなどの占有領域です。", 17)
-    legend(cut)
-    cut.save(out / "internal_cutaway.png")
-    im = sheet(
-        "配線経路とウエイトの位置",
-        "外径1.8 mmの線束を、基板裏のガイドに沿って折り返します。右はウエイトと配線の位置関係です。",
-    )
-    cable = h["wire"]
-    bounds = cable.bounding_box()
-    region = geom.box(
-        bounds[0] - 7, bounds[3] + 7, bounds[1] - 9, bounds[4] + 9, bounds[2] - 6, bounds[5] + 6
-    )
-    scene = [(k, h[k] ^ region) for k in ("main_pcb", "ball_pcb", "sensor_chip", "sockets", "wire")]
-    projection(im, scene, (60, 245, 730, 640), (-1.1, -0.7, -0.45))
-    words(im, (55, 165), "コネクタ間の拡大図", 26)
-    words(
-        im,
-        (55, 678),
-        f"線束からスイッチの脚まで {min(cable.min_gap(h[k], 60) for k in ('switch_leg', 'switch_pins')):.2f} mm",
-        21,
-    )
-    projection(
-        im,
-        [(k, h[k]) for k in ("foot", "weights", "battery", "ball_pcb", "wire")],
-        (800, 240, 1445, 646),
-        (-0.55, 0.80, 1.1),
-    )
-    words(im, (802, 165), "黒ベースを上から見る", 26)
-    words(
-        im,
-        (802, 678),
-        f"ウエイト{len(p.weight_cells)}か所・{sum(k[3] for k in p.weight_cells)}枚。線束まで {h['weights'].min_gap(cable, 80):.2f} mm",
-        21,
-    )
-    legend(im)
-    im.save(out / "wiring_weights.png")
-    im = sheet(
-        "右手の試刷り部品と印刷向き",
-        "各部品の下面がベッド側。固定ピンは同じファイルを3本刷ります。各枠の縮尺は異なります。",
-    )
-    for i, (key, colour, label) in enumerate(
-        (
-            ("right_base", "base", "銀ケース"),
-            ("right_foot", "foot", "黒ベース・背面受け"),
-            ("right_ball_cup", "ball_cup", "カップ"),
-            ("right_main_pcb_mock", "main_pcb", "メイン基板"),
-            ("right_ball_pcb_mock", "ball_pcb", "光学基板"),
-            ("right_sensor_mock", "sensor_chip", "センサー外形"),
-            ("right_lock_pin", "case_pins", "固定ピン ×3"),
-            ("right_aa_mock", "battery", "単三ゲージ"),
-        )
-    ):
-        x, y = 54 + (i % 4) * 354, 157 + (i // 4) * 371
-        projection(
-            im, [(colour, read(stl / files[key])[1])], (x + 13, y + 56, x + 315, y + 255), (1.0, -0.85, 0.8)
-        )
-        words(im, (x, y), label, 24)
-        words(im, (x, y + 275), key + ".stl", 17)
-    im.save(out / "print_fixtures.png")
-
-
 def projection(im, scene, box, eye, palette=COLOURS):
     # Orthographic triangle projection. Depth-sort faces and shade by face normal.
     ez = geom.unit(np.array(eye, dtype=float))
@@ -363,38 +162,3 @@ def projection(im, scene, box, eye, palette=COLOURS):
         return (uv - mid) * [scale, -scale] + [(x1 + x0) / 2, (y1 + y0) / 2]
 
     return to_pixel
-
-
-def exploded(h, out):
-    im = sheet(
-        "背面受けと基板の組み付け", "ケースを持ち上げると、光学基板と球の背面受けが黒ベース側に残ります。"
-    )
-    projection(
-        im,
-        [(k, h[k]) for k in ("foot", "battery", "weights", "ball_pcb", "sensor_chip", "card_pin")],
-        (55, 232, 690, 691),
-        (-0.9, -0.65, 1.3),
-    )
-    words(im, (56, 159), "1　黒ベース側", 27)
-    words(im, (56, 711), "基板を溝に下ろし、基板の背面からピンで留めます。", 19)
-    # Lift the key deck and shell independently to expose the registered datums.
-    scene = []
-    for k, offset in (
-        ("foot", 0),
-        ("battery", 0),
-        ("weights", 0),
-        ("ball_pcb", 0),
-        ("sensor_chip", 0),
-        ("wire", 0),
-        ("ball_cup", 38),
-        ("ball", 38),
-        ("main_pcb", 93),
-        ("sockets", 93),
-        ("plate", 118),
-    ):
-        scene.append((k, h[k].translate((0, 0, offset))))
-    projection(im, scene, (785, 205, 1430, 700), (-1.4, -0.55, 0.7))
-    words(im, (779, 159), "2　カップ・基板・プレートの順に組む", 25)
-    words(im, (779, 711), "右図は銀ケースを外した分解図。黄線は配線位置。", 18)
-    legend(im)
-    im.save(out / "internal_exploded.png")
