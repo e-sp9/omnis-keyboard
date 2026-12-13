@@ -1,0 +1,216 @@
+"""Mechanical acceptance of the installed rear I/O, measured from STL solids."""
+
+import numpy as np
+
+from . import fasteners as f
+from . import geom as g
+from . import rear
+from .interfaces import local
+
+EPS = 0.0005
+
+
+def dimensions(m):
+    a = np.array(m.bounding_box())
+    return a[3:] - a[:3]
+
+
+def section(m, y):
+    return m.rotate((-90, 0, 0)).slice(-y)
+
+
+def opening(m, x, z):
+    centre = np.array([x, 1.51, z])
+    return np.array(
+        [
+            np.linalg.norm(m.ray_cast(centre, centre + d)[0].position - centre)
+            for d in ([8, 0, 0], [-8, 0, 0], [0, 6e-6, 5], [0, 6e-6, -5])
+        ]
+    )
+
+
+def shadows(slot, slider, x, overlap):
+    # Intersect end positions of a solid rectangular section. Their intersection
+    # is covered for the entire translation. The cone at 30 degrees fits inside
+    # the same margin between the throat (y=1.49) and the skirt (y=.13).
+    cover = section(slider, 0.13)
+    common = cover.translate((x - 1, 0)) ^ cover.translate((x + 1, 0))
+    return (g.grow(slot, overlap, True) - common).area()
+
+
+def front_gap(base, foot=None):
+    # Project only the three seams and their returns, excluding both sockets.
+    frame = g.rect(6.05, 3.16, 29.76, 10.8) - g.rect(6.05, 2.84, 29.2, 10.7)
+    occupied = (base if foot is None else base + foot).rotate((-90, 0, 0)).project()
+    return (frame - occupied).area()
+
+
+def oblique_gap(case, foot):
+    # Include the solid floor behind the foot of both vertical seams.
+    crop = g.box(-19, 22, -1, 3, -7.9, 14)
+    wall = (case ^ crop) + (foot ^ crop)
+    areas = []
+    for theta in np.arange(8) * (np.pi / 4):
+        x, z = np.tan(np.pi / 6) * np.array([np.cos(theta), np.sin(theta)])
+        shear = [[1, x, 0, -2.4 * x], [0, 1, 0, 0], [0, z, 1, -2.4 * z]]
+        areas.append(front_gap(wall.transform(shear)))
+    return max(areas)
+
+
+def travel(m, axis, low, high):
+    # Expand in the two other axes by 0.01 micrometres for robust booleans.
+    bounds = np.tile([-0.00001, 0.00001], (3, 1))
+    bounds[axis] = [0, high - low]
+    return m.translate(np.eye(3)[axis] * low).minkowski_sum(g.box(*bounds.ravel()))
+
+
+def hit(a, b):
+    return abs((a ^ b).volume())
+
+
+def inspect(rep, p, lay, h, stl, files, read):
+    frame = f.rear_frame(p, lay)
+    case, foot, board = [local(h[k], frame) for k in ("base", "foot", "rear_pcb")]
+    # Sweep the entire foot, including the optical tower. Anything below
+    # the lowest point of the closed shell can only move farther away.
+    shell = case
+    rising = foot ^ g.box(-200, 200, -200, 200, case.bounding_box()[2], 100)
+    foot_hit = hit(shell, travel(rising, 2, -48, 0))
+    oblique = oblique_gap(case, foot)
+    zone = g.box(-19, 22, -16, 3, -2.3599, 10)
+    case ^= zone
+    foot ^= zone
+    x = p.switch_x
+    part = read(stl / files["rear_switch_slider"])[1].rotate((180, 0, 0)).translate((0, 0, 6.85))
+    slide = part.translate((x, 0, 0))
+    coupon = read(stl / files["rear_fit_test"])[1].translate((0, 0, -6.16))
+    region = g.box(-8.61, 20.71, 0.01, 2.5, -0.35, 9)
+    rep.expect(hit(foot - coupon, region) + hit(coupon - foot, region) < EPS, "試験片と本体の断面")
+
+    def face(m, point):
+        return m.ray_cast(point, np.array(point) - [0, 3, 0])[0].position[1]
+
+    seams = []
+    for height in (0, 4, 7):
+        for sign in (-1, 1):
+            point = np.array([6.05, 2.39, height])
+            ray = point + np.array([18 * sign, 0, 0])
+            outer = case.ray_cast(point, ray)[0].position[0]
+            inner = foot.ray_cast(point, ray)[-1].position[0]
+            seams.append(sign * (outer - inner))
+    for u in (-8, 0, 7, 13, 20):
+        a, b = [u, 2.39, 8], [u, 2.39, 9]
+        seams.append(case.ray_cast(a, b)[0].position[2] - foot.ray_cast(a, b)[0].position[2])
+    light = front_gap(case, foot)
+    rep.expect(
+        np.allclose(seams, 0.18, atol=0.02)
+        and max(light, oblique) < EPS
+        and abs(face(case, [-9, 3, 0]) - face(foot, [-8, 3, 0])) < 0.01,
+        "面一と目地の遮光",
+    )
+
+    # The insertion tail and opening are both gauged in the PCB frame.
+    tab = board ^ g.box(-6, 6, 0.001, 2, 0, 1.599)
+    metal = board ^ g.box(-6, 6, 1.12, 2, 1.61, 6)
+    tip = metal.bounding_box()[4]
+    reach = tip - tab.bounding_box()[4]
+    clearance = tab.min_gap(foot, 2)
+    usb = opening(foot, 0, 3.24)
+    slit = opening(foot, x, 4.14)
+    us_gap = usb - np.array([4.47, 4.47, 1.63, 1.63])
+    rep.expect(
+        abs(reach - 0.49) <= 0.01
+        and clearance >= 0.29999
+        and np.allclose(dimensions(metal)[::2], [8.94, 3.26], atol=0.001)
+        and abs(tip - face(foot, [5.3, 3, 3.24])) < 0.02
+        and abs(tip - 1.6) < 0.001
+        and min(us_gap) >= 0.32999
+        and max(us_gap) <= 0.37001,
+        "シェル先端と基板端",
+    )
+    rep.expect(
+        np.allclose(slit, [2.33, 2.33, 1.1, 1.1], atol=0.001)
+        and abs(face(foot, [x + 3, 3, 4.2]) - 1.6) < 0.001
+        and abs(slide.bounding_box()[4] - 2.15) < 0.001,
+        "つまみと指掛け寸法",
+    )
+    plug = rear.along_y(rear.rounded(0, 3.24, 12.6, 6.6, 2), 1.6, 25)
+    plug += rear.along_y(rear.rounded(0, 3.24, 8.25, 2.4, 1.2), 1.6 - 6.65, 1.6)
+    finger = rear.along_y(rear.rounded(x, 4.14, 10, 4.5, 1.3), 1.6, 12)
+    sep = plug.min_gap(finger, 10)
+    rep.expect(sep >= 1.49999 and hit(plug + finger, case + foot) < EPS, "プラグと指掛けの同時使用")
+    housing = board ^ g.box(8, 19, -6, 0, 1.601, 5.1)
+    peg = board ^ g.box(8, 19, -6, 0, 5.101, 8)
+    rep.expect(
+        np.allclose(dimensions(housing), [9, 3.6, 3.5], atol=0.002)
+        and np.allclose(dimensions(peg), [1.5, 1.5, 2], atol=0.002),
+        "上面スイッチ外形",
+    )
+    pads = g.union_all(
+        g.box(x + i - 0.5, x + i + 0.5, rear.SW_Y + j - 0.8, rear.SW_Y + j + 0.8, 0.1, 1.5)
+        for i in (-2.5, 0, 2.5)
+        for j in (-1.2, 1.2)
+    )
+    rep.expect(
+        (pads - board).volume() < EPS
+        and (g.prism(g.grow(housing.slice(3), 0.4), 0.1, 1.5) - board).volume() < EPS,
+        "ランドと基板縁",
+    )
+
+    # Move the bare board in from the inside, then lower it onto the two pins.
+    slider_in = hit(foot, travel(slide, 1, -4.8, 0))
+    approach = board.translate((0, -4.8, 0))
+    insertion = max(
+        hit(foot + slide, m)
+        for m in (
+            travel(approach, 2, 0.21, 12),
+            travel(board.translate((0, 0, 0.21)), 1, -4.8, 0),
+            travel(board, 2, 0.00002, 0.21),
+        )
+    )
+    screws = g.union_all(local(j.screw(), frame) for j in f.joints(p, lay) if j.group == "背面")
+    fixed = (board - g.box(8, 19, -6, 0, 5.1001, 8)) + screws + foot
+    swept = travel(slide, 0, -1, 1)
+    worst = max(hit(fixed, swept), hit(slide, peg), hit(foot, board))
+    lifted = travel(swept, 2, -48, 0)
+    roof = lifted.min_gap(shell, 5)
+    closed = max(foot_hit, hit(shell, travel(board, 2, -48, 0)), hit(shell, lifted))
+    rep.expect(
+        max(slider_in, insertion, worst, closed) < EPS and roof >= 0.35,
+        f"差し込み {insertion:.5f}・動作 {worst:.5f}・開閉 {closed:.5f}・天井 {roof:.4f}",
+    )
+    slot = g.rect(x, 4.14, 6, 3) - section(foot, 1.49)
+    exposed = shadows(slot, part, x, 1.36 * np.tan(np.pi / 6))
+    rep.expect(
+        abs(slot.area() - 10.15) < 0.06 and exposed < EPS and shadows(slot, part, x, 0.8) < EPS,
+        "スリットの全周遮蔽",
+    )
+    # Once locked, each attempted escape intersects the stop over at least
+    # 0.50 mm in both transverse directions, even at either travel limit.
+    stops = []
+    for dx in (-1, 0, 1):
+        moving = slide.translate((dx, 0, 0))
+        for axis, offset in ((0, 1.65 - dx), (0, -1.65 - dx), (1, 0.8), (1, -0.75), (2, 0.95), (2, -0.95)):
+            obstruction = moving.translate(np.eye(3)[axis] * offset) ^ fixed
+            stops.append(min(np.delete(dimensions(obstruction), axis)))
+    rep.expect(min(stops) >= 0.5, f"抜け止め {min(stops):.3f}")
+    rep.add(
+        f"- 目地 {min(seams):.3f}〜{max(seams):.3f} mm、正面と斜め30°の透過 {light:.3f}/{oblique:.3f} mm²。"
+        f"基板端の余裕 {clearance:.3f} mm、シェル張り出し {reach:.3f} mm、プラグ挿入 6.65 mm、指まで {sep:.3f} mm。"
+    )
+    rep.add(
+        f"- スライダー挿入 {slider_in:.3f}、基板挿入 {insertion:.3f}、スライダー {worst:.3f}、48 mm 開閉 {closed:.3f} mm³。"
+        f"天井 {roof:.3f} mm、抜け止め {min(stops):.3f} mm、スリット露出 {exposed:.3f} mm²。"
+    )
+    if lay.side == "right":
+        for label, detected in [
+            ("遮光板を短縮", shadows(slot, part - g.box(3, 6, -2, 1, 0, 8), x, 0) > EPS),
+            ("目地の裏を切削", front_gap(case - g.box(-9, -8, -2, 3, 0, 3), foot) > EPS),
+            ("プラグを横にずらす", hit(plug.translate((1, 0, 0)), foot) > EPS),
+            ("基板タブを延長", tab.translate((0, 0.1, 0)).min_gap(foot, 2) < 0.3),
+            ("フォークを横にずらす", hit(slide.translate((0.2, 0, 0)), peg) > EPS),
+            ("天井にリブを追加", hit(swept, case + g.box(12, 14, -4, 0, 6, 8)) > EPS),
+            ("スリットを塞ぐ", opening(foot + g.box(14, 15, 1, 2, 4, 5), x, 4.14)[0] < 2),
+        ]:
+            rep.expect(detected, "境界試験で見逃し " + label)
+            rep.add(f"- {label}  " + ("検出" if detected else "見逃し"))

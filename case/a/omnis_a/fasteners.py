@@ -363,55 +363,26 @@ def rear_ports():
     return [(-6.2, -11.5, 10.0, -1), (5.3, -11.5, 7.0, -1)]
 
 
-def rear_parts(p):
-    t = p.pcb_t
-    uw, ud, uh = p.usb_size
-    x = p.switch_x
-    parts = [
-        g.prism(g.rect(0, -ud / 2, uw, ud), t, t + uh),
-        g.prism(g.rect(x, -1.5, 6, 3), t, t + 2.5),
-        g.box(x - 2, x + 2, -0.1, p.switch_reach, t + 0.45, t + 2.05),
-    ]
-    for cx, y, width, _ in rear_ports():
-        parts.append(g.prism(g.rect(cx, y, width, 4.25), t, t + 2.95))
-    # The knob narrows towards its bottom so its underside prints at 45°.
-    toe = g.convex([g.Plane.through((0, 1, -1), (x, p.switch_reach, t + 1.9))])
-    parts[2] ^= toe
-    return g.union_all(parts)
-
-
 def rear_board(p):
-    outline = g.rect(0.0, -7.0, 35.0, 14.0)
-    holes = mounting_holes(p, p.rear_screws, p.rear_locators)
-    for side in (-1, 1):
-        outline -= g.rect(17.5 * side, -13.6, 4.6, 3.8)
-    return g.prism(outline - holes, 0, p.pcb_t) + rear_parts(p)
+    from . import rear
+    return rear.board(p)
+
+
+def rear_pins(p):
+    return repeated(shaft(p.dowel_d, -.05, .20), p.rear_locators)
 
 
 def rear_seat(p, lay):
     d = p.insert_boss_d
     z = p.foot_h - p.rear_origin[2]
     bosses = repeated(shaft(d, z - 0.2, 0), p.rear_screws + p.rear_locators)
-    seats = bosses + register(p, p.rear_locators)
+    seats = bosses + rear_pins(p)
     return g.move(seats, *rear_frame(p, lay))
 
 
-def switch_window(p, lay):
-    # The middle channel is open to the bottom for vertical assembly.
-    x = p.switch_x
-    points = []
-    for y, extra in ((-1, 0), (1.4, 0), (3.0, 1.6)):
-        for sign in (-1, 1):
-            points.extend(
-                [
-                    (x + sign * (5.0 + extra), y, 0.6 - extra),
-                    (x + sign * (5.0 + extra), y, 5.4 + extra),
-                    (x + sign * 1.5, y, 9.0 + 2 * extra),
-                ]
-            )
-    mouth = Manifold.batch_hull([Manifold.hull_points(np.array(points[:12], float))])
-    mouth += Manifold.hull_points(np.array(points[6:], float))
-    return g.move(mouth + g.box(x - 3.8, x + 3.8, -1, 5, -4, 3), *rear_frame(p, lay))
+def bezel_notch(p, lay):
+    from . import rear
+    return g.move(rear.panel(rear.SEAM), *rear_frame(p, lay))
 
 
 def battery(p):

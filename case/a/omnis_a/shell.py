@@ -33,7 +33,6 @@ from .params import Params
 
 MAINS = ("front", "cheek", "back", "diag", "outer")
 SEAT_OVER = 1.2
-CABLE_SHOULDER = 6.1
 ROUND_STEP = 5.0
 TERMINAL_REACH = math.ceil(parts.reach(parts.TERMINALS, parts.TERMINAL_D) * 10.0) / 10.0
 LEG_REACH = math.ceil(parts.reach((parts.LEG,), parts.LEG_D) * 10.0) / 10.0
@@ -1001,32 +1000,16 @@ def foot(p: Params, lay: Layout) -> Manifold:
             inner = geom.rect((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0)
             ring = geom.grow(inner, p.weight_wall) - inner
             m += geom.prism(ring, z_floor - 0.03, z_floor + p.weight_wall_fraction * cell[3] * p.weight_t)
-        from . import fasteners
-        m = fasteners.foot(p, lay, m)
+        from . import fasteners, rear
+        m = rear.foot(p, lay, fasteners.foot(p, lay, m))
         m = geom.weld(m)
     m -= pad_marks(p, lay)
     return m
 
 
 def cable_window(p: Params, lay: Layout) -> Manifold:
-    xc = p.rear_origin[0]
-    half, c = p.cable_w / 2.0, CABLE_SHOULDER
-    z0 = p.floor_top + p.cable_sill
-    z1 = z0 + p.cable_h
-    y_back = body(p, lay).bounding_box()[4]
-    pts = []
-    for y in (y_back - 16.0, y_back + 2.0):
-        pts += [(xc - half, y, z0), (xc + half, y, z0),
-                (xc + half, y, z1), (xc + half - c, y, z1 + c),
-                (xc - half + c, y, z1 + c), (xc - half, y, z1)]
-    opening = Manifold.hull_points(np.asarray(pts, dtype=float))
-    # Lead in the plug on the two sides and sill. Keep the pitched roof.
-    bevel = []
-    for c0 in (0., .6):
-        y = y_back - .35 + c0
-        for sign in (-1, 1):
-            bevel += [(xc + sign*(half+c0), y, z) for z in (z0-c0, z1)]
-    return opening + Manifold.hull_points(np.asarray(bevel))
+    from . import fasteners, rear
+    return geom.move(rear.usb(p), *fasteners.rear_frame(p, lay))
 
 
 def monolith(p: Params, lay: Layout) -> Manifold:
@@ -1048,12 +1031,11 @@ def base(p: Params, lay: Layout) -> Manifold:
     if lay.has_corner:
         seat = seat.translate((0.,0.,-.008))  # Clearance at the shared float32 seam.
     m -= to_world(p, lay, seat)
-    m -= cable_window(p, lay)
     if lay.has_corner:
         # 基板とピンの座標は fixtures 側で shell から求める。
-        from . import fasteners
-        m -= ball_window(p, lay) + fasteners.switch_window(p, lay)
-        m = fasteners.base(p, lay, m) - fasteners.switch_window(p, lay)
+        from . import fasteners, rear
+        m -= ball_window(p, lay)
+        m = rear.base(p, lay, fasteners.base(p, lay, m))
         m = geom.weld(m)
     return m
 

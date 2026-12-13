@@ -6,6 +6,7 @@
     hero     参考画像と同じカメラ（手前のやや上から、左右を並べる）。compare.jpg も出す
     seat     座った目の高さから
     front    真正面（平行投影）
+    rear     背面の開口とプラグを挿した姿（--compare-stl で前版と比較）
     side     内側の真横（平行投影）
     layout   プレートを平らに置いて真上から
     parts    印刷する部品を、印刷する向きのまま並べた図
@@ -13,7 +14,7 @@
     .venv/bin/python render.py --tilt 20 --slope 0   # 傾斜台を left_base_tilt20_slope0.stl などに替えた形
     .venv/bin/python render.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
-形は STL を読むのではなく、build.py と同じ関数から直接作る。寸法は既定値ではなく、STL と同じ
+背面と内部の図では STL を読み、外観の図では build.py と同じ関数を使う。寸法は STL と同じ
 場所の build.json（build.py が書く、作ったときの寸法とコードの版の記録）から読む。古い形式の
 記録や、別の版のコードで作った STL は、同じ形を作り直せないので、描く前にそう知らせて止まる。
 STL の中身が記録のハッシュと合わないとき（build.json を残して STL だけ差し替えた一式）も、
@@ -99,7 +100,7 @@ GROUP_MATERIAL = {
     "ball": "ball", "wheel": "wheel", "axle": "wheel", "switch_upper": "switch",
     "switch_lower": "switch", "switch_pins": "switch", "switch_leg": "switch", "stems": "switch",
 }
-GROUP_MATERIAL.update(main_pcb="voice", ball_pcb="voice", rear_pcb="voice", sockets="switch", battery="wheel", sensor_chip="switch")
+GROUP_MATERIAL.update(slider="caps", main_pcb="voice", ball_pcb="voice", rear_pcb="voice", sockets="switch", battery="wheel", sensor_chip="switch")
 GROUP_MATERIAL.update(
     corner_module="caps",
     corner_pcb="voice",
@@ -207,6 +208,14 @@ def shoot(items, origin, target, size, spp: int, fov: float = 20.0, ortho_width:
 
 # ---- 並べ方 ---------------------------------------------------------------------
 
+def populated(p, side, **kw):
+    from omnis_a import fasteners, rear
+    h = assembly.half(p, side, **kw)
+    frame = fasteners.rear_frame(p, assembly.layout(p, side))
+    h["slider"] = geom.move(rear.slider().translate((p.switch_x, 0, 0)), *frame)
+    return h
+
+
 def pair(p: Params, gap: float, yaw: float = 0.0, look: bool = True) -> list[tuple[str, str, object]]:
     """左右を机の上に並べた状態。足もとの内側の手前の角どうしの間隔が gap。
 
@@ -214,7 +223,7 @@ def pair(p: Params, gap: float, yaw: float = 0.0, look: bool = True) -> list[tup
     """
     out = []
     for side in assembly.SIDES:
-        half = assembly.half(p, side, look=look)
+        half = populated(p, side, look=look)
         foot = geom.polygons(shell.foot_main(p, assembly.layout(p, side)))[0]   # 傾斜台の下の黒ベース
         front = foot[foot[:, 1] < foot[:, 1].min() + 6.0]
         pivot = front[front[:, 0].argmax()]                 # 台の、内側の手前の角
@@ -361,7 +370,7 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
 
 def side(p: Params, spp: int | None = None) -> Image.Image:
     """右のケースを、内側の真横から見た図（平行投影）。角のファセットのトラックボールと、奥行き・高さを示す。"""
-    half = assembly.half(p, "right", look=True)
+    half = populated(p, "right", look=True)
     items = [(f"right_{group}", GROUP_MATERIAL[group], m) for group, m in half.items()]
     lo, hi = _box(items, "right_", CASE)
     _lo_all, hi_all = _box(items)
@@ -396,7 +405,7 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
 
 def detail(p: Params, side: str, spp: int | None = None) -> Image.Image:
     """右手側だけを親指側の斜め手前からアップで描く（角のトラックボールと親指キーの位置関係の確認用）。"""
-    half = assembly.half(p, side, look=True)
+    half = populated(p, side, look=True)
     sign = -1 if side == "right" else 1
     items = [
         (f"{side}_{group}", GROUP_MATERIAL[group], m.mirror((1, 0, 0)) if sign < 0 else m)
@@ -470,38 +479,104 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
     return im
 
 
-def rear(p, spp):
-    """Rear face of each hand, seen from outside with both switches installed."""
-    from omnis_a import fasteners, section_views as v
+def io_meshes(p, stl, side, old=False):
+    from check import load_manifold
 
-    out = v.sheet("背面の USB-C と電源スイッチ", "背面から見た配置です。つまみの先端は外壁から 0.30 mm 奥にあります。")
-    for i, side in enumerate(("right", "left")):
-        lay = assembly.layout(p,side)
-        h = assembly.half(p,side,knurl=False)
-        frame, centre = fasteners.rear_frame(p,lay)
-        def world(m):
-            return geom.move(m,frame,centre)
+    def mesh(name):
+        return load_manifold(stl / (name + ".stl"))[1]
 
-        # Recess and tongue illustrate the mating face inside the gauge envelope.
-        w,d,t = p.usb_size
-        profile = geom.grow(geom.rect(0,0,w-t,.1), (t-.6)/2, True)
-        cut = geom.prism(profile,-1,d-.75).rotate((90,0,0))
-        connector = geom.box(-w/2,w/2,-d,0.,-t/2,t/2)-cut
-        connector += geom.box(-3.1,3.1,-d,-.65,-.29,.29)
-        usb = world(connector.translate((0,0,p.pcb_t+t/2)))
-        switch = world(fasteners.rear_parts(p) ^ geom.box(10,19,-4,5,0,8))
-        stage = [(key,GROUP_MATERIAL[key],h[key]) for key in ("base","foot")]
-        stage += [("port","case",usb),("control","caps",switch),
-                  ("board","wheel",world(fasteners.rear_board(p) ^ geom.box(-18,18,-16,0,0,p.pcb_t)))]
-        target = centre+frame@[6.5,1.,3.5]
-        if side=="right":
-            stage=[(k,mat,m.mirror((1,0,0)))for k,mat,m in stage]
-            target *= [-1,1,1]
-        x = 40+725*i
-        v.words(out,(x+347,164),"右手" if not i else "左手",25,anchor="mt")
-        for j,offset in enumerate(((0,180,0),(68,155,38))):
-            view=shoot(stage,target+offset,target,(694,316),spp or 128,ortho_width=40,exposure=1.35)
-            out.paste(view,(x,215+333*j))
+    origin = np.array([50.0, 42.45, 7.8] if old else p.rear_origin)
+    if side == "right":
+        origin[0] *= -1
+    stage = {
+        "base": mesh(side + "_base").translate([0, 0, p.foot_h] - origin),
+        "foot": mesh(side + "_foot").translate(-origin),
+        "rear_pcb": mesh("rear_usb_pcb_mock"),
+    }
+    if not old:
+        stage["slider"] = mesh("rear_switch_slider").rotate((180, 0, 0)).translate((p.switch_x, 0, 6.85))
+    return stage
+
+
+def rear_stage(h, old=False, plugged=False):
+    from omnis_a import rear as io
+
+    y = 0 if old else 1.60
+    board = h["rear_pcb"]
+    usb = board ^ geom.box(-5, 5, -8.6, 2, 1.601, 6)
+    centre = 3.3 if old else 3.24
+    cut = io.along_y(io.rounded(0, centre, 8.45, 2.64, 1.32), y - 7.15, y + 0.1)
+    stage = [(k, GROUP_MATERIAL[k], m) for k, m in h.items() if k != "rear_pcb"]
+    stage += [
+        ("port", "case", usb - cut),
+        ("tongue", "switch", geom.box(-3, 3, y - 7.25, y - 0.64, centre - 0.27, centre + 0.27)),
+        ("board", "wheel", board - usb),
+    ]
+    if plugged:
+        stage += [
+            ("mould", "caps", io.along_y(io.rounded(0, centre, 12.6, 6.6, 2), y, y + 15)),
+            (
+                "lead",
+                "foot",
+                geom.Manifold.cylinder(30, 2, 2, 64).rotate((-90, 0, 0)).translate((0, y + 15, centre)),
+            ),
+        ]
+    return stage
+
+
+def rear(p, stl, spp, earlier=None):
+    from omnis_a import section_views as v
+
+    if earlier:
+        title = "背面の開口とプラグの収まり"
+        sub = "同じ縮尺で比べています。下段は幅 12.60 mm の USB-C プラグを挿した状態です。"
+        panels = [
+            ("A-5.7.0-35deg", io_meshes(p, earlier, "left", True)),
+            (MODEL, io_meshes(p, stl, "left")),
+        ]
+    else:
+        title = "USB-C と電源スライダー"
+        sub = "黒ベースと一体のベゼルです。銀ケースとの目地は 0.18 mm、つまみの先端は外面から 0.25 mm 奥にあります。"
+        panels = [("右手", io_meshes(p, stl, "right")), ("左手", io_meshes(p, stl, "left"))]
+    out = v.sheet(title, sub)
+    sections = v.sheet(
+        "背面基板とケースの縦断面",
+        "上段は USB-C の中心、下段は電源スイッチの中心で切りました。右がケースの外側です。",
+    )
+    for i, (label, h) in enumerate(panels):
+        x = 40 + 725 * i
+        old = "slider" not in h
+        for img in (out, sections):
+            v.words(img, (x + 347, 156), label, 25, anchor="mt")
+        for j, offset in enumerate(((0, 180, 0), (65, 150, 37))):
+            height = 7.8 if old else p.rear_origin[2]
+            target = np.array([6.1, 1, 3.6 + height])
+            stage = rear_stage(h, old, j == 1 and (earlier is not None or i == 1))
+            stage = [(key, mat, m.translate((0, 0, height))) for key, mat, m in stage]
+            view = shoot(
+                stage, target + offset, target, (694, 324), spp or 256, ortho_width=38, exposure=2.15
+            )
+            out.paste(view, (x, 205 + 341 * j))
+            z = 204 + 296 * j
+            plane = (14.5 if old else p.switch_x) if j else 0
+            v.slice_scene(
+                sections,
+                h,
+                np.array([plane, 0, 0]),
+                np.eye(3)[1:],
+                (x, z, x + 694, z + 234),
+                (-11, -2.8, 5, 11),
+            )
+            text = (
+                ("シェルと基板端が同じ位置", "横向きのつまみを想定")
+                if old
+                else ("基板端から 0.49 mm 張り出すシェル", "垂直の突起を左右から挟むフォーク")
+            )[j]
+            v.words(sections, (x + 347, z + 240), text, 19, anchor="mt")
+    if earlier:
+        v.legend(sections, {k: v.COLOURS[k] for k in ("base", "foot", "rear_pcb", "slider")}, y0=836)
+        sections.save(workdir.scratch("compare_a570_vs_a571_rear_section.png"))
+        out.save(workdir.scratch("compare_a570_vs_a571_rear.jpg"), quality=96)
     return out
 
 
@@ -519,7 +594,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "base"
             if "base" in name
             else "foot"
-            if "foot" in name
+            if "foot" in name or name in ("rear_switch_slider", "rear_fit_test")
             else "main_pcb"
             if "pcb" in name
             else "ball_cup"
@@ -541,6 +616,8 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "corner_pcb_mock": "仮コーナー基板",
             "ball_pcb_mock": "仮光学基板",
             "insert_fit_test": "圧入試験片",
+            "rear_switch_slider": "電源スライダー ×2",
+            "rear_fit_test": "背面試験片",
             "rear_usb_pcb_mock": "背面基板 ×2",
             "corner_washer": "基板押さえ ×2",
             "corner_clamp": "窓枠押さえ ×2",
@@ -614,7 +691,7 @@ def compare_previous(p, stl, files, earlier, spp):
         image.paste(shoot(section, (32, -165, 10), (32, -13, 9), (858, 278), spp,
                           ortho_width=47, desk="bed", exposure=1.12), (x, 1047))
         v.words(image, (x+430, 1344), "基板上面  " + ("−3.35 mm" if not i else "−2.20 mm    M2 × 5 mm"), 24, anchor="mt")
-    image.save(workdir.scratch("compare_a560_vs_a570.png"))
+    image.save(workdir.scratch("compare_a560_vs_a571.png"))
 
 
 def main() -> None:
@@ -625,7 +702,7 @@ def main() -> None:
     ap.add_argument("--tilt", type=float, help="この左右の傾きで出した傾斜台の形で描く")
     ap.add_argument("--slope", type=float, help="この前後の傾きで出した傾斜台の形で描く")
     ap.add_argument("--out", type=Path, help="画像の出し先")
-    ap.add_argument("--compare-stl", type=Path, help="A-5.6.0-35deg の STL と比較する")
+    ap.add_argument("--compare-stl", type=Path, help="A-5.7.0-35deg の背面または A-5.6.0-35deg の締結部と比較する")
     args = ap.parse_args()
     wanted = args.views or list(VIEWS)
     unknown = [v for v in wanted if v not in VIEWS]
@@ -647,7 +724,9 @@ def main() -> None:
         img.save(args.out / name, quality=90)
         print(f"  {name}  {img.width} × {img.height}")
 
-    if args.compare_stl:
+    if args.compare_stl and (args.compare_stl / "rear_usb_pcb_mock.stl").exists():
+        rear(p, stl, args.spp, args.compare_stl)
+    elif args.compare_stl:
         compare_previous(p, stl, _files, args.compare_stl, args.spp or 128)
     for name in wanted:
         if name == "hero":
@@ -659,7 +738,7 @@ def main() -> None:
         elif name == "seat":
             save(seat(p, args.spp), "seat.jpg")
         elif name == "rear":
-            save(rear(p,args.spp), "rear.jpg")
+            save(rear(p, stl, args.spp), "rear.jpg")
         elif name == "front":
             save(front(p, args.spp), "front.jpg")
         elif name == "side":

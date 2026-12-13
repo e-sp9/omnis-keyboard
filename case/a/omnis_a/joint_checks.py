@@ -295,7 +295,7 @@ def locator_gaps(p, lay, h):
         cases.append(('ball_pcb', 'foot', (r @ m, r @ v + o), p.optical_locators, 0., -1))
     for board, holder, (r, o), sites, datum, sign in cases:
         for u, v in sites:
-            origin = o + r @ [u, v, datum + sign * p.pcb_t/2]
+            origin = o + r @ [u, v, datum + sign * (.1 if board == "rear_pcb" else p.pcb_t/2)]
             axes = r[:,:2]
             if board == 'ball_pcb':
                 axes = (r @ g.rot_z(45))[:,:2]

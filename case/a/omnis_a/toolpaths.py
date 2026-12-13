@@ -561,12 +561,14 @@ def inspect(archive, name, p, stl=None):
     }
     from . import insert_audit
     zones = list(insert_audit.bands(p, lay, name))
-    if left or zones or name == 'plate_key':
+    if left or zones or name in ("plate_key", "rear_switch_slider"):
         wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
     slot_layers = cap_fit_layers(archive, p) if name == "cap_fit_test" else []
     wanted.update(slot_layers)
     layers, support = _segments(archive, wanted)
     out = {"support_lines": support}
+    from . import rear_roads
+    out.update(rear_roads.inspect(layers, name, p))
     if name == "plate_key" or name.endswith(("_base", "_plate")):
         from . import plate_audit
         out.update(plate_audit.profile(layers, name, p, lay))

@@ -6,12 +6,12 @@
     .venv/bin/python estimate.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 スライスするのは、STL と同じ場所の build.json（build.py が書く記録）に登録された一式の部品
-（28 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
+（30 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
 別の版で作ってある、build.py が書いたあとで中身が変わっている、のどれかなら、そう知らせて
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
 
-圧入穴のある部品と左エンコーダー押さえは壁ループ5本、左右のプレートはArachneで刷る。
+圧入穴のある部品と左エンコーダー押さえは壁ループ5本、左右のプレートと黒ベース、背面試験片はArachneで刷る。
 下穴から1.20 mmの帯に疎充填やノズル径以上の空白を検出した場合は不合格にする。
 スライスするだけで、プリンターには何も送らない。BambuStudio の設定フォルダは読むだけにし、
 CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き場の中に閉じ込める（--datadir）。
@@ -20,9 +20,9 @@ CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き�
 --support-audit では自動サポートを有効にしてスライスし、サポートの区間数（G-code の「; FEATURE: Support」と
 「; FEATURE: Support interface」の数）を記録する。不合格にするのは次の 2 つ：
   - 左右のプレートと銀ケースのほかの部品（キーキャップ、試し刷りの fit_test と cap_fit_test、仮基板などを含む
-    24 点）に、区間が 1 つでも出たとき
+    26 点）に、区間が 1 つでも出たとき
   - 銀ケースの区間が、下の SUPPORT_AUDIT_BASE の上限を超えたとき
-左右のプレートは区間を記録するだけで、不合格にはしない。
+左右のプレートは各17区間まで。
 
 cap_fit_test.stl は、12 本の柱の十字穴のある層で、腕先の壁（十字穴の端より外の、腕の幅の帯）を線が覆う割合、
 柱の線が層の中でいくつのかたまりに分かれるか、線の外側で測った外径を G-code から数えて表に出す。層は G-code の
@@ -79,8 +79,11 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
 ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear_usb_pcb_mock", "left_corner_clamp", "left_corner_washer", "right_aa_mock", "right_sensor_mock")
 
 
-ORDER += ("plate_key",)
+ORDER += ("plate_key", "rear_switch_slider", "rear_fit_test")
 ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
+
+
+BEZEL_SETTINGS = {"wall_generator": "arachne", "min_bead_width": "50%", "min_feature_size": "35%"}
 
 
 def resolve(kind: str, name: str) -> dict:
@@ -97,17 +100,29 @@ def resolve(kind: str, name: str) -> dict:
     return merged
 
 
+def first_layer(stem, p):
+    # At the largest bore, 0.50 mm paths leave a nozzle-sized void between
+    # the rear boss and the right bezel return. Keep all subsequent layers.
+    if stem == "right_base" and abs(p.insert_hole_d - 3.2) < 1e-6:
+        return {"initial_layer_line_width": "0.48"}
+    return {}
+
+
 def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> dict:
     """STL を 1 個スライスして、時間と重さを読む。できなければ {"error": 理由} を返す。"""
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
     process = settings["process"]
-    if stl.stem.endswith(("_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test")):
+    if stl.stem.endswith(("_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")):
         # Reinforce the entire load-bearing host. Never change user presets.
         preset = json.loads(process.read_text())
         preset["wall_loops"] = "5"
+        preset.update(first_layer(stl.stem, p))
         if stl.stem.endswith("_plate"):
             preset["wall_generator"] = "arachne"
+        if stl.stem.endswith(("_foot", "rear_fit_test")):
+            # One narrow extrusion separates the edge tab from the plug mould.
+            preset.update(BEZEL_SETTINGS)
         process = work / "insert-process.json"
         process.write_text(json.dumps(preset, ensure_ascii=False, indent=1))
     cmd = [str(APP), "--datadir", str(work / "datadir"),
@@ -118,7 +133,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
     # CLI は実行した場所に result.json を書くので、作業用のフォルダで動かす。STL と作業用の
     # フォルダは絶対パスで渡してあるので、どこから呼んでも同じファイルを読む。
     try:
-        run = subprocess.run(cmd, capture_output=True, text=True, timeout=1200, cwd=work)
+        run = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=1200, cwd=work)
     except subprocess.TimeoutExpired:
         return {"error": "20 分たっても終わらなかった"}
     if run.returncode != 0 or not out.exists():
@@ -142,6 +157,8 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
             if blind:
                 return {"error": f"cap_fit_test.stl の柱 {len(blind)} 本のまわりに、十字穴の層の線を 1 本も拾えず、"
                                  "集計できなかった", **lines}
+            if support_audit and stl.stem.endswith("_plate") and lines["support_sections"] > 17:
+                return {"error": "プレートの支持区間が17を超えた", **lines}
             if support_audit and not stl.stem.endswith(("_base", "_plate")) and lines["support_sections"]:
                 return {"error": "自動サポートを有効にすると、サポートが要る", **lines}
             if support_audit and stl.stem.endswith("_base") and lines["support_sections"] > SUPPORT_AUDIT_BASE["limit"]:
@@ -224,7 +241,7 @@ def main() -> None:
             preset["enable_support"] = str(int(args.support_audit))
         settings[kind].write_text(json.dumps(preset, ensure_ascii=False, indent=1))
 
-    version = subprocess.run([str(APP), "--help"], capture_output=True, text=True, timeout=60, cwd=work).stdout
+    version = subprocess.run([str(APP), "--help"], check=False, capture_output=True, text=True, timeout=60, cwd=work).stdout
     version = (re.search(r"BambuStudio-([\d.]+)", version) or [None, "?"])[1]
     mark = manifest.fingerprint(stl, files)
     print(f"BambuStudio {version} / {MACHINE} / {PROCESS} / {FILAMENT}")
@@ -248,12 +265,18 @@ def main() -> None:
     total = "合計" if not failed else f"合計（見積もれた {len(todo) - len(failed)} 個ぶん）"
     print(f"| {total} | {clock(seconds)} | {grams:.2f} | | |")
     bands = [r for r in results.values() if r.get("inserts")]
-    if not args.only and not failed and sum(r["inserts"] for r in bands) != 45:
-        failed.append("圧入穴の検査数が本体30か所と試験片15か所の合計に一致しない")
+    if not args.only and not failed and sum(r["inserts"] for r in bands) != 47:
+        failed.append("圧入穴の検査数が本体30か所と試験片17か所の合計に一致しない")
     if bands:
-        print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレートはArachne。"
+        print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレートと黒ベース、背面試験片はArachne。"
               f"幅1.20 mmの帯に入る疎充填 {sum(r['sparse_mm2'] for r in bands):.5f} mm²、"
               f"ノズル径以上の空白の中心領域 {sum(r['missing_road_mm2'] for r in bands):.5f} mm²。")
+    if not (failed or args.only):
+        from omnis_a import rear_roads
+        try:
+            rear_roads.audit(results)
+        except (KeyError, ValueError) as error:
+            failed.append(str(error))
     if not (failed or args.only or args.support_audit):
         from omnis_a import plate_audit
         try:
@@ -292,7 +315,8 @@ def main() -> None:
                     "machine": MACHINE,
                     "process": PROCESS,
                     "filament": FILAMENT,
-                    "reinforcement": {"wall_loops": 5, "plate_wall_generator": "arachne"},
+                    "reinforcement": {"wall_loops": 5, "plate_wall_generator": "arachne",
+                                      "bezel": BEZEL_SETTINGS, "right_base": first_layer("right_base", p)},
                     "model": MODEL,
                     "fingerprint": mark,
                     "parts": results,

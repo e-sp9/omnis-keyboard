@@ -21,6 +21,7 @@ COLOURS = {
     "battery": ("#7a9549", "電池ボックス"),
     "weights": ("#829bc4", "ウエイト"),
     "wire": ("#db9a21", "配線"),
+    "slider": ("#ae5d29", "電源スライダー"),
     "rear_pcb": ("#36979e", "背面基板"),
     "screws": ("#28323a", "M2ネジ"),
     "inserts": ("#e39d24", "インサート"),
@@ -51,9 +52,9 @@ def sheet(title, subtitle):
     return im
 
 
-def legend(im, palette=COLOURS):
+def legend(im, palette=COLOURS, y0=783):
     for i, (colour, label) in enumerate(palette.values()):
-        x, y = 55 + (i % 5) * 288, 783 + (i // 5) * (32 if len(palette) > 15 else 39)
+        x, y = 55 + (i % 5) * 288, y0 + (i // 5) * (32 if len(palette) > 15 else 39)
         ImageDraw.Draw(im).rectangle((x, y + 6, x + 19, y + 24), fill=colour)
         words(im, (x + 28, y), label, 18)
 
