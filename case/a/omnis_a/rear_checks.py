@@ -20,7 +20,7 @@ def section(m, y):
 
 
 def opening(m, x, z):
-    centre = np.array([x, 1.51, z])
+    centre = np.array([x, 1.59, z])
     return np.array(
         [
             np.linalg.norm(m.ray_cast(centre, centre + d)[0].position - centre)
@@ -30,12 +30,36 @@ def opening(m, x, z):
 
 
 def shadows(slot, slider, x, overlap):
-    # Intersect end positions of a solid rectangular section. Their intersection
-    # is covered for the entire translation. The cone at 30 degrees fits inside
-    # the same margin between the throat (y=1.49) and the skirt (y=.13).
+    # The rectangular skirt covers the intersection at every intermediate X.
     cover = section(slider, 0.13)
-    common = cover.translate((x - 1, 0)) ^ cover.translate((x + 1, 0))
+    common = cover.translate((x - 1.08, 0)) ^ cover.translate((x + 1.08, 0))
     return (g.grow(slot, overlap, True) - common).area()
+
+
+def slot_light(foot, slide, x, slot):
+    skirt = slide ^ g.box(x - 4.14, x + 4.14, -0.95, 0.135, 2.4, 7)
+    wall = foot ^ g.box(x - 5, x + 5, -0.2, 1.6, 1, 8)
+    wall += skirt.translate((-1.08, 0, 0)) ^ skirt.translate((1.08, 0, 0))
+    areas = []
+    for angle in (30, 45):
+        for theta in np.arange(8) * (np.pi / 4):
+            u, v = np.tan(np.radians(angle)) * np.array([np.cos(theta), np.sin(theta)])
+            shear = [[1, u, 0, -1.59 * u], [0, 1, 0, 0], [0, v, 1, -1.59 * v]]
+            blocking = wall.transform(shear).rotate((-90, 0, 0)).project()
+            areas.append((slot - blocking).area())
+    return max(areas)
+
+
+def solder_space():
+    return g.union_all(
+        g.box(x - w / 2, x + w / 2, y - h / 2, y + h / 2, -0.70, 0)
+        for sign in (-1, 1)
+        for x, y, w, h in (
+            (sign * 4.325, -1, 1.8, 2.8),
+            (sign * 4.325, -5.18, 1.8, 2.8),
+            (sign * 2.89, -4.68, 1.4, 1.4),
+        )
+    )
 
 
 def front_gap(base, foot=None):
@@ -85,6 +109,7 @@ def inspect(rep, p, lay, h, stl, files, read):
     slide = part.translate((x, 0, 0))
     coupon = read(stl / files["rear_fit_test"])[1].translate((0, 0, -6.16))
     region = g.box(-8.61, 20.71, 0.01, 2.5, -0.35, 9)
+    region += g.box(8.55, 17.45, -0.85, 2.5, -2.2, 9)
     rep.expect(hit(foot - coupon, region) + hit(coupon - foot, region) < EPS, "試験片と本体の断面")
 
     def face(m, point):
@@ -111,15 +136,22 @@ def inspect(rep, p, lay, h, stl, files, read):
 
     # The insertion tail and opening are both gauged in the PCB frame.
     tab = board ^ g.box(-6, 6, 0.001, 2, 0, 1.599)
-    metal = board ^ g.box(-6, 6, 1.12, 2, 1.61, 6)
+    metal = board ^ g.box(-6, 6, 0.5, 2, 1.61, 6)
     tip = metal.bounding_box()[4]
     reach = tip - tab.bounding_box()[4]
     clearance = tab.min_gap(foot, 2)
+    land = tab.bounding_box()[4] - (-4.68 + 3.68 + 1.90 / 2)
+    sill = g.box(-4.8, 4.8, 0.60, 1.60, -0.15, 1.24)
+    fillets = solder_space()
+    for host in (foot, coupon):
+        rep.expect((sill - host).volume() < EPS, "USB 下壁の厚み")
+        rep.expect(hit(fillets, host) < EPS, "シールド脚とペグの逃げ")
     usb = opening(foot, 0, 3.24)
     slit = opening(foot, x, 4.14)
     us_gap = usb - np.array([4.47, 4.47, 1.63, 1.63])
     rep.expect(
-        abs(reach - 0.49) <= 0.01
+        abs(reach - 1.30) <= 0.01
+        and land >= 0.30
         and clearance >= 0.29999
         and np.allclose(dimensions(metal)[::2], [8.94, 3.26], atol=0.001)
         and abs(tip - face(foot, [5.3, 3, 3.24])) < 0.02
@@ -129,9 +161,9 @@ def inspect(rep, p, lay, h, stl, files, read):
         "シェル先端と基板端",
     )
     rep.expect(
-        np.allclose(slit, [2.33, 2.33, 1.1, 1.1], atol=0.001)
+        np.allclose(slit, [2.08, 2.08, 1.1, 1.1], atol=0.001)
         and abs(face(foot, [x + 3, 3, 4.2]) - 1.6) < 0.001
-        and abs(slide.bounding_box()[4] - 2.15) < 0.001,
+        and abs(slide.bounding_box()[4] - 2.25) < 0.001,
         "つまみと指掛け寸法",
     )
     plug = rear.along_y(rear.rounded(0, 3.24, 12.6, 6.6, 2), 1.6, 25)
@@ -157,6 +189,8 @@ def inspect(rep, p, lay, h, stl, files, read):
         "ランドと基板縁",
     )
 
+    # Supplement the chamfer on the printable mock with the full metal envelope.
+    board += rear.metal(p)
     # Move the bare board in from the inside, then lower it onto the two pins.
     slider_in = hit(foot, travel(slide, 1, -4.8, 0))
     approach = board.translate((0, -4.8, 0))
@@ -165,10 +199,15 @@ def inspect(rep, p, lay, h, stl, files, read):
         for m in (
             travel(approach, 2, 0.21, 12),
             travel(board.translate((0, 0, 0.21)), 1, -4.8, 0),
-            travel(board, 2, 0.00002, 0.21),
+            travel(board.translate((0, 0, 0.34)), 1, -4.8, 0),
+            travel(board, 2, 0.00002, 0.34),
         )
     )
     screws = g.union_all(local(j.screw(), frame) for j in f.joints(p, lay) if j.group == "背面")
+    lands = pads.translate((0, 0, 1.55))
+    head_gap = screws.min_gap(lands, 2)
+    rep.expect(0.72 <= head_gap < 2 and head_gap - 0.15 >= 0.55, "ねじ頭と電源ランド")
+    rep.expect(hit(screws, board) < EPS, "背面ねじと基板部品")
     fixed = (board - g.box(8, 19, -6, 0, 5.1001, 8)) + screws + foot
     swept = travel(slide, 0, -1, 1)
     worst = max(hit(fixed, swept), hit(slide, peg), hit(foot, board))
@@ -179,12 +218,18 @@ def inspect(rep, p, lay, h, stl, files, read):
         max(slider_in, insertion, worst, closed) < EPS and roof >= 0.35,
         f"差し込み {insertion:.5f}・動作 {worst:.5f}・開閉 {closed:.5f}・天井 {roof:.4f}",
     )
-    slot = g.rect(x, 4.14, 6, 3) - section(foot, 1.49)
-    exposed = shadows(slot, part, x, 1.36 * np.tan(np.pi / 6))
-    rep.expect(
-        abs(slot.area() - 10.15) < 0.06 and exposed < EPS and shadows(slot, part, x, 0.8) < EPS,
-        "スリットの全周遮蔽",
-    )
+    slot = g.rect(x, 4.14, 6, 3) - section(foot, 1.59)
+    exposed = max(shadows(slot, part, x, 0.60), slot_light(foot, slide, x, slot))
+    rep.expect(abs(slot.area() - 9.13) < 0.01 and exposed < EPS, f"スリットの全周遮蔽 {exposed:.5f}")
+    for sign in (-1, 1):
+        rep.expect(
+            hit(foot, slide.translate((sign * 1.08, 0, 0))) < EPS
+            and hit(foot, slide.translate((sign * 1.09, 0, 0))) > EPS,
+            "つまみの終端",
+        )
+        for y, z, width in ((-3.1, 6, 0.87), (-4.48, 6, 1.17), (-3.1, 6.84, 1.06)):
+            gap = part.ray_cast([0, y, z], [sign * 3, y, z])[0].position[0]
+            rep.expect(abs(sign * gap - width) < 0.001, "フォーク幅と面取り")
     # Once locked, each attempted escape intersects the stop over at least
     # 0.50 mm in both transverse directions, even at either travel limit.
     stops = []
@@ -202,8 +247,17 @@ def inspect(rep, p, lay, h, stl, files, read):
         f"- スライダー挿入 {slider_in:.3f}、基板挿入 {insertion:.3f}、スライダー {worst:.3f}、48 mm 開閉 {closed:.3f} mm³。"
         f"天井 {roof:.3f} mm、抜け止め {min(stops):.3f} mm、スリット露出 {exposed:.3f} mm²。"
     )
+    rep.add(
+        f"- 前側ランドから基板端まで {land:.3f} mm、ねじ頭から電源ランドまで {head_gap:.3f} mm"
+        f"（偏心時 {head_gap - 0.15:.3f} mm）。はんだ逃げ 6 か所、基板の浮かせ高さ 0.21〜0.34 mm。"
+    )
     if lay.side == "right":
         for label, detected in [
+            ("USB 下壁を切削", (sill - (foot - g.box(-2, 2, 0, 1, 0, 1))).volume() > EPS),
+            ("脚の下を埋める", hit(fillets, foot + g.box(4, 5, -6, -5, -1, 0)) > EPS),
+            ("ねじを前に移動", screws.translate((0, 0.35, 0)).min_gap(lands, 2) < 0.72),
+            ("下唇を下げる", hit(board.translate((0, 0, 0.34)), g.box(10, 15, -0.2, 0.2, 1.82, 2)) > EPS),
+            ("スリットを広げる", hit(foot - g.box(14, 16, 0, 3, 3, 6.5), slide.translate((1.09, 0, 0))) < EPS),
             ("遮光板を短縮", shadows(slot, part - g.box(3, 6, -2, 1, 0, 8), x, 0) > EPS),
             ("目地の裏を切削", front_gap(case - g.box(-9, -8, -2, 3, 0, 3), foot) > EPS),
             ("プラグを横にずらす", hit(plug.translate((1, 0, 0)), foot) > EPS),

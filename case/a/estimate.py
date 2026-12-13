@@ -11,7 +11,7 @@
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
 
-圧入穴のある部品と左エンコーダー押さえは壁ループ5本、左右のプレートと黒ベース、背面試験片はArachneで刷る。
+圧入穴のある部品と左エンコーダー押さえは壁ループ5本、左右のプレートだけArachneで刷る。
 下穴から1.20 mmの帯に疎充填やノズル径以上の空白を検出した場合は不合格にする。
 スライスするだけで、プリンターには何も送らない。BambuStudio の設定フォルダは読むだけにし、
 CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き場の中に閉じ込める（--datadir）。
@@ -83,9 +83,6 @@ ORDER += ("plate_key", "rear_switch_slider", "rear_fit_test")
 ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
 
 
-BEZEL_SETTINGS = {"wall_generator": "arachne", "min_bead_width": "50%", "min_feature_size": "35%"}
-
-
 def resolve(kind: str, name: str) -> dict:
     """プリセットを、継承元（inherits）と取り込み（include）までたどって 1 つにまとめる。"""
     data = json.loads((PRESETS / kind / f"{name}.json").read_text())
@@ -100,14 +97,6 @@ def resolve(kind: str, name: str) -> dict:
     return merged
 
 
-def first_layer(stem, p):
-    # At the largest bore, 0.50 mm paths leave a nozzle-sized void between
-    # the rear boss and the right bezel return. Keep all subsequent layers.
-    if stem == "right_base" and abs(p.insert_hole_d - 3.2) < 1e-6:
-        return {"initial_layer_line_width": "0.48"}
-    return {}
-
-
 def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> dict:
     """STL を 1 個スライスして、時間と重さを読む。できなければ {"error": 理由} を返す。"""
     out = work / f"{stl.stem}.3mf"
@@ -117,12 +106,8 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
         # Reinforce the entire load-bearing host. Never change user presets.
         preset = json.loads(process.read_text())
         preset["wall_loops"] = "5"
-        preset.update(first_layer(stl.stem, p))
         if stl.stem.endswith("_plate"):
             preset["wall_generator"] = "arachne"
-        if stl.stem.endswith(("_foot", "rear_fit_test")):
-            # One narrow extrusion separates the edge tab from the plug mould.
-            preset.update(BEZEL_SETTINGS)
         process = work / "insert-process.json"
         process.write_text(json.dumps(preset, ensure_ascii=False, indent=1))
     cmd = [str(APP), "--datadir", str(work / "datadir"),
@@ -268,7 +253,7 @@ def main() -> None:
     if not args.only and not failed and sum(r["inserts"] for r in bands) != 47:
         failed.append("圧入穴の検査数が本体30か所と試験片17か所の合計に一致しない")
     if bands:
-        print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレートと黒ベース、背面試験片はArachne。"
+        print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレートだけArachne。"
               f"幅1.20 mmの帯に入る疎充填 {sum(r['sparse_mm2'] for r in bands):.5f} mm²、"
               f"ノズル径以上の空白の中心領域 {sum(r['missing_road_mm2'] for r in bands):.5f} mm²。")
     if not (failed or args.only):
@@ -315,8 +300,7 @@ def main() -> None:
                     "machine": MACHINE,
                     "process": PROCESS,
                     "filament": FILAMENT,
-                    "reinforcement": {"wall_loops": 5, "plate_wall_generator": "arachne",
-                                      "bezel": BEZEL_SETTINGS, "right_base": first_layer("right_base", p)},
+                    "reinforcement": {"wall_loops": 5, "plate_wall_generator": "arachne"},
                     "model": MODEL,
                     "fingerprint": mark,
                     "parts": results,

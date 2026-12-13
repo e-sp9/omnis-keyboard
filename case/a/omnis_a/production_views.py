@@ -59,7 +59,6 @@ def render(p, stl, files, out, read):
             scene, lines = [], []
             for k, d in offsets.items():
                 scene.append((k, h[k].translate(axis * d)))
-                shown.add(k)
             for j in jobs:
                 if j.group not in groups:
                     continue
@@ -67,7 +66,7 @@ def render(p, stl, files, out, read):
                 d = j.rotation[:, 2]
                 scene += [("screws", j.screw().translate(d * gap)), ("inserts", j.brass(p).translate(d * 5))]
                 lines.append([j.origin, j.origin + d * (gap + j.grip)])
-            px = v.projection(im, scene, (x - 214, 218, x + 214, 730), eye, palette)
+            px = v.projection(im, scene, (x - 214, 218, x + 214, 730), eye, palette, shown)
             for line in lines:
                 v.dash(im, *px(line), "#c8812c")
 
@@ -75,7 +74,7 @@ def render(p, stl, files, out, read):
             hand + "の分解図",
             "破線はネジの軸です。左から順に、各ユニットを取り付ける向きに分けて示します。図ごとに縮尺が異なります。",
         )
-        shown = {"screws", "inserts"}
+        shown = set()
         explode(
             0,
             "プレートとメイン基板",
@@ -196,13 +195,14 @@ def render(p, stl, files, out, read):
         taller.paste(im)
         im = taller
         frame, datum = fasteners.rear_frame(p, lay)
+        installed = v.rear_section(section, p, frame, datum)
         for i, (u, label) in enumerate(
-            ((0, "USB-C の張り出し 0.49 mm"), (p.switch_x, "電源スイッチとスライダー"))
+            ((0, "USB-C の張り出し 1.30 mm"), (p.switch_x, "電源スイッチとスライダー"))
         ):
             v.words(im, (270 + 480 * i, 766), label, 22, anchor="mt")
             v.slice_scene(
                 im,
-                section,
+                installed,
                 datum + frame[:, 0] * u,
                 (xyz[1], xyz[2]),
                 (55 + i * 480, 810, 485 + i * 480, 1084),
@@ -212,7 +212,7 @@ def render(p, stl, files, out, read):
         v.words(im, (1230, 766), "上から見たフォークと突起", 22, anchor="mt")
         v.slice_scene(
             im,
-            section,
+            installed,
             datum + frame @ [p.switch_x, 0, 6],
             (xyz[0], xyz[1]),
             (1015, 810, 1445, 1084),
@@ -361,8 +361,7 @@ def render(p, stl, files, out, read):
                         m = m.translate((0, 0, 13))
                     if not m.is_empty():
                         scene.append((k, m))
-                        shown.add(k)
-                lines = []
+                        lines = []
                 for j in jobs:
                     if (rear and j.group == "背面") or (
                         focus and j.group in ("光学", "押さえ", "ファセット", "コーナー基板")

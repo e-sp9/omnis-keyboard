@@ -494,6 +494,9 @@ def io_meshes(p, stl, side, old=False):
         "rear_pcb": mesh("rear_usb_pcb_mock"),
     }
     if not old:
+        from omnis_a import rear as io
+
+        stage["rear_pcb"] += io.metal(p)
         stage["slider"] = mesh("rear_switch_slider").rotate((180, 0, 0)).translate((p.switch_x, 0, 6.85))
     return stage
 
@@ -536,7 +539,7 @@ def rear(p, stl, spp, earlier=None):
         ]
     else:
         title = "USB-C と電源スライダー"
-        sub = "黒ベースと一体のベゼルです。銀ケースとの目地は 0.18 mm、つまみの先端は外面から 0.25 mm 奥にあります。"
+        sub = "黒ベースと一体のベゼルです。銀ケースとの目地は 0.18 mm、つまみの先端は外面から 0.15 mm 奥にあります。"
         panels = [("右手", io_meshes(p, stl, "right")), ("左手", io_meshes(p, stl, "left"))]
     out = v.sheet(title, sub)
     sections = v.sheet(
@@ -561,7 +564,7 @@ def rear(p, stl, spp, earlier=None):
             plane = (14.5 if old else p.switch_x) if j else 0
             v.slice_scene(
                 sections,
-                h,
+                h if old else v.rear_section(h, p, np.eye(3), np.zeros(3)),
                 np.array([plane, 0, 0]),
                 np.eye(3)[1:],
                 (x, z, x + 694, z + 234),
@@ -570,11 +573,11 @@ def rear(p, stl, spp, earlier=None):
             text = (
                 ("シェルと基板端が同じ位置", "横向きのつまみを想定")
                 if old
-                else ("基板端から 0.49 mm 張り出すシェル", "垂直の突起を左右から挟むフォーク")
+                else ("基板端から 1.30 mm 張り出すシェル", "垂直の突起を左右から挟むフォーク")
             )[j]
             v.words(sections, (x + 347, z + 240), text, 19, anchor="mt")
     if earlier:
-        v.legend(sections, {k: v.COLOURS[k] for k in ("base", "foot", "rear_pcb", "slider")}, y0=836)
+        v.legend(sections, {k: v.COLOURS[k] for k in ("base", "foot", "rear_pcb", "switch_lower", "slider")}, y0=836)
         sections.save(workdir.scratch("compare_a570_vs_a571_rear_section.png"))
         out.save(workdir.scratch("compare_a570_vs_a571_rear.jpg"), quality=96)
     return out

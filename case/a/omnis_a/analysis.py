@@ -23,12 +23,12 @@ FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 # Normalize the printed parts to solid PLA. The loose keys are counted separately.
 RIGHT_FILL = {
     "plate": 0.8495711,
-    "base": 0.9033855,
-    "foot": 0.6516268,
+    "base": 0.9033769,
+    "foot": 0.6611381,
     "ball_cup": 0.6859185,
     "main_pcb": 0.9820768,
     "ball_pcb": 0.9656526,
-    "rear_pcb": 0.9193164,
+    "rear_pcb": 0.9181720,
     "battery": 0.3505335,
     "sensor_chip": 1.1678961
 }

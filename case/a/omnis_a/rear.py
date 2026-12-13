@@ -38,16 +38,10 @@ def relief(x, z, w, h, r):
 
 
 def openings(p):
-    slit = along_y(rounded(p.switch_x, 4.14, 4.66, 2.2, 0.35), -1, 4)
+    slit = along_y(rounded(p.switch_x, 4.14, 4.16, 2.2, 0.16), -1, 4)
     # Chamfer the underside of the upper guide to follow the thumb gusset.
-    slit += along_x([(0.4, 4), (1.48, 4), (1.48, 5.24), (0.4, 6.32)], p.switch_x - 2.33, p.switch_x + 2.33)
-    return (
-        usb(p)
-        + relief(0, 3.24, 13.3, 7.3, 2.4)
-        + slit
-        + relief(p.switch_x, 4.14, 10, 4.5, 1.3)
-        + g.box(-5.6, 5.6, -1, 1.41, -0.35, 2.12)
-    )
+    slit += along_x([(0.4, 4), (1.58, 4), (1.58, 5.24), (0.4, 6.42)], p.switch_x - 2.08, p.switch_x + 2.08)
+    return usb(p) + relief(0, 3.24, 13.3, 7.3, 2.4) + slit + relief(p.switch_x, 4.14, 10, 4.5, 1.3)
 
 
 def metal(p):
@@ -61,8 +55,9 @@ def post(p, dx=0):
 
 
 def board(p):
-    # HRO TYPE-C-31-M-12: peg datum to shell 6.28, to board edge 5.79.
-    outline = g.rect(0, -7, 35, 14) + g.rect(0, 0.555, 10.5, 1.11)
+    # HRO TYPE-C-31-M-12: peg datum to shell 6.28. Trim 0.81 from the
+    # recommended 5.79 edge, retaining 0.35 beyond the front shield lands.
+    outline = g.rect(0, -7, 35, 14) + g.rect(0, 0.15, 10.5, 0.30)
     outline += g.rect(17.65, -3.1, 0.7, 5.0)
     for sign in (-1, 1):
         outline -= g.rect(17.5 * sign, -13.6, 4.6, 3.8)
@@ -76,8 +71,9 @@ def board(p):
     return (
         card
         + g.box(-3.43, 3.43, -6.15, -5.65, 1.6, 1.85)
-        + metal(p)
-        + g.box(-3.25, 3.25, -5.72, 1.095, 1.6, 2.2)
+        # Chamfer only the printed dummy. Check the full shell during insertion.
+        + (metal(p) - along_x([(0.8, 1.6), (1.7, 1.59), (1.7, 2.5)], -5, 5))
+        + g.box(-3.25, 3.25, -5.72, 0.29, 1.6, 2.2)
         + switch
         + post(p)
     )
@@ -85,11 +81,17 @@ def board(p):
 
 def slider():
     """The full-width skirt stops on the switch body. The fork opens in -Y."""
-    skirt = g.box(-4.14, 4.14, -0.96, 0.14, 2.23, 6.85)
-    thumb = along_x([(0.1, 3.39), (2.15, 3.39), (2.15, 4.89), (1.45, 4.89), (0.1, 6.24)], -1, 1)
+    skirt = g.box(-4.14, 4.14, -0.96, 0.14, 2.43, 6.85)
+    thumb = along_x([(0.1, 3.29), (2.25, 3.29), (2.25, 4.29), (0.1, 6.44)], -1, 1)
     arms = g.box(-2.25, 2.25, -4.5, -0.8, 5.55, 6.85)
-    arms -= g.box(-0.82, 0.82, -5, -1.4, 5, 7)
-    return skirt + thumb + arms
+    # Open the mouth by 0.32 per side. Relieve the bed-facing edges
+    # separately so the first layer cannot constrict the working slot.
+    mouth = g.section(
+        [(-0.87, -1.4), (-0.87, -4.18), (-1.19, -4.5), (1.19, -4.5), (0.87, -4.18), (0.87, -1.4)]
+    )
+    arms -= g.prism(mouth, 5, 7)
+    arms -= along_y(g.section([(-0.87, 6.65), (0.87, 6.65), (1.07, 6.85), (-1.07, 6.85)]), -4.5, -1.4)
+    return g.weld(skirt + thumb + arms)
 
 
 def slider_print():
@@ -115,6 +117,14 @@ def ribs(e=0):
 def base(p, lay, m):
     frame = f.rear_frame(p, lay)
     top = g.box(-9, 21, 0.51, 0.94, 6.65, 7.7)
+    if lay.side == "right":
+        # Fill the inside corner beside the rear bottom insert. This gives
+        # both first-layer perimeters room to turn without leaving a void.
+        x, y = RIGHT + SEAM, -0.1 - SEAM
+        corner = g.section(
+            [(x - 0.25, y - 0.30), (x + 0.30, y - 0.30), (x + 0.30, y + 0.25), (x, y + 0.25), (x - 0.25, y)]
+        )
+        top += g.prism(corner, -2.36, 6.9)
     return (m - g.move(panel(SEAM), *frame)) + g.move(ribs() + top, *frame)
 
 
@@ -122,13 +132,29 @@ def bezel(p):
     wall = panel() ^ g.box(-10, 21, 0.60, 2.4, -2.38, 10)
     wall -= g.box(-10, 22, -1, 1.12, 6.47, 10)
     root = along_x([(0.05, -4.5), (0.78, -4.5), (2.4, -2.36), (2.4, -2.2), (0.05, -2.2)], LEFT, RIGHT)
-    rail = g.box(8.5, 17.5, 0.32, 0.75, -2.3, 2.02) + g.box(9.3, 16.7, -0.18, 0.75, 1.82, 2.02)
+    rail = g.box(8.5, 17.5, 0.32, 0.75, -2.3, 2.22)
+    rail += along_x(
+        [(0.32, 1.70), (0.75, 1.70), (0.75, 2.22), (-0.18, 2.22), (-0.18, 2.02), (0, 2.02)], 9.3, 16.7
+    )
     return (wall + root + rail) - openings(p) - ribs(SEAM)
+
+
+def solder_relief():
+    # Keep the underside clear for four shield fillets and two locating pegs.
+    return g.union_all(
+        g.box(x - w / 2, x + w / 2, y - h / 2, y + h / 2, -0.8, 0.01)
+        for side in (-1, 1)
+        for x, y, w, h in (
+            (side * 4.325, -1, 1.8, 2.8),
+            (side * 4.325, -5.18, 1.8, 2.8),
+            (side * 2.89, -4.68, 1.4, 1.4),
+        )
+    )
 
 
 def foot(p, lay, m):
     frame = f.rear_frame(p, lay)
-    return (m + g.move(bezel(p), *frame)) - g.move(ribs(SEAM), *frame)
+    return (m + g.move(bezel(p), *frame)) - g.move(ribs(SEAM) + solder_relief(), *frame)
 
 
 def coupon(p):
@@ -137,4 +163,19 @@ def coupon(p):
     seat += f.rear_pins(p)
     seat -= f.repeated(f.pilot(p, p.insert_depth), p.rear_screws)
     web = g.box(-17.7, 20.7, -14, 1.5, -6.16, -4.4)
-    return g.weld((seat + web + bezel(p)).translate((0, 0, 6.16)))
+    # Replicate the three steps of the foot rim behind the lower rail.
+    support = along_x(
+        [
+            (-0.91, -4.5),
+            (0.45, -4.5),
+            (0.45, -1.34),
+            (0.29, -1.34),
+            (0.29, -1.14),
+            (0.09, -1.14),
+            (0.09, -0.94),
+            (-0.91, -0.94),
+        ],
+        8.5,
+        17.5,
+    )
+    return g.weld((seat + web + bezel(p) + support - solder_relief()).translate((0, 0, 6.16)))

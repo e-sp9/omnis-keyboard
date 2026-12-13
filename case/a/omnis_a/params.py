@@ -301,7 +301,7 @@ class Params:
     clamp_screws: tuple = ((-10.5, -35.2), (10.5, -35.2))
     optical_screws: tuple = ((-10.6, -3.2), (10.6, -3.2))
     optical_locators: tuple = ((-9.5, 2.6), (9.5, 2.6))
-    rear_screws: tuple = ((-14.5, -7.5), (14.5, -7.5))
+    rear_screws: tuple = ((-14.5, -7.85), (14.5, -7.85))
     rear_locators: tuple = ((-14.5, -3.1), (6.7, -4.6))
     rear_origin: tuple = (50.0, 42.45, 7.96)
     sh_stroke: float = 3.2

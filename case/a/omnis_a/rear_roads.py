@@ -44,20 +44,22 @@ def slider(lines, step):
 
     # Printed upside down. The printed Y axis points into the keyboard.
     layers = {z: ink(paths, np.zeros(2), (-5, -3, 5, 5)) for z, paths in lines.items() if z <= 5 and paths}
-    gaps, walls = [], []
+    gaps, first, walls = [], [], []
     for sign in (-1, 1):
         arm = limits(layers, g.rect(sign * 1.25, 3.1, 2.5, 1.5))
         require(len(arm) >= 6, "フォークの欠落")
         for z, box in arm:
-            gaps.append((box[0] if sign > 0 else -box[2]) - 0.75)
+            (first if z == step else gaps).append((box[0] if sign > 0 else -box[2]) - 0.75)
             walls.append(_walls(lines[z], (0, 3.1), (sign * 2.6, 3.1)))
     thumb = limits(layers, g.rect(0, -1.53, 1.6, 0.04))
     apron = limits(layers, g.rect(3, 0.4, 0.5, 2))
-    require(min(gaps) >= 0.03 and max(gaps) <= 0.12, f"フォーク {min(gaps):.3f}〜{max(gaps):.3f}")
+    require(len(first) == 2 and min(first) >= 0.15, "フォーク初層の逃げ")
+    require(min(gaps) >= 0.10 and max(gaps) <= 0.13, f"フォーク {min(gaps):.3f}〜{max(gaps):.3f}")
     require(min(walls) >= 2, "フォークの外周不足")
     face = limits(layers, g.rect(0, -1.1, 2.1, 2.2))
     return {
         "ramp": [(round(6.85 - z + step, 4), round(-box[1], 4)) for z, box in face],
+        "fork_first_mm": min(first),
         "fork_min_mm": min(gaps),
         "fork_max_mm": max(gaps),
         "fork_perimeters": min(walls),
@@ -100,10 +102,32 @@ def bezel(lines, name, p):
         return bottom, top
 
     floor, roof = edges(0, 5.4)
-    # The lower lip is just one variable-width extrusion across the tab.
+    # Check the entire straight wall and the two thinner returns behind
+    # the silver ribs. Count only wall roads, never the gap infill.
+    counts, widths = [], []
+    # Require continuous coverage of both outer skins over the full width.
+    # Allow 0.01 mm for G-code coordinate rounding on each edge.
+    sill = g.rect(0, 0.81, 9.6, 0.40) + g.rect(0, 1.39, 9.6, 0.40)
+    returns = g.rect(-6.4, 1.36, 3, 0.08) + g.rect(6.4, 1.36, 3, 0.08)
     for k, layer in layers.items():
-        if 0 < k < 1.3:
-            require((g.rect(0, 1.505, 9, 0.02) - layer).area() < 0.001, "タブの前壁が途切れています")
+        if -0.3 < k < 5.3:
+            require((returns - layer).area() < 1e-5, f"リブ裏の壁が欠損 Z={k}")
+        if not -0.3 < k < 1.3:
+            continue
+        require((sill - layer).area() < 1e-5, f"USB 下壁が欠損 Z={k}")
+        roads = [
+            (a, b, w) for a, b, w, kind in lines[round(k + z, 3)]
+            if "wall" in kind.lower() and min(a[1], b[1]) <= y + 1.6 and max(a[1], b[1]) >= y + 0.6
+        ]
+        for u in x + np.linspace(-4.8, 4.8, 49):
+            crossed = [
+                w for a, b, w in roads
+                if min(a[0], b[0]) <= u < max(a[0], b[0])
+                and 0.6 <= a[1] - y + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0]) <= 1.6
+            ]
+            counts.append(len(crossed))
+            widths.append(sum(crossed))
+    require(len(counts) == 8 * 49 and min(counts) >= 2 and min(widths) >= 0.8, "USB 下壁の外周不足")
     require(
         min(seat + 1.61 - floor, roof - seat - 4.87) >= 0.32,
         f"USB 上下 {roof - seat - 4.87:.3f} / {seat + 1.61 - floor:.3f}",
@@ -112,6 +136,8 @@ def bezel(lines, name, p):
     low = max(k for k, _ in slit if k < 4.2)
     high = min(k for k, _ in slit if k >= 4.2) - p.layer
     rail = limits(layers, g.rect(13, 0, 6, 0.1))
+    passage = min(k for k, _ in rail if k > 1) - p.layer - pin - p.pcb_t
+    require(passage >= 0.15, f"ピン上の通過余裕 {passage:.3f}")
     guide = limits(
         {k: v for k, v in layers.items() if 2.3 < k < 6.4}, g.rect(p.switch_x + 3.1, 0.75, 0.8, 2)
     )
@@ -120,6 +146,9 @@ def bezel(lines, name, p):
     roof_lines = limits({k: v for k, v in layers.items() if 5.24 < k < 6.5}, g.rect(p.switch_x, 1, 4, 2))
     return {
         "ramp": [(round(k - p.layer, 4), round(box[1], 4)) for k, box in roof_lines],
+        "sill_walls": min(counts),
+        "sill_width_mm": min(widths),
+        "passage_mm": passage,
         "pin_height_mm": pin - seat,
         "seat_offset_mm": seat,
         "usb_upper_mm": roof - seat - 4.87,
@@ -165,7 +194,8 @@ def audit(results):
         host = results[name]
         gaps = host["guide_mm"] = guide(name, host, moving)
         print(
-            f"{name} USB 上下 {host['usb_upper_mm']:.3f}/{host['usb_lower_mm']:.3f} mm、"
+            f"{name} 下壁 {host['sill_walls']:.0f}本 {host['sill_width_mm']:.3f} mm、"
+            f"ピン通過 {host['passage_mm']:.3f} mm、USB 上下 {host['usb_upper_mm']:.3f}/{host['usb_lower_mm']:.3f} mm、"
             f"つまみ上下 {gaps['upper']:.3f}/{gaps['lower']:.3f} mm、"
             f"ガイド下・前・後 {gaps['rail']:.3f}/{gaps['front']:.3f}/{gaps['back']:.3f} mm、"
             f"面取り {gaps['chamfer']:.3f} mm、フォーク片側 {moving['fork_min_mm']:.3f}〜{moving['fork_max_mm']:.3f} mm"
@@ -190,13 +220,23 @@ def boundaries(p, coupon, slider_lines, moving):
     for label, z, u, v, message in (
         ("USB-C天井の垂れ", 11.4, 0, 1.52, "USB"),
         ("スリット天井の垂れ", 10.4, p.switch_x, 1.52, "ガイド"),
-        ("ガイドの盛り上がり", 8.4, p.switch_x, 0, "ガイド"),
+        ("ピン上の段差", 8.2, p.switch_x, 0, "ピン上"),
+        ("ガイドの盛り上がり", 8.6, p.switch_x, 0, "ガイド"),
     ):
         road = (np.array([u - 1, v]), np.array([u + 1, v]), 0.42, "Bridge")
         changed = coupon | {z: [*coupon[z], road]}
         rejects(
             label, message, lambda lines=changed: guide("試験片", bezel(lines, "rear_fit_test", p), moving)
         )
+
+    for u, v, message in [(0, 0.81, "USB 下壁"), (5.8, 1.36, "リブ裏")]:
+        height = 6.8 if not u else 9.8
+        paths = [
+            (a, b, w, kind) for a, b, w, kind in coupon[height]
+            if min(a[0], b[0]) > u or max(a[0], b[0]) < u or abs(a[1] - v) > 0.25
+        ]
+        changed = coupon | {height: paths}
+        rejects(message + "の欠損", message, lambda lines=changed: bezel(lines, "rear_fit_test", p))
 
     # Translate the right fork wall on just one layer, both in and out.
     for delta in (-0.06, 0.08):
