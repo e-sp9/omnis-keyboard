@@ -46,12 +46,12 @@ Omnis（オムニス）はこれ一台あれば何でもできる、自分にと
 | 音声入力キー | 銅色の独立したキー。膝の上から左手を伸ばし、指一本で押す。短押しで開始・終了、長押しで押している間だけ入力する。各自が使うアプリのショートカットを割り当てる | 左手の角の上の段で、1.75uのクリックキーの奥側に14 mm角で置く。キャップは `keycap_voice.stl`。ソケットを下に逃がすため、スイッチとソケットを180°回している |
 | 電源 | 交換式の単三電池が候補。毎日仕事で使い、電池交換が月1回程度で済むのが理想。消費電力とサイズが許せばボタン電池も試す。電池の種類と実際の持ちは未確定 | 左右とも黒ベースに57 × 17 × 14 mmの単三電池ボックスと、プラス側の8 × 6 × 1.6 mmのラグ基板が入る |
 | 無線と接続先 | Bluetooth などで、机にケーブルを出さない。自宅はMac、オフィスではMacとWindowsを頻繁に切り替えるので、接続先を手元で切り替える。コピーなどはどちらでも同じ位置で押し、記号はUS配列どおりに打つ | メイン基板の裏に無線モジュールの空間を設けた。USB-Cと電源スイッチは左右共通の背面基板に載せる想定 |
-| 質感と安定 | アルミの重みと、机に置いて眺めたくなる外観。打鍵で揺れたり角度が変わったりせず、持ち運んでも壊れにくい | PLAの3Dプリント。黒ベースに5 gのウエイトを右30枚（150 g）、左35枚（175 g）積める。仮基板、ウエイト、スイッチを含む推定質量は右441.28 g（球を含む）、左364.39 g。締結金具の重さは含まない |
+| 質感と安定 | アルミの重みと、机に置いて眺めたくなる外観。打鍵で揺れたり角度が変わったりせず、持ち運んでも壊れにくい | PLAの3Dプリント。黒ベースに5 gのウエイトを右20枚（100 g）、左35枚（175 g）積める。仮基板、ウエイト、スイッチを含む推定質量は右413.56 g（球を含む）、左390.87 g。締結金具の重さは含まない |
 | スイッチ | ZENAIM のような軽い押し始め。打鍵音はほどよく、押した感覚が残ればよい | Kailh Choc V2。プレートと左手の角のモジュールの穴は、試刷りで決めた14.0 × 14.0 mm。仮基板は、ホットスワップソケット（Kailh CPG135001S30）の外形が収まる形にしている |
 
 ## 現在の3Dモデル
 
-A案ケースの現行版は **A-5.7.0-35deg** です。STLは27種類で、一式の指紋は `0aec7a94910e` です。左右とも角の向きは35°で、右手には直径55 mmの球、左手には水平ダイヤルと1.75uのクリックキー2個、14 mm角の音声入力キーがあります。側面の割りピンを廃止し、底から左右各3本のM2ネジで黒ベースを固定します。
+A案ケースの現行版は **A-5.7.0-35deg** です。STLは29種類で、一式の指紋は `009aeb0bcb0a` です。左右とも角の向きは35°で、右手には直径55 mmの球、左手には水平ダイヤルと1.75uのクリックキー2個、14 mm角の音声入力キーがあります。側面の割りピンを廃止し、底から左右各3本のM2ネジで黒ベースを固定します。
 
 A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enterと左Spaceを1.25uに縮めました。仮メイン基板は左右とも18キー用です。キャップ4種はA-5.5.2の試し刷りで決めた柱外径5.20 mm、十字穴の幅1.32 mmを引き継ぎました。設計の詳細、組み立て方、試刷りの見積もりは [case/a/README.md](case/a/README.md) にあります。
 
@@ -105,25 +105,25 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
   </tr>
   <tr>
     <td width="50%"><img src="case/a/preview/left_wiring_weights.png" alt="左手の想定した配線の経路とウエイト"></td>
-    <td width="50%"><img src="case/a/preview/parts.jpg" alt="A-5.7.0-35degのSTL全27種類"></td>
+    <td width="50%"><img src="case/a/preview/parts.jpg" alt="A-5.7.0-35degのSTL全29種類"></td>
   </tr>
   <tr>
     <td>左手の配線とウエイト、メイン基板の部品面。</td>
-    <td>仮基板と試験片を含む27種類を印刷する向きに並べた図。</td>
+    <td>仮基板と試験片を含む29種類を印刷する向きに並べた図。</td>
   </tr>
 </table>
 
 ### STL
 
-各STLは印刷する向きで出力しています。リンクを開くと、GitHubの画面で3Dモデルを回して見られます。
+各STLは印刷する向きで出力しています。圧入穴のある部品と小基板押さえは外周5本、左右のプレート本体はArachneを指定してください。リンクを開くと、GitHubの画面で3Dモデルを回して見られます。
 
-左右の仮メイン基板にはそれぞれ18キー分の72穴、M2ネジ用の4穴、位置決め用の2穴があります。[左メイン仮基板の断面図](case/a/preview/left_main_pcb_thumb.png)
+[背面の拡大図](case/a/preview/rear.jpg)でUSB-Cの開口と電源つまみの位置を確認できます。仮メイン基板の穴は左右それぞれ18キー分の72穴、M2ネジ用の4穴、位置決め用の2穴です。プレート裏板と一緒に刷った突起で位置を決め、銀ケースの受け3か所で基板を支えます。[左メイン仮基板の断面図](case/a/preview/left_main_pcb_thumb.png)
 
 | 区分 | ファイル |
 | --- | --- |
-| 左手 | [left_plate.stl](case/a/stl/left_plate.stl)（プレート）、[left_base.stl](case/a/stl/left_base.stl)（銀ケース）、[left_foot.stl](case/a/stl/left_foot.stl)（黒ベース）、[left_corner_module.stl](case/a/stl/left_corner_module.stl)（角の操作モジュール）、[left_wheel.stl](case/a/stl/left_wheel.stl)（円盤ダイヤル）、[left_encoder_retainer.stl](case/a/stl/left_encoder_retainer.stl)（エンコーダーの押さえ） |
+| 左手 | [left_plate.stl](case/a/stl/left_plate.stl)（プレート）、[left_backing.stl](case/a/stl/left_backing.stl)（位置決め裏板）、[left_base.stl](case/a/stl/left_base.stl)（銀ケース）、[left_foot.stl](case/a/stl/left_foot.stl)（黒ベース）、[left_corner_module.stl](case/a/stl/left_corner_module.stl)（角の操作モジュール）、[left_wheel.stl](case/a/stl/left_wheel.stl)（円盤ダイヤル）、[left_encoder_retainer.stl](case/a/stl/left_encoder_retainer.stl)（エンコーダーの押さえ） |
 | 左手の仮部品 | [left_main_pcb_mock.stl](case/a/stl/left_main_pcb_mock.stl)（仮メイン基板）、[left_corner_pcb_mock.stl](case/a/stl/left_corner_pcb_mock.stl)（仮コーナー基板）、[left_encoder_mock.stl](case/a/stl/left_encoder_mock.stl)（仮エンコーダー） |
-| 右手 | [right_plate.stl](case/a/stl/right_plate.stl)（プレート）、[right_base.stl](case/a/stl/right_base.stl)（銀ケース）、[right_foot.stl](case/a/stl/right_foot.stl)（黒ベース）、[right_ball_cup.stl](case/a/stl/right_ball_cup.stl)（球のカップ） |
+| 右手 | [right_plate.stl](case/a/stl/right_plate.stl)（プレート）、[right_backing.stl](case/a/stl/right_backing.stl)（位置決め裏板）、[right_base.stl](case/a/stl/right_base.stl)（銀ケース）、[right_foot.stl](case/a/stl/right_foot.stl)（黒ベース）、[right_ball_cup.stl](case/a/stl/right_ball_cup.stl)（球のカップ） |
 | 右手の仮部品 | [right_main_pcb_mock.stl](case/a/stl/right_main_pcb_mock.stl)（仮メイン基板）、[right_ball_pcb_mock.stl](case/a/stl/right_ball_pcb_mock.stl)（仮光学基板）、[right_sensor_mock.stl](case/a/stl/right_sensor_mock.stl)（センサー外形） |
 | 左の押さえ | [left_corner_washer.stl](case/a/stl/left_corner_washer.stl)（基板用）、[left_corner_clamp.stl](case/a/stl/left_corner_clamp.stl)（窓枠用）を各2個 |
 | 左右共通 | [rear_usb_pcb_mock.stl](case/a/stl/rear_usb_pcb_mock.stl)（背面基板）、[right_aa_mock.stl](case/a/stl/right_aa_mock.stl)（電池ボックスとラグ基板）を各2個 |
@@ -173,7 +173,7 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 
 ## 3Dモデルの生成と検査
 
-A案ケースのSTLは `case/a` のPythonコードから生成します。依存のパッケージは Python 3.15 で確かめた版を [requirements.txt](case/a/requirements.txt) に書いています。`python3` は環境によって別の版を選ぶので、下の例では Python 3.15 を名前で指定して仮想環境を作ります。検査の表やスライス結果などの使い捨ての出力は、環境変数 `OMNIS_SCRATCH` の場所に書きます（未設定なら `~/.cache/omnis-case-a`）。
+A案ケースのSTLは `case/a` のPythonコードから生成します。動作を確認した環境は Python 3.15 と [requirements.txt](case/a/requirements.txt) に記載したパッケージの組み合わせです。`python3` で起動するバージョンは環境によって違うので、下の例では Python 3.15 を指定します。検査表やスライス結果の保存先は環境変数 `OMNIS_SCRATCH` で指定できます（未設定なら `~/.cache/omnis-case-a`）。
 
 ```sh
 cd case/a
@@ -185,7 +185,7 @@ export OMNIS_SCRATCH="$(mktemp -d /tmp/omnis-case-XXXXXX)"
 .venv/bin/python render.py   # preview/ の画像を描き直す
 ```
 
-`check.py` は設計値から外れた項目があると終了コード1で終わります。`estimate.py` は、STLの一式が記録どおりかを確かめたあと、BambuStudio のCLIで部品をスライスし、印刷時間とフィラメントの量を見積もります。macOS の所定の場所に BambuStudio 本体か、そのシステムプリセットのフォルダが見つからなければ、見積もりを省いて終了コード0で終わります。プリンターには何も送りません。手順の詳細と、試刷りで確かめる箇所は [case/a/README.md](case/a/README.md) を参照してください。
+`check.py` は設計値から外れた項目があると終了コード1で止まります。`estimate.py` が見積もるのは、登録されたSTLをBambuStudioでスライスしたときの印刷時間とフィラメントの量です。macOSの所定の場所にBambuStudio本体やシステムプリセットがないときは、見積もりを省いて終了コード0で終わります。プリンターへの送信はありません。[再生成の手順と試し刷りで確かめる箇所](case/a/README.md)
 
 ## ライセンス
 

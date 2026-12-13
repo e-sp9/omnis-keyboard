@@ -293,6 +293,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         if side == "right":
             plate, base = plate.mirror((1.0, 0.0, 0.0)), base.mirror((1.0, 0.0, 0.0))
         base = base.translate((0.0, 0.0, p.foot_h))
+        plate = plate_mod.unprint(plate, p)
         got = top_corners(plate, p)
         step = seam_step(plate, base, p, lay)
         rows.append([JP[side], got["straight"], got["rounded"], f"{got['kink']:.1f}°",
@@ -436,6 +437,7 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
     for side in assembly.SIDES:
         lay = assembly.layout(p, side)
         _mesh, m = load_manifold(stl / f"{side}_plate.stl")
+        m = plate_mod.unprint(m,p,load_manifold(stl / f"{side}_backing.stl")[1])
         sign = 1.0 if side == "left" else -1.0
         groups: dict[str, dict] = {}
         centres = {}
@@ -586,6 +588,7 @@ def mirror_symmetry(rep: Report, p: Params, stl: Path) -> None:
     left, right = assembly.layout(p, "left"), assembly.layout(p, "right")
     _mesh, m_left = load_manifold(stl / "left_plate.stl")
     _mesh, m_right = load_manifold(stl / "right_plate.stl")
+    m_left, m_right = (plate_mod.unprint(m,p) for m in (m_left,m_right))
     rows, worst_pos, worst_rot, worst_cap, worst_hole = [], 0.0, 0.0, 0.0, 0.0
     paired = 0
     for key in left.keys:
@@ -964,7 +967,7 @@ def insertion(rep: Report, p: Params) -> None:
     rep.add("## プレートを差し込む向き")
     rep.add()
     rep.add("スイッチ（脚は 4 つの向きを重ねた形）、ホイール、球を付けたプレートを、載せる位置から離して、傾斜台と重なる体積を見た。")
-    rep.add("傾斜面（キー面）に垂直な向きなら、どの距離でも重ならない。真上へ持ち上げると、プレートの差し込み部が、"
+    rep.add("高い側の爪を寄せ、傾斜面（キー面）に垂直な向きなら、どの距離でも重ならない。真上へ持ち上げると、プレートの差し込み部が、"
             "寝ている壁（キー面が高い側の壁）に食い込む。")
     rep.add()
     lifts = (0.5, 1.0, 2.0, 5.0, 10.0, 20.0)
@@ -973,7 +976,8 @@ def insertion(rep: Report, p: Params) -> None:
         lay = assembly.layout(p, side)
         half = assembly.half(p, side, knurl=False)
         base = half["base"] + half["foot"]
-        moving = half["plate"] + half["switch_lower"] + half["switch_pins"] + half["switch_leg"]
+        from omnis_a import fasteners
+        moving = fasteners.release(p,lay,half["plate"]) + half["switch_lower"] + half["switch_pins"] + half["switch_leg"]
         if lay.wheel is not None:
             moving += half["wheel"]
         base_fixed = base + half["ball_cup"] + half["ball"] if "ball_cup" in half else base
@@ -1301,7 +1305,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     face_elev = math.degrees(math.asin(float(face_n[2])))
     beyond = geom.convex([geom.Plane(-n_f, -(facet.d + GAP_TOL))])     # STL の座標の丸めぶんだけ外から
     _m, plate_stl = load_manifold(stl / files["right_plate"])
-    plate_world = shell.to_world(p, lay, plate_stl.mirror((1.0, 0.0, 0.0)).translate((0.0, 0.0, -p.seat_t)))
+    plate_world = shell.to_world(p, lay, plate_mod.unprint(plate_stl,p).mirror((1.0, 0.0, 0.0)).translate((0.0, 0.0, -p.seat_t)))
     over = {"銀ケース（right_base.stl）": (base ^ beyond).volume(),
             "プレート（right_plate.stl）": (plate_world ^ beyond).volume(),
             "カップ（right_ball_cup.stl）": (cup ^ beyond).volume()}
@@ -1326,10 +1330,11 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.add()
     cuts = (shell.cavity(p, lay) + shell.to_world(p, lay, shell.seat_solid(p, lay).translate((0,0,-.008))) + shell.cable_window(p, lay)
             + shell.ball_window(p, lay))
-    from omnis_a import fixtures
 
     from omnis_a import fasteners
     filled = base + cuts + fasteners.switch_window(p, lay)
+    # Subtract only the designed internal reliefs, clipped inside the shell.
+    filled += shell.monolith(p,lay) - fasteners.base(p,lay,shell.monolith(p,lay))
     dent = (geom.point_hull(np.asarray(base.to_mesh().vert_properties)[:, :3]) - filled).volume()
     f = shell.facet_frame(p, lay)
     low = f[np.argsort(f[:, 2])[:2]]
@@ -1378,7 +1383,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.add()
     rep.add("球の裏の余白。球のいちばん奥の点（中心からファセットの法線の逆向きへ半径ぶん）から、さらに同じ向きへ、"
             "傾斜台・黒フット（背面ロック支柱を含む）・カップ・プレート・スイッチのどれかに触れるまでの長さを測った。"
-            f"光学センサー（PMW3360 や PMW3610 など）の基板を、球の裏に置くための空き：")
+            "光学センサー（PMW3360 や PMW3610 など）の基板を、球の裏に置くための空き：")
     rep.add()
     rep.table(["測り方", "触れるまでの長さ（mm）"],
               [["中心の軸（太さ 1 mm の棒）", f"{axis_len:.1f}"],
@@ -1456,12 +1461,12 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
              f"{snap_max:.2f} mm³（{snap_t:.2f} mm 奥）"],
             ["同じ道すじで、爪を除いたカップと球が銀ケースと重なる体積の最大", f"{snap_rigid:.3f} mm³"],
             [f"{shell.CUP_PULL:g} mm 引いて {shell.CUP_TILT:g}° の向きに下ろす：銀ケースとの重なりの最大", f"{main_base:.3f} mm³"],
-            [f"同じ道すじ：プレート・スイッチとの重なりの最大", f"{main_upper:.3f} mm³"]]
+            ["同じ道すじ：プレート・スイッチとの重なりの最大", f"{main_upper:.3f} mm³"]]
     for pull, tilt, vb, vu in corners:
         rows.append([f"{pull:g} mm 引いて {tilt:g}° の向きに下ろす：銀ケース / プレート・スイッチとの重なりの最大",
                      f"{vb:.3f} / {vu:.3f} mm³"])
     rows += [[f"プレートを外してから、{shell.CUP_SLIDE:g} mm 引いて真下へ下ろす：銀ケースとの重なりの最大", f"{straight_base:.3f} mm³"],
-             [f"（参考）プレートを付けたまま同じ道すじ：プレート・スイッチとの重なりの最大", f"{straight_upper:.1f} mm³"],
+             ["（参考）プレートを付けたまま同じ道すじ：プレート・スイッチとの重なりの最大", f"{straight_upper:.1f} mm³"],
              ["銀ケースをカップ・球ごと真上へ持ち上げたときの、黒フットとの重なり（" + "、".join(f"{d:g}" for d in lifts) + " mm）",
               " / ".join(f"{v:.2f}" for v in lift) + " mm³"],
              ["球を押し込んだとき、爪が窓の縁の受け溝の奥の斜面に当たるまでに、カップが法線に沿って動く量", f"{push_lug:.2f} mm"],
@@ -1511,7 +1516,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
         rows.append([f"カップが {deg:+g}° 傾いたときの爪の掛かり／0° から {deg:+g}° までの途中の掛かりのいちばん深い所"
                      "／爪を除いたカップと銀ケースの重なり（掛かりは左右の浅いほう）",
                      f"{hook:.2f} mm ／ {on_way:.2f} mm ／ {body:.3f} mm³"])
-    rows += [[f"爪を引っ込めずに引いたとき、掛かりがなくなる（爪が窓の縁を過ぎる）まで引く長さ", f"{snap['clear_at']:.2f} mm"],
+    rows += [["爪を引っ込めずに引いたとき、掛かりがなくなる（爪が窓の縁を過ぎる）まで引く長さ", f"{snap['clear_at']:.2f} mm"],
              ["梁の裏のスリットの幅", f"{parts.FLEX_SLOT:.2f} mm"],
              [f"梁の理論で、爪の下の端（根もとから {parts.SNAP_Y[0] - parts.FLEX_Y[0]:g} mm）のたわみに対する、梁の上端"
               f"（根もとから {parts.FLEX_Y[1] - parts.FLEX_Y[0]:g} mm）のたわみの比（力を上端に掛けたとき。いちばん大きい）",
@@ -1894,8 +1899,7 @@ def main() -> None:
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, load_manifold)
         joint_checks.inspect(rep, p, lay, h)
-        if side == "right":
-            joint_checks.boundaries(rep, p, lay, h)
+        joint_checks.boundaries(rep, p, lay, h)
     joint_checks.coupon(rep, p, load_manifold(stl / files["insert_fit_test"])[1])
     printing(rep, meshes, files)
     weights(rep, p)

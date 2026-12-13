@@ -111,7 +111,6 @@ GROUP_MATERIAL.update(
     click_caps="caps",
     corner_switch="switch",
     corner_legs="switch",
-    dowels="wheel", optical_dowels="wheel",
 )
 SMOOTH = ()
 
@@ -471,6 +470,41 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
     return im
 
 
+def rear(p, spp):
+    """Rear face of each hand, seen from outside with both switches installed."""
+    from omnis_a import fasteners, section_views as v
+
+    out = v.sheet("背面の USB-C と電源スイッチ", "背面から見た配置です。つまみの先端は外壁から 0.30 mm 奥にあります。")
+    for i, side in enumerate(("right", "left")):
+        lay = assembly.layout(p,side)
+        h = assembly.half(p,side,knurl=False)
+        frame, centre = fasteners.rear_frame(p,lay)
+        def world(m):
+            return geom.move(m,frame,centre)
+
+        # Recess and tongue illustrate the mating face inside the gauge envelope.
+        w,d,t = p.usb_size
+        profile = geom.grow(geom.rect(0,0,w-t,.1), (t-.6)/2, True)
+        cut = geom.prism(profile,-1,d-.75).rotate((90,0,0))
+        connector = geom.box(-w/2,w/2,-d,0.,-t/2,t/2)-cut
+        connector += geom.box(-3.1,3.1,-d,-.65,-.29,.29)
+        usb = world(connector.translate((0,0,p.pcb_t+t/2)))
+        switch = world(fasteners.rear_parts(p) ^ geom.box(10,19,-4,5,0,8))
+        stage = [(key,GROUP_MATERIAL[key],h[key]) for key in ("base","foot")]
+        stage += [("port","case",usb),("control","caps",switch),
+                  ("board","wheel",world(fasteners.rear_board(p) ^ geom.box(-18,18,-16,0,0,p.pcb_t)))]
+        target = centre+frame@[6.5,1.,3.5]
+        if side=="right":
+            stage=[(k,mat,m.mirror((1,0,0)))for k,mat,m in stage]
+            target *= [-1,1,1]
+        x = 40+725*i
+        v.words(out,(x+347,164),"右手" if not i else "左手",25,anchor="mt")
+        for j,offset in enumerate(((0,180,0),(68,155,38))):
+            view=shoot(stage,target+offset,target,(694,316),spp or 128,ortho_width=40,exposure=1.35)
+            out.paste(view,(x,215+333*j))
+    return out
+
+
 def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
     """Render every print orientation in its own panel, with a separate label."""
     from omnis_a import section_views as v
@@ -497,6 +531,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
         v.projection(img, [(material, todo[name])], (x + 15, y + 34, x + 245, y + 258), (1, -1, 1.2))
         labels = {
             "plate": "プレート",
+            "backing": "位置決め裏板",
             "base": "銀ケース",
             "foot": "黒ベース",
             "ball_cup": "ボールカップ",
@@ -506,12 +541,12 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "corner_pcb_mock": "仮コーナー基板",
             "ball_pcb_mock": "仮光学基板",
             "insert_fit_test": "圧入試験片",
-            "rear_usb_pcb_mock": "背面基板",
+            "rear_usb_pcb_mock": "背面基板 ×2",
             "corner_washer": "基板押さえ ×2",
             "corner_clamp": "窓枠押さえ ×2",
             "encoder_mock": "仮エンコーダー",
             "encoder_retainer": "エンコーダー押さえ",
-            "aa_mock": "単三ゲージ",
+            "aa_mock": "電池ボックス ×2",
             "sensor_mock": "センサー外形",
             "fit_test": "スイッチ試験片",
             "cap_fit_test": "キャップ嵌合試験片",
@@ -522,13 +557,15 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
         }
         side = "左" if name.startswith("left_") else "右" if name.startswith("right_") else ""
         part = name.split("_", 1)[1] if side else name
+        if part == "aa_mock":
+            side = ""
         v.words(img, (x + 130, y + 281), side + labels[part], 19, anchor="mt")
         v.words(img,(x+130,y+313),name+".stl",15,anchor="mt")
     return img
 
 
 MATERIALS["caps_flat"] = MATERIALS["caps"]      # 印刷用のキャップ（角のある形）は面で分けて描く
-VIEWS = ("hero", "left", "right", "seat", "front", "side", "layout", "parts", "sections")
+VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "layout", "parts", "sections")
 
 
 def compare_previous(p, stl, files, earlier, spp):
@@ -621,6 +658,8 @@ def main() -> None:
             save(detail(p, name, args.spp), f"{name}.jpg")
         elif name == "seat":
             save(seat(p, args.spp), "seat.jpg")
+        elif name == "rear":
+            save(rear(p,args.spp), "rear.jpg")
         elif name == "front":
             save(front(p, args.spp), "front.jpg")
         elif name == "side":

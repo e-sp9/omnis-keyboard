@@ -1,6 +1,7 @@
 """Measurements on the physical left STL parts, transformed back from their print orientation."""
 
 from itertools import combinations
+from . import plate, fasteners
 
 import numpy as np
 from manifold3d import CrossSection, Manifold
@@ -21,7 +22,7 @@ def pose(p, stl, files, read):
         return geom.move(m, r, o)
 
     h.update(
-        plate=shell.to_world(p, lay, solid("left_plate").translate((0, 0, -p.seat_t))),
+        plate=shell.to_world(p, lay, plate.unprint(solid("left_plate"), p,solid("left_backing")).translate((0, 0, -p.seat_t))),
         base=solid("left_base").translate((0, 0, p.foot_h)),
         foot=solid("left_foot"),
         main_pcb=f.main_world(p, lay, solid("left_main_pcb_mock")),
@@ -181,7 +182,6 @@ def inspect(rep, p, stl, files, read):
         "washer",
         "clamps",
         "rear_pcb",
-        "dowels",
         "wheel",
         "encoder",
         "encoder_leads",
@@ -354,7 +354,7 @@ def inspect(rep, p, stl, files, read):
             "wheel",
         )
     )
-    for lift, *_ in p.left_wire_service:
+    for lift in (0,5,15,25):
         path = f.wire_path(p, lay, lift)
         lengths, radii = wire_metrics(path)
         cable = f.wire_envelope(p, lay, path)
@@ -396,20 +396,26 @@ def encoder_loads(rep, p, rot, local):
     module, board = local["corner_module"], local["corner_pcb"]
     force, E = 15.0, p.compression_modulus
     skin = 0.8
-    # Crossbar spans the screw centres. Only its two outer roads are credited, including at the lead notch.
-    x0, y0 = c.rig(p)
-    b, h = p.encoder_bridge_top + 2.55, 4.7
-    gauge = geom.box(x0 - 9.0, x0 + 9.0, y0 - 2.65, y0 - 2.65 + b, 15.15, 15.15 + h)
-    rep.expect(
-        abs((gauge - saddle).volume()) < 0.001, "押さえの横梁が配線切欠きでも連続する"
-    )
-    inertia = min(
-        (b * h**3 - (b - 2 * skin) * (h - 2 * skin) ** 3) / 12,
-        (h * b**3 - (h - 2 * skin) * (b - 2 * skin) ** 3) / 12,
-    )
-    span = c.mount_span(p)
-    bar_stress = force * span / 4 * max(b, h) / 2 / inertia
-    bar_delta = force * span**3 / (48 * E * inertia)
+    # The clearance cuts leave a pentagonal beam. Project the void across
+    # both shoes to obtain the common section and credit three of five roads.
+    x0,y0=c.rig(p)
+    window=geom.box(x0-9,x0+9,y0-3.,y0+5.,14.,20.)
+    void=geom.move(window-saddle,np.eye(3)[[1,2,0]],np.zeros(3)).project()
+    sec=geom.rect(y0+1.,17.,8.,6.)-void
+    rep.expect(len(sec.decompose())==1 and sec.area()>25., "押さえの横梁の連続断面")
+    loops=(sec-geom.grow(sec,-1.20)).to_polygons()
+    a=np.vstack(loops)
+    b=np.vstack([np.roll(loop,-1,axis=0) for loop in loops])
+    cross=a[:,0]*b[:,1]-a[:,1]*b[:,0]
+    area=cross.sum()/2
+    centroid=((a+b)*cross[:,None]).sum(axis=0)/(6*area)
+    second=((a.T*cross)@a+(b.T*cross)@b)/12
+    mixed=(a.T*cross)@b/24
+    tensor=second+mixed+mixed.T-area*np.outer(centroid,centroid)
+    inertia=min(np.linalg.eigvalsh(tensor))
+    span=c.mount_span(p)
+    bar_stress=np.linalg.norm(np.linalg.solve(tensor,(a-centroid).T),axis=0).max()*force*span/4
+    bar_delta=force*span**3/(48*E*inertia)
     reaction = force * (max(p.encoder_mount_x) + p.dial_d / 2) / span
     bearing_stress = reaction / (np.pi * (1.75**2 - (p.m2_clear_d / 2)**2))
     # The mock shaft is hollow in the bound; the downward face load seats on the wider collar.
@@ -666,7 +672,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
         np.array([0, 0, -1]),
         65,
     )
-    path("線束を外してプレートとメイン基板を抜く", moving, above, deck[:, 2], 30)
+    path("線束を外し爪を寄せてプレートとメイン基板を抜く", fasteners.release(p,lay,h["plate"]) + (moving - h["plate"]), above, deck[:, 2], 30)
     hardware = (
         "corner_pcb",
         "corner_sockets",
@@ -681,13 +687,13 @@ def mechanics(rep, p, lay, h, stl, files, read):
     attached = union(hardware)
     rigid = geom.move(module - parts.ball_snap_detents(p, expand=0.30), r, o)
     exit_axis = shell.cup_exit_direction(p, lay, shell.CUP_TILT)
-    lifted = (h["corner_module"] + attached).translate(shell.CUP_PULL * n)
+    lifted = (h["corner_module"] + attached).translate(p.corner_pull * n)
     path(
         "角のキャップを抜き、左右の爪を寄せ、スイッチと付属品付きのモジュールを窓から離す",
         rigid + attached,
         h["base"],
         n,
-        shell.CUP_PULL,
+        p.corner_pull,
         0.10,
     )
     path("モジュール一式を銀ケース底から取り出す", lifted, h["base"], exit_axis, 90)
@@ -697,12 +703,12 @@ def mechanics(rep, p, lay, h, stl, files, read):
         rigid + attached,
         moving,
         n,
-        shell.CUP_PULL,
+        p.corner_pull,
         0.10,
     )
     path("プレートとメイン基板を残したまま、モジュールを底から取り出す", lifted, moving, exit_axis, 90)
     clearance = min(
-        [(rigid + attached).translate(t * n).min_gap(moving, 2.0) for t in np.arange(0, shell.CUP_PULL + 1e-9, 0.25)]
+        [(rigid + attached).translate(t * n).min_gap(moving, 2.0) for t in np.arange(0, p.corner_pull + 1e-9, 0.25)]
         + [lifted.translate(t * exit_axis).min_gap(moving, 2.0) for t in np.arange(0, 90.01, 1.0)]
     )
     rep.add(f"- 同じ経路で、プレート・メイン基板・ソケット・スイッチまでの最小すき間 {clearance:.3f} mm。")
@@ -716,9 +722,9 @@ def mechanics(rep, p, lay, h, stl, files, read):
     rep.add(f"- 旧分解順序：線束を残してモジュールを底から抜くと最大 {peak:.3f} mm³ 干渉。")
     capped = union(("click_caps", "voice_cap"))
     peak = max(
-        [abs(((rigid + attached + capped).translate(t * n) ^ h["base"]).volume()) for t in np.arange(0, shell.CUP_PULL + 1e-9, 0.10)]
+        [abs(((rigid + attached + capped).translate(t * n) ^ h["base"]).volume()) for t in np.arange(0, p.corner_pull + 1e-9, 0.10)]
         + [
-            abs(((lifted + capped.translate(shell.CUP_PULL * n)).translate(t * exit_axis) ^ h["base"]).volume())
+            abs(((lifted + capped.translate(p.corner_pull * n)).translate(t * exit_axis) ^ h["base"]).volume())
             for t in np.arange(0, 90.01, 0.5)
         ]
     )
@@ -821,9 +827,14 @@ def mechanics(rep, p, lay, h, stl, files, read):
     )
     # The switch window and internal stops differ. The outer silhouette must agree.
     for z in (6., 15., 30., 50.):
-        left = h["base"].slice(z).hull()
-        right = right_base.slice(z).hull()
-        rep.expect((left - right).area() + (right - left).area() < .001, "銀ケースの外形")
+        left = (h["base"] + (fasteners.switch_window(p,lay) ^ shell.monolith(p,lay))).slice(z).hull()
+        rhs = assembly.layout(p,"right")
+        right = (right_base + (fasteners.switch_window(p,rhs) ^ shell.monolith(p,rhs))).slice(z).hull()
+        # Allow 1 µm for separate float32 triangulations of the two hulls.
+        a, b = left.to_polygons()[0], right.to_polygons()[0]
+        deviation = max(min(al.edges(point, target))
+                        for source,target in ((a,b),(b,a)) for point in source)
+        rep.expect(deviation < .001, f"銀ケースの外形 {z} mm、偏差 {deviation:.6f} mm")
     rep.add(f"- 左右外寸 {' × '.join(f'{v:.1f}' for v in ext[1] - ext[0])} mm。")
     operating_forces(rep, p, lay)
     stack = analysis.weight_stack(p, "left")

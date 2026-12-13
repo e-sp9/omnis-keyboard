@@ -1,6 +1,7 @@
 """Measured fit, installation and rearward stops for the right-hand mock assembly."""
 
 from itertools import combinations
+from . import plate, fasteners
 
 import numpy as np
 
@@ -22,7 +23,7 @@ def pose_parts(p, stl, files, read):
     solid = lambda name: read(stl / files[name])[1]
     r, o = shell.ball_cup_frame(p, lay)
     h.update(
-        plate=shell.to_world(p, lay, solid("right_plate").mirror((1, 0, 0)).translate((0, 0, -p.seat_t))),
+        plate=shell.to_world(p, lay, plate.unprint(solid("right_plate"), p,solid("right_backing")).mirror((1, 0, 0)).translate((0, 0, -p.seat_t))),
         base=solid("right_base").mirror((1, 0, 0)).translate((0, 0, p.foot_h)),
         foot=solid("right_foot").mirror((1, 0, 0)),
         ball_cup=geom.move(solid("right_ball_cup"), r, o),
@@ -125,7 +126,6 @@ def inspect(rep, p, stl, files, read, alternate=None):
         "sensor_chip",
         "battery",
         "rear_pcb",
-        "dowels",
         "weights",
         "wire",
         "sockets",
@@ -165,7 +165,7 @@ def inspect(rep, p, stl, files, read, alternate=None):
     opt, _ = f.optical_frame(p)
     moves = [
         ("ケースを持ち上げる", upper + plate_set + pcb_set, lower, [0, 0, 1], 75),
-        ("基板とプレートを一緒に抜く", plate_set + pcb_set, upper, deck, 35),
+        ("爪を寄せて基板とプレートを抜く", fasteners.release(p,lay,h["plate"]) + (plate_set - h["plate"]) + pcb_set, upper, deck, 35),
         (
             "光学基板を裏へ外す",
             h["ball_pcb"] + h["sensor_chip"],
@@ -178,7 +178,6 @@ def inspect(rep, p, stl, files, read, alternate=None):
         worst = max(abs((m.translate(tuple(np.asarray(distance) * t)) ^ block).volume()) for t in steps)
         rep.add(f"- {name}（0〜{travel} mm、0.5 mm刻み） {worst:.3f} mm³")
         rep.expect(worst < 0.0005, f"{name}の経路 {worst:.4f} mm³")
-    rise = lambda m, t: m.translate((0, 0, t))
     alignment.retention(rep, p, lay, h, upper, lower)
     alignment.accessories(rep, p, lay, h)
 
@@ -230,7 +229,6 @@ def inspect(rep, p, stl, files, read, alternate=None):
         cheek = local_foot ^ side
         cheeks.append((cheek, (cx, cy)))
         separate = 0
-        widths = []
         levels = np.arange(30.01, p.ball_z + p.rail_top, 0.10)
         for z in levels:
             island = load_island(cheek.slice(z), (cx, cy))
@@ -261,7 +259,7 @@ def inspect(rep, p, stl, files, read, alternate=None):
                 f"{label}の15 N曲げ {deflect:.3f} mm / {100 * strain:.3f}%",
             )
     if alternate:
-        alt = read(alternate)[1].mirror((1, 0, 0)).translate((0, 0, -p.seat_t))
+        alt = plate.unprint(read(alternate)[1],p).mirror((1, 0, 0)).translate((0, 0, -p.seat_t))
         alt = shell.to_world(p, lay, alt)
         for k in (*new, "base", "foot", "ball_cup", "ball", "switch_lower", "switch_pins", "switch_leg"):
             v = abs((alt ^ h[k]).volume())

@@ -512,12 +512,16 @@ def inspect(archive, name, p, stl=None):
         *band,
         *height,
     }
-    if left:
+    from . import insert_audit
+    zones = list(insert_audit.bands(p, lay, name))
+    if left or zones:
         wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
     slot_layers = cap_fit_layers(archive, p) if name == "cap_fit_test" else []
     wanted.update(slot_layers)
     layers, support = _segments(archive, wanted)
     out = {"support_lines": support}
+    if zones:
+        out.update(insert_audit.inspect(zones,layers,p.layer))
     if left:
         from check import load_manifold
 
@@ -526,7 +530,7 @@ def inspect(archive, name, p, stl=None):
         if name == "left_plate":
             seam, low = shell.seat_levels(p)
             seats = [
-                round((np.floor((w + p.seat_t) / p.layer + 1e-6) + 1) * p.layer, 3)
+                round((np.floor((w + p.seat_t - p.backing_t) / p.layer + 1e-6) + 1) * p.layer, 3)
                 for w in (seam, low - shell.SEAT_OVER)
             ]
         out.update(unsupported_walls(layers, seats, shape, p.layer))

@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 #   A-3.0  シャープな1段C面と多面体角、ベゼル引き締め、段付きウェル、別体の黒フット、背高キャップ
 #   A-4.0  左右 35° / 前後 5° チルト、右トラックボールを base 内側壁へ埋め込み（別体カップ）、自然親指配置
 #   A-5.0  Plan B：左右 50° / 前後 0° の急角度チルト、下半分 38° くびれモノリス（ぽってり解消）、
-#          市販 5g バランスウエイト収納ポケット付き薄型黒ベース（+180 g 内蔵＆マイクロサクション対応）
+#          市販 5g バランスウエイト収納ポケット付き薄型黒ベース（左175 g、右100 g）
 #   A-5.1  右手トラックボールを物理最大径 Ø 55 mm（Kensington / Perixx PERIPRO-304 規格）へ拡張、
 #          八角形 38° 切妻アーチ窓＆強化サイドマウントカップ化（サポート不要・全干渉ゼロ）
 #   A-5.2  ボール機構のカッチリ固定化：カップ両側 XY 弾性スナップディテント＋右黒ベース一体型の
@@ -147,7 +147,7 @@ class Params:
     weight_bay_w: float = 20.4  # ポケット幅（19 mm ウエイトに余裕 +1.4 mm）
     weight_bay_l: float = 64.0  # ポケット長さ（5 g 刻み 5 連 = 58 mm が余裕で収まる）
     weight_bay_d: float = 4.2   # ポケット深さ（底板 1.4 mm 残し。上は中空なので 2〜3 段積み可能）
-    weight_g: float = 180.0     # 想定内蔵ウエイト重量（5g × 36個相当。安定性計算に使用）
+    weight_g: float = 180.0     # 搭載量の上限。安定性の計算には左右の区画に実際に収まる枚数を使う
     weight_unit_g: float = 5.0  # ウエイト 1 個の重さ（市販の 5 g 貼り付けウエイト）
     weight_w: float = 19.0      # ウエイト 1 個の幅
     weight_t: float = 3.8       # ウエイト 1 個の厚み（積むときの 1 段の高さ）
@@ -157,9 +157,9 @@ class Params:
     pad_edge: float = 0.6
     pad_mark_w: float = 0.8
     pad_mark_depth: float = 0.4
-    cable_w: float = 13.0
-    cable_h: float = 7.0
-    cable_sill: float = 2.0
+    cable_w: float = 13.6
+    cable_h: float = 7.6
+    cable_sill: float = 1.7
 
     # ---- 親指キー、音声入力キー --------------------------------------------------
     # 親指キーは左右で同じ値を使う（キー面の座標が同じなので、机の上では左右対称になる）。
@@ -215,12 +215,13 @@ class Params:
     dial_radial_gap: float = 0.16
     dial_gap: float = 0.563
     encoder_whd: tuple = (12.0, 12.0, 7.0)
-    encoder_board: tuple = (16.8, 14.0, 1.6)
+    encoder_board: tuple = (16.8, 16.0, 1.6)
+    encoder_front: float = 7.0
     encoder_neck: float = 1.4
     encoder_lead_x: float = -4.0
     encoder_lead_radius: float = 5.4
     encoder_lead_offset: float = 4.1  # S-bend offset of the PCB pad from the end of the lead arc.
-    left_main_fpc: tuple = (65.4, 6.25, 11.0, 2.8, 4.0)
+    left_main_fpc: tuple = (53.95, 6.75, 11.0, 4.25, 2.95)
     left_wire_guide_xy: tuple = (58.55, 25.7)
     left_board_toe: tuple = (53.0, -34.8, 3.6, 4.0)
     # 左 Space のソケットは 0° だとエンコーダーの押さえに当たるので、180° 回す。
@@ -234,19 +235,12 @@ class Params:
     encoder_mount_x: tuple = (15.5, 18.0)   # ダイヤルの軸から押さえのネジの軸まで（左、右）
     encoder_bridge_top: float = 3.7          # 横梁の上端（横梁の基準から）。ダイヤルの裏の円盤まで約 1 mm
     encoder_card_dy: float = -5.35   # 押さえの横梁と足の基準。ダイヤルの y から測る
-    encoder_mount_dy: tuple = (-0.9, -8.5)  # 押さえのネジ頭の面。ダイヤルの y から測る（左、右）
+    encoder_mount_dy: tuple = (0.8, -8.5)  # 押さえのネジ頭の面。ダイヤルの y から測る（左、右）
     encoder_head_z: float = 20.0
     encoder_seat_gap: float = 0.10
+    corner_pull: float = 10.4
     left_cell_counts: tuple = (9, 9, 9, 8)
-    # Four hand-supported configurations of the same 78 mm harness (deck coordinates).
-    # A-5.5 で左のコーナーが 4 mm 手前へ出たので解き直した（長さ 78 mm、曲げ半径 5 mm 以上、コネクターから 7 mm 以上まっすぐ）。
-    left_wire_service: tuple = (
-        (0, (50.3, 19.575, -19.551), (11.467, 5.511, 7.081), 9.281, 6.10778, 15.73343),
-        (5, (52.391, 17.742, -18.823), (9.551, 8.852, 13.331), 7.0, 14.54412, 13.17779),
-        (15, (55.628, 17.565, -8.753), (9.273, 7.814, 15.225), 8.081, 12.16859, 7.44192),
-        (25, (61.491, 15.821, -2.775), (3.966, 8.184, 20.112), 7.497, 9.51081, 4.75688),
-    )
-    corner_fpc: tuple = (-12.0, 6.0, 6.0, 3.0, 3.0)  # 音声入力キーを 180° 回して空いた、キーの裏の上寄り
+    corner_fpc: tuple = (-13.6, 6.8, 11., 4.25, 2.95)  # 音声入力キーを 180° 回して空いた、キーの裏の上寄り
     pocket_r: float = 1.2
     pocket_ring: float = 0.5
     pocket_ring_depth: float = 0.5
@@ -277,27 +271,37 @@ class Params:
     # The same joint data drives the cutters, assembly, gauges and section views.
     insert_hole_d: float = 3.00
     insert_depth: float = 4.85
-    insert_short_depth: float = 3.85
+    insert_length: float = 4.0
+    encoder_depth: float = 5.85
     insert_chamfer: float = 0.35
     insert_boss_d: float = 6.4
     m2_clear_d: float = 2.30
     m2_head_d: float = 4.50
-    m2_head_depth: float = 2.50
+    m2_head_depth: float = 2.60
     dowel_d: float = 1.60
     dowel_gap: float = 0.09
     seat_t: float = 2.20
-    plate_screws: tuple = ((1.5, -28.0), (18.5, 38.5), (32.0, -13.0), (69.5, -13.0))
-    plate_locators: tuple = ((4.0, 32.0), (47.0, -35.5))
+    plate_screws: tuple = ((-2.3, -26.5), (18.5, 38.5), (32.0, -13.0), (69.5, -13.0))
+    plate_locators: tuple = ((-8.9, 16.), (47.0, -34.8))
+    backing_t: float = .60
+    hook_centres: tuple = (11.5, 25.5)
+    def supports(self,side):
+        # Opposite socket orientations leave different gaps between the pins.
+        return ((-7.6, 11.), (26.55 if side=='right' else 25., 40.), (71.,19.4) if side=="left" else (73.7,18.4))
+
     deck_screws: tuple = ((-5.0, -32.5), (-3.5, 32.65))
     base_screws: tuple = ((24.0, -36.6), (28.5, 39.0), (88.5, 35.0))
     corner_screws: tuple = ((-17.0, -13.2), (19.5, -9.5))
     corner_locators: tuple = ((-6.7, -5.0), (15.9, 1.0))
-    clamp_screws: tuple = ((-10.5, -27.05), (10.5, -27.05))
+    clamp_screws: tuple = ((-10.5, -35.2), (10.5, -35.2))
     optical_screws: tuple = ((-10.6, -3.2), (10.6, -3.2))
     optical_locators: tuple = ((-9.5, 2.6), (9.5, 2.6))
     rear_screws: tuple = ((-14.5, -7.5), (14.5, -7.5))
-    rear_locators: tuple = ((-14.5, -3.1), (15.5, -3.1))
-    rear_origin: tuple = (50.0, 42.35, 7.80)
+    rear_locators: tuple = ((-14.5, -3.1), (10.0, -4.6))
+    rear_origin: tuple = (50.0, 42.45, 7.80)
+    sh_stroke: float = 3.2
+    switch_x: float = 14.5
+    switch_reach: float = 2.1
     aa_lug: tuple = (8.0, 6.0, 1.6)
     aa_height: float = 14.0
     pcb_t: float = 1.6
@@ -315,12 +319,14 @@ class Params:
     mcu_size: tuple[float, ...] = (10.0, 15.0, 2.5)
     mcu_uv: tuple[float, ...] = (10.9, -30.0)
     left_mcu_uv: tuple[float, ...] = (10.9, -30.0)
-    main_fpc: tuple[float, ...] = (65.4, 11.0, 9.0, 2.8, 4.0)
+    main_fpc: tuple[float, ...] = (62.75, 10.1, 9.0, 4.25, 2.95)
     power_switch: tuple[float, ...] = (10.0, -33.0, 6.0, 3.0, 2.4)
     reset_switch: tuple[float, ...] = (9.0, -27.0, 4.0, 3.0, 2.0)
     aa_size: tuple[float, ...] = (17.0, 57.0)
-    aa_xy: tuple[float, ...] = (23.5, 0.5)
-    aa_floor: float = 1.8
+    aa_xy: tuple[float, ...] = (24.73, 0.45)
+    aa_play: float = 0.38
+    aa_tape: float = 0.20
+    aa_floor: float = 1.6
     sensor_yaw_offset: float = 5.0
     usb_size: tuple[float, ...] = (9.2, 8.5, 3.4)
     sensor_wh: tuple[float, ...] = (27.0, 18.0)
@@ -330,7 +336,8 @@ class Params:
     sensor_package: tuple[float, ...] = (10.9, 16.2, 1.65)
     package_tongue: float = 1.2
     working_distance: float = 2.4
-    sensor_connector: tuple[float, ...] = (7.0, 2.8, 2.0)
+    sensor_connector: tuple[float, ...] = (9.0, 4.25, 2.95)
+    sensor_port_x: float = .70
     card_gap: float = 0.12
     stop_gap: float = 0.275
     rib_radius: float = 1.8
@@ -344,15 +351,15 @@ class Params:
     pcb_flip_keys: tuple[str, ...] = ("c0r0", "c2r2", "c3r0", "thumb3")
     board_seat_sites: tuple = ((22.5, 38.5, 45), (59.5, 39.7, 45), (53, -34, -43))
     weight_cells: tuple = (
-        (41.5, 16, True, 9),
-        (59.75, 21.4, False, 9),
+        (41.5, 13.6, True, 8),
+        (59.75, 17.4, False, 8),
         (77.0, 31.0, True, 8),
         (58, -5, True, 4),   # A-5.5 で球と一緒に 4 mm 手前へ
     )
     def cells(self, side):
         if side == "left":
             return tuple((*cell[:3], n) for cell, n in zip(self.weight_cells, self.left_cell_counts, strict=True))
-        return self.weight_cells
+        return self.weight_cells[:1] + self.weight_cells[2:]
 
     weight_wall: float = 1.2
     right_lip_gap: float = 0.11
@@ -363,20 +370,11 @@ class Params:
     wire_loop_radius: float = 6.7
     wire_fold_v: float = 32.7
     wire_fold_w: float = -18.0
-    wire_lead: float = 7.8
     wire_guide_radius: float = 1.1
     wire_guide_root: float = 2.35
     wire_guide_xy: tuple = (50.4, 27.0)
     wire_guide_tip: float = 1.20
     wire_guide_arc: tuple = (4.3, 135.0, 150.0)
-    # 束を手で支えた代表姿勢。持ち上げ量、折り返し点・接線（基板座標）、各端の長さ。
-    # A-5.5 で球が 4 mm 手前へ出て収納長が 74.39 mm になったので、同じ長さで解き直した。
-    wire_service: tuple = (
-        (5, (60.968, 36.122, -12.302), (4.497, -5.522, 9.487), 13.076, 20.86082, 16.90708),
-        (15, (59.217, 34.925, 0.459), (6.237, 0.606, 6.356), 13.071, 14.85083, 16.0807),
-        (25, (65.022, 29.883, 7.255), (0.383, -8.077, 9.937), 11.667, 16.49537, 11.91701),
-    )
-    wire_tangent: float = 8.0
     compression_modulus: float = 2000.0    # N/mm², assumed effective PLA wall modulus
     layer: float = 0.2
     # ---- キーキャップ（印刷用の実形状＝プレビューでもこのまま使う）------------------

@@ -35,10 +35,12 @@ def sensor_print(p):
     board = geom.prism(outline, 0, p.pcb_t)
     lens = patch(0, 0, *p.lens_wh, p.pcb_t - 0.05, p.pcb_t + p.lens_height)
     cw, ch, ct = p.sensor_connector
-    connector = patch(0, (h - ch) / 2, cw, ch, p.pcb_t - 0.05, p.pcb_t + ct)
+    connector = patch(p.sensor_port_x, (h - ch) / 2, cw, ch, p.pcb_t - 0.05, p.pcb_t + ct)
     window = patch(0, 0, *p.sensor_window, -1, p.pcb_t + p.lens_height + 1)
     printed = board + lens + connector - window
-    holes = fasteners.mounting_holes(p, p.optical_screws, p.optical_locators)
+    holes = fasteners.mounting_holes(p, p.optical_screws, ())
+    holes += geom.union_all(fasteners.optical_pin(p,p.dowel_gap).translate(q)
+                            for q in p.optical_locators)
     return (printed - geom.prism(holes, -.1, p.pcb_t + .1)).mirror((1, 0, 0))
 
 
@@ -100,6 +102,10 @@ def optical_stand(p):
         root = geom.box(a, b, y - 5.65, y + 4.4, bottom, z - p.sensor_wh[1] / 2 - .25)
         # Front step 1.1 mm wide along each side of the flange.
         seat = geom.box(a, b, y - 5.65, y, bottom, z + p.rail_top)
+        # Provide a deeper land only at the inserts. Leave both spherical
+        # stop tangencies identical, independent of the angle to the board.
+        thick = geom.box(*sorted((sign*7.05,sign*14.3)), y-6.16, y-5., bottom,z+1.)
+        seat += thick
         edge = p.lens_wh[0] / 2 + .20
         seat -= geom.box(-edge, edge, y - p.lens_height - .10, y + 1, z - 5, z + 6)
         rib = fasteners.shaft(2 * p.rib_radius, bottom, z + p.rail_top, (x, cy))
@@ -120,22 +126,23 @@ def optical_stand(p):
                                                           z + p.rail_top - p.lead_chamfer))])
         sides.append(stand ^ lead)
     # Local +z is directed toward the ball.
-    # Loose dowels avoid unsupported horizontal pins in the printed rails.
-    pins = fasteners.repeated(fasteners.shaft(p.dowel_d, -.1, 2.6), p.optical_locators)
-    bores = fasteners.repeated(fasteners.pilot(p, p.insert_short_depth).mirror((0, 0, 1)),
+    pins = fasteners.optical_keys(p)
+    bores = fasteners.repeated(fasteners.crown(p, p.insert_depth).mirror((0,0,1)),
                                p.optical_screws)
-    stand = geom.union_all(sides) - geom.move(pins, *fasteners.optical_mount(p))
-    # Teardrop crowns carry each horizontal bore without a flat roof.
-    for sites, radius, depth in ((p.optical_screws, p.insert_hole_d / 2, p.insert_short_depth),
-                                 (p.optical_locators, p.dowel_d / 2, 2.6)):
-        t = radius / np.sqrt(2)
-        crown = geom.section([(-t, t), (t, t), (0, 2*t + .08)])
-        bores += fasteners.repeated(geom.prism(crown, -.01, depth), sites)
+    stand = geom.union_all(sides) + geom.move(pins, *fasteners.optical_mount(p))
     stand -= geom.move(bores, *fasteners.optical_mount(p))
     deck, origin = shell.frame(p, lay)
     below = geom.Plane.through(deck[:, 2], origin + deck[:, 2] *
                                (main_datum(p) - p.pcb_t - p.socket_size[2] - .5))
-    return (optical_world(p, stand) ^ geom.convex([below])) - cell_clearance(p, lay)
+    # Clear only the actual stacks. Return to the full cheek above them at 45°.
+    solid = optical_world(p, stand) ^ geom.convex([below])
+    for bay, cell in zip(shell.weight_bays(p,lay),p.cells(lay.side),strict=True):
+        x0,x1,y0,y1 = bay
+        height = p.foot_h - p.weight_bay_d + cell[-1]*(p.weight_t+.25) + .45
+        base = geom.box(*bay,0,height)
+        peak = geom.box(x0+4.,x1-4.,y0+4.,y1-4.,height,height+4.15)
+        solid -= Manifold.batch_hull([base,peak])
+    return solid
 
 
 def cup_ears(p):
@@ -243,8 +250,18 @@ def controller(p, left):
 
 
 def main_ports(p, left):
-    return [p.left_main_fpc if left else p.main_fpc, (37.5, -35.5, 10., 2.8, 2.8),
-            (53.0, -34.45, 7., 2.8, 2.8)]
+    if left:
+        return [(*p.left_main_fpc,40.), (6.,35.75,10.,4.25,2.95,180.),
+                (61.2,39.3,7.,4.25,2.95,180.)]
+    return [(*p.main_fpc,25.), (9.35,35.85,10.,4.25,2.95,15.),
+            (61.2,30.8,7.,4.25,2.95,180.)]
+
+
+def sh_space(p, port, z):
+    x,y,w,d,h,angle = port
+    body = patch(0,0,w,d,z-h,z)
+    plug = patch(0,(d+p.sh_stroke)/2,w-1.,p.sh_stroke,z-h,z)
+    return (body+plug).rotate((0,0,angle)).translate((x,y,0))
 
 
 def main_board(p, lay):
@@ -279,12 +296,15 @@ def main_board(p, lay):
     outline -= geom.grow(rim, 0.16, True)
     for u, v in p.plate_screws + p.plate_locators:
         outline += fasteners.disc((u, v), 6.)
-    for u, v, w, d, _ in main_ports(p, left):
-        outline += geom.rect(u, v, w + .8, d + .8)
+    for u, v, w, d, _, angle in main_ports(p, left):
+        outline += geom.rect(u, v, w + .8, d + .8, angle)
     outline += geom.rect(*(p.left_mcu_uv if left else p.mcu_uv), 11., 15.8)
     for u, v in p.deck_screws:
         outline -= geom.rect(u - 5., v, 17.6, 7.6)
     outline += geom.grow(holes, 1.02, True) + geom.grow(lands, .45, True)
+    outline -= geom.grow(rim, .44, True)
+    for v in p.hook_centres:
+        outline -= geom.rect(80.,v,9.96,6.15)
     holes += fasteners.mounting_holes(p, p.plate_screws, p.plate_locators)
     board = geom.prism(outline - holes, bottom, top)
 
@@ -298,10 +318,10 @@ def main_board(p, lay):
                 arrow.rotate(180).translate((key.u, key.v + 3.6)), bottom - 0.40, bottom + 0.02
             )
     board += controller(p, left)
-    for u, v, w, h, d in main_ports(p, left):
-        board += patch(u, v, w, h, bottom - d, bottom + 0.02)
+    for u, v, w, h, d, angle in main_ports(p, left):
+        board += geom.prism(geom.rect(u,v,w,h,angle), bottom-d, bottom+.02)
     # Two guides on the component side keep the service loop away from the switch tails.
-    centre = np.array([p.main_fpc[0] - p.wire_loop_radius, p.wire_fold_v])
+    centre = np.array([65.4 - p.wire_loop_radius, p.wire_fold_v])
     radius, start, end = p.wire_guide_arc
     posts = [
         CrossSection.circle(p.wire_guide_radius, 32).translate(
@@ -317,7 +337,7 @@ def main_board(p, lay):
     board += Manifold.batch_hull(
         [geom.prism(root, bottom, bottom + 0.02), geom.prism(tip, p.wire_fold_w - 1, p.wire_fold_w - 0.98)]
     )
-    return board
+    return geom.weld(board)
 
 
 def main_print(p, lay):
@@ -375,74 +395,9 @@ def accessory_gauges(p, lay):
     return aa, geom.move(fasteners.rear_board(p), *fasteners.rear_frame(p, lay))
 
 
-def cubic(a, b, c, d):
-    t = np.linspace(0, 1, 25)[:, None]
-    return (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t**3 * d
-
-
 def wire_path(p, lay, lift=0.0):
-    # The cable leaves the sensor connector sideways. In deck coordinates the
-    # two tangential bends join one constant-radius half circle.
-    deck, org = shell.frame(p, lay)
-    if lay.side == "left":
-        r, o = shell.ball_cup_frame(p, lay)
-        x, y, _, _, height = p.corner_fpc
-        start = o + r @ np.array([x, y, p.corner_datum + p.pcb_t + height])
-        a = deck.T @ (start - org)
-        direction = deck.T @ r[:, 2]
-        u, v, _, d, h = p.left_main_fpc
-        end = np.array([u, v + d / 2, main_datum(p) - p.pcb_t - h + 1 + lift])
-        row = next(row for row in p.left_wire_service if row[0] == lift)
-        _, mid, handle, lead_length, first, last = row
-        mid, handle = np.array(mid), np.array(handle)
-        lead = a + direction * lead_length
-        points = np.vstack(
-            [
-                np.linspace(a, lead, 8)[:-1],
-                cubic(lead, lead + direction * first, mid - handle, mid)[:-1],
-                cubic(mid, mid + handle, end + np.array([0, last, 0]), end),
-            ]
-        )
-        return org + points @ deck.T
-    optical, o = optical_frame(p)
-    cw, ch, ct = p.sensor_connector
-    start = o + optical @ np.array([cw / 2, board_plane(p) - ct / 2 - .20, p.ball_z + (p.sensor_wh[1] - ch) / 2])
-    a = deck.T @ (start - org)
-    direction = deck.T @ optical[:, 0]
-    u, v, w, d, h = p.main_fpc
-    end = np.array([u, v + d / 2, main_datum(p) - p.pcb_t - h + 1.0 + lift])
-    radius = p.wire_loop_radius
-    left = np.array([u - 2 * radius, p.wire_fold_v, p.wire_fold_w])
-    right = left + np.array([2 * radius, 0, 0])
-    Y = np.array([0.0, 1.0, 0.0])
-    if lift:
-        # Same cable held by hand after lifting the board off the guides.
-        _, mid, handle, lead_length, first_handle, last_handle = next(
-            row for row in p.wire_service if row[0] == lift
-        )
-        mid = np.array(mid)
-        handle = np.array(handle)
-        lead = a + direction * lead_length
-        points = np.vstack(
-            [
-                np.linspace(a, lead, 10)[:-1],
-                cubic(lead, lead + direction * first_handle, mid - handle, mid)[:-1],
-                cubic(mid, mid + handle, end + last_handle * Y, end),
-            ]
-        )
-        return org + points @ deck.T
-    angle = np.linspace(math.pi, 0, 41)
-    arc = left + np.column_stack([radius * (1 + np.cos(angle)), radius * np.sin(angle), np.zeros_like(angle)])
-    lead = a + direction * p.wire_lead
-    path = np.vstack(
-        [
-            np.linspace(a, lead, 12)[:-1],
-            cubic(lead, lead + direction * p.wire_tangent, left - 7 * Y, left)[:-1],
-            arc[:-1],
-            cubic(right, right - 8 * Y, end + 8 * Y, end),
-        ]
-    )
-    return org + path @ deck.T
+    from . import harness
+    return harness.path(p, lay, 0, lift)
 
 
 def cable_tube(points, diameter):
@@ -471,15 +426,9 @@ def cable_tube(points, diameter):
 
 def wire_envelope(p, lay, path=None):
     points = wire_path(p, lay) if path is None else path
-    tube = cable_tube(points, p.wire_d)
-    # Exact tangent planes at the two port mouths remove polygon end overshoot.
-    deck, _ = shell.frame(p, lay)
-    start_normal = -geom.unit(points[1] - points[0]) if lay.side == "left" else -optical_frame(p)[0][:, 0]
-    topcut = geom.convex([geom.Plane.through(start_normal, points[0])])
-    endcut = geom.convex([geom.Plane.through(deck[:, 1], points[-1])])
-    for cut, pt in ((topcut, points[0]), (endcut, points[-1])):
-        tube -= cut ^ Manifold.cube((2.1, 2.1, 2.1), True).translate(tuple(pt))
-    return tube
+    from . import harness
+    _, first, _, last = harness.ends(p,lay,0,0.)
+    return harness.envelope(points,(points[0],first,points[-1],last),p.wire_d)
 
 
 @lru_cache(maxsize=8)

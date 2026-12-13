@@ -92,7 +92,7 @@ def printed_cap(read, stl, files: dict, name: str, z1: float) -> Manifold:
 # ---- 親指キー（プレートのくぼみ）---------------------------------------------------
 
 def _plate_local(read, stl, files: dict, side: str, p: Params) -> Manifold:
-    m = read(stl / files[f"{side}_plate"])[1]
+    m = plate_mod.unprint(read(stl / files[f"{side}_plate"])[1], p)
     if side == "right":
         m = m.mirror((1.0, 0.0, 0.0))
     return m.translate((0.0, 0.0, -p.seat_t))

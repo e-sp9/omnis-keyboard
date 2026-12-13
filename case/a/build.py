@@ -57,7 +57,8 @@ def base_parts(p: Params) -> dict:
 
 
 def plate_parts(p: Params) -> dict:
-    return {f"{side}_plate": plate.printable(p, assembly.layout(p, side)) for side in assembly.SIDES}
+    return {f"{side}_{part}": plate.printable(p, assembly.layout(p,side),part == "backing")
+            for side in assembly.SIDES for part in ("plate","backing")}
 
 
 def keycap_parts(p: Params) -> dict:

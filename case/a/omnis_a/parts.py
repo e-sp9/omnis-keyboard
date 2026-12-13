@@ -333,7 +333,7 @@ def ball_snap_detents(p: Params, expand: float = 0.0) -> Manifold:
     c = 0.8
     out = None
     for sx in (-1.0, 1.0):
-        x_in, x_face, x_out = sx * (w - 0.5), sx * w, sx * (w + depth)
+        x_in, x_out = sx * (w - 0.5), sx * (w + depth)
         # くさびの底の 4 点だけを、くさびの側面の稜に沿って 0.01 mm ベゼルの中へ延ばす（どの面も同じ平面のまま）。
         # 底がベゼルの側面と同じ平面に載ると、爪がベゼルに面で接するだけになり、STL が閉じた形にならない。
         k = 0.01 / depth
@@ -692,19 +692,21 @@ def cap_fit_test(p: Params) -> Manifold:
 
 
 def insert_fit_test(p: Params) -> Manifold:
-    """Five bore diameters by two blind depths, all entries facing up."""
-    from .fasteners import pilot, shaft
-    body = geom.box(-7, 38, -4, 17, 0, 1.2)
+    """Five diameters at both working depths plus horizontal teardrop bores."""
+    from .fasteners import crown, pilot, shaft
+    body = geom.box(-7, 38, -10.8, 17, 0, 1.2)
     marks = geom.section([(-6, 16), (-6, 12.4), (-2.4, 16)])
     for i, d in enumerate((2.8, 2.9, 3., 3.1, 3.2)):
         x = 1 + 8.2 * i
         label = f"{d:.1f}"
         marks += digits(label, -text_width(label) / 2, 0).scale((.68, .68)).translate((x, 12.25))
-        for j, depth in enumerate((5, 4)):
+        body += geom.box(x-3.35,x+3.35,-10.8,-4.55,1.1,8.)
+        body -= crown(p,p.insert_depth,d).rotate((90,0,0)).translate((x,-10.8,4.25))
+        for j, depth in enumerate((p.insert_depth,p.encoder_depth)):
             site = (x, j * 8.)
             top = depth + 1.2
-            body += shaft(6, 1.1, top, site)
+            body += shaft(6.6, 1.1, top, site)
             body -= pilot(p, depth, d).translate((*site, top))
-    for i, n in enumerate(("5", "4")):
+    for i, n in enumerate(("5", "6")):
         marks += digits(n, 0, 0).scale((.72, .72)).translate((-6.2, i * 8 - 2.15))
     return geom.weld(body + geom.prism(marks, 1.1, 1.6))

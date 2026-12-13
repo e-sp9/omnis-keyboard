@@ -33,7 +33,7 @@ from .params import Params
 
 MAINS = ("front", "cheek", "back", "diag", "outer")
 SEAT_OVER = 1.2
-CABLE_SHOULDER = 2.8
+CABLE_SHOULDER = 6.1
 ROUND_STEP = 5.0
 TERMINAL_REACH = math.ceil(parts.reach(parts.TERMINALS, parts.TERMINAL_D) * 10.0) / 10.0
 LEG_REACH = math.ceil(parts.reach((parts.LEG,), parts.LEG_D) * 10.0) / 10.0
@@ -610,7 +610,7 @@ def _gentle_ceiling(v: np.ndarray, pl: Plane, inset: float, room: Manifold) -> P
     on = v[np.abs(v @ pl.n - pl.d) < 0.02] - inset * pl.n
     best, best_cut = None, math.inf
     for az in np.radians(np.arange(0.0, 360.0, 5.0)):
-        n = np.array([math.cos(az), math.sin(az), 1.0]) / math.sqrt(2.0)
+        n = geom.unit(np.array([math.cos(az), math.sin(az), .94]))
         ceiling = Plane(n, float((on @ n).min()))
         cut = (room - geom.convex([ceiling])).volume()
         if cut < best_cut:
@@ -1051,10 +1051,9 @@ def base(p: Params, lay: Layout) -> Manifold:
     m -= cable_window(p, lay)
     if lay.has_corner:
         # 基板とピンの座標は fixtures 側で shell から求める。
-        from . import fixtures
         from . import fasteners
         m -= ball_window(p, lay) + fasteners.switch_window(p, lay)
-        m = fasteners.base(p, lay, m)
+        m = fasteners.base(p, lay, m) - fasteners.switch_window(p, lay)
         m = geom.weld(m)
     return m
 

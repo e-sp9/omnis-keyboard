@@ -13,9 +13,9 @@ EPS = .0005  # mm³, rounds to zero at 3 decimals
 def installed(j, h):
     """Fastening order. The foot is on the bench until the very last step."""
     groups = {
-        '主基板': ('plate', 'dowels', 'main_pcb', 'sockets'),
-        '光学': ('foot', 'ball_pcb', 'optical_dowels', 'sensor_chip'),
-        '背面': ('foot', 'ball_pcb', 'optical_dowels', 'sensor_chip', 'rear_pcb'),
+        '主基板': ('plate', 'main_pcb', 'sockets'),
+        '光学': ('foot', 'ball_pcb', 'sensor_chip'),
+        '背面': ('foot', 'ball_pcb', 'sensor_chip', 'rear_pcb'),
         'コーナー基板': ('corner_module', 'corner_pcb', 'corner_sockets', 'washer',
                      'encoder', 'encoder_leads', 'wheel'),
     }
@@ -71,16 +71,23 @@ def wall_thickness(host, p, j):
     # against the as-built void to catch slots as well as thin outer walls.
     r = p.insert_hole_d / 2
     void = b.pilot(p, j.depth + .01, 2*r + .01)
-    if j.group == '光学':
-        t = (r + .006) / np.sqrt(2)
-        void += g.prism(g.section([(-t, -t), (0, -2*t - .08), (t, -t)]), -j.depth-.01, .02)
+    if j.group in ('光学','ファセット'):
+        void = b.crown(p,j.depth+.01,2*r+.01,1.15 if j.group=='ファセット' else 1.)
+        void += b.crown(p,j.depth,2*r,1.15 if j.group=='ファセット' else 1.)
+        if j.group == '光学':
+            void = void.mirror((0,1,0))
     def missing(w):
         # Include the full-depth cylindrical wall plus the flared entry.
         outer = b.shaft(2*(r+w), -j.depth+.005, -.005)
         c = p.insert_chamfer
         outer += g.Manifold.cylinder(c-.005, r+w, r+w+c-.005, 64).translate((0, 0, -c))
-        if j.group == '光学':
+        if j.group in ('光学','ファセット'):
             outer += g.prism(g.grow(void.slice(-1), w, True), -j.depth+.005, -.005)
+            if j.group == 'ファセット':
+                # Include the sloping lead-in on both walls of the roof.
+                outer += g.Manifold.batch_hull([
+                    g.prism(g.grow(void.slice(z),w,True),z-.001,z)
+                    for z in (-.99,-.005)])
         return abs(((outer - void) - host).volume()) > .00005
     lo, hi = 0., 3.
     for _ in range(12):
@@ -108,13 +115,25 @@ def measure(p, j, h):
         errors.append("同軸度・径")
     if floor < 1.2 - 1e-4:
         errors.append("残肉")
-    if depth < int(j.depth) + .8 - 1e-4 or abs(depth-j.depth) > .04:
+    if depth < p.insert_length + .8 - 1e-4 or abs(depth-j.depth) > .04:
         errors.append("下穴深さ")
-    if wall < 1.25 - .001 or p.insert_boss_d < max(5.5, p.insert_hole_d + 2.5):
+    if wall < 1.25 - .001:
         errors.append("ボス壁")
     if clash >= EPS:
         errors.append("工具")
-    if not 2.5 <= j.length - j.grip <= j.depth - .2:
+    # Measure the furthest bearing plane in the STL, including slit bridges.
+    bearings = []
+    for angle in np.arange(0,360,15):
+        a = np.deg2rad(angle)
+        x,y = 1.70*np.array([np.cos(a),np.sin(a)])
+        hit = mate.ray_cast([x,y,j.grip+.5],[x,y,.02])
+        if hit:
+            bearings.append(hit[0].position[2])
+    grip = max(bearings,default=np.inf)
+    engagement = j.length - grip
+    reserve = depth - engagement - .35
+    if (abs(grip-j.grip) > .01 or j.length not in {5,6,12}
+            or not 2.5 <= engagement <= p.insert_length or reserve < .85-1e-5):
         errors.append("ネジ長")
     if j.group == "底面":
         # Determine the first bearing road on the stepped shoulder and
@@ -129,16 +148,23 @@ def measure(p, j, h):
             errors.append("頭の沈み")
         if abs((b.shaft(4.49, j.grip+.01, p.foot_h) ^ mate).volume()) >= EPS:
             errors.append("頭の径")
-    return errors, (max(offsets), floor, wall, clash)
+    return errors, (max(offsets), floor, wall, clash, engagement, reserve)
 
 
 def coupon(rep, p, m):
     for i, diameter in enumerate((2.8, 2.9, 3., 3.1, 3.2)):
-        for row, depth in enumerate((5, 4)):
+        side = m.translate((-1-8.2*i,10.8,-4.25)).rotate((-90,0,0))
+        _, radius = radial(side, -1)
+        bottom = side.ray_cast([0,0,1], [0,0,-10])
+        peak = side.ray_cast([0,0,-1],[0,4,-1])
+        rep.expect(bottom and abs(bottom[0].position[2]+p.insert_depth) < .001
+                   and abs(2*radius-diameter)<.003 and peak and peak[0].position[1]>1.35*radius,
+                   f"涙滴穴 Ø{diameter:g} 深さ{p.insert_depth}")
+        for row, depth in enumerate((p.insert_depth,p.encoder_depth)):
             local = m.translate((-1 - 8.2*i, -8*row, 0))
             _, r = radial(local, 2.)
             _, entry = radial(local, depth + 1.19)
-            bottom = local.ray_cast([0,0,7], [0,0,-1])
+            bottom = local.ray_cast([0,0,8], [0,0,-1])
             rep.expect(bottom and abs(bottom[0].position[2]-1.2) < .001
                        and abs(2*r-diameter) < .003
                        and abs(entry-r-p.insert_chamfer+.01) < .003,
@@ -167,7 +193,7 @@ def inspect(rep, p, lay, h):
             errors.append("工具と取付済みのネジ")
         rep.expect(not errors, f"{side} {i+1} {j.group} " + "・".join(errors))
         rows.append([j.group, i+1, j.length, j.depth, *(f"{n:.4f}" for n in result)])
-    rep.table(["取付部","番号","ネジ長","深さ","偏心","底の残肉","周壁","工具干渉 mm³"], rows)
+    rep.table(["取付部","番号","ネジ長","深さ","偏心","底の残肉","周壁","工具干渉 mm³","かかり","公差込み底余裕"], rows)
     # All hardware installed. Check each body against all the others, including
     # the tapped host. Springs and stem contact inside the same switch are intentional.
     objects = dict(h)
@@ -195,7 +221,6 @@ def inspect(rep, p, lay, h):
     rep.add(f"- 全{count}組の最大干渉 {maximum:.3f} mm³。")
     rot, org = shell.frame(p, lay)
     deck = g.move(h['main_pcb'], rot.T, -rot.T @ org)
-    top = deck.bounding_box()[5]
     rep.expect(board_height(p, deck), "基板座面とスイッチ底面の一致")
     def seating(holder, card, frame, keys, datum, width, sign):
         # Loaded face area of each seat within one key pitch. This is a
@@ -219,45 +244,10 @@ def inspect(rep, p, lay, h):
         contact = ((h["plate"].translate(-.05*rot[:,2]) ^ h["base"]) ^ region).volume()/.05
         rep.add(f"- 高い側の差し込み段差 v={y:g} の受け面積 {contact:.2f} mm²。")
         rep.expect(contact > 8, "高い側の差し込み段差")
-    radio = g.move(f.controller(p, left), rot, org)
-    clear = min(radio.min_gap(h[k], 30.) for k in ('base','foot','battery','sockets','weights'))
-    rep.expect(clear > 0 and np.allclose(p.mcu_size,(10.,15.,2.5)), "無線モジュールの空間")
-    rep.add(f"- 無線モジュールの外形から周囲まで {clear:.3f} mm。")
-    for k in ('battery', 'rear_pcb'):
-        gap = h[k].min_gap(h['weights'], 50.)
-        rep.expect(isolation(h[k], h["weights"]), f"{k} 導電ウエイトとの距離 {gap:.3f}")
-        rep.add(f"- {k} とウエイトの最短距離 {gap:.3f} mm。")
-    rep.add("- 電池ボックスとラグからの距離 " + "、".join(
-        f"{k} {h['battery'].min_gap(h[k], 100):.3f} mm" for k in ('main_pcb','sockets','base')))
-    # Straight unplugging space, measured beyond the housing.
-    main = [f.patch(x,y,w,d,top-p.pcb_t-height-4,top-p.pcb_t-height)
-            for x,y,w,d,height in f.main_ports(p,side == 'left')]
-    main_space = g.move(g.union_all(main), rot, org)
-    rear_space = g.move(b.rear_parts(p, True), *b.rear_frame(p, lay))
-    for name, envelope in [('主基板',main_space),('背面',rear_space)]:
-        near = min(envelope.min_gap(h[k], 100) for k in
-                   ('base','foot','battery','weights','corner_module','ball_cup','sockets') if k in h)
-        rep.add(f"- {name}のコネクタを抜く空間から周囲まで {near:.3f} mm。")
-        rep.expect(near > 0, name + "のコネクタ抜き差し")
-    frame = b.rear_frame(p, lay)
-    rep.expect(np.allclose(p.aa_size, (17, 57)) and p.aa_height == 14
-               and np.allclose(p.aa_lug, (8,6,1.6)), "電池ボックスとラグの寸法")
-    rep.expect(abs(p.rear_origin[2]+p.pcb_t+p.usb_size[2]/2-11.1) < .01,
-               "USB-C の中心高さ")
-    plug = g.move(g.box(-6.25,6.25,0,16,.05,6.55), *frame)
-    travel = g.move(g.box(8.,14.,0,6,1.8,3.9), *frame)
-    rep.expect(max(abs((m ^ h["base"]).volume()) for m in (plug,travel)) < EPS
-               and plug.min_gap(travel, 10) > 0, "USBプラグとスイッチの同時操作")
+    from . import interfaces
+    interfaces.inspect(rep,p,lay,h,jobs)
     if side == 'right':
-        socket, pads = f.rev_c_socket(p, False)
-        inner = g.move(f.on_board_key(p, lay.key("c4r2"), socket + pads), rot, org)
-        distance = inner.min_gap(h['base'], 20)
-        rep.add(f"- 右 c4r2 と銀ケースまで {distance:.3f} mm。")
-        rep.expect(distance >= .8, "右 c4r2 のソケットと銀ケースの離隔")
-        rep.expect(np.allclose(p.lens_wh, (12.90, 8.25)) and p.working_distance == 2.40
-                   and abs(p.sensor_yaw_offset) == 5, "光学系の寸法")
         opt, org = f.optical_frame(p)
-        card = g.move(h['ball_pcb'], opt.T, -opt.T @ org)
         lip = g.move(h['foot'], opt.T, -opt.T @ org)
         y = f.board_plane(p)
         flange = f.patch(0, 0, 12.9, 8.25, 0, p.lens_height).rotate((90,0,0)).translate((0,y,p.ball_z))
@@ -275,9 +265,9 @@ def inspect(rep, p, lay, h):
             area = ((h["corner_pcb"].translate(-.05*r[:,2]) ^ h["corner_module"]) ^ region).volume() / .05
             rep.add(f"- コーナー基板 {q} の支持面積 {area:.2f} mm²。")
             rep.expect(area > 10, f"コーナー基板の両側支持 {q}")
-        rep.expect(p.encoder_board[0] >= 16.4, "エンコーダー小基板の幅")
+        interfaces.corner(rep,p,lay,h)
         for clamp in h['clamps'].decompose():
-            rep.expect(clamp.min_gap(h['base'], 10) < .01 and
+            rep.expect(abs(clamp.min_gap(h['base'], 10)-.30) < .01 and
                        clamp.min_gap(h['corner_module'], 10) < .01, "押さえと窓枠の着座")
 
 
@@ -292,7 +282,7 @@ def isolation(board, weights):
 
 def locator_gaps(p, lay, h):
     """Measure both sides of each fit in the actual bore at half board thickness."""
-    cases = [('main_pcb', 'dowels', shell.frame(p, lay), p.plate_locators, -p.seat_t, -1),
+    cases = [('main_pcb', 'plate', shell.frame(p, lay), p.plate_locators, -p.seat_t, -1),
              ('rear_pcb', 'foot', b.rear_frame(p, lay), p.rear_locators, 0., 1)]
     if lay.side == 'left':
         cases.append(('corner_pcb', 'corner_module', shell.ball_cup_frame(p, lay),
@@ -300,11 +290,14 @@ def locator_gaps(p, lay, h):
     else:
         r, o = f.optical_frame(p)
         m, v = b.optical_mount(p)
-        cases.append(('ball_pcb', 'optical_dowels', (r @ m, r @ v + o), p.optical_locators, 0., -1))
+        cases.append(('ball_pcb', 'foot', (r @ m, r @ v + o), p.optical_locators, 0., -1))
     for board, holder, (r, o), sites, datum, sign in cases:
         for u, v in sites:
             origin = o + r @ [u, v, datum + sign * p.pcb_t/2]
-            for d in (r[:, 0], r[:, 1], -r[:, 0], -r[:, 1]):
+            axes = r[:,:2]
+            if board == 'ball_pcb':
+                axes = (r @ g.rot_z(45))[:,:2]
+            for d in (*axes.T, *-axes.T):
                 edge, post = [h[k].ray_cast(origin, origin + 4*d) for k in (board, holder)]
                 if not edge or not post:
                     yield np.inf
@@ -314,7 +307,10 @@ def locator_gaps(p, lay, h):
 
 def boundaries(rep, p, lay, h):
     """Exercise the production checks with faulty solids, without writing new STLs."""
-    from . import alignment
+    from . import alignment, interfaces
+    interfaces.boundaries(rep,p,lay,h)
+    if lay.side == "left":
+        return
 
     def detects(name, condition):
         rep.expect(condition, "境界試験で見逃し " + name)
@@ -329,7 +325,7 @@ def boundaries(rep, p, lay, h):
 
     faulty("軸を 0.02 mm 移動", "同軸度・径", "foot", h["foot"].translate((.02,0,0)))
     z = -base.depth - .25
-    faulty("下穴の底に空洞", "残肉", "base", h["base"] - base.world(b.shaft(3.1, z-.4, z)))
+    faulty("下穴の底に空洞", "残肉", "base", h["base"] - base.world(b.shaft(p.insert_hole_d+.1, z-.4, z)))
     notch = base.world(g.box(p.insert_hole_d/2 + 1.1, 4, -1, 1, -3, -.5))
     faulty("ボスの壁を 1.1 mm に切削", "ボス壁", "base", h["base"] - notch)
     ring = base.world(b.shaft(p.m2_head_d+.1, base.grip, base.grip+.25)

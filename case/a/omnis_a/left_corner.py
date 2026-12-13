@@ -73,8 +73,8 @@ def encoder(p):
     w, d, h = p.encoder_whd
     bw, bd, t = p.encoder_board
     # Chamfer the front two corners clear of the click terminals.
-    x, y, c = bw/2, bd/2, 2.8
-    body = geom.prism(geom.section([(-x,-y), (x,-y), (x,y-c),
+    x, y, c = bw/2, p.encoder_front, 2.8
+    body = geom.prism(geom.section([(-x,y-bd), (x,y-bd), (x,y-c),
                                     (x-c,y), (c-x,y), (-x,y-c)]), 0, t)
     base = t + h
     body += f.patch(0, 0, w, d, t - 0.05, base)
@@ -109,7 +109,7 @@ def encoder_leads(p):
     """Short flexible lead bundle from the edge of the horizontal card to the corner PCB."""
     r, o = encoder_transform(p)
     _, depth, thickness = p.encoder_board
-    a = o + r @ [p.encoder_lead_x, -depth / 2, thickness / 2]
+    a = o + r @ [p.encoder_lead_x, p.encoder_front - depth, thickness / 2]
     start = np.arctan2(-r[2, 1], -r[1, 1])
     angles = np.linspace(start, 1.5 * np.pi, 64)
     arc = a + p.encoder_lead_radius * np.column_stack(
@@ -197,10 +197,10 @@ def encoder_saddle(p):
         saddle += geom.box(a, b, yp - 6.95, yp - .85, 10.5, z)
     # The lead exits through the open side of the bridge when the saddle is withdrawn.
     saddle -= geom.box(
-        p.encoder_lead_x - 1.45,
-        p.encoder_lead_x + 1.45,
+        p.encoder_lead_x - 1.78,
+        p.encoder_lead_x + 1.78,
         y0 - 20.3,
-        y0 - 3.0 - p.dial_register_drop,
+        y0 - 2.40 - p.dial_register_drop,
         0,
         32,
     )
@@ -216,14 +216,16 @@ def encoder_saddle(p):
         saddle -= fasteners.shaft(p.m2_clear_d, 10., z + .1, (x, y))
     # Clearance under the two banks of soldered leads, leaving the edges seated.
     r, o = encoder_transform(p)
-    for x in (-6.25, 6.25):
-        saddle -= geom.move(f.patch(x, 0, 2.5, 11, -2.2, .05), r, o)
+    for x in (-6.6, 6.6):
+        saddle -= geom.move(f.patch(x, 0, 3.2, 11, -2.2, .05), r, o)
+    saddle -= geom.move(f.patch(0,-7.5, 8., 2.6,-2.2,.05),r,o)
     dial_room = Manifold.cylinder(p.dial_t + .4, p.dial_d / 2 + .2, p.dial_d / 2 + .2, 96)
     saddle -= geom.move(dial_room.translate((0, 0, -.2)), *dial_frame(p))
     saddle -= Manifold.batch_hull([clearance, clearance.translate((0, 0, -32))])
     # Clear the solder banks through to the open end.
     for sign in (-1, 1):
-        saddle -= f.patch(x0 + sign * 6.25, y0 - 6.2, 2.5, 9.5, 6.9, 15.15)
+        saddle -= f.patch(x0 + sign * 6.6, y0 - 6.2, 3.2, 9.5, 6.9, 15.15)
+    saddle -= geom.box(x0-2.35,x0+5.65,y0-6.5,y0-4.,14.,18.05)
     return saddle
 
 
@@ -273,7 +275,7 @@ def module(p, lay):
     brow += geom.prism(wider, p.wall + 0.61, p.brow_depth)
     panel += brow ^ geom.box(-35, 35, y0 - 2.3, 40, 0, p.brow_depth)
     for sign, x, yp in mounts(p):
-        panel += f.patch(x, yp - 3.9, 7.0, 7.0, 1.0, 10.5)
+        panel += fasteners.shaft(7., 1., 10.5, (x, yp-3.9)) if sign<0 else f.patch(x, yp - 3.9, 7.0, 7.0, 1.0, 10.5)
     # Independent straight pockets preserve the full cross section of both pin bearings.
     # A convex hull around both shoes would remove the solid between the shoes and the ears.
     gap = p.card_gap
@@ -315,9 +317,6 @@ def module(p, lay):
     for sign in (-1, 1):
         a, b = sorted((sign * 24, sign * 41))
         panel -= geom.box(a, b, -41, -17, p.corner_datum, 50)
-    for q in p.clamp_screws:
-        heel = fasteners.shaft(p.insert_boss_d, 1.65, flange, q)
-        panel += heel ^ (geom.prism(bezel, 0, p.wall + .05) + flare + rear)
     for x, y in p.corner_screws:
         panel -= fasteners.shaft(10.1, p.corner_datum, 42, (x, y))
         panel += fasteners.shaft(p.insert_boss_d, 1.6, 6.2, (x, y))
@@ -325,10 +324,16 @@ def module(p, lay):
     panel -= geom.box(x0-9.55, x0+9.55, 7.15, 9.75, p.corner_datum, 40)
     panel -= geom.box(14., 16.5, -3.2, -.65, p.corner_datum, 42)
     panel -= geom.box(14., 15.8, -13.5, -12., p.corner_datum, 42)
+    x,y,w,d,_ = p.corner_fpc
+    panel -= geom.box(x-w/2-.7,x+w/2+.7,y,y+d/2+p.sh_stroke+.7,3.1,35.)
+    panel -= geom.box(x-2.8,x+7,y+3.,y+9.,3.8,35.)
+    # Join the two rear pockets and relieve the tip of the ear where it
+    # passes the fitted thumb socket during withdrawal.
+    panel -= geom.box(-7.5,-5.95,9.55,15.,3.75,38.)
+    panel -= geom.box(27.45,31.,8.55,11.,25.45,28.)
     panel += fasteners.register(p, p.corner_locators).translate((0, 0, p.corner_datum))
-    for sites, z in ((p.corner_screws, 6.2), (p.clamp_screws, flange),
-                     (fasteners.saddle_sites(p), 10.5)):
-        panel -= fasteners.repeated(fasteners.pilot(p, p.insert_depth), sites, z)
+    panel -= fasteners.repeated(fasteners.pilot(p,p.insert_depth),p.corner_screws,6.2)
+    panel -= fasteners.repeated(fasteners.pilot(p,p.encoder_depth),fasteners.saddle_sites(p),10.5)
     return geom.weld(panel)
 
 

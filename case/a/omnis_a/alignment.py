@@ -312,7 +312,7 @@ def accessories(rep, p, lay, h):
     fixed = geom.union_all(
         [h[k] for k in ("base", "foot", "weights", "ball", "ball_cup", "battery", "sensor_chip", "ball_pcb")]
     )
-    for lift, *_ in p.wire_service:
+    for lift in (5,15,25):
         service_path = f.wire_path(p, lay, lift)
         tube = f.wire_envelope(p, lay, service_path)
         dd = np.diff(service_path, axis=0)
@@ -352,7 +352,7 @@ def accessories(rep, p, lay, h):
         )
     }
     obstacles["rear_pcb"] = h["rear_pcb"]
-    for cell, bay in zip(p.weight_cells, shell.weight_bays(p, lay)):
+    for cell, bay in zip(p.cells(lay.side), shell.weight_bays(p, lay),strict=True):
         x, y, turn, n = cell
         w, d = (p.weight_pitch, p.weight_w) if turn else (p.weight_w, p.weight_pitch)
         weight = f.patch(x, y, w, d, z, z + n * p.weight_t)
@@ -391,7 +391,7 @@ def accessories(rep, p, lay, h):
                 reasons.append("socket clearance")
             if extra_piece.min_gap(h["ball"], 5) < 1.5:
                 reasons.append("ball clearance")
-            if min(extra_piece.min_gap(h[k], 5) for k in ("battery", "rear_pcb")) < 2:
+            if min(extra_piece.min_gap(h[k], 5) for k in ("battery", "rear_pcb", "ball_pcb", "sensor_chip","main_pcb")) < 2:
                 reasons.append("insulation")
             if reasons:
                 break

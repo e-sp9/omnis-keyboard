@@ -18,19 +18,19 @@ PLA = 1.24e-3        # g/mm³
 SWITCH_G = 1.8       # Choc V2 1個のおおよその重さ
 BALL_DENSITY = 1.35e-3
 # 印刷物は中が粗く埋まるので、体積から出した重さより軽い。BambuStudio の見積もり
-# （0.20mm Standard、壁 2 本、充填 15%）と体積の比から決めた。
+# （0.20mm Standard、圧入部品と小基板押さえは壁5本、充填15%）と体積の比から決めた。
 FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
-# Standard A-5.7 slices including startup extrusion, normalized to solid PLA.
+# Both plate entries include the corresponding backing. Normalize to solid PLA.
 RIGHT_FILL = {
-    "plate": 0.6954564,
-    "base": 0.7844110,
-    "foot": 0.5388525,
+    "plate": 0.8749471,
+    "base": 0.8962306,
+    "foot": 0.6619191,
     "ball_cup": 0.6859185,
-    "main_pcb": 0.9881662,
-    "ball_pcb": 0.9939885,
-    "rear_pcb": 0.9264970,
+    "main_pcb": 0.9817111,
+    "ball_pcb": 0.9658388,
+    "rear_pcb": 0.9015913,
     "battery": 0.3505335,
-    "sensor_chip": 1.1678961,
+    "sensor_chip": 1.1678961
 }
 
 # [grams, volume in mm³] from the standard 0.20 mm / 15% individual-part slices.
