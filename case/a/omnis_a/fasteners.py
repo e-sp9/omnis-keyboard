@@ -397,7 +397,15 @@ def battery(p):
     root = length / 2 + p.lug_setback
     return (g.prism(g.rect(0, 0, w, length), 0, p.aa_height)
             + g.box(-1, 1, length / 2 - .1, root + .1, 0, c)
-            + g.prism(g.rect(0, root + b / 2, a, b), 0, c))
+            + g.prism(g.rect(0, root + b / 2, a, b), 0, c)
+            + negative_tab(p))
+
+
+def negative_tab(p):
+    """Gauge the entire space beneath the provisional tab for a flat print."""
+    w, reach, height = p.minus_tab
+    y = -p.aa_size[1]/2
+    return g.box(-w/2, w/2, y-reach, y+.1, 0, height)
 
 
 def cradle(p):
@@ -407,30 +415,73 @@ def cradle(p):
     return g.prism(outline, p.foot_h - 0.1, p.foot_h + 1.6)
 
 
-def battery_exit(p, lay):
-    # One physical lug PCB, face up in both halves. Undo the final reflection.
-    sign = 1 if lay.side == "left" else -1
+def battery_exit(p, lay, negative=False):
     x, y = p.aa_xy
+    if negative:
+        dx, dy = p.minus_channel
+        return x + dx, y - p.aa_size[1]/2 - dy, 1
+    # Same physical lug PCB, face up in both halves. Undo the final reflection.
+    sign = 1 if lay.side == "left" else -1
     y += p.aa_size[1] / 2 + p.lug_setback + p.lug_wire_xy[1]
-    return x + sign * p.battery_channel_offset, y, sign
+    return x + sign * p.battery_channel_offset, y - p.battery_channel_forward, sign
 
 
-def strain_relief(p, lay, foot):
-    """Open U channel. The two bonding lands are separated by a flared waist."""
-    x, y, sign = battery_exit(p, lay)
-    bore = p.battery_wire_d / 2 + p.battery_channel_gap
+def strain_relief(p, lay, foot, negative=False):
+    """Two independently rooted jaws. A lacing hole in each backs up the snap."""
+    x, y, sign = battery_exit(p, lay, negative)
+    bore = p.battery_wire_d/2 + p.battery_channel_gap
     edge = bore + p.battery_channel_wall
     low, high = p.battery_clips
-    # Turn up from the solder pad into the channel. The inside stays open
-    # for assembly and for applying adhesive to the two jacket lands.
-    cut = g.box(-2.4, bore, -bore, bore, p.aa_floor + p.aa_lug[2] - .35, high[1] + .1)
-    post = g.box(-.65, edge, -edge, edge, p.aa_floor, high[1])
-    waist = g.box(-1., -.2, -edge-.1, edge+.1, low[1], high[0]-.5)
-    tip = g.box(-1., -.65, -edge-.1, edge+.1, high[0]-.1, high[0])
-    post -= Manifold.batch_hull([waist, tip])
+    half = p.battery_throat/2
+    # The feed turns up below the lower bond. Grow both ribs at 45 degrees
+    # from the cradle, leaving the full swept lug width clear at the floor.
+    base = .20 if negative else -.03
+    lift = 8.0 if negative else 5.4
+    width = 2.90
+    tip = high[1]
+    root = g.box(base, edge, -3.7, 3.7, 1.55, lift)
+    cap = g.box(-width, edge, -3.7, 3.7, lift + width + base, tip)
+    post = Manifold.batch_hull([root ^ g.box(-4, 4, -4, 4, lift-.2, lift), cap]) + root
+    if negative:
+        # The tab lead enters from +y. The opposite rib can be full width
+        # from the bed, so the lower tie eye never starts in mid-air.
+        post += g.box(-width, edge, -3.7, -half, 1.6, tip)
+    # Each jaw has its own bonding area and through eye. Relieve the entry
+    # between the two heights to avoid one long stiff snap.
+    split = g.box(-4, 4, -half, half, 1., tip+.1)
+    bore_cut = shaft(2*bore, 1, tip+.1)
+    entry = g.box(-4, 4, -bore, bore, 1, low[0]-.25)
+    if negative:
+        entry += g.box(-4, .26, -1.18, 1.30, 1, 8.55)
+    else:
+        entry += g.box(-4, .50, -1.18, 1.30, 1, 5.9)
+    for z0, z1 in ((low[1], high[0]), (tip, tip+.4)):
+        entry += g.box(-4, 4, -bore, bore, z0, z1-.24)
+    for sense, (z0, z1) in zip((-1, 1), p.battery_clips, strict=True):
+        z = (z0+z1)/2
+        # Self-supporting gable. Thread the two cords before routing the lead.
+        wall = g.section([(-1.68,z-.48), (-.78,z-.48), (-.78,z+.12),
+                          (-1.23,z+.57), (-1.68,z+.12)])
+        hole = g.prism(wall, *sorted((0., -sense*4.))).rotate((90, 0, 0))
+        post -= hole
+    post -= split + bore_cut + entry
+    # Two separate gussets rooted in the tray/foot, ending below the rear
+    # seat. The front pair reaches the transverse wall beside the terminal.
+    flare = 6.4 if negative else 4.65
+    stop = 8.5 if negative else 7.45
+    gusset = g.box(base, flare, -3.7, 3.7, 1.6, stop)
+    if negative:
+        gusset += Manifold.batch_hull([
+            g.box(1., flare, -3.7, 3.7, stop-.1, stop),
+            g.box(1., edge, -3.7, 3.7, 11.9, 12.),
+        ])
+    post += gusset - (entry + split + bore_cut)
     if sign < 0:
-        post, cut = post.mirror((1,0,0)), cut.mirror((1,0,0))
-    return (foot + post.translate((x,y,0))) - cut.translate((x,y,0))
+        post = post.mirror((1, 0, 0))
+    # Face the free end of the wire toward the open notch at the bottom.
+    if not negative:
+        foot -= g.box(x-1.32, x+1.32, y-1.22, y+1.45, 2.9, 6.2)
+    return foot + post.translate((x,y,0))
 
 
 def foot(p, lay, m):
@@ -467,7 +518,15 @@ def foot(p, lay, m):
         seats = corner_keepers(p, washer(p), clamp(p))["clamps"]
         recess = g.move(seats, *shell.ball_cup_frame(p, lay)).project()
         m -= g.prism(g.grow(recess, 0.5, True), p.foot_h - 0.52, p.foot_h + 3.0)
+    # Front terminal and the lead leaving it. Do not cut the three roads
+    # behind the front M2 counterbore or the full-height box locating corners.
+    x, y = p.aa_xy
+    tab_w, reach, _ = p.minus_tab
+    front = y - length/2
+    m -= g.box(x-tab_w/2-.9, x+tab_w/2+.9, front-reach-.9, front+.95, z-.4, 10)
+    m -= g.box(x+1, x+7.5, front-5.2, front+.1, z+3.6, 10)
     m = strain_relief(p, lay, m)
+    m = strain_relief(p, lay, m, True)
     m -= bottom_holes(p)
     return m - g.move(repeated(pilot(p, p.insert_depth), p.rear_screws), *rear_frame(p, lay))
 

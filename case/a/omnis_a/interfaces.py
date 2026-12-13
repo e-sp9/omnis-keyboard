@@ -158,10 +158,10 @@ def closing_case(case, card):
 
 def battery_play(h):
     box = h["battery"]
-    x0, y0, z0, x1, _, z1 = box.bounding_box()
+    x0, _, z0, x1, _, z1 = box.bounding_box()
     xmid = (x0 + x1) / 2
     # The upper slice excludes the lug.
-    _, _, _, y1 = box.slice(z1 - 0.5).bounds()
+    _, y0, _, y1 = box.slice(z1 - 0.5).bounds()
     gaps = []
     for x, y, dx, dy in [(x0, 0, -1, 0), (x1, 0, 1, 0), (xmid - 6, y0, 0, -1), (xmid - 6, y1, 0, 1)]:
         hit = h["foot"].ray_cast((x, y, z0 + 1), (x + dx * 3, y + dy * 3, z0 + 1))
@@ -419,6 +419,10 @@ def connectors(rep, p, lay, h, jobs):
                 fixed = at_height(mate, g.move(header, *frame), lift)
                 rep.expect(fixed.min_gap(other["sockets"], 2) >= .60 - 1e-5,
                            f"{label} の固定ヘッダーとソケット")
+                # PCB PR #7 DESIGN §9.4, PCB issue #8: a 1.30 mm lip plus
+                # 3.20 mm stroke at left J3 clears its socket by 0.093 mm.
+                # Keep that limit at 0.09 only for the moving plug vs the
+                # board's sockets/legs, not the housing or any external body.
                 rep.expect(gap >= .09, f"{label} のプラグ抜去 {lift} mm {nearest} {gap:.3f}")
                 other = {k: v for k,v in other.items() if k not in ("sockets", "switch_leg")}
                 outside, part = min((solid.min_gap(m, 12), k) for k,m in other.items())
@@ -453,7 +457,7 @@ APPROACH = {
     ),
     "right": (
         ((-0.06503, 0.973129, 0.220889), (0.228158, 0.34560, -0.910222)),
-        ((0.480747, -0.722178, 0.497333), (0.185435, -0.813567, -0.551111)),
+        ((0.480747, -0.722178, 0.497333), (0.1550965, -0.8140982, -0.5596331)),
         ((-0.695473, -0.406605, 0.592444), (-0.09782, -0.744310, -0.660632)),
     ),
 }
@@ -512,8 +516,9 @@ def service_access(rep, p, lay, h, jobs, obstacles, routes):
                     "caps",
                     "背面7極",
                     "背面4極",
-                    "D2–D22",
-                    "電池線",
+                    "実装部品",
+                    "BAT+",
+                    "BAT-",
                     "ネジ",
                 }
                 fixed = {key: v for key, v in obstacles.items() if key not in removed}
@@ -530,11 +535,11 @@ def service_access(rep, p, lay, h, jobs, obstacles, routes):
 
 def harness_checks(rep, p, lay, h, jobs):
     from .left_checks import wire_metrics
-    from . import satellite_checks
+    from . import satellite_checks, pcb
 
     for lift in (0, harness.OPEN):
         obstacles = service_parts(h, jobs, lift)
-        obstacles["D2–D22"] = satellite_checks.diodes(p, lay).translate((0, 0, lift))
+        obstacles["実装部品"] = pcb.components(p, lay).translate((0, 0, lift))
         routes = []
         for idx, length in enumerate(harness.LENGTHS[lay.side]):
             label = ("操作部の線束", "背面7極", "背面4極")[idx]
@@ -643,10 +648,10 @@ def inspect(rep, p, lay, h, jobs):
     play, envelope = battery_play(h)
     box = h["battery"]
     lo, hi = np.array(box.bounding_box()).reshape(2, 3)
-    y = box.slice(hi[2] - 0.5).bounds()[3]
+    _, front, _, y = box.slice(hi[2] - 0.5).bounds()
     lug = box ^ g.box(-200, 200, y + p.lug_setback + 0.001, hi[1] + 0.1, 0, 25)
     rep.expect(
-        np.allclose([hi[0] - lo[0], y - lo[1], hi[2] - lo[2]], (17, 57, 14), atol=0.002)
+        np.allclose([hi[0] - lo[0], y - front, hi[2] - lo[2]], (17, 57, 14), atol=0.002)
         and np.allclose(dimensions(lug), (8, 6.35, 1.6), atol=0.002),
         "電池ボックスとラグの寸法",
     )

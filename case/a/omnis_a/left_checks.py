@@ -420,7 +420,7 @@ def encoder_loads(rep, p, rot, local):
     bar_delta=force*span**3/(48*E*inertia)
     reaction = force * (max(p.encoder_mount_x) + p.dial_d / 2) / span
     bearing_stress = reaction / (np.pi * (1.75**2 - (p.m2_clear_d / 2)**2))
-    # The mock shaft is hollow in the bound; the downward face load seats on the wider collar.
+    # Approximate the hollow shaft by an annulus. The dial seats on its end face.
     rad = p.dial_axle_d / 2
     shaft_w = np.pi * (rad**4 - (rad - skin) ** 4) / (4 * rad)
     bend = force * p.dial_t / 2 / shaft_w
@@ -432,7 +432,7 @@ def encoder_loads(rep, p, rot, local):
     disk_i = (
         strip * p.dial_t**3 - (strip - 2 * skin) * (p.dial_t - 2 * skin) ** 3
     ) / 12
-    reach = p.dial_d / 2 - 4.8
+    reach = (p.dial_d - p.dial_hub_d) / 2
     disk_stress = force * reach * p.dial_t / (2 * disk_i)
     disk_delta = force * reach**3 / (3 * E * disk_i)
     shaft_lever = p.dial_t / 2

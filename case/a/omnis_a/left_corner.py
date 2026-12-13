@@ -58,11 +58,16 @@ def mount_span(p):
     return sum(p.encoder_mount_x)
 
 
-def shaft_key(p, gap=0.0):
+def shaft_key(p, gap=0.0, flat_gap=0.0):
     # Alps EC12E-085 STEP. The D bore at h=8.25 has R1.55 and a chord
     # between (±1.4491, +0.55). The last 0.20 mm is an entry chamfer.
     disk = CrossSection.circle(p.dial_socket_d / 2 - gap, 96)
-    return disk - geom.rect(0, p.dial_flat_y - gap + 2, 6, 4)
+    return disk - geom.rect(0, p.dial_flat_y - flat_gap + 2, 6, 4)
+
+
+def outer_shaft(p, radial=0., flat=0.):
+    circle = CrossSection.circle(p.dial_axle_d / 2 + radial, 192)
+    return circle - geom.rect(0, p.dial_outer_flat_y + flat + 2, 8, 4)
 
 
 def dial_print(p, solid):
@@ -76,14 +81,14 @@ def dial(p):
     rim = geom.section(
         np.column_stack((radii * np.cos(angles), radii * np.sin(angles)))
     )
-    bore = CrossSection.circle(p.dial_axle_d / 2 + p.dial_radial_gap, 64)
-    datum = p.encoder_whd[2] + p.encoder_neck
-    low = p.encoder_tip - datum - p.dial_engagement
-    ceiling = p.encoder_tip - datum + 0.15
+    # The end of the shaft seats directly against the annulus at z=0.
+    bore = outer_shaft(p, p.dial_radial_gap, p.dial_flat_gap)
+    low = -p.dial_engagement
+    ceiling = 0.
     skirt = CrossSection.circle(p.dial_hub_d / 2, 96)
     disk = geom.prism(rim, 0, p.dial_t) + geom.prism(skirt, low, 0.1)
     disk -= geom.prism(bore, low - 0.1, ceiling)
-    return disk + geom.prism(shaft_key(p, p.dial_key_gap), low, ceiling + 0.05)
+    return disk + geom.prism(shaft_key(p, p.dial_key_gap, p.dial_inner_flat_gap), low, ceiling + 0.05)
 
 
 def encoder(p):
@@ -99,7 +104,7 @@ def encoder(p):
     body += f.patch(0, 0, w, d, t - 0.05, t + h)
     body += f.patch(0, 0, 14., 2., t - 0.02, t + 5.6)
     body += fasteners.shaft(6.70, t + 5, t + p.encoder_shoulder)
-    body += fasteners.shaft(p.dial_axle_d, t + h, t + p.encoder_tip)
+    body += geom.prism(outer_shaft(p), t + h, t + p.encoder_tip)
     return body - geom.prism(shaft_key(p), t + 2.3, t + p.encoder_tip + 0.05)
 
 
@@ -114,12 +119,13 @@ def dial_frame(p):
             depth + p.dial_t / 2 * np.sin(np.radians(p.facet_elev)),
         ]
     )
-    return r, mid - r[:, 2] * p.dial_t / 2
+    lift = p.encoder_tip - (p.encoder_whd[2] + p.encoder_neck)
+    return r, mid + r[:, 2] * (lift - p.dial_t / 2)
 
 
 def encoder_transform(p):
     r, o = dial_frame(p)
-    return r, o - r[:, 2] * (p.encoder_board[2] + p.encoder_whd[2] + p.encoder_neck)
+    return r, o - r[:, 2] * (p.encoder_board[2] + p.encoder_tip)
 
 
 def encoder_leads(p):
@@ -243,8 +249,8 @@ def encoder_saddle(p):
     for x in (-6.6, 6.6):
         saddle -= geom.move(f.patch(x, 0, 3.2, 11, -2.2, .05), r, o)
     saddle -= geom.move(f.patch(0,-7.5, 8., 2.6,-2.2,.05),r,o)
-    dial_room = Manifold.cylinder(p.dial_t + .4, p.dial_d / 2 + .2, p.dial_d / 2 + .2, 96)
-    saddle -= geom.move(dial_room.translate((0, 0, -.2)), *dial_frame(p))
+    dial_room = Manifold.cylinder(p.dial_t + 2*p.dial_room, p.dial_d / 2 + .47, p.dial_d / 2 + .47, 96)
+    saddle -= geom.move(dial_room.translate((0, 0, -p.dial_room)), *dial_frame(p))
     saddle -= Manifold.batch_hull([clearance, clearance.translate((0, 0, -32))])
     # Clear the solder banks through to the open end.
     for sign in (-1, 1):

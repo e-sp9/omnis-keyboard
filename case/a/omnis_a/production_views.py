@@ -22,6 +22,8 @@ def render(p, stl, files, out, read):
         h["slider"] = geom.move(slider, *fasteners.rear_frame(p, lay))
         h["rear_wire"] = harness.rear(p, lay)
         h["vbatt"] = battery.lead(p, lay, 0)[0]
+        h["batn"] = battery.lead(p, lay, 0, True)[0]
+        palette["batn"] = ("#853e9d", "電池線（−）")
         palette["vbatt"] = ("#b93949", "電池線（＋）")
         if not left:
             hand = "右手（実物は図を左右反転）"
@@ -240,7 +242,8 @@ def render(p, stl, files, out, read):
         scene = [(k, at_height(k, h[k], harness.OPEN)) for k in keys]
         scene.append(("rear_wire", harness.rear(p, lay, harness.OPEN)))
         scene.append(("vbatt", battery.lead(p, lay, harness.OPEN)[0]))
-        keys.append("vbatt")
+        scene.append(("batn", battery.lead(p, lay, harness.OPEN, True)[0]))
+        keys.extend(("vbatt", "batn"))
         if left:
             scene.append(("wire", h["wire"].translate((0, 0, harness.OPEN))))
         else:
@@ -309,12 +312,12 @@ def render(p, stl, files, out, read):
                 [
                     (
                         "黒ベースを上から見る",
-                        ["foot", "battery", "rear_pcb", "slider", "weights", "rear_wire", "wire", "vbatt"],
+                        ["foot", "battery", "rear_pcb", "slider", "weights", "rear_wire", "wire", "vbatt", "batn"],
                         [0.03, -0.12, 1.0],
                     ),
                     (
                         "メイン基板の部品面",
-                        ["main_pcb", "sockets", "rear_wire", "wire", "vbatt"],
+                        ["main_pcb", "sockets", "rear_wire", "wire", "vbatt", "batn"],
                         deck @ [0.04, -0.24, -1],
                     ),
                 ],

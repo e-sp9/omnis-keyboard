@@ -213,13 +213,17 @@ class Params:
     dial_projection: float = 4.00  # 平らな外面を保ち、受けの前壁を内側へ0.80厚くする
     dial_teeth: int = 48
     dial_knurl: float = 0.44
-    dial_axle_d: float = 6.0
-    dial_radial_gap: float = 0.16
-    dial_gap: float = 0.563
+    dial_axle_d: float = 6.05
+    dial_radial_gap: float = 0.035
+    dial_gap: float = 0.81
+    dial_room: float = 0.78
+    dial_outer_flat_y: float = 2.20
+    dial_flat_gap: float = 0.060
+    dial_inner_flat_gap: float = 0.042
     # EC12E-085 STEP + D32。D-031で外径、内径、平面位置、差し込み深さを実測する。
     dial_socket_d: float = 3.10
     dial_flat_y: float = 0.55
-    dial_key_gap: float = 0.12
+    dial_key_gap: float = 0.095
     dial_engagement: float = 2.40
     dial_hub_d: float = 9.20
     encoder_whd: tuple = (12.4, 13.2, 5.80)
@@ -231,7 +235,7 @@ class Params:
     sk2_fit: float = 0.25
     encoder_board: tuple = (16.8, 16.0, 1.6)
     encoder_front: float = 7.0
-    encoder_neck: float = 2.6  # 受けの基準面から円盤下面までの高さは8.4
+    encoder_neck: float = 2.6  # 固定する基板の高さ。ダイヤルの着座は軸先端で決める
     encoder_lead_x: float = -4.0
     encoder_lead_radius: float = 5.4
     encoder_lead_offset: float = 4.1  # S-bend offset of the PCB pad from the end of the lead arc.
@@ -329,7 +333,11 @@ class Params:
     battery_wire_d: float = 1.70
     battery_radius: float = 2.65
     battery_free_length: float = 84.
-    battery_pad_angle: float = 23.
+    battery_pad_angle: float = 30.
+    negative_pad_angle: float = -29.
+    pad_straights: tuple = (1.90, .50)
+    minus_terminal_bond: float = .60
+    negative_free_length: float = 86.
     lug_tolerance: float = .10
     aa_height: float = 14.0
     pcb_t: float = 1.6
@@ -354,10 +362,16 @@ class Params:
     aa_xy: tuple[float, ...] = (24.73, -1.35)  # ラグの先端と底ねじ座ぐりの間にも外周を残す
     lug_wire_xy: tuple = (2.41, 5.16)
     battery_pads: tuple = ((14.70, 3.64), (18.90, 3.64))
-    battery_channel_offset: float = 5.72
-    battery_channel_gap: float = .18
-    battery_channel_wall: float = .90
-    battery_clips: tuple = ((7.0, 9.5), (11.5, 14.0))
+    # BH-311-1D 負極端子は暫定包絡（幅、箱からの突出、床からの上端）。
+    minus_tab: tuple = (5.0, 2.10, 10.0)
+    minus_exit: tuple = (1.35, 5.0)  # 端面からの距離、床からの高さ
+    minus_channel: tuple = (6.32, 4.00)  # 箱中心から+x、端面から手前
+    battery_channel_offset: float = 4.91
+    battery_channel_forward: float = 1.40
+    battery_channel_gap: float = .16
+    battery_channel_wall: float = 1.36
+    battery_throat: float = 1.56
+    battery_clips: tuple = ((8.6, 10.8), (11.8, 14.0))
     aa_play: float = 0.38
     aa_tape: float = 0.20
     aa_floor: float = 1.6
@@ -368,7 +382,7 @@ class Params:
     sensor_window_x: float = 2.52
     sensor_centre_x: float = 1.55
     lens_x: float = 1.15
-    lens_gap: float = 0.20
+    lens_gap: float = 0.40
     lens_seat: float = 1.25
     solder_gap: float = 0.25
     solder_depth: float = 1.20
