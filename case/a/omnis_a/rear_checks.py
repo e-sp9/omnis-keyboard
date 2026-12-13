@@ -149,7 +149,44 @@ def hit(a, b):
     return abs((a ^ b).volume())
 
 
+def battery_web(foot):
+    """Separate the two voids at every layer shared by lug and counterbore."""
+    gaps = []
+    for z in (1.7, 1.9, 2.1, 2.3, 2.5):
+        voids = (g.rect(27, 37, 10, 10) - foot.slice(z)).decompose()
+        if len(voids) != 2:
+            return 0.0
+        pocket, bore = (g.prism(v, 0, 1) for v in voids)
+        gaps.append(pocket.min_gap(bore, 2))
+    return min(gaps)
+
+
+def fork_entry(part, rail_z):
+    """Check both ramps from the resting position through the first flat."""
+    drop = part.bounding_box()[2] - rail_z
+    # Worst switch body top: 1.70 board, 0.30 lift, 3.50 housing.
+    rise = 5.50 - (5.55 - drop)
+    if not 0 < rise < min(drop, 0.35):
+        return False
+    for sign in (-1, 1):
+        x = sign * 1.6
+        for y in np.linspace(-4.49, -4.10, 14):
+            hits = part.ray_cast([x, y, 5], [x, y, 7])
+            if not hits:
+                return False
+            bottom = hits[0].position[2]
+            if abs(bottom - (5.55 + max(0, -4.15 - y))) > 0.001:
+                return False
+            # The body first touches the ramp at y = -4.15 - rise.
+            lift = np.clip(y + 4.15 + rise, 0, rise)
+            if bottom - drop + lift < 5.50 - 1e-5:
+                return False
+    return True
+
+
 def inspect(rep, p, lay, h, stl, files, read):
+    web = battery_web(h["foot"])
+    rep.expect(web >= 0.75, f"底ねじ座ぐりと電池室の間の壁厚 {web:.3f} mm")
     frame = f.rear_frame(p, lay)
     case, foot, board = [local(h[k], frame) for k in ("base", "foot", "rear_pcb")]
     # Sweep the entire foot, including the optical tower. Anything below
@@ -290,14 +327,17 @@ def inspect(rep, p, lay, h, stl, files, read):
         contact = part.ray_cast([0, -2.76, 5.65], [sign * 2, -2.76, 5.65])
         rep.expect(bool(contact) and abs(contact[0].position[0]) <= 0.885, "フォークの押し面")
     # Probe the actual seats and underside of the retaining cap in the STL.
-    gaps = []
+    gaps, floors = [], []
     apron = part ^ g.box(2.6, 4.6, -1.2, 0.2, 2, 7)
     for u in np.ravel(BEARINGS):
         front = foot.ray_cast([u, 0, 4], [u, 2, 4])[0].position[1]
         back = housing.ray_cast([u, 0, 4], [u, -3, 4])[0].position[1]
         floor = foot.ray_cast([u, -0.1, 4], [u, -0.1, 1])[0].position[2]
         cap = foot.ray_cast([u, -0.1, 4], [u, -0.1, 8])[0].position[2]
+        floors.append(floor)
         gaps.append((front - back, cap - floor) - dimensions(apron)[1:])
+    rep.expect(fork_entry(part, min(floors)), "二股の腕の下面にある導入面取り")
+    rep.add(f"- 底ねじ横の最小壁厚 {web:.3f} mm。二股の腕は先端の下面を0.35 mm面取り。")
     yg, zg = np.max(gaps, axis=0)
     tilted = tilted_push(min(slit[:2]), points, yg, zg)
     # With these guides the whole thumb stays inside the displacement
@@ -362,6 +402,8 @@ def inspect(rep, p, lay, h, stl, files, read):
         narrow = foot + g.box(x + 2.08, x + 2.5, 0.6, 1.6, 3, 5.3)
         shortened = opening(narrow, x, 4.14)[0] - thumb[3]
         for label, detected in [
+            ("底ねじ横の壁を薄くする", battery_web(h["foot"] - g.box(28, 29, 35, 35.8, 1.6, 2.6)) < 0.75),
+            ("腕の下面を直角に戻す", not fork_entry(part + g.box(1.3, 1.9, -4.5, -4, 5.55, 6), min(floors))),
             ("前後ガイドを広げる", tilted_push(slit[0], points, yg + 0.45, zg)["tilted_push"] < 1.05),
             ("上下ガイドを広げる", tilted_push(slit[0], points, yg, zg + 0.5)["tilted_push"] < 1.05),
             (

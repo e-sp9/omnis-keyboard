@@ -105,6 +105,46 @@ def overlap(paths, offset, sign, inner=4.8, outer=6.65):
     return sum(strip.area() for strip in strips), union.area()
 
 
+def bridge(lines, feeds, name, p):
+    """First crossing of the recess over the switch, in assembled coordinates."""
+    x, y, z = p.rear_origin
+    if name == "right_base":
+        x = -x
+    z -= p.foot_h
+    for h in sorted(lines):
+        if not 6.3 < h - z < 9:
+            continue
+        speeds = []
+        for (a, b, width, kind), speed in zip(lines[h], feeds[h], strict=True):
+            if "support" in kind.lower():
+                continue
+            if (min(a[0], b[0]) < x + 17.5 and max(a[0], b[0]) > x + 8.5
+                    and min(a[1], b[1]) < y + 2.4 and max(a[1], b[1]) > y):
+                speeds.append(speed)
+        if speeds:
+            layer = ink(lines[h], np.array([x, y]), (x + 8.5, y, x + 17.5, y + 2.4))
+            require((g.rect(13, 1.4, 9, 0.2) - layer).area() < 1e-5, "銀ケースの橋が不連続")
+            require(min(speeds) > 0 and max(speeds) <= 60, f"橋の速度 {max(speeds):.1f} mm/s")
+            return {"bridge_bottom": h - p.layer - z, "bridge_max_mm_s": max(speeds)}
+    raise ValueError("銀ケースの橋がありません")
+
+
+def counterbore_walls(lines, name):
+    from .toolpaths import _walls
+
+    sign = 1 if name == "left_foot" else -1
+    # Probe both the curved finger recess and the straight edge of the lug pocket.
+    # A perimeter seam can straddle the ray. Include the rounded end caps
+    # well inside their 0.21 mm radius and merge hits on the same perimeter.
+    walls = min(
+        _walls(lines[z], (sign * 28.5, 38.5), (sign * x, y), end_radius=0.08)
+        for z in (1.8, 2.0, 2.2, 2.4, 2.6)
+        for x, y in ((24.43, 34.65), (28.5, 34.95))
+    )
+    require(walls >= 2, "底ねじ横の外周不足")
+    return walls
+
+
 def bezel(lines, name, p, *, classic=False):
     x, y, z = p.rear_origin
     if name == "rear_fit_test":
@@ -114,7 +154,7 @@ def bezel(lines, name, p, *, classic=False):
     layers = {
         round(height - z, 3): ink(roads, np.array([x, y]), (x - 17, y - 7, x + 19, y + 2.5))
         for height, roads in lines.items()
-        if -0.5 < height - z < 7.5
+        if -0.5 < height - z < 8.5
     }
     # Detect rounding differences between the printed seat and its 0.20 mm
     # pins, even when the CAD datum is between layers.
@@ -213,11 +253,18 @@ def bezel(lines, name, p, *, classic=False):
         lip = limits(layers, g.rect(u, -0.1, 0.04, 0.04))
         floors.append(max(k for k, _ in lip if k < 4))
         caps.append(min(k for k, _ in lip if k > 4) - p.layer)
+    band = limits(layers, g.rect(13, 0.625, 9, 0.63))
+    band_top = max(k for k, _ in band)
+    for u in np.ravel(BEARINGS):
+        lip = limits(layers, g.rect(u, -0.1, 0.04, 0.04))
+        require(sum(1 for k, _ in lip if k > 4) >= 3, "上ガイドの厚さ不足")
     # For every roof layer take the innermost road across the full swept
     # width. Compare its bottom to the highest overlapping thumb layer.
     roof_lines = limits({k: v for k, v in layers.items() if 5.24 < k < 6.5}, g.rect(p.switch_x, 1, 4, 2))
     return {
         "ramp": [(round(k - p.layer, 4), round(box[1], 4)) for k, box in roof_lines],
+        **({"web_walls": counterbore_walls(lines, name)} if name.endswith("_foot") else {}),
+        "band_top": band_top,
         "return_peak": max(ratios),
         "return_left": means[0],
         "return_right": means[1],
@@ -239,8 +286,10 @@ def bezel(lines, name, p, *, classic=False):
     }
 
 
-def inspect(lines, name, p):
-    if name == "rear_switch_slider":
+def inspect(lines, name, p, *, feeds=None):
+    if name.endswith("_base"):
+        result = bridge(lines, feeds, name, p)
+    elif name == "rear_switch_slider":
         result = slider(lines, p.layer)
     elif name in ("left_foot", "right_foot", "rear_fit_test"):
         result = bezel(lines, name, p)
@@ -301,7 +350,21 @@ def guide(name, host, moving):
     return {k: round(float(v), 4) for k, v in gaps.items()}
 
 
+def band_gap(base, host):
+    gap = round(base["bridge_bottom"] - host["band_top"], 4)
+    require(gap >= 0.20, f"上ガイドと橋のすき間 {gap:.3f} mm")
+    return gap
+
+
 def audit(results):
+    for side in ("left", "right"):
+        base = results[side + "_base.stl"]
+        host = results[side + "_foot.stl"]
+        gap = host["bridge_gap_mm"] = band_gap(base, host)
+        print(
+            f"{side} 上ガイドと橋のすき間 {gap:.3f} mm、橋の最高速度 {base['bridge_max_mm_s']:.1f} mm/s、"
+            f"底ねじ横の外周 {host['web_walls']:.0f}本"
+        )
     moving = results["rear_switch_slider.stl"]
     for name in ("left_foot.stl", "right_foot.stl", "rear_fit_test.stl"):
         host = results[name]
@@ -324,7 +387,7 @@ def audit(results):
         )
 
 
-def boundaries(p, coupon, slider_lines, moving):
+def boundaries(p, coupon, slider_lines, moving, base_lines, feeds):
     """Perturb individual deposited roads, leaving the source archives intact."""
 
     def rejects(label, expected, action):
@@ -336,6 +399,14 @@ def boundaries(p, coupon, slider_lines, moving):
             print(f"{label}  検出")
         else:
             raise ValueError(f"境界試験で見逃し {label}")
+
+    base = bridge(base_lines, feeds, "left_base", p)
+    band = (np.array([9, 0.65]), np.array([17, 0.65]), 0.42, "Outer wall")
+    height = round(6.16 + base["bridge_bottom"], 3)
+    raised = coupon | {height: [*coupon[height], band]}
+    rejects("上ガイドを橋まで延長", "上ガイドと橋", lambda: band_gap(base, bezel(raised, "rear_fit_test", p)))
+    fast = {h: [200.0] * len(row) for h, row in feeds.items()}
+    rejects("橋の初層を高速化", "橋の速度", lambda: bridge(base_lines, fast, "left_base", p))
 
     # The coupon has the same layer phase as the full feet. Add a spurious
     # road a layer below each roof, or one layer above the lower guide.
@@ -395,22 +466,25 @@ def boundaries(p, coupon, slider_lines, moving):
 
 
 def archives(folder, p):
-    """Replay the four coupled road checks from saved BambuStudio archives."""
+    """Replay the six coupled road checks from saved BambuStudio archives."""
     import zipfile
 
     from .toolpaths import _segments
 
     results = {}
-    for name in ("left_foot", "right_foot", "rear_fit_test", "rear_switch_slider"):
+    for name in ("left_base", "right_base", "left_foot", "right_foot", "rear_fit_test", "rear_switch_slider"):
+        feeds = {} if name.endswith("_base") else None
         with zipfile.ZipFile(folder / (name + ".3mf")) as archive:
-            layers, _ = _segments(archive, {round(i * p.layer, 3) for i in range(1, 85)})
-        results[name + ".stl"] = inspect(layers, name, p)
-        if name == "rear_fit_test":
+            layers, _ = _segments(archive, {round(i * p.layer, 3) for i in range(1, 85)}, feeds=feeds)
+        results[name + ".stl"] = inspect(layers, name, p, feeds=feeds)
+        if name == "left_base":
+            base_lines, base_feeds = layers, feeds
+        elif name == "rear_fit_test":
             coupon = layers
         elif name == "rear_switch_slider":
             slider_lines = layers
     audit(results)
-    boundaries(p, coupon, slider_lines, results["rear_switch_slider.stl"])
+    boundaries(p, coupon, slider_lines, results["rear_switch_slider.stl"], base_lines, base_feeds)
     return results
 
 

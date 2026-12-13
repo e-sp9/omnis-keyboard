@@ -91,6 +91,8 @@ def slider():
     thumb ^= along_y(g.section([(-0.83, 3.29), (0.83, 3.29), (1, 4.35), (1, 7), (-1, 7), (-1, 4.35)]), 0, 3)
     thumb ^= g.prism(g.section([(-1, 0), (1, 0), (1, 0.8), (0.83, 2.25), (-0.83, 2.25), (-1, 0.8)]), 3, 7)
     arms = g.box(-2.25, 2.25, -4.5, -0.8, 5.55, 6.85)
+    # Lift a resting slider as the leading edge of the switch enters.
+    arms -= along_x([(-4.6, 5.45), (-4.05, 5.45), (-4.6, 6.0)], -3, 3)
     # Open the mouth by 0.32 per side. Relieve the bed-facing edges
     # separately so the first layer cannot constrict the working slot.
     mouth = g.section(
@@ -122,7 +124,9 @@ def ribs(e=0):
 
 
 def cap_clearance():
-    return g.box(8.17, 17.83, 0.1, 1.12, 6.3, 7.93)
+    # End the flat bridge at the 45 degree roof, avoiding a knife edge.
+    # Chamfer its inboard edge to keep the unsupported ceiling narrow.
+    return along_x([(0.1, 6.3), (1.88, 6.3), (1.88, 7.92), (1.13, 7.92), (0.1, 8.95)], 8.17, 17.83)
 
 
 def notch(side):
@@ -158,9 +162,9 @@ def bezel(p):
     )
     for lo, hi in [(8.5, 10.08), (15.52, 17.5)]:
         rail += g.box(lo, hi, 0.31, 0.94, 2.2, 6.6)
-    rail += g.box(8.5, 17.5, 0.31, 0.94, 6.47, 7.75)
+    rail += g.box(8.5, 17.5, 0.31, 0.94, 6.47, 7.64)
     for lo, hi in [(8.5, 10.24), (15.36, 17.5)]:
-        rail += g.box(lo, hi, -0.30, 0.94, 7.03, 7.75)
+        rail += g.box(lo, hi, -0.30, 0.94, 7.03, 7.64)
     return (wall + root + rail) - openings(p) - ribs(SEAM)
 
 

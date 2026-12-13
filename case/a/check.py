@@ -1833,7 +1833,7 @@ def main() -> None:
     ap.add_argument("--tilt", type=float, help="この左右の傾きで出した傾斜台（left_base_tilt20_slope0.stl など）を確かめる")
     ap.add_argument("--slope", type=float, help="この前後の傾きで出した傾斜台を確かめる")
     ap.add_argument("--report", type=Path, help="表を書くファイル（既定は使い捨ての置き場）")
-    ap.add_argument("--rear-gcode", type=Path, help="背面4部品の造形線も検査する（estimate.py の --work で指定した場所）")
+    ap.add_argument("--rear-gcode", type=Path, help="背面6部品の造形線も検査する（estimate.py の --work で指定した場所）")
     ap.add_argument("--plate14", type=Path, help="干渉を追加で調べる 14.0 mm 角の右プレート STL（印刷向き）")
     args = ap.parse_args()
     stl = args.stl.expanduser().resolve()

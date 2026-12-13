@@ -412,7 +412,8 @@ def foot(p, lay, m):
     m += cradle(p) + rear_seat(p, lay)
     m -= g.prism(g.rect(x, y, w + 2 * p.aa_play, length + 2 * p.aa_play), z - p.aa_tape, p.foot_h + 3)
     m -= g.prism(g.rect(x, y + length / 2 + 3, p.aa_lug[0] + 2 * p.aa_play, 7.0), z, p.foot_h + 3)
-    m -= shaft(5, z, p.foot_h + 3, (x, y + length / 2 + 6))
+    # Keep two perimeters between the finger recess and the rear counterbore.
+    m -= shaft(5, z, p.foot_h + 3, (x - 0.30, y + length / 2 + 5.70))
     m -= g.prism(g.rect(x + 3, y + length / 2 + 5, 7, 2.6), z + 1.6, p.foot_h + 3)
     opening = g.grow(
         (

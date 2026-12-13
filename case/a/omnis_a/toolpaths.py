@@ -10,7 +10,7 @@ import numpy as np
 from . import assembly, fixtures, parts, shell
 
 
-def _segments(archive, wanted):
+def _segments(archive, wanted, *, feeds=None):
     root = ET.fromstring(archive.read("3D/3dmodel.model"))
     item = root.find(".//{*}build/{*}item")
     transform = np.fromstring(item.attrib["transform"], sep=" ")
@@ -23,6 +23,7 @@ def _segments(archive, wanted):
     feature = ""
     z = None
     pos = np.zeros(2)
+    feed = 0.0
     width = 0.42
     relative = True
     epos = 0.0
@@ -43,8 +44,10 @@ def _segments(archive, wanted):
             args = {
                 s[0]: float(s[1:])
                 for s in line.split(";")[0].split()[1:]
-                if re.fullmatch(r"[XYEIJ][-+.\d]+", s)
+                if re.fullmatch(r"[XYEIJF][-+.\d]+", s)
             }
+            if "F" in args:
+                feed = args["F"] / 60  # modal mm/min, including travel and feed-only moves
             end = np.array([args.get("X", pos[0]), args.get("Y", pos[1])])
             delta = args.get("E", 0.0) if relative else args.get("E", epos) - epos
             if "E" in args:
@@ -77,6 +80,8 @@ def _segments(archive, wanted):
                         ) * np.column_stack((np.cos(theta), np.sin(theta)))
                         points[-1] = end
                     for a, b in zip(points, points[1:]):
+                        if feeds is not None:
+                            feeds.setdefault(z, []).append(feed)
                         layers[z].append(
                             (
                                 (a - offset) @ rotation[:2, :2],
@@ -565,10 +570,11 @@ def inspect(archive, name, p, stl=None):
         wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
     slot_layers = cap_fit_layers(archive, p) if name == "cap_fit_test" else []
     wanted.update(slot_layers)
-    layers, support = _segments(archive, wanted)
+    feeds = {} if name.endswith("_base") else None
+    layers, support = _segments(archive, wanted, feeds=feeds)
     out = {"support_lines": support}
     from . import rear_roads
-    out.update(rear_roads.inspect(layers, name, p))
+    out.update(rear_roads.inspect(layers, name, p, feeds=feeds))
     if name == "plate_key" or name.endswith(("_base", "_plate")):
         from . import plate_audit
         out.update(plate_audit.profile(layers, name, p, lay))
