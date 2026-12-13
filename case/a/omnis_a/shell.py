@@ -33,7 +33,7 @@ from .params import Params
 
 MAINS = ("front", "cheek", "back", "diag", "outer")
 SEAT_OVER = 1.2
-CABLE_SHOULDER = 2.5
+CABLE_SHOULDER = 2.8
 ROUND_STEP = 5.0
 TERMINAL_REACH = math.ceil(parts.reach(parts.TERMINALS, parts.TERMINAL_D) * 10.0) / 10.0
 LEG_REACH = math.ceil(parts.reach((parts.LEG,), parts.LEG_D) * 10.0) / 10.0
@@ -1001,21 +1001,15 @@ def foot(p: Params, lay: Layout) -> Manifold:
             inner = geom.rect((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0)
             ring = geom.grow(inner, p.weight_wall) - inner
             m += geom.prism(ring, z_floor - 0.03, z_floor + p.weight_wall_fraction * cell[3] * p.weight_t)
-        aa, _ = fixtures.accessory_gauges(p, lay)
-        ax, ay = p.aa_xy
-        ad, length = p.aa_size
-        m += geom.prism(geom.rect(ax, ay, ad+2.8, length+2.8), p.foot_h-.2, p.foot_h+1.8)
-        minus, plus = p.aa_contacts
-        electrode = Manifold.batch_hull([aa.translate((0, -minus, 0)), aa.translate((0, plus, 0))])
-        m -= fixtures.cell_clearance(p, lay)
-        m -= electrode.minkowski_sum(Manifold.cube((0.36, 0.36, 0.36), True))
+        from . import fasteners
+        m = fasteners.foot(p, lay, m)
         m = geom.weld(m)
     m -= pad_marks(p, lay)
     return m
 
 
 def cable_window(p: Params, lay: Layout) -> Manifold:
-    xc = world_point(p, lay, (lay.u_in - 18.0, lay.v_back, p.top))[0]
+    xc = p.rear_origin[0]
     half, c = p.cable_w / 2.0, CABLE_SHOULDER
     z0 = p.floor_top + p.cable_sill
     z1 = z0 + p.cable_h
@@ -1023,9 +1017,16 @@ def cable_window(p: Params, lay: Layout) -> Manifold:
     pts = []
     for y in (y_back - 16.0, y_back + 2.0):
         pts += [(xc - half, y, z0), (xc + half, y, z0),
-                (xc + half, y, z1 - c), (xc + half - c, y, z1),
-                (xc - half + c, y, z1), (xc - half, y, z1 - c)]
-    return Manifold.hull_points(np.asarray(pts, dtype=float))
+                (xc + half, y, z1), (xc + half - c, y, z1 + c),
+                (xc - half + c, y, z1 + c), (xc - half, y, z1)]
+    opening = Manifold.hull_points(np.asarray(pts, dtype=float))
+    # Lead in the plug on the two sides and sill. Keep the pitched roof.
+    bevel = []
+    for c0 in (0., .6):
+        y = y_back - .35 + c0
+        for sign in (-1, 1):
+            bevel += [(xc + sign*(half+c0), y, z) for z in (z0-c0, z1)]
+    return opening + Manifold.hull_points(np.asarray(bevel))
 
 
 def monolith(p: Params, lay: Layout) -> Manifold:
@@ -1051,8 +1052,9 @@ def base(p: Params, lay: Layout) -> Manifold:
     if lay.has_corner:
         # 基板とピンの座標は fixtures 側で shell から求める。
         from . import fixtures
-        m += fixtures.board_seats(p, lay)
-        m -= ball_window(p, lay) + geom.union_all(fixtures.case_pin_bores(p, lay))
+        from . import fasteners
+        m -= ball_window(p, lay) + fasteners.switch_window(p, lay)
+        m = fasteners.base(p, lay, m)
         m = geom.weld(m)
     return m
 

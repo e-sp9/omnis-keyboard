@@ -95,7 +95,11 @@ def all_parts(p: Params) -> dict:
     out["left_main_pcb_mock"] = fixtures.main_print(p, left)
     out["right_main_pcb_mock"] = fixtures.main_print(p, lay)
     out["right_ball_pcb_mock"] = fixtures.sensor_print(p)
-    out["right_lock_pin"] = fixtures.pin_print(p).mirror((1, 0, 0))
+    from omnis_a import fasteners
+    out["insert_fit_test"] = parts.insert_fit_test(p)
+    out["rear_usb_pcb_mock"] = fasteners.rear_board(p)
+    out["left_corner_clamp"] = fasteners.clamp(p)
+    out["left_corner_washer"] = fasteners.washer(p)
     out["right_aa_mock"] = fixtures.aa_print(p)
     out["right_sensor_mock"] = fixtures.package_print(p)
     return out

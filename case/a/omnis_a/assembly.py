@@ -95,15 +95,18 @@ def half(p: Params, side: str, press: float = 0.0, knurl: bool = True, tall: flo
         from . import fixtures
         out["main_pcb"] = world(fixtures.main_board(p, lay))
         out["ball_pcb"] = fixtures.sensor_world(p, fixtures.sensor_print(p))
+        from . import fasteners
+        pins = fasteners.repeated(fasteners.shaft(p.dowel_d, -1.4, 2.6), p.optical_locators)
+        out["optical_dowels"] = fixtures.optical_world(p, geom.move(pins, *fasteners.optical_mount(p)))
         out["sensor_chip"] = fixtures.package_world(p, fixtures.package_print(p))
-        out["lock_pins"] = geom.union_all(fixtures.pins(p, lay)) + fixtures.optical_world(p, fixtures.sensor_pin_local(p))
         out["sockets"] = fixtures.socket_envelopes(p, lay)
-        out["battery"], _ = fixtures.accessory_gauges(p, lay)
     if side == "left":
         from . import fixtures, left_corner
         out.update(left_corner.corner_items(p, lay, press, tall))
         out["main_pcb"] = world(fixtures.main_board(p, lay))
         out["sockets"] = fixtures.socket_envelopes(p, lay)
-        out["battery"], _ = fixtures.accessory_gauges(p, lay)
-        out["lock_pins"] = geom.union_all(fixtures.pins(p, lay))
+    from . import fasteners
+    out["battery"], out["rear_pcb"] = fixtures.accessory_gauges(p, lay)
+    out["dowels"] = world(fasteners.repeated(fasteners.shaft(p.dowel_d, -1.4, 2.6),
+                                              p.plate_locators, -p.seat_t))
     return out

@@ -74,7 +74,7 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
          "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice")
 
 
-ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "right_lock_pin", "right_aa_mock", "right_sensor_mock")
+ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear_usb_pcb_mock", "left_corner_clamp", "left_corner_washer", "right_aa_mock", "right_sensor_mock")
 
 
 ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
@@ -158,8 +158,6 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
         or lines.get("floating_starts", 0)
         or lines.get("floating_vertical_void_mm", 0) > 0
         or lines.get("unbraced_wall_mm", 0) > {"left_base": 10, "left_plate": 8, "left_foot": 8}.get(stl.stem, 0.0)
-        or lines.get("pin_split_clear_mm", 1) < 0.60
-        or lines.get("pin_bump_min_mm", 1) < p.pin_detent - 0.15
         or any(v < 2 for k, v in lines.items() if k.endswith("_perimeters"))
         or any(v <= 0 for k, v in lines.items() if k.endswith("_radius_mm"))
     ):

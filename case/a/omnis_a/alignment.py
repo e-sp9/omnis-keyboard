@@ -49,6 +49,19 @@ def rev_c_clearance(rep, p, lay, printed):
     board = printed.mirror((0, 0, 1)).translate((0, 0, f.main_datum(p)))
     occupied = geom.union_all(body + lands for body, lands, _ in footprints.values())
     clash = abs((occupied ^ board).volume())
+    from . import fasteners
+    keepout = geom.union_all([fasteners.disc(q, 4.6) for q in p.plate_screws] +
+                             [fasteners.disc(q, p.dowel_d + 2 * p.dowel_gap) for q in p.plate_locators])
+    occupied_area = geom.union_all(area for _, _, area in footprints.values())
+    overlap = (occupied_area ^ keepout).area()
+    copper = geom.union_all(pads for _, pads, _ in footprints.values())
+    outside_board = geom.prism(geom.rect(0, 0, 300, 300) - outline, -15, 5)
+    margin = copper.min_gap(outside_board, 10)
+    separation = occupied.min_gap(geom.prism(keepout, -15, 5), 10)
+    rep.expect(margin >= .30 - 1e-5, f"{side} ランドから基板端まで {margin:.4f} mm")
+    rep.expect(overlap < 1e-6 and separation > 0, f"{side} ネジ座面と位置決め穴がソケットに接触")
+    rep.add(f"- {side} ランドから外縁まで {margin:.3f} mm、ソケット・ランドから取付部まで "
+            f"{separation:.3f} mm、取付部と重なる面積 {overlap:.6f} mm²。")
     count = len(footprints)
     rep.add(f"- {side} Kailh CPG135001S30 Rev C、{count}キー全{math.comb(count, 2)}組。"
             f"最小すき間は本体・端子間 {body_gap:.3f} mm、ランド間 {pad_gap:.3f} mm、"
@@ -65,7 +78,7 @@ def boards(rep, p, lay, h, printed):
     outer = [a for a in polys if signed_area(a) > 0]
     holes = [a for a in polys if signed_area(a) < 0]
     count = 4 * len(lay.keys)
-    rep.expect(len(outer) == 1 and len(holes) == count, f"基板外形1周と独立した{count}穴")
+    rep.expect(len(outer) == 1 and len(holes) == count + len(p.plate_screws) + len(p.plate_locators), f"基板外形1周と独立した{count}穴")
     outline = CrossSection(outer)
     # KiCad SW_Kailh_Choc_V2_1.00u, key-side physical copper coordinates.
     # The printed mock is viewed from its underside. Undo that reflection once.
@@ -124,9 +137,11 @@ def boards(rep, p, lay, h, printed):
             "switch_pins",
             "switch_leg",
         ):
+            if name == "switch_pins" and body is shifted["sockets"]:
+                continue
             worst = max(worst, abs((body ^ h[name]).volume()))
     rep.add(
-        f"- 仮想ざぐり1.15 mm、基板上面 w=−2.20 mm、端子突出1.40 mm。ソケットを含む全相手との最大干渉 {worst:.5f} mm³。"
+        f"- 取付高さを1.15 mm変更、基板上面 w=−2.20 mm、端子突出1.40 mm。ソケットを含む全相手との最大干渉 {worst:.5f} mm³。"
     )
     rep.expect(worst < 0.0005, f"基板を標準高さに上げたときの干渉 {worst:.4f} mm³")
 
@@ -232,7 +247,6 @@ def retention(rep, p, lay, h, upper, lower):
         f"- 着座12 mm手前まで、横0.30 mmずれ、傾き±1°、8方位の導入前確認。最大干渉 {worst:.4f} mm³。最終12 mmは水平に戻して縁に合わせる。"
     )
     rep.expect(worst < 0.0005, "導入前の傾き・横ずれ")
-    pin_retention(rep, p, lay, h)
     local = geom.move(h["foot"], opt.T, -opt.T @ org)
     widths = []
     for z in np.round(np.arange(p.ball_z - 3, p.ball_z + 3.01, 0.2), 2):
@@ -251,159 +265,6 @@ def retention(rep, p, lay, h, upper, lower):
     )
     rep.expect(min(widths) >= 0.84 and max(widths) - min(widths) < 0.06, "両側に対称な受け幅")
 
-
-def pin_retention(rep, p, lay, h):
-    from .fixture_checks import first_hit
-
-    opt, org = f.optical_frame(p)
-    sites = [("光学", opt, org + opt @ f.sensor_pin_origin(p), h["card_pin"], h["foot"] + h["ball_pcb"])]
-    for x, y, a in f.pin_sites(p, lay):
-        pin = min(h["case_pins"].decompose(), key=lambda m: abs(m.bounding_box()[1] - y))
-        sites.append(
-            (
-                "後" if a == 0 else "前",
-                geom.rot_z(a),
-                np.array([x, y, p.foot_h + 2]),
-                pin,
-                h["foot"] + h["base"],
-            )
-        )
-    card_lift = first_hit(h["ball_pcb"], h["card_pin"], lambda m, t: m.translate((0, 0, t)), 2.0)
-    rep.add(f"- 基板の上方向の遊び {card_lift:.3f} mmで光学ピンに当たる。")
-    rep.expect(card_lift < 0.45, "光学ピンで基板の抜けを止める")
-    pin_forces(rep, p, sites)
-
-
-def pin_forces(rep, p, sites):
-    from .fixture_checks import first_hit
-    rows = []
-    peak_insertion = 0.0
-    length = p.pin_bump_station - 0.40
-    # Bound spring stiffness from below at the longest possible free length.
-    k = p.compression_modulus * p.pin_arm_height * p.pin_flex_t**3 / (4 * p.pin_bump_station**3)
-    spring = p.compression_modulus * p.pin_arm_height * p.pin_flex_t**3 / (4 * length**3)
-    slope = p.pin_detent / p.pin_exit_run
-    mu_limit = 1 / slope
-    rep.add(
-        f"- 抜く側の斜面は軸から{math.degrees(math.atan(slope)):.2f}°。自己ロックの境界は μ={mu_limit:.3f}。"
-    )
-    rep.expect(mu_limit >= 0.53 and 0.4 * slope < 1, "μ=0.4で抜く側の斜面が自己ロックしない")
-    if mu_limit <= 0.4:
-        return  # Beyond the friction limit, axial pulling cannot release the wedge.
-    for name, rot, origin, installed, fixed in sites:
-        local = lambda m: geom.move(m, rot.T, -rot.T @ origin)
-        pin = local(installed)
-        block = local(fixed) ^ geom.box(-5, 5, -11, 3, -1, 6)
-        # Remove just the two STL teeth for the lateral travel measurement.
-        wings = geom.box(2.5, 4, -10, -6, -1, 3)
-        released = pin - wings - wings.mirror((1, 0, 0))
-        moves = [
-            sgn * first_hit(released, block, lambda m, t: m.translate((sgn * t, 0, 0)), 0.55)
-            for sgn in (-1, 1)
-        ]
-        # The tooth plateau has constant width through the middle of both arms.
-        # Slice actual meshes; at this height the straight bore gives the least
-        # compression, hence a lower bound for the frictionless release force.
-        jaws = block.slice(p.pin_arm_height / 2)
-        sweep_jaws = (block ^ geom.box(-5, 5, -11, 3, 0.01, p.pin_arm_height - 0.01)).project()
-        teeth = [
-            pin.slice(p.pin_arm_height / 2) ^ geom.rect(sgn * 2.55, -p.pin_bump_station, 1.4, 2.4)
-            for sgn in (-1, 1)
-        ]
-        # Check that both delivered tooth flanks actually have the modelled angle.
-        for sign, tooth in zip((-1, 1), teeth):
-            loop = tooth.to_polygons()[0]
-            edges = np.roll(loop, -1, axis=0) - loop
-            mid = loop + edges / 2
-            flank = (sign * mid[:, 0] > 2.50) & (mid[:, 1] > -p.pin_bump_station)
-            flank &= (abs(edges[:, 1]) > 0.001) & (sign * edges[:, 0] * edges[:, 1] < 0)
-            measured = -sign * edges[flank, 0] / edges[flank, 1]
-            rep.expect(
-                measured.size > 0 and np.allclose(measured, slope, atol=0.002),
-                f"{name}ピンのSTL実断面の抜去斜面（{'右' if sign > 0 else '左'}）",
-            )
-        travel = np.linspace(0, 3, 3001)
-        for bias in np.unique(np.r_[np.linspace(moves[0], 0, 5), np.linspace(0, moves[1], 5)]):
-            history = []
-            for t in travel:
-                bend = []
-                for sgn, tooth in zip((-1, 1), teeth):
-                    moved = tooth.translate((bias, t))
-                    lo, hi = 0.0, 0.60
-                    if (moved ^ jaws).area() < 1e-7:
-                        hi = 0.0
-                    else:
-                        for _ in range(17):
-                            mid = (lo + hi) / 2
-                            if (moved.translate((-sgn * mid, 0)) ^ jaws).area() > 1e-7:
-                                lo = mid
-                            else:
-                                hi = mid
-                    bend.append(hi)
-                history.append(bend)
-            bend = np.array(history)
-            # Use simultaneous contact on the two real recesses. A tooth already
-            # riding the bore contributes sliding friction, not wedge leverage.
-            minimum = np.maximum(bend - 0.15, 0)
-            engagement = max(np.sum(minimum, axis=1))
-            # Lower-bound rise and spring load on each sampled interval, allowing
-            # for the binary-search resolution. Use only intervals on which
-            # neither tooth is unloading and helping the pin to withdraw.
-            change = np.diff(minimum, axis=0)
-            step = np.diff(travel)[:, None]
-            m = np.clip((change - 0.60 / 2**17) / step, 0, slope)
-            lateral = k * np.maximum(minimum[:-1] - 0.60 / 2**17, 0)
-            loading = np.all(change >= -0.60 / 2**17, axis=1)
-            dry = np.sum(lateral * m, axis=1)[loading].max()
-            pull_low = np.sum(lateral * (m + 0.20) / (1 - 0.20 * m), axis=1)[loading].max()
-            # Upper-bound strain over the complete withdrawal, including the
-            # lowered gable near the TOP of the case teeth. Project the bore
-            # through the arm height and sweep each actual tooth independently.
-            peak_bend = sum_bend = 0.0
-            for sgn, tooth in zip((-1, 1), teeth):
-                sweep = CrossSection.batch_hull([tooth, tooth.translate((0, 11))]).translate((bias, 0))
-                lo, hi = 0.0, 0.60
-                for _ in range(14):
-                    mid = (lo + hi) / 2
-                    if (sweep.translate((-sgn * mid, 0)) ^ sweep_jaws).area() > 1e-7:
-                        lo = mid
-                    else:
-                        hi = mid
-                peak_bend = max(peak_bend, hi)
-                sum_bend += hi
-            peak_insertion = max(peak_insertion, spring * sum_bend * (p.pin_detent + 0.10) / 0.95)
-            strain = 1.5 * p.pin_flex_t * peak_bend / length**2
-            # Full-height mesh sweep and the shorter arm bound each nominal peak.
-            pull_high = spring * sum_bend * (slope + 0.40) / (1 - 0.40 * slope)
-            rows.append(
-                [
-                    name,
-                    f"{bias:+.3f}",
-                    f"{engagement:.3f}",
-                    f"{dry:.2f}",
-                    f"{pull_low:.2f}",
-                    f"{pull_high:.2f}",
-                    f"{strain * 100:.3f}",
-                ]
-            )
-            rep.expect(
-                engagement > 0 and pull_low >= 1 and pull_high <= 10 and strain <= 0.0100,
-                f"{name}ピン 横寄せ{bias:+.3f} mm、抜去{pull_low:.3f}〜{pull_high:.3f} N、ひずみ{100 * strain:.3f}%",
-            )
-    rep.add(f"- 挿入側斜面の公称勾配から求めた押し込み力は、摩擦を除いて {peak_insertion:.2f} N以下。")
-    rep.add("摩擦なしとμ=0.2は両突起が各0.15 mm低いときの抜去力の下限。μ=0.4とひずみは公称突起での上限。")
-    rep.table(
-        [
-            "ピン",
-            "横寄せ mm",
-            "合計掛かり mm",
-            "抜去力 N（μ=0）",
-            "抜去力 N（μ=0.2）",
-            "抜去力 N（μ=0.4）",
-            "最大ひずみ %",
-        ],
-        rows,
-    )
 
 
 def guide_strength(rep, p, lay, h):
@@ -430,20 +291,7 @@ def guide_strength(rep, p, lay, h):
 def accessories(rep, p, lay, h):
     deck, origin = shell.frame(p, lay)
     opt, _ = f.optical_frame(p)
-    pin_gap = h["card_pin"].min_gap(h["ball"], 20)
-    rep.expect(pin_gap >= 1.5, "組んだ光学ピンと球の距離")
-    rep.add(f"- 光学ピンと球の最短距離 {pin_gap:.3f} mm。基板の背面から抜く。")
-    bbox = h["base"].bounding_box()
-    pb = h["case_pins"].bounding_box()
-    for site in f.pin_sites(p, lay):
-        low, high = f.pin_projection(p, site, h["base"])
-        rep.add(
-            f"- {'後ろ' if site[2] == 0 else '前'}ピンの頭は左右の局所壁面から {low:.2f}〜{high:.2f} mm。"
-        )
 
-    rep.add(
-        f"- 本体奥行き {bbox[4] - bbox[1]:.2f} mm、前ピン突出 {max(0, bbox[1] - pb[1]):.2f} mm、後ろピン突出 {max(0, pb[4] - bbox[4]):.2f} mm、ピン込み {max(bbox[4], pb[4]) - min(bbox[1], pb[1]):.2f} mm。"
-    )
     path = f.wire_path(p, lay)
     ds = np.diff(path, axis=0)
     lengths = np.linalg.norm(ds, axis=1)
@@ -486,9 +334,7 @@ def accessories(rep, p, lay, h):
         )
     guide_strength(rep, p, lay, h)
     z = p.foot_h - p.weight_bay_d
-    released = h["card_pin"].translate(tuple(opt[:, 1] * p.card_withdraw))
-    pin_sweep = geom.Manifold.batch_hull([h["card_pin"], released])
-    pin_sweep += geom.Manifold.batch_hull([released, released.translate(tuple(opt[:, 0] * p.card_side_step))])
+
     obstacles = {
         k: h[k]
         for k in (
@@ -505,7 +351,7 @@ def accessories(rep, p, lay, h):
             "switch_leg",
         )
     }
-    obstacles["optical_pin_path"] = pin_sweep
+    obstacles["rear_pcb"] = h["rear_pcb"]
     for cell, bay in zip(p.weight_cells, shell.weight_bays(p, lay)):
         x, y, turn, n = cell
         w, d = (p.weight_pitch, p.weight_w) if turn else (p.weight_w, p.weight_pitch)
@@ -530,32 +376,24 @@ def accessories(rep, p, lay, h):
             "ウエイトの囲いと余裕 " + str(cell),
         )
         # Try adding a whole piece, including lateral play and the accumulated thickness tolerance.
-        count = n + 1
-        column = geom.prism(inner, z + 0.002, z + count * p.weight_t + max(2, count * 0.25))
-        taller = geom.prism(
-            geom.grow(inner, p.weight_wall) - inner, z + 0.02, z + count * p.weight_t * p.weight_wall_fraction
-        )
-        reasons = [k for k, part in obstacles.items() if abs(((column + taller) ^ part).volume()) > 0.0005]
-        extra_piece = f.patch(x, y, w, d, z, z + count * p.weight_t)
-        if extra_piece.min_gap(h["sockets"], 5) < 2:
-            reasons.append("socket clearance")
-        if extra_piece.min_gap(h["ball"], 5) < 1.5:
-            reasons.append("ball clearance")
-        rep.add(f"  さらに1枚積むと上限に達する相手　{', '.join(reasons)}")
+        # The selected stack need not fill the case. Measure the actual limit,
+        # including the 2 mm insulation requirement and the installed fasteners.
+        from . import fasteners
+        obstacles["M2"] = geom.union_all(j.screw() for j in fasteners.joints(p, lay))
+        for count in range(n+1, 2 + math.ceil(h["base"].bounding_box()[5]/p.weight_t)):
+            column = geom.prism(inner, z + 0.002, z + count * p.weight_t + max(2, count * 0.25))
+            taller = geom.prism(
+                geom.grow(inner, p.weight_wall) - inner, z + 0.02, z + count * p.weight_t * p.weight_wall_fraction
+            )
+            reasons = [k for k, part in obstacles.items() if abs(((column + taller) ^ part).volume()) > 0.0005]
+            extra_piece = f.patch(x, y, w, d, z, z + count * p.weight_t)
+            if extra_piece.min_gap(h["sockets"], 5) < 2:
+                reasons.append("socket clearance")
+            if extra_piece.min_gap(h["ball"], 5) < 1.5:
+                reasons.append("ball clearance")
+            if min(extra_piece.min_gap(h[k], 5) for k in ("battery", "rear_pcb")) < 2:
+                reasons.append("insulation")
+            if reasons:
+                break
         rep.expect(bool(reasons), "採用セルの上限実測 " + str(cell))
-    x, y = p.aa_xy
-    diameter, length = p.aa_size
-    for sign, free in zip((-1, 1), p.aa_contacts):
-        metal = (
-            geom.Manifold.cylinder(free, 3.0, 3.0, 48)
-            .rotate((-90 * sign, 0, 0))
-            .translate((x, y + sign * length / 2, p.aa_floor + diameter / 2))
-        )
-        worst = max(
-            abs((metal ^ h[k]).volume())
-            for k in ("foot", "base", "sockets", "weights", "ball_pcb", "main_pcb")
-        )
-        rep.expect(worst < 0.0005, f"単三の電極用空間 {sign} {worst:.3f} mm³")
-    rep.add(
-        f"- 単三両端のØ6 mm接点域 {p.aa_contacts[0]:g} + {p.aa_contacts[1]:g} = {sum(p.aa_contacts):g} mm。"
-    )
+        rep.add(f"  {count}枚目で上限に達する相手　{', '.join(reasons)}")

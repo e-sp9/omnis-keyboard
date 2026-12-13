@@ -689,3 +689,22 @@ def cap_fit_test(p: Params) -> Manifold:
             socket = stem_socket(p, z1, post, (a, slot))
             m += geom.move(socket, geom.rot_x(180.0), np.array([cx, cy, z1]))
     return m
+
+
+def insert_fit_test(p: Params) -> Manifold:
+    """Five bore diameters by two blind depths, all entries facing up."""
+    from .fasteners import pilot, shaft
+    body = geom.box(-7, 38, -4, 17, 0, 1.2)
+    marks = geom.section([(-6, 16), (-6, 12.4), (-2.4, 16)])
+    for i, d in enumerate((2.8, 2.9, 3., 3.1, 3.2)):
+        x = 1 + 8.2 * i
+        label = f"{d:.1f}"
+        marks += digits(label, -text_width(label) / 2, 0).scale((.68, .68)).translate((x, 12.25))
+        for j, depth in enumerate((5, 4)):
+            site = (x, j * 8.)
+            top = depth + 1.2
+            body += shaft(6, 1.1, top, site)
+            body -= pilot(p, depth, d).translate((*site, top))
+    for i, n in enumerate(("5", "4")):
+        marks += digits(n, 0, 0).scale((.72, .72)).translate((-6.2, i * 8 - 2.15))
+    return geom.weld(body + geom.prism(marks, 1.1, 1.6))

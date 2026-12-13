@@ -20,27 +20,25 @@ BALL_DENSITY = 1.35e-3
 # 印刷物は中が粗く埋まるので、体積から出した重さより軽い。BambuStudio の見積もり
 # （0.20mm Standard、壁 2 本、充填 15%）と体積の比から決めた。
 FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
-# Effective densities from A-5.3.3 (plate and main PCB updated in A-5.6.0), including
-# startup extrusion. Distribute each mass uniformly within its solid for CG.
+# Standard A-5.7 slices including startup extrusion, normalized to solid PLA.
 RIGHT_FILL = {
-    "plate": 0.650750,
-    "base": 0.806452,
-    "foot": 0.516853,
-    "ball_cup": 0.685919,
-    "main_pcb": 0.948576,
-    "ball_pcb": 0.972039,
-    "lock_pins": 1.436462,
-    "battery": 0.402591,
-    "sensor_chip": 1.167896,
+    "plate": 0.6954564,
+    "base": 0.7844110,
+    "foot": 0.5388525,
+    "ball_cup": 0.6859185,
+    "main_pcb": 0.9881662,
+    "ball_pcb": 0.9939885,
+    "rear_pcb": 0.9264970,
+    "battery": 0.3505335,
+    "sensor_chip": 1.1678961,
 }
-
 
 # [grams, volume in mm³] from the standard 0.20 mm / 15% individual-part slices.
 LEFT_PRINT_MASSES = json.loads(Path(__file__).with_name("left_print_masses.json").read_text())
 LEFT_STL = {"plate": "left_plate", "base": "left_base", "foot": "left_foot", "wheel": "left_wheel",
             "main_pcb": "left_main_pcb_mock", "corner_module": "left_corner_module",
             "corner_pcb": "left_corner_pcb_mock", "encoder": "left_encoder_mock", "saddle": "left_encoder_retainer",
-            "lock_pins": "right_lock_pin", "saddle_pins": "right_lock_pin", "corner_pin": "right_lock_pin",
+            "clamps": "left_corner_clamp", "washer": "left_corner_washer", "rear_pcb": "rear_usb_pcb_mock",
             "battery": "right_aa_mock", "click_caps": "keycap_space", "voice_cap": "keycap_voice"}
 
 
@@ -122,9 +120,9 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
     for name, density in (("plate", PLA * FILL["plate"]), ("base", PLA * FILL["base"]),
                           ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("caps", PLA),
                           ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY),
-                          ("main_pcb", PLA), ("ball_pcb", PLA), ("lock_pins", PLA),
-                          ("corner_module", PLA), ("click_caps", PLA), ("corner_pcb", PLA), ("corner_pin", PLA),
-                          ("encoder", PLA), ("saddle", PLA), ("saddle_pins", PLA), ("battery", PLA * FILL["foot"]), ("sensor_chip", PLA)):
+                          ("main_pcb", PLA), ("ball_pcb", PLA), ("rear_pcb", PLA),
+                          ("corner_module", PLA), ("click_caps", PLA), ("corner_pcb", PLA), ("clamps", PLA),
+                          ("encoder", PLA), ("saddle", PLA), ("washer", PLA), ("battery", PLA * FILL["foot"]), ("sensor_chip", PLA)):
         if name == "caps":
             for key in lay.keys:
                 m = shell.to_world(p, lay, parts.place_on_key(p, key, parts.keycap(p, key)))
@@ -132,7 +130,7 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                 grams, nominal = LEFT_PRINT_MASSES["keycap_enter" if key.name in ("space", "enter") else "keycap_1u"]
                 items.append((grams * vol / nominal, c))
             continue
-        if name in half and not (loose and name in ("foot", "ball_pcb", "lock_pins", "battery", "sensor_chip")):
+        if name in half and not (loose and name in ("foot", "ball_pcb", "rear_pcb", "battery", "sensor_chip")):
             c, vol = centroid(half[name])
             if side == "right" and name in RIGHT_FILL:
                 density = PLA * RIGHT_FILL[name]
@@ -174,7 +172,7 @@ HEADROOM_PARTS = (("ball_cup", "カップ"), ("ball", "球"), ("base", "傾斜�
                   ("wheel", "ホイール"), ("foot", "黒ベース"), ("main_pcb", "仮メイン基板"),
                   ("ball_pcb", "仮トラボ基板"), ("sockets", "ソケット"), ("battery", "単三ゲージ"),
                   ("corner_module", "モジュール"), ("encoder", "エンコーダー"), ("corner_sockets", "コーナーソケット"),
-                  ("corner_pcb", "コーナー基板"), ("corner_pin", "基板ピン"), ("lock_pins", "固定ピン"), ("sensor_chip", "センサー外形"))
+                  ("corner_pcb", "コーナー基板"), ("rear_pcb", "背面基板"), ("clamps", "窓枠押さえ"), ("sensor_chip", "センサー外形"))
 
 
 def weight_box(p: Params, bay: tuple, count: int, z0: float, z1: float):

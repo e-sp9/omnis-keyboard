@@ -177,7 +177,7 @@ def wall_foundations(layers, levels, rot, orig, p):
         if previous is not None:
             mask = (np.abs(xy[:, 0]) >= 4.3) & (xy[:, 0] >= -15.5) & (xy[:, 0] <= 13.8)
             mask &= (xy[:, 1] >= 24) & (
-                xy[:, 1] <= fixtures.sensor_pin_origin(p)[1] + 0.25
+                xy[:, 1] <= fixtures.board_plane(p) + 5.25
             )
             for i in starts:
                 if not mask[i]:
@@ -203,52 +203,6 @@ def wall_foundations(layers, levels, rot, orig, p):
                 tested += len(air)
         previous = (cKDTree(xy), width)
     return missing, tested, round(float(-worst), 3), starts_tested, floating
-
-
-def pin_toolpaths(layers, levels, p):
-    split = 2.5 - p.pin_flex_t - p.pin_split_width / 2
-    counts, gaps, teeth = [], [], []
-    for z in levels:
-        lines = layers[z]
-        for sign in (-1, 1):
-            gaps.append(
-                2
-                * _clear(
-                    lines,
-                    [np.array([sign * split, y]) for y in np.arange(-9, -0.48, 0.1)],
-                )
-            )
-            if z > p.pin_arm_height + 1e-6:
-                continue  # Only the rigid central gable continues above the arms.
-            for y in (-4, -6):
-                counts.append(
-                    _walls(
-                        lines,
-                        (sign * 2.58, y),
-                        (sign * (2.5 - p.pin_flex_t - 0.04), y),
-                        end_radius=0.10,
-                    )
-                )
-            edges = []
-            for low, high in (
-                (-p.pin_bump_station - 0.65, -p.pin_bump_station + 0.50),
-                (-6, -4),
-            ):
-                side = []
-                for a, b, w, kind in lines:
-                    if "wall" not in kind.lower():
-                        continue
-                    for t in (0, 0.5, 1):
-                        pt = a + t * (b - a)
-                        if low <= pt[1] <= high:
-                            side.append(sign * pt[0] + w / 2)
-                edges.append(max(side))
-            teeth.append(edges[0] - edges[1])
-    return {
-        "pin_perimeters": min(counts),
-        "pin_split_clear_mm": round(min(gaps), 3),
-        "pin_bump_min_mm": round(min(teeth), 3),
-    }
 
 
 def inside_section(points, section):
@@ -535,8 +489,6 @@ def inspect(archive, name, p, stl=None):
     r, o = shell.ball_cup_frame(p, lay)
     where = o + r @ np.array([p.ball_win_hw + 0.22, -7.4, 1.4])
     base_z = round(round((where[2] - p.foot_h) / p.layer) * p.layer, 3)
-    pin_z = round(p.foot_h + 3.0, 1)
-    card_z = round(round((p.ball_z + p.card_pin_z + 1) / p.layer) * p.layer, 2)
     band = (
         np.round(
             np.arange(p.ball_z - 3 - p.layer / 2, p.ball_z + 3 + p.layer, p.layer), 2
@@ -549,11 +501,6 @@ def inspect(archive, name, p, stl=None):
         if name == "right_foot"
         else ()
     )
-    pin_layers = (
-        np.round(np.arange(p.layer, 4.5, p.layer), 2)
-        if name == "right_lock_pin"
-        else ()
-    )
     wanted = {
         0.2,
         0.6,
@@ -562,11 +509,8 @@ def inspect(archive, name, p, stl=None):
         3.0,
         20.0,
         base_z,
-        pin_z,
-        card_z,
         *band,
         *height,
-        *pin_layers,
     }
     if left:
         wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
@@ -582,7 +526,7 @@ def inspect(archive, name, p, stl=None):
         if name == "left_plate":
             seam, low = shell.seat_levels(p)
             seats = [
-                round((np.floor((w + p.plate_t) / p.layer + 1e-6) + 1) * p.layer, 3)
+                round((np.floor((w + p.seat_t) / p.layer + 1e-6) + 1) * p.layer, 3)
                 for w in (seam, low - shell.SEAT_OVER)
             ]
         out.update(unsupported_walls(layers, seats, shape, p.layer))
@@ -642,29 +586,9 @@ def inspect(archive, name, p, stl=None):
             for s in (-1, 1)
         )
     if name == "left_corner_module":
-        # Gauge both faces below the transverse bores, and the roof above each bore.
-        from .left_corner import rig
-
-        from .left_corner import mounts
-
-        out["encoder_cheek_perimeters"] = min(
-            _walls(layers[z], (x, y), (x, y + d), end_radius=0.08)
-            for z in (12.0, 14.0, 16.0, 18.0, 25.6)
-            for _, x, yp in mounts(p)
-            for y, d in (
-                (yp - 5.81, -1.22),
-                (yp - 1.98, 1.22),
-            )
-        )
-        out["encoder_detent_perimeters"] = min(
-            _walls(
-                layers[z],
-                (x - s * 4.05, yp - p.pin_bump_station - 0.10),
-                (x - s * 2.96, yp - p.pin_bump_station - 0.10),
-                end_radius=0.09,
-            )
-            for s, x, yp in mounts(p)
-            for z in (20.8, 21.0, 21.2)
+        from .fasteners import saddle_sites
+        out["encoder_boss_perimeters"] = min(
+            _walls(layers[8.0], (x + .1, y), (x + 3.6, y)) for x, y in saddle_sites(p)
         )
         if shape is not None:
             from .left_sections import brow_neck
@@ -697,17 +621,12 @@ def inspect(archive, name, p, stl=None):
     if name == "right_foot":
         rot, orig = fixtures.optical_frame(p)
         world = lambda x, y: ((orig + rot @ np.array([x, y, 20])) * [-1, 1, 1])[:2]
-        y = fixtures.board_plane(p) + p.pcb_t + p.card_gap + p.stand_back_wall
+        y = fixtures.board_plane(p) + 4.4
         w = p.sensor_wh[0] / 2 - 2.0
         out["stand_perimeters"] = min(
             _walls(layers[20.0], world(s * w, y + 0.1), world(s * w, y - 1.2))
             for s in (-1, 1)
         )
-        probes = [
-            np.array([-x, y - 7 * math.cos(math.radians(a))])
-            for x, y, a in fixtures.pin_sites(p, lay)
-        ]
-        out["case_pin_free_radius_mm"] = _clear(layers[pin_z], probes)
         counts = []
         for cx, cy in fixtures.stop_centres(p):
             n = np.array([cx, cy]) / math.hypot(cx, cy)
@@ -739,27 +658,11 @@ def inspect(archive, name, p, stl=None):
             mid = poly[i] + edges[i] / 2
             counts.append(_walls(layers[20.0], mid - 0.1 * inward, mid + 1.05 * inward))
         out["cup_tower_perimeters"] = min(counts)
-        probes = [
-            world(p.card_pin_x, fixtures.sensor_pin_origin(p)[1] - dy)
-            for dy in (1.5, 2.4)
-        ]
-        out["card_pin_free_radius_mm"] = _clear(layers[card_z], probes)
     if name == "left_corner_module":
         from . import left_corner
 
         out["switch_first_layer_free_radius_mm"] = _clear(
             first, [np.array([k.u, k.v]) for k in left_corner.keys(p)]
-        )
-        x, y = p.corner_pin_xy
-        z = round(p.corner_datum + p.pcb_t + p.card_gap + 1, 1)
-        level = min(layers, key=lambda v: abs(v - z))
-        # Across the bore wall on each side, 6 mm down the shaft (pin coordinates).
-        turn = np.radians(p.corner_pin_turn)
-        rot = np.array([[np.cos(turn), -np.sin(turn)], [np.sin(turn), np.cos(turn)]])
-        at = lambda a, b: tuple(np.array([x, y]) + rot @ [a, b])
-        out["card_keeper_perimeters"] = min(
-            _walls(layers[level], at(s * 2.5, -6.0), at(s * 4.2, -6.0))
-            for s in (-1, 1)
         )
     if name == "left_foot":
         counts = []
@@ -783,19 +686,12 @@ def inspect(archive, name, p, stl=None):
                 _walls(layers[14.0], mid - 0.12 * normal, mid + 1.15 * normal)
             )
         out["lower_tower_perimeters"] = min(counts)
-        probes = [
-            np.array([x, y - 7 * np.cos(np.radians(a))])
-            for x, y, a in fixtures.pin_sites(p, lay)
-        ]
-        out["case_pin_free_radius_mm"] = _clear(layers[pin_z], probes)
     if name == "cap_fit_test":
         out["cap_fit_layers"] = {"count": len(slot_layers),
                                  "z_mm": [slot_layers[0], slot_layers[-1]] if slot_layers else []}
         out["cap_fit_posts"] = cap_fit_posts(layers, p, slot_layers)
     if name == "left_wheel":
         out["axle_free_radius_mm"] = _clear(first, [np.zeros(2)])
-    if name == "right_lock_pin":
-        out.update(pin_toolpaths(layers, pin_layers, p))
     if name in ("right_base", "left_base"):
         # Horizontal traverse at fixed G-code layer, through the material behind the groove.
         tests = []

@@ -159,7 +159,7 @@ def top_corners(plate: Manifold, p: Params) -> dict:
     数えない。まっすぐ続く辺（折れ角 0.3° 未満）はひと続きにまとめ、長さ 1.5 mm を超える辺を「直線の辺」、
     その間の短い辺の並びを「丸めた角」と数える。
     """
-    poly = analysis.hull(_outer(plate.slice(p.plate_t + p.top - 0.02)))
+    poly = analysis.hull(_outer(plate.slice(p.seat_t + p.top - 0.02)))
 
     def turns(pts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         d = np.roll(pts, -1, axis=0) - pts
@@ -194,7 +194,7 @@ def seam_step(plate: Manifold, base: Manifold, p: Params, lay) -> float:
     キー面の座標にそろえ、合わせ目のすぐ上とすぐ下の輪郭を比べる。
     """
     rot, trans = shell.frame(p, lay)
-    deck = plate.translate((0.0, 0.0, -p.plate_t))
+    deck = plate.translate((0.0, 0.0, -p.seat_t))
     stand = geom.move(base, rot.T, -rot.T @ trans)
     w = p.top - p.seam
     a, b = _outer(deck.slice(w + 0.01)), _outer(stand.slice(w - 0.01))
@@ -216,7 +216,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
             bb = m.bounding_box()
             rows.append([JP[side], label, f"{bb[3] - bb[0]:.1f}", f"{bb[4] - bb[1]:.1f}", f"{bb[5]:.1f}"])
     rep.table(["側", "範囲", "幅 X（mm）", "奥行き Y（mm）", "高さ Z（mm）"], rows)
-    rep.add(f"底は厚さ {p.floor_top:.1f} mm の板で閉じている。開口は奥の壁のケーブルの窓だけ：")
+    rep.add(f"底は厚さ {p.floor_top:.1f} mm の板で閉じている。底の通し穴と背面のコネクタ開口を測った。")
     rep.add()
     rows = []
     for side in assembly.SIDES:
@@ -227,11 +227,12 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         marks = foot.slice(p.pad_mark_depth / 2.0)
         closed_area = floor.area()
         window = shell.cable_window(p, lay) ^ shell.body(p, lay)
+        window ^= geom.box(-100, 120, -80, p.rear_origin[1], 0, 100)
         bb = window.bounding_box()
         rows.append([JP[side], f"{closed_area:.0f}", holes, f"{floor.area() - marks.area():.0f}",
                      f"{bb[3] - bb[0]:.1f} × {bb[5] - bb[2]:.1f}", f"{bb[2] - p.floor_top:.1f}"])
-        rep.expect(holes == 0, f"{side} のフットの底に穴がある")
-        rep.expect(abs((bb[3] - bb[0]) - p.cable_w) < 0.01 and abs((bb[5] - bb[2]) - p.cable_h) < 0.01,
+        rep.expect(holes == len(p.base_screws), f"{side} の底面の通し穴数")
+        rep.expect(abs((bb[3] - bb[0]) - p.cable_w) < 0.01 and abs((bb[5] - bb[2]) - p.cable_h - shell.CABLE_SHOULDER) < 0.01,
                    f"{side} のケーブルの窓が設計値と違う")
     rep.table(["側", "底の台の面積（mm²）", "底を貫く穴の数", "ゴム足の目印の溝の面積（mm²）",
                "ケーブルの窓 幅 × 高さ（mm）", "底の板の上面から窓の下端まで（mm）"], rows)
@@ -440,7 +441,7 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
         centres = {}
         for key in lay.keys:
             centre = np.array([sign * key.u, key.v])
-            z_top = p.plate_t - key.sink
+            z_top = p.seat_t - key.sink
             thick = parts.ledge(p, key)
             got = measure_hole(m, centre, sign * key.rot, z_top, thick, p, p.hole)
             if any(v is None for v in got["size"]) or any(v is None for v in got["ledge"]):
@@ -468,7 +469,7 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
             worst = max(worst, abs(r[0] + r[2] - p.hole), abs(r[1] + r[3] - p.hole))
             placed = []
             for quarter in (0, 1):
-                latch = parts.place_on_key(p, key, parts.latch(p, quarter)).translate((0.0, 0.0, p.plate_t))
+                latch = parts.place_on_key(p, key, parts.latch(p, quarter)).translate((0.0, 0.0, p.seat_t))
                 placed.append(latch if side == "left" else latch.mirror((1.0, 0.0, 0.0)))
             gap, hook, caught = latch_grip(m, placed, p.sw_clip - thick, p)
             g["gap"].append(gap)
@@ -561,7 +562,7 @@ def mirror_partner(name: str) -> str:
 def measured_centre(m: Manifold, key: Key, sign: float, p: Params) -> tuple[np.ndarray, float, float] | None:
     """印刷する向きの STL で測った穴の中心（左手の向きに戻した座標）と、穴の幅 u・奥行き v。"""
     centre = np.array([sign * key.u, key.v])
-    got = measure_hole(m, centre, sign * key.rot, p.plate_t - key.sink, parts.ledge(p, key), p, p.hole)
+    got = measure_hole(m, centre, sign * key.rot, p.seat_t - key.sink, parts.ledge(p, key), p, p.hole)
     r = got["size"]
     if any(v is None for v in r):
         return None
@@ -1300,7 +1301,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     face_elev = math.degrees(math.asin(float(face_n[2])))
     beyond = geom.convex([geom.Plane(-n_f, -(facet.d + GAP_TOL))])     # STL の座標の丸めぶんだけ外から
     _m, plate_stl = load_manifold(stl / files["right_plate"])
-    plate_world = shell.to_world(p, lay, plate_stl.mirror((1.0, 0.0, 0.0)).translate((0.0, 0.0, -p.plate_t)))
+    plate_world = shell.to_world(p, lay, plate_stl.mirror((1.0, 0.0, 0.0)).translate((0.0, 0.0, -p.seat_t)))
     over = {"銀ケース（right_base.stl）": (base ^ beyond).volume(),
             "プレート（right_plate.stl）": (plate_world ^ beyond).volume(),
             "カップ（right_ball_cup.stl）": (cup ^ beyond).volume()}
@@ -1327,7 +1328,8 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
             + shell.ball_window(p, lay))
     from omnis_a import fixtures
 
-    filled = base + cuts + geom.union_all(fixtures.case_pin_bores(p, lay))
+    from omnis_a import fasteners
+    filled = base + cuts + fasteners.switch_window(p, lay)
     dent = (geom.point_hull(np.asarray(base.to_mesh().vert_properties)[:, :3]) - filled).volume()
     f = shell.facet_frame(p, lay)
     low = f[np.argsort(f[:, 2])[:2]]
@@ -1731,7 +1733,7 @@ def tipping(rep: Report, p: Params) -> None:
     rep.add("どれだけ強く押しても倒れない。外側にあるときは、支えの縁を支点にして倒れ始める力を出した。")
     rep.add("押す位置がキーの中央からずれると、力の向きが机に届く点もずれる。キャップの端を押した場合は、下の別の表に書く。")
     rep.add(
-        "左右とも前後のピンで傾斜台と黒ベースを固定したときは、両者とウエイトが一緒に動くとして計算した。"
+        "左右とも底のネジで傾斜台と黒ベースを固定したときは、両者とウエイトが一緒に動くとして計算した。"
         "左の印刷部品は標準15%充填で各STLを単体スライスした質量を使い、各部品内の密度を一様とした。ウエイトは左右別の枚数と重心を使う。"
         "載せただけのときの値は、この節の最後の表に書く。"
     )
@@ -1824,7 +1826,7 @@ def tipping(rep: Report, p: Params) -> None:
     rep.table(["側", "触れている面積（mm²）", "触れている範囲 x（mm）", "触れている範囲 y（mm）",
                "浮き上がる側の重さ（g）", "その重心 x, y（mm）", "重心から接触の範囲の縁まで（mm、内側が正）",
                "いちばん浮きやすいキー", "浮き始める力"], rows)
-    rep.add("左右とも固定前の重心が接触面の内側にあることを確認した。操作時は前後のピンを挿す。")
+    rep.add("左右とも固定前の重心が接触面の内側にあることを確認した。操作前に底のネジを締める。")
     rep.add()
 
     rep.add("左手のキー面を押したときの転倒力。ゴム足は上と同じ。")
@@ -1887,6 +1889,14 @@ def main() -> None:
     fixture_checks.inspect(rep, p, stl, files, load_manifold, args.plate14)
     from omnis_a import left_checks
     left_checks.inspect(rep, p, stl, files, load_manifold)
+    from omnis_a import joint_checks
+    for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
+        lay = assembly.layout(p, side)
+        h = pose(p, stl, files, load_manifold)
+        joint_checks.inspect(rep, p, lay, h)
+        if side == "right":
+            joint_checks.boundaries(rep, p, lay, h)
+    joint_checks.coupon(rep, p, load_manifold(stl / files["insert_fit_test"])[1])
     printing(rep, meshes, files)
     weights(rep, p)
     tipping(rep, p)

@@ -213,11 +213,12 @@ def plate(p: Params, lay: Layout) -> Manifold:
         if lay.lip is not None:
             m += lip(p, lay)
         m -= wheel_axle_cut(p, lay)
-    return m
+    from . import fasteners
+    return fasteners.plate_back(p, m)
 
 
 def printable(p: Params, lay: Layout) -> Manifold:
-    m = plate(p, lay).translate((0.0, 0.0, p.plate_t))
+    m = plate(p, lay).translate((0.0, 0.0, p.seat_t))
     if lay.side == "right":
         m = m.mirror((1.0, 0.0, 0.0))
     return m
