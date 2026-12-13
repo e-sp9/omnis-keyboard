@@ -1,7 +1,6 @@
 """プレート。キー面の座標で作る。印刷する向きも同じ（下面を造形面に置く）。
 
-版A-4では右手のトラックボールを base の内側壁へ移したため、右手プレートは文字キー15個と
-自然な親指位置のキー2個（Enter 1.5u + 外側 1u）だけのすっきりした構成になる。
+左右とも文字キー15個と親指キー3個。内側から主親指キー（1.25u）、第2・第3親指キー（各1u）。
 """
 
 from __future__ import annotations
@@ -49,7 +48,7 @@ def _segment_gap(a0, a1, b0, b1) -> float:
 def well_joins(p: Params, lay: Layout) -> CrossSection | None:
     """幅広キーのくぼみと隣のくぼみの間で、壁が THIN_WALL より細くなる先を抜く範囲。
 
-    主親指キー（-14°）と副親指キー（-6°）は向きが 8° 違うので、向かい合う 2 辺の間の壁はくさび形で、
+    主親指キーと第2親指キーは向きが違うので、向かい合う 2 辺の間の壁はくさび形で、
     手前の端ほど細い（A-5.5.0 で 0.25 mm）。幅広キーのくぼみを広げると、先はさらに細く、とがる。
     2 辺の延長が交わる点の少し手前から、壁の幅が THIN_WALL になる所までを三角形で抜き、壁の端を
     幅 THIN_WALL の平らな面で終わらせる。三角形の奥の 2 点はくぼみの中へ JOIN_REACH だけ入れ、
@@ -86,6 +85,11 @@ def well_joins(p: Params, lay: Layout) -> CrossSection | None:
                     tri = geom.section([tuple(tip), tuple(qa), tuple(qb)])
                     if tri.area() < 1e-6:
                         tri = geom.section([tuple(tip), tuple(qb), tuple(qa)])
+                    # 交点が両方のくぼみより手前にある。縁に V 字の溝を残さないよう、
+                    # 第2親指キーの手前の辺から 0.30 mm 内側で切り止める。
+                    u, v, width, depth, angle = rects[o.name]
+                    span = width + 2 * (THIN_WALL + JOIN_REACH + 1.0)
+                    tri = tri ^ geom.rect(u, v, span, depth - 0.60, angle)
                     out = tri if out is None else out + tri
     return out
 

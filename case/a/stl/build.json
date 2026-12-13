@@ -1,8 +1,8 @@
 {
  "format": 2,
  "sets": {
-  "5365ba3ebb": {
-   "model": "A-5.5.2-35deg",
+  "518616f0d6": {
+   "model": "A-5.6.0-35deg",
    "params": {
     "tilt": 50.0,
     "slope": 0.0,
@@ -94,21 +94,26 @@
     "cable_w": 13.0,
     "cable_h": 7.0,
     "cable_sill": 2.0,
-    "enter_rot": -14.0,
-    "thumb2_rot": -6.0,
+    "enter_rot": -11.0,
+    "thumb2_rot": -5.5,
+    "thumb3_rot": 0.0,
     "click_w": 1.75,
-    "enter_w": 1.5,
+    "enter_w": 1.25,
     "voice_cap": 14.0,
     "voice_sink": 1.8,
     "voice_u": -1.25,
     "v_front": -40.35,
     "enter_at": [
-     61.5,
-     -25.0
+     64.0,
+     -25.5
     ],
     "thumb2_at": [
-     39.0,
-     -21.2
+     43.3,
+     -24.5
+    ],
+    "thumb3_at": [
+     24.3,
+     -26.5
     ],
     "wheel_v": -24.0,
     "wheel_u1": 75.0,
@@ -181,8 +186,8 @@
      4.0
     ],
     "left_wire_guide_xy": [
-     58.0,
-     26.25
+     58.55,
+     25.7
     ],
     "left_board_toe": [
      53.0,
@@ -191,7 +196,6 @@
      4.0
     ],
     "left_flip_keys": [
-     "c2r2",
      "c3r0",
      "c3r2",
      "c4r0",
@@ -360,8 +364,12 @@
      4.0
     ],
     "mcu_uv": [
-     15.0,
-     -29.0
+     20.0,
+     -17.0
+    ],
+    "left_mcu_uv": [
+     47.7,
+     7.1
     ],
     "main_fpc": [
      65.4,
@@ -371,14 +379,14 @@
      4.0
     ],
     "power_switch": [
-     28.0,
+     10.0,
      -33.0,
      6.0,
      3.0,
      2.4
     ],
     "reset_switch": [
-     28.0,
+     9.0,
      -27.0,
      4.0,
      3.0,
@@ -442,10 +450,9 @@
     ],
     "pcb_flip_keys": [
      "c0r0",
-     "c0r1",
-     "c0r2",
      "c2r2",
-     "c3r0"
+     "c3r0",
+     "thumb3"
     ],
     "board_seat_sites": [
      [
@@ -548,7 +555,7 @@
     "wire_guide_tip": 1.2,
     "wire_guide_arc": [
      4.3,
-     115.0,
+     135.0,
      150.0
     ],
     "wire_service": [
@@ -623,99 +630,99 @@
  },
  "files": {
   "cap_fit_test.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "9cf5dc03ff68a8d50f966ce9ce2146cb1319fb8a74d11e08974cda40e49c35e3"
   },
   "fit_test.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "d675d13d4c621e6a23837c0cc160bb1d7f9fcd7c36af043b823cb51148017c85"
   },
   "keycap_1u.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "541ce46f9d089ef2d7ce18f6bae9f575e2f35952a1d7eeb6e575d03178f1b48f"
   },
   "keycap_enter.stl": {
-   "set": "5365ba3ebb",
-   "sha256": "367a5a970fbd54170d38a625536bc66b0d7bd732676f61647ec8a666dd23c3d8"
+   "set": "518616f0d6",
+   "sha256": "48f131be35fef3a7b52b6296d8c0ea8225931872bfb9877729db3294cf518110"
   },
   "keycap_space.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "ee9a3175030faae20bc2773787df6b6b25116b3384e94d36a183d07f79c243d7"
   },
   "keycap_voice.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "52f8a83adc1de93913fcba027731f75a1a5bea9a13dab8e78f45dda3f57518f7"
   },
   "left_base.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "8ba132d7dff13e89f2d6a1ea7948f2f663abecf5971e5956b2a649ff523ab870"
   },
   "left_corner_module.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "7a1a5d7954c1beb1ff043047a421000b0d44ea2cba9453fe66394df120e08829"
   },
   "left_corner_pcb_mock.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "7a3d99eaebb03e8e17a6816553328b8e26f45611f726265d311930c440e2cc72"
   },
   "left_encoder_mock.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "86f815b1e155b8f65d6f0886f059f2858ef9586a71b3c1c6ff5e1177fc2cee08"
   },
   "left_encoder_retainer.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "53bf6f64f905e2b99bf093567a7d2230aa1ba9d41c7a831e7652fe491d622464"
   },
   "left_foot.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "7a6fe76ee45f95f9e0c79ee81aff5f515d015b2fe00888579cc43d427a63f8c0"
   },
   "left_main_pcb_mock.stl": {
-   "set": "5365ba3ebb",
-   "sha256": "a7b71d7f75a75839a0f7b72f8c6e8908b677dbcd9bc87e085041bc34ae0b9a1f"
+   "set": "518616f0d6",
+   "sha256": "47d9c234641213c6ea2c72b5b83cede01874de620894745460e6c39045b60d83"
   },
   "left_plate.stl": {
-   "set": "5365ba3ebb",
-   "sha256": "fc3637cd273e94e07a6523927eecaf01bd0c1c817cf467db4a7334294ea317f0"
+   "set": "518616f0d6",
+   "sha256": "a8b29cf1fb246a89ac119d70c1c6961a6fec7405f1bc0bfee9d51a269c2b8f80"
   },
   "left_wheel.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "faa7080d7ce70bd5869c95af09ca0c52272ab0a92d7c117b2830bf351a89a66c"
   },
   "right_aa_mock.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "0bf85f9afa3fed3bd2378b672968f805aeea011cb992505fbe786d03103ab4d4"
   },
   "right_ball_cup.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "91d3e172edca395b6f508693313f74115c445a80fd99177e025d47a3927a79c0"
   },
   "right_ball_pcb_mock.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "52e3cc918f594f0fabfa8216a876f9e51fa45013cdf6e73055de6700fd00eaa7"
   },
   "right_base.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "f8968b8745d29ab8219eeaa5a190612b6de9c9ee406915e152b10ade8cdd8e78"
   },
   "right_foot.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "9a543ef62864b0f0afad8a97ea5e1007b8f76a3968cf8ee5414cf9ae188567d5"
   },
   "right_lock_pin.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "8ef4a514a07e06093db42c4a623dbb9d22e2c76530ad028f4358fb710bb99144"
   },
   "right_main_pcb_mock.stl": {
-   "set": "5365ba3ebb",
-   "sha256": "b1e05adb3b1902d14fffde08aab352a841e9a2838e86771cf1adb4f21f9b7787"
+   "set": "518616f0d6",
+   "sha256": "4a8aa7b1372774ae4dc4d90645fbc1020e1bcf0ff3eaa5d341b9dc4f4befaf89"
   },
   "right_plate.stl": {
-   "set": "5365ba3ebb",
-   "sha256": "226c4fcee8c748070d66b8b4e62ba86171c34bbad231124a2e20296e67fe1609"
+   "set": "518616f0d6",
+   "sha256": "b65455949b772f6e5daa73184d00d01172075e9504d30d757d4257b170a4a9ab"
   },
   "right_sensor_mock.stl": {
-   "set": "5365ba3ebb",
+   "set": "518616f0d6",
    "sha256": "001667f9c96608e9c67fcad5a4a24da4bf965eb01d349304c1ea0697356be628"
   }
  }

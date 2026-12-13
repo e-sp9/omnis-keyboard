@@ -9,7 +9,7 @@
 そう知らせて止まる。
 確かめること：STL が記録どおりの寸法の形か、閉じた形か、外寸、底の台と上面の角の形、スイッチ穴と爪の掛かり、
 キャップの柱と十字穴の試し刷り cap_fit_test.stl（12 本の柱の外径・十字穴の幅と深さ、数字の線の幅、挿したスイッチと隣の当たり）、
-幅広キーが回って当たるまでの角度（1.5u の主親指キーのくぼみ、左手の角の 1.75u クリック 2 個の間）、
+親指 3 キーと左手の角の 1.75u クリックが回って当たるまでの角度、Rev C ソケットとランドの重なり、
 左右のプレート（親指キーを含むキー配置、穴、STL の形）の鏡面対称、姿勢と壁の向き、部品どうしの当たり（キャップを押し切ったときの余裕は、STL を積層に切った形でも測る）、
 プレートを差し込む向き、右手のトラックボール（ファセットの向き、銀ケース・プレート・カップがファセットの外面より外へ
 出ないか、銀ケースの外形が凸か、スカートの傾き、窓の枠、球の裏の余白、プレートとスイッチを付けたままのカップの
@@ -622,7 +622,8 @@ def mirror_symmetry(rep: Report, p: Params, stl: Path) -> None:
             f"大きさの差は最大 {worst_hole:.3f} mm。左プレートと反転した右プレートの対称差は {gap_lr:.3f}＋{gap_rl:.3f} mm³、"
             f"頂点どうしの最大距離は {reach:.3f} mm。")
     rep.add()
-    rep.expect(len(left.keys) == len(right.keys) == paired, f"左右のプレートのキーの数（左 {len(left.keys)}、右 {len(right.keys)}）")
+    rep.expect(len(left.keys) == len(right.keys) == paired == 18 and len(left.thumbs) == len(right.thumbs) == 3,
+               f"左右のプレートは親指3キーを含む各18キー（左 {len(left.keys)}、右 {len(right.keys)}）")
     rep.expect(max(worst_pos, worst_rot, worst_cap) < SYMMETRY_TOL,
                f"左右のキー配置の鏡面対称（中心 {worst_pos:.3f} mm、角度 {worst_rot:.3f}°、キャップ {worst_cap:.3f} mm）")
     rep.expect(worst_hole < SYMMETRY_TOL, f"左右のプレートの穴の鏡面対称 {worst_hole:.3f} mm")
@@ -712,7 +713,8 @@ def posture(rep: Report, p: Params, meshes: dict) -> None:
 
 # ---- 4. 当たり ------------------------------------------------------------------
 
-KEY_JP = {"space": "親指キー（Space）", "enter": "親指キー（Enter）", "thumb2": "親指キー（外側）", "voice": "音声入力キー"}
+KEY_JP = {"space": "親指キー（Space）", "enter": "親指キー（Enter）", "thumb2": "第2親指キー",
+          "thumb3": "第3親指キー", "voice": "音声入力キー"}
 
 
 def key_label(name: str) -> str:

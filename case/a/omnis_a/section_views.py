@@ -240,7 +240,7 @@ def render(p, stl, files, out, read):
         (814, 232, 1443, 682),
         (1.15, 0.15, -0.9),
     )
-    words(cut, (805, 160), "透視　仮基板の裏から見た17キーと配線", 23)
+    words(cut, (805, 160), f"透視　仮基板の裏から見た{len(lay.keys)}キーと配線", 23)
     words(cut, (820, 713), "薄緑は基板裏のマイコン・スイッチなどの占有領域です。", 17)
     legend(cut)
     cut.save(out / "internal_cutaway.png")

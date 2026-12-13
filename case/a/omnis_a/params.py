@@ -51,7 +51,8 @@ from dataclasses import dataclass, replace
 #          左手の下のクリックを 0.9 mm 下げ（縦ピッチ 17.9 mm、クリックの間 1.40 mm）、キャップの柱と
 #          十字穴の嵌合を選ぶ試験片 cap_fit_test.stl を足した。銀ケース・黒ベース・キーキャップなどは変えない。
 #   A-5.5.2-35deg  試し刷りをもとに、キーキャップ4種の柱の外径を 5.20 mm、十字穴の幅を 1.32 mm にした。
-MODEL = "A-5.5.2-35deg"
+#   A-5.6.0-35deg  左右とも親指を内側から 1.25u、1u、1u の 3 キーにし、仮メイン基板を各 18 キーに対応。
+MODEL = "A-5.6.0-35deg"
 
 
 @dataclass(frozen=True)
@@ -108,8 +109,7 @@ class Params:
     bezel: float = 4.5
     plate_t: float = 3.2
     well_gap: float = 0.35
-    # 1.5u の主親指キー（右 Enter・左 Space）のくぼみだけの片側すき間。0.35 mm では 1.87° 回ると角が壁に当たり、
-    # 1u（3.12°）より早かった。0.60 mm で 1u 並み（3.2°）、片側 0.10 mm 狭く刷れても 2.7°
+    # 主親指キー（右 Enter・左 Space）が軸のまわりに回れるように、幅広のくぼみだけ片側を広く取る。
     wide_well_gap: float = 0.60
     well_step: float = 0.88
     flange_gap: float = 0.25
@@ -162,18 +162,20 @@ class Params:
 
     # ---- 親指キー、音声入力キー --------------------------------------------------
     # 親指キーは左右で同じ値を使う（キー面の座標が同じなので、机の上では左右対称になる）。
-    enter_rot: float = -14.0    # 主親指キー（右 Enter・左 Space、1.5u）
-    thumb2_rot: float = -6.0    # 副親指キー（左右とも 1u）
+    enter_rot: float = -11.0    # 主親指キー（右 Enter・左 Space）
+    thumb2_rot: float = -5.5
+    thumb3_rot: float = 0.0
     click_w: float = 1.75       # 左手の角のクリック（1.75u、keycap_space.stl）
-    enter_w: float = 1.50
+    enter_w: float = 1.25
     voice_cap: float = 14.0
     voice_sink: float = 1.8
     voice_u: float = -1.25
 
     # ---- 配置 ------------------------------------------------------------------
     v_front: float = -40.35
-    enter_at: tuple[float, float] = (61.5, -25.0)
-    thumb2_at: tuple[float, float] = (39.0, -21.2)
+    enter_at: tuple[float, float] = (64.00, -25.50)
+    thumb2_at: tuple[float, float] = (43.30, -24.50)
+    thumb3_at: tuple[float, float] = (24.30, -26.50)
     wheel_v: float = -24.0
     wheel_u1: float = 75.0
 
@@ -218,10 +220,10 @@ class Params:
     encoder_lead_radius: float = 5.4
     encoder_lead_offset: float = 4.1  # S-bend offset of the PCB pad from the end of the lead arc.
     left_main_fpc: tuple = (65.4, 6.25, 7.5, 3.0, 4.0)
-    left_wire_guide_xy: tuple = (58.0,26.25)
+    left_wire_guide_xy: tuple = (58.55, 25.7)
     left_board_toe: tuple = (53.0, -34.8, 3.6, 4.0)
     # 左 Space のソケットは 0° だとエンコーダーの押さえピンに当たるので、180° 回す。
-    left_flip_keys: tuple = ("c2r2", "c3r0", "c3r2", "c4r0", "c4r1", "c4r2", "space")
+    left_flip_keys: tuple = ("c3r0", "c3r2", "c4r0", "c4r1", "c4r2", "space")
     corner_lower_land: tuple = (17.0, -23.6, 4.0, 3.2)
     lower_post_margin: float = 1.4
     dial_register_drop: float = 0.22
@@ -293,10 +295,11 @@ class Params:
     socket_pin_pitch_y: float = 2.2
     socket_xy: tuple[float, ...] = (-2.5, 4.85)
     mcu_size: tuple[float, ...] = (21.0, 17.8, 4.0)
-    mcu_uv: tuple[float, ...] = (15.0, -29.0)
+    mcu_uv: tuple[float, ...] = (20.0, -17.0)
+    left_mcu_uv: tuple[float, ...] = (47.7, 7.1)
     main_fpc: tuple[float, ...] = (65.4, 11.0, 7.5, 3.0, 4.0)
-    power_switch: tuple[float, ...] = (28.0, -33.0, 6.0, 3.0, 2.4)
-    reset_switch: tuple[float, ...] = (28.0, -27.0, 4.0, 3.0, 2.0)
+    power_switch: tuple[float, ...] = (10.0, -33.0, 6.0, 3.0, 2.4)
+    reset_switch: tuple[float, ...] = (9.0, -27.0, 4.0, 3.0, 2.0)
     aa_size: tuple[float, ...] = (14.5, 50.5)
     aa_xy: tuple[float, ...] = (22.0, 9.5)
     aa_floor: float = 1.8
@@ -320,7 +323,7 @@ class Params:
     cup_ear_x: float = 27.7
     cup_ear_y: tuple[float, ...] = (2.5, 9.5)
     cup_post_span: tuple[float, ...] = (24.8, 30.7)
-    pcb_flip_keys: tuple[str, ...] = ("c0r0", "c0r1", "c0r2", "c2r2", "c3r0")
+    pcb_flip_keys: tuple[str, ...] = ("c0r0", "c2r2", "c3r0", "thumb3")
     board_seat_sites: tuple = ((22.5, 38.5, 45), (59.5, 39.7, 45), (53, -34, -43))
     weight_cells: tuple = (
         (42, 23, True, 9),
@@ -367,7 +370,7 @@ class Params:
     wire_guide_root: float = 2.35
     wire_guide_xy: tuple = (50.4, 27.0)
     wire_guide_tip: float = 1.20
-    wire_guide_arc: tuple = (4.3, 115.0, 150.0)
+    wire_guide_arc: tuple = (4.3, 135.0, 150.0)
     # 束を手で支えた代表姿勢。持ち上げ量、折り返し点・接線（基板座標）、各端の長さ。
     # A-5.5 で球が 4 mm 手前へ出て収納長が 74.39 mm になったので、同じ長さで解き直した。
     wire_service: tuple = (

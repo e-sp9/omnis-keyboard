@@ -250,14 +250,67 @@ def on_board_key(p, key, solid, left=False):
     return parts.place_on_key(p, key, solid.rotate((0, 0, key_turn(p, key, left))))
 
 
+def rev_c_socket(p, left):
+    """Kailh CPG135001S30 Rev C, page 1. Return the socket and the two copper lands.
+
+    https://www.kailhswitch.com/uploads/15927/files/CPG135001S30.pdf
+    Keep the contact midpoint of the switch model (2.10 mm pitch vs 2.20 here).
+    Use the full shoulders and terminal thickness for a conservative envelope.
+    """
+    z = main_datum(p) - p.pcb_t
+    cx, cy = p.socket_xy
+    shoulders, terminals, lands = [], [], []
+    for sign in (-1, 1):
+        y = cy + sign * 1.10
+        # Overall widths: shoulders 9.95, terminals 13.45, land inner edges 9.55.
+        shoulders.append(geom.rect(cx + sign * 2.475, y, 5.0, 4.65))
+        terminals.append(patch(cx + sign * 5.75, y, 1.95, 1.68, z - 1.85, z))
+        lands.append(patch(cx + sign * 6.075, y, 2.60, 2.60, z - 0.035, z))
+    waist = geom.grow(geom.grow(geom.union_all(shoulders), 2.0, True), -2.0, True)
+    body = geom.prism(waist, z - 1.85, z)
+    for sign in (-1, 1):
+        pos = (cx + sign * 2.5, cy + sign * 1.10)
+        body += geom.prism(CrossSection.circle(1.45, 64).translate(pos), z - 0.2, z + 1.30)
+        body -= geom.prism(CrossSection.circle(0.60, 48).translate(pos), z - 2.0, z + 1.40)
+    socket = body + geom.union_all(terminals)
+    pads = geom.union_all(lands)
+    if left:
+        return socket.mirror((1, 0, 0)), pads.mirror((1, 0, 0))
+    return socket, pads
+
+
+def controller(p, left):
+    """Space gauge on the component side, including the printable left supports."""
+    z = main_datum(p) - p.pcb_t
+    w, d, h = p.mcu_size
+    if not left:
+        # Stand the module on its short edge to clear the weight and battery.
+        return geom.prism(geom.rect(*p.mcu_uv, d, h, -4.0), z - w, z + 0.02)
+    # Offset the left gauge to clear the removable corner. The roots of its
+    # supports fit between the sockets and flare out above the switch tails.
+    gap = 6.6
+    block = patch(*p.left_mcu_uv, w, d, z - gap - h, z - gap)
+    rails = [(37.2, 47.8, -1.8, 1.0), (54.2, 58.2, -1.8, 1.8),
+             (44.6, 47.8, 0, 8.95), (47.5, 54.1, 3.5, 8.95),
+             (37.2, 44.4, 8.85, 16.0), (37.2, 48.0, 12.2, 16.0),
+             (48.0, 57.6, 8.0, 12.25), (54.2, 57.6, 8.0, 16.0)]
+    ribs = []
+    for u0, u1, v0, v1 in rails:
+        foot = geom.rect((u0 + u1) / 2, (v0 + v1) / 2, u1 - u0, v1 - v0)
+        ribs.append(geom.prism(foot, z - 2.24, z + 0.02))
+        ribs.append(geom.loft(geom.grow(foot, 4.0), z - gap - 0.05, foot, z - 2.22))
+    limit = patch(*p.left_mcu_uv, w, d, z - gap - 0.1, z + 0.05)
+    return block + (geom.union_all(ribs) ^ limit)
+
+
 def main_board(p, lay):
     top = main_datum(p)
     bottom = top - p.pcb_t
-    # A continuous board around all 17 switches and a tongue for the radio module.
+    # Keep the front tongue for power and reset after moving the controller.
     outline = CrossSection.hull_points(
         np.vstack(
             [k.cap_poly((p.pcb_key_width - p.cap) / 2) for k in lay.keys]
-            + [geom.rect_corners(*p.mcu_uv, p.mcu_size[0] + 2, p.mcu_size[1] + 2)]
+            + [geom.rect_corners(15.0, -29.0, 23.0, 19.8)]
         )
     )
     left = lay.side == "left"
@@ -273,6 +326,9 @@ def main_board(p, lay):
     outline += geom.grow(holes, 0.98, True)
     lands = geom.move(socket_envelopes(p, lay), rot.T, -rot.T @ origin).project()
     outline += geom.grow(lands, 0.43, True)
+    _, pads = rev_c_socket(p, left)
+    copper = geom.union_all(on_board_key(p, k, pads, left).project() for k in lay.keys)
+    outline += geom.grow(copper, 0.32, True)
     # Respect the narrowest part of the entire insertion opening.
     walls = geom.move(shell.base(p, lay), rot.T, -rot.T @ origin)
     rim = (walls ^ geom.box(-160, 160, -120, 120, bottom + 0.04, p.top + 1)).project()
@@ -287,7 +343,8 @@ def main_board(p, lay):
             board += geom.prism(
                 arrow.rotate(180).translate((key.u, key.v + 3.6)), bottom - 0.40, bottom + 0.02
             )
-    for u, v, w, h, d in [(*p.mcu_uv, *p.mcu_size), p.left_main_fpc if left else p.main_fpc, p.power_switch, p.reset_switch]:
+    board += controller(p, left)
+    for u, v, w, h, d in [p.left_main_fpc if left else p.main_fpc, p.power_switch, p.reset_switch]:
         board += patch(u, v, w, h, bottom - d, bottom + 0.02)
     # Two guides on the component side keep the service loop away from the switch tails.
     centre = np.array([p.main_fpc[0] - p.wire_loop_radius, p.wire_fold_v])

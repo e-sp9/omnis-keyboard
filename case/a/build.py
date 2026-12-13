@@ -69,7 +69,7 @@ def keycap_parts(p: Params) -> dict:
         "keycap_1u": parts.keycap_printable(p, one),
         # 名前は旧版のまま。版 A-5.5.0 からは左手の角の 1.75u のクリック 2 個に使う。
         "keycap_space": parts.keycap_printable(p, left_corner.click_key(p)),
-        # 右 Enter と左 Space（どちらも 1.5u）に共通。
+        # 右 Enter と左 Space（どちらも 1.25u）に共通。
         "keycap_enter": parts.keycap_printable(p, right.key("enter")),
         "keycap_voice": parts.keycap_printable(p, _voice_key(p, left.alphas)),
     }

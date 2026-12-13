@@ -522,7 +522,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "cap_fit_test": "キャップ嵌合試験片",
             "keycap_1u": "1uキャップ",
             "keycap_space": "1.75uクリック×2",
-            "keycap_enter": "Enter・左Space",
+            "keycap_enter": f"{p.enter_w:g}u 右Enter・左Space",
             "keycap_voice": "音声入力キャップ",
         }
         side = "左" if name.startswith("left_") else "右" if name.startswith("right_") else ""
