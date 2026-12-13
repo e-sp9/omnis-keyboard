@@ -6,7 +6,7 @@
     .venv/bin/python estimate.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 スライスするのは、STL と同じ場所の build.json（build.py が書く記録）に登録された一式の部品
-（30 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
+（31 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
 別の版で作ってある、build.py が書いたあとで中身が変わっている、のどれかなら、そう知らせて
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
@@ -80,7 +80,7 @@ ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear
 
 
 ORDER += ("plate_key", "rear_switch_slider", "rear_fit_test")
-ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
+ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer", "dial_fit_test")
 
 
 def resolve(kind: str, name: str) -> dict:
@@ -99,6 +99,7 @@ def resolve(kind: str, name: str) -> dict:
 
 BEZELS = ("left_foot", "right_foot", "rear_fit_test")
 ARACHNE = ("left_plate", "right_plate", *BEZELS)
+REINFORCED = ("_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")
 
 
 def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, classic_sill=False) -> dict:
@@ -106,7 +107,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
     process = settings["process"]
-    if stl.stem.endswith(("_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")):
+    if stl.stem.endswith(REINFORCED):
         # Reinforce the entire load-bearing host. Never change user presets.
         preset = json.loads(process.read_text())
         preset["wall_loops"] = "5"
@@ -200,6 +201,30 @@ def clock(seconds: int) -> str:
     return (f"{h}時間" if h else "") + f"{m}分{s:02d}秒"
 
 
+def verify_readme(report, readme, files, mark):
+    """Compare a saved standard slice, without relying on identical timing across slicer runs."""
+    if (report["enable_support"] or report["fingerprint"] != mark or report["model"] != MODEL
+            or set(report["parts"]) != set(files.values())):
+        raise ValueError("指定したSTL一式の標準スライス記録が必要です")
+    rows = [line.split("|") for line in readme.splitlines() if line.startswith("| [`") and ".stl`" in line]
+    if len(rows) != len(files):
+        raise ValueError(f"READMEの見積もりは{len(files)}行必要です")
+    for name, file in files.items():
+        matches = [cells for cells in rows if cells[1].strip() == f"[`{file}`](stl/{file})"]
+        if len(matches) != 1:
+            raise ValueError(f"READMEのファイル名またはリンクが一致しません {file}")
+        part = report["parts"][file]
+        hours, rest = divmod(part["seconds"], 3600)
+        mins, secs = divmod(rest, 60)
+        setting = "壁ループ5" if name.endswith(REINFORCED) else "標準（既定）"
+        if name in ARACHNE:
+            setting += " ＋ Arachne"
+        actual = [cell.strip() for cell in matches[0][3:6]]
+        if actual != [setting, f"{hours:02d}:{mins:02d}:{secs:02d}", f"{part['grams']:.2f}"]:
+            raise ValueError(f"READMEの設定、時間または重さが一致しません {file}")
+    print(f"READMEの{len(rows)}行が標準スライスと一致しました。指紋 {mark}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("only", nargs="?", default="", help="名前にこの文字を含む部品だけ")
@@ -209,7 +234,19 @@ def main() -> None:
     ap.add_argument("--work", type=Path, help="CLI が書くものの置き場（既定は使い捨ての置き場の estimate/）")
     ap.add_argument("--json", type=Path, help="結果を書くファイル（既定は使い捨ての置き場の estimate.json）")
     ap.add_argument("--support-audit", action="store_true", help="自動サポートを有効にして線数を記録する")
+    ap.add_argument("--verify-readme", type=Path, metavar="JSON", help="保存した標準スライスの結果を説明書の表と照合する")
     args = ap.parse_args()
+    if args.verify_readme:
+        if args.only or args.support_audit or args.work or args.json:
+            ap.error("--verify-readme はスライスと別に実行してください")
+        stl = args.stl.expanduser().resolve()
+        _, _, files = manifest.load_intact_set(stl, args.tilt, args.slope)
+        try:
+            verify_readme(json.loads(args.verify_readme.read_text()), (HERE / "README.md").read_text(),
+                          files, manifest.fingerprint(stl, files))
+        except (KeyError, ValueError) as exc:
+            ap.error(str(exc))
+        return
     suffix = "-support-on" if args.support_audit else ""
     # CLI は作業用のフォルダで動かすので、相対パスはここで絶対パスにしておく
     stl = args.stl.expanduser().resolve()

@@ -24,7 +24,7 @@ FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 RIGHT_FILL = {
     "plate": 0.8495711,
     "base": 0.9033501,
-    "foot": 0.6560896,
+    "foot": 0.6565104,
     "ball_cup": 0.6859185,
     "main_pcb": 0.9817748,
     "ball_pcb": 1.0740753,

@@ -156,21 +156,37 @@ def closing_case(case, card):
     return sweep.min_gap(case, 20)
 
 
-def battery_play(h):
+def battery_shims(p):
+    """PET strips fitted to the walls after lowering the complete holder."""
+    x, y = p.aa_xy
+    dx, dy = np.array(p.aa_size)/2 + p.aa_play + p.aa_shim/2
+    strips = [g.rect(x+s*dx, 0, p.aa_shim, 4.) for s in (-1, 1)]
+    strips += [g.rect(x-6.6, y+s*dy, 2., p.aa_shim) for s in (-1, 1)]
+    return g.union_all(g.prism(strip, 2., 5.) for strip in strips)
+
+
+def battery_play(h, p=None):
+    from .params import DEFAULT
+    p = DEFAULT if p is None else p
     box = h["battery"]
+    shims = battery_shims(p)
+    # Test the actual mesh at every height, including ribs above the wall
+    # and simultaneous movement towards two walls. Keep the four stop readings.
+    foot = h["foot"]
+    stops = foot + shims
     x0, _, z0, x1, _, z1 = box.bounding_box()
-    xmid = (x0 + x1) / 2
-    # The upper slice excludes the lug.
     _, y0, _, y1 = box.slice(z1 - 0.5).bounds()
+    x = (x0+x1)/2-6.6
     gaps = []
-    for x, y, dx, dy in [(x0, 0, -1, 0), (x1, 0, 1, 0), (xmid - 6, y0, 0, -1), (xmid - 6, y1, 0, 1)]:
-        hit = h["foot"].ray_cast((x, y, z0 + 1), (x + dx * 3, y + dy * 3, z0 + 1))
-        if not hit:
+    for u, v, dx, dy in [(x0, 0, -1, 0), (x1, 0, 1, 0), (x, y0, 0, -1), (x, y1, 0, 1)]:
+        hits = foot.ray_cast((u, v, z0+1), (u+dx*3, v+dy*3, z0+1))
+        if not hits:
             raise ValueError("電池の受け壁がありません")
-        gaps.append(np.linalg.norm(np.array(hit[0].position[:2]) - [x, y]))
-    a, c, d, e = gaps
-    # Full sweep rather than corners only. The tape thickness is included in z0.
-    return gaps, box.minkowski_sum(g.box(-a, c, -d, e, -0.0001, 0.0001))
+        gaps.append(np.linalg.norm(np.array(hits[0].position[:2]) - [u, v])-p.aa_shim)
+    envelope = box.minkowski_sum(g.box(-.38, .38, -.38, .38, -.00001, .00001))
+    if abs((shims ^ foot).volume()) > EPS or abs((envelope ^ stops).volume()) > EPS:
+        raise ValueError("電池箱の全周で遊び0.38 mmを確保できません")
+    return gaps, envelope
 
 
 def battery_distances(h, jobs, body):
@@ -539,6 +555,8 @@ def harness_checks(rep, p, lay, h, jobs):
 
     for lift in (0, harness.OPEN):
         obstacles = service_parts(h, jobs, lift)
+        from . import battery
+        obstacles["結束ひも"] = g.union_all(loop for neg in (False, True) for loop in battery.laces(p, lay, neg))
         obstacles["実装部品"] = pcb.components(p, lay).translate((0, 0, lift))
         routes = []
         for idx, length in enumerate(harness.LENGTHS[lay.side]):
@@ -645,7 +663,7 @@ def inspect(rep, p, lay, h, jobs):
         clear > 0 and np.allclose(dimensions(radio), [10, 15, 2.499], atol=0.002), "無線モジュールの空間"
     )
     rep.add(f"- 無線モジュールから周囲まで {clear:.3f} mm。")
-    play, envelope = battery_play(h)
+    play, envelope = battery_play(h, p)
     box = h["battery"]
     lo, hi = np.array(box.bounding_box()).reshape(2, 3)
     _, front, _, y = box.slice(hi[2] - 0.5).bounds()
@@ -656,7 +674,7 @@ def inspect(rep, p, lay, h, jobs):
         "電池ボックスとラグの寸法",
     )
     d = battery_distances(h, jobs, envelope)
-    rep.expect(min(play) >= 0.3499 and max(play) <= 0.4001 and clear_battery(d), f"電池の最大変位 {d}")
+    rep.expect(np.allclose(play, .38, atol=.00001) and clear_battery(d), f"電池の最大変位 {d}")
     rep.add(
         f"- 電池の片側すき間 {min(play):.3f}〜{max(play):.3f} mm。最悪位置で"
         + "、".join(f"{k} {v:.3f} mm" for k, v in d.items())

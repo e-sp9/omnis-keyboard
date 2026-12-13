@@ -1864,7 +1864,7 @@ def main() -> None:
     fixture_checks.inspect(rep, p, stl, files, load_manifold, args.plate14)
     from omnis_a import left_checks
     left_checks.inspect(rep, p, stl, files, load_manifold)
-    from omnis_a import joint_checks, rear_checks, satellite_checks
+    from omnis_a import dial_fit, joint_checks, rear_checks, satellite_checks
     for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, load_manifold)
@@ -1883,6 +1883,7 @@ def main() -> None:
                 gaps = values["guide_mm"]
                 rep.add(f"- {name} の造形線から求めた有効押し込み量は左 {gaps['left_push']:.4f} mm、"
                         f"右 {gaps['right_push']:.4f} mm。")
+    dial_fit.inspect(rep, p, load_manifold(stl / files["dial_fit_test"])[1])
     joint_checks.coupon(rep, p, load_manifold(stl / files["insert_fit_test"])[1])
     printing(rep, meshes, files)
     weights(rep, p)

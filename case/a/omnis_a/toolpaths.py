@@ -566,7 +566,7 @@ def inspect(archive, name, p, stl=None):
     }
     from . import insert_audit
     zones = list(insert_audit.bands(p, lay, name))
-    if left or zones or name in ("plate_key", "rear_switch_slider"):
+    if left or zones or name in ("plate_key", "rear_switch_slider", "dial_fit_test"):
         wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
     slot_layers = cap_fit_layers(archive, p) if name == "cap_fit_test" else []
     wanted.update(slot_layers)

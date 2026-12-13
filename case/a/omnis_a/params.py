@@ -365,13 +365,18 @@ class Params:
     # BH-311-1D 負極端子は暫定包絡（幅、箱からの突出、床からの上端）。
     minus_tab: tuple = (5.0, 2.10, 10.0)
     minus_exit: tuple = (1.35, 5.0)  # 端面からの距離、床からの高さ
-    minus_channel: tuple = (6.32, 4.00)  # 箱中心から+x、端面から手前
-    battery_channel_offset: float = 4.91
-    battery_channel_forward: float = 1.40
+    minus_channel: tuple = (6.57, 5.10)  # 箱中心から+x、端面から手前
+    battery_channel_offset: float = 6.30
+    battery_channel_forward: float = .56
     battery_channel_gap: float = .16
-    battery_channel_wall: float = 1.36
     battery_throat: float = 1.56
     battery_clips: tuple = ((8.6, 10.8), (11.8, 14.0))
+    tie_eye: float = 1.30
+    tie_edge: float = .82
+    tie_reach: float = 4.10
+    tie_upper_reach: float = 3.38    # 正極の上段だけプレートねじ頭をよける
+    tie_depth: float = 3.60
+    aa_shim: float = .20     # 四辺の組立すき間。箱を納めてから入れる位置決めシム
     aa_play: float = 0.38
     aa_tape: float = 0.20
     aa_floor: float = 1.6

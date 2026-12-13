@@ -94,23 +94,37 @@ def corner(rep, p, lay, parts):
     # The opposing D faces limit backlash even with a displaced axis. If the
     # outer D rotates against its stop, the reverse corner of the inner D
     # moves against the other stop. Add both inequalities to cancel Y offset.
+    # D-031 can change both diameters and both shaft flats. The gauge
+    # and the measured hub must use the same calibrated shaft dimensions.
+    axle, outer_flat = p.dial_axle_d/2, p.dial_outer_flat_y
+    socket, inner_flat = p.dial_socket_d/2, p.dial_flat_y
+    section = shaft.slice(7.)
+    bore = g.rect(0, 0, 3.6, 3.6) - section
+    rep.expect(np.allclose([*section.bounds()[2:], *bore.bounds()[2:]],
+                           [axle, outer_flat, socket, inner_flat], atol=.001, rtol=0.),
+               "試験軸の内外径とD面")
+
     def backlash(flat, inner, key_r, lateral):
-        run = np.sqrt(3.025**2 - 2.20**2) + np.sqrt(key_r**2 - inner**2) - lateral
-        rise = 2.20 + inner
-        offset = flat-2.20 + .55-inner + .001  # allow for polygon chords
+        run = np.sqrt(axle**2 - outer_flat**2) + np.sqrt(key_r**2 - inner**2) - lateral
+        rise = outer_flat + inner
+        offset = flat-outer_flat + inner_flat-inner + .001  # allow for polygon chords
         return np.degrees(np.arcsin((rise+offset)/np.hypot(run, rise)) - np.arctan2(rise, run))
 
     outer_y = hub.ray_cast([0., 1., 7.], [0., 4., 7.])[0].position[1]
     outer_r = hub.ray_cast([2., 0., 7.], [5., 0., 7.])[0].position[0]
     key_r, inner_y = key.bounding_box()[3:5]
-    radial = outer_r - 3.025
+    radial = outer_r - axle
     # Even in the truncated sector the chord corners bound the eccentricity.
-    eccentric = radial * 3.025/2.20 + .004
+    eccentric = radial * axle/outer_flat + .004
     angle = backlash(outer_y, inner_y, key_r, eccentric)
-    flat_fit = .001 < outer_y-2.20 < .10 and .001 < .55-inner_y < .10
-    rep.expect(flat_fit and valid_key(p.dial_key_gap) and 0 < 1.55-key_r and radial > 0 and
+    flat_fit = .001 < outer_y-outer_flat < .10 and .001 < inner_flat-inner_y < .10
+    rep.expect(flat_fit and valid_key(p.dial_key_gap) and 0 < socket-key_r and radial > 0 and
                0 < angle <= 2 and volume(hub, shaft) < EPS, "内外のD面と回転遊び")
-    detects(rep, backlash(outer_y+.03, inner_y, key_r, eccentric) > 2, "外周D面を0.03 mm広げる")
+    # The tightest coupon can still pass with 0.03 mm extra clearance.
+    # Force at least 0.13 mm total play across the two opposing flats.
+    widened = max(outer_y+.03, outer_flat+.13-(inner_flat-inner_y))
+    detects(rep, backlash(widened, inner_y, key_r, eccentric) > 2,
+            f"外周D面を{widened-outer_y:.3f} mm広げる")
     detects(rep, not valid_key(0) and valid_key(p.dial_key_gap), "中空軸の丸面のすき間をゼロにする")
 
     # Bound tilt over the common straight contact length. Each end can
@@ -122,7 +136,7 @@ def corner(rep, p, lay, parts):
     def envelope(t, offset):
         # Circumscribed cylinders cover every azimuth, both shaft-tip
         # heights, lateral offset and rocking about the edge of the shaft.
-        rim, skirt, axle = p.dial_d/2, p.dial_hub_d/2, 3.025
+        rim, skirt = p.dial_d/2, p.dial_hub_d/2
         def sweep(radius, lo, hi):
             return b.shaft(2*radius / np.cos(np.pi/64), lo, hi)
         wheel = sweep(rim+offset+(top-seat)*t, 8.45-rim*t, top+(rim+axle)*t)
@@ -198,6 +212,59 @@ def optical(rep, p, parts):
             f"最大干渉 {interference:.3f} mm³。端子基準面8.35 mmでの密着は実物で確認する。")
 
 
+def insertion(rep, p, parts, positive, negative):
+    """Each prism bounds one rigid part over the whole XY play and 35 mm stroke."""
+    from .interfaces import battery_play, battery_shims
+
+    x, y = p.aa_xy
+    box, foot = parts["battery"], parts["foot"]
+    holder = g.box(x-8.88, x+8.88, y-28.88, y+28.88, p.aa_floor, p.aa_floor+14.)
+    assembly = holder + positive + negative
+    play, envelope = battery_play(parts, p)
+    stops = foot + battery_shims(p)
+    rep.expect(np.allclose(play, .38, atol=.00001) and volume(assembly, stops) < EPS
+               and volume(envelope, stops) < EPS, "電池箱の四辺と両端子の全高で遊び0.380 mm")
+    for dx, dy in ((1,0),(-1,0),(0,1),(0,-1)):
+        detects(rep, volume(box.translate((dx*.39,dy*.39,0)), stops) > EPS,
+                f"電池箱を({dx}, {dy})方向へ0.39 mm移動")
+    rib = g.box(x+5.5, x+7, y-29.3, y-28.8, 8, 10)
+    detects(rep, volume(envelope, foot+rib) > EPS, "負極リブを前壁より0.08 mm出す")
+
+    def stroke(body, margin):
+        a,b,c,d,e,f = body.bounding_box()
+        return g.box(a-margin, d+margin, b-margin, e+margin, c, f+35.)
+
+    raw = [holder, positive, negative]
+    path = g.union_all(stroke(obj, 0.) for obj in raw)
+    gauge = g.union_all(stroke(obj, .20) for obj in raw)
+    hit = volume(path, foot)
+    # Measure XY separately. The floor under the insulation is closer in Z.
+    margins = []
+    for obj in raw:
+        sample = stroke(obj, 0.)
+        lo, hi = np.array(sample.bounding_box()).reshape(2, 3)
+        slab = foot ^ g.box(lo[0]-1, hi[0]+1, lo[1]-1, hi[1]+1, lo[2], hi[2])
+        margins.append(sample.min_gap(slab, 1.))
+    rep.expect(hit < EPS and volume(gauge, foot) < EPS and min(margins) >= .20-1e-5,
+               f"ラグ付き電池箱を垂直に35 mm抜き差し {margins}")
+    x0,y0,_,_,_,_ = positive.bounding_box()
+    for dx in (.10, -.10):
+        obstruction = g.box(x0-.6, x0+dx, y0+1, y0+3, 9, 11)
+        detects(rep, volume(gauge, foot+obstruction) > EPS and
+                (volume(path, obstruction) > EPS) == (dx > 0),
+                f"ラグ直上の張り出しを外周から{dx:+.2f} mmにする")
+    rep.add(f"- 0.20 mmのシムを外し、両方向の遊びを同時に使って35 mm垂直移動。干渉 {hit:.3f} mm³。"
+            f"水平すき間は本体 {margins[0]:.3f} mm、正極 {margins[1]:.3f} mm、負極 {margins[2]:.3f} mm。")
+    plus = g.box(x-4.38,x+4.38,y+28.5+p.lug_setback-.38,y+28.5+p.lug_setback+6.73,
+                 p.aa_floor,p.aa_floor+1.6)
+    tab = b.negative_tab(p).translate((x,y,p.aa_floor)).minkowski_sum(g.box(-.38,.38,-.38,.38,-1e-5,1e-5))
+    silver = [obj.min_gap(parts["base"], 20) for obj in (holder, plus, tab, negative)]
+    rep.expect(np.all(np.array(silver) >= [2.71, 2.58, 1.06, .71]), "電池各部から銀ケースまでの距離")
+    rep.add(f"- 遊び込みの銀ケース離隔は箱本体 {silver[0]:.4f} mm、正極基板 {silver[1]:.3f} mm、"
+            f"負極端子 {silver[2]:.3f} mm、負極の被覆と公差込み {silver[3]:.3f} mm。")
+    return assembly
+
+
 def lug(rep, p, lay, parts):
     foot = parts["foot"]
     x, y = p.aa_xy
@@ -229,7 +296,7 @@ def lug(rep, p, lay, parts):
     w, reach, height = p.minus_tab
     minus = g.box(x-w/2-play, x+w/2+play, front-reach-play, front+play,
                   p.aa_floor-wrap, p.aa_floor+height+wrap)
-    web = min(front-reach-.90 - (p.base_screws[0][1]+p.m2_head_d/2),
+    web = min(front-reach-.98 - (p.base_screws[0][1]+p.m2_head_d/2),
               front-reach-play - (p.base_screws[0][1]+p.m2_head_d/2))
     # Inspect the two physical walls as well as the nominal design.
     for z in np.arange(1.3, 2.61, .1):
@@ -239,12 +306,13 @@ def lug(rep, p, lay, parts):
     isolation = minus.min_gap(parts["weights"], 60)
     label = "負極ラグの被覆、底ねじの残肉と絶縁"
     rep.expect(volume(minus, foot) < EPS and spare > .04 and web >= 1.20 and isolation >= 2.09, label)
-    detects(rep, volume(minus.translate((0, -.25, 0)), foot) > EPS, "負極の先端を0.25 mm延ばす")
+    detects(rep, volume(minus.translate((0, -.30, 0)), foot) > EPS, "負極の先端を0.30 mm延ばす")
     rep.add(f"- 負極の端子包絡から黒ベースまで {spare:.3f} mm、ウエイトまで {isolation:.3f} mm、"
             f"前側底ねじの最小残肉 {web:.3f} mm、干渉 {volume(minus, foot):.3f} mm³。")
 
+    assembly = insertion(rep, p, parts, swept, minus)
     for negative in (False, True):
-        anchors(rep, p, lay, parts, negative)
+        anchors(rep, p, lay, parts, negative, assembly)
 
 
 def bending(section, arm):
@@ -263,55 +331,89 @@ def bending(section, arm):
     return np.linalg.norm(np.linalg.solve(tensor, (a-centre).T), axis=0).max()*5*arm
 
 
-def anchors(rep, p, lay, parts, negative):
+def opening_envelope(body):
+    """Relative motion past the silver shell. Enclose the full stroke, including both endpoints."""
+    z0, z1 = body.bounding_box()[2::3]
+    return g.prism(body.project(), z0-harness.OPEN, z1)
+
+
+def anchors(rep, p, lay, parts, negative, assembly):
     name = "BAT-" if negative else "BAT+"
     x, y, sign = b.battery_exit(p, lay, negative)
-    foot = parts["foot"]
+    foot, silver, rear = (parts[k] for k in ("foot", "base", "rear_pcb"))
     top = p.battery_clips[-1][1]
-    # Limit the test to the new clip. The actual rear board seat is in
-    # intentional contact with the board just outside this region.
-    zone = g.box(x-2.90 if sign > 0 else x-2.38, x+2.38 if sign > 0 else x+2.90,
-                 y-3.7, y+3.7, 7.46, top+.01)
+    heel = 6.25 if negative else 5.25
+    ends = sorted((x-sign*p.tie_edge,x+sign*heel))
+    zone = g.box(*ends, y-p.tie_depth, y+p.tie_depth, p.foot_h+.001, top)
     clip = foot ^ zone
+    # Bound the root, the taper and the upper lip separately. Projecting
+    # the widest root to the very top would fill in the screw relief.
+    levels = (p.foot_h+.001, 9., p.battery_clips[1][0], top)
+    sweep = g.union_all(opening_envelope(clip ^ g.box(x-8,x+8,y-5,y+5,a,z))
+                        for a, z in zip(levels, levels[1:]))
+    rib_gap = sweep.min_gap(silver, 10.)
+    rear_gap = clip.min_gap(rear, 80.)
+    rep.expect(rib_gap >= .80 and rear_gap >= .40, f"{name} リブと銀ケース・背面基板")
+    rep.add(f"- {name} のリブから銀ケースまで開閉中も {rib_gap:.3f} mm以上、背面基板まで {rear_gap:.3f} mm。")
+
     if not negative:
-        rear = parts["rear_pcb"]
-        gap = clip.min_gap(rear, 20)
-        rep.expect(gap >= .30, "電池線の柱と背面基板のすき間")
-        if lay.side == "left":
-            detects(rep, clip.translate((.21,0,0)).min_gap(rear, 2.) < .30, "背面基板側へ柱を0.21 mm移動")
-        rep.add(f"- プラス線の固定部から背面基板まで {gap:.3f} mm。")
+        screws = g.union_all(j.screw() for j in b.joints(p, lay) if j.group == "プレート")
+        clearance = sweep.min_gap(screws, 5.)
+        rep.expect(clearance >= .40, f"正極リブの上端とプレートねじ {clearance:.3f} mm")
+        detects(rep, sweep.translate((-.5,0,0)).min_gap(screws, 1.) < .40,
+                "正極リブの上端をプレートねじ側へ0.5 mm出す")
+        rep.add(f"- 正極リブの上端からプレートねじまで開閉中も {clearance:.3f} mm以上。")
 
     def held(body, sense, z0, z1):
-        # An independent eye on each side of the wire. Check the full
-        # thread path and both walls, not just the outside dimensions.
-        z = (z0+z1)/2
-        cord = b.shaft(.58, 0., 4.).rotate((-90*sense, 0, 0))
-        if volume(cord.translate((x-1.23*sign, y, z-.10)), body) > EPS:
-            return False
         for level in (z0+.12, z1-.12):
             sec = body.slice(level)
-            for dx, dy, width, depth in ((-2.24, 2.22, 1.20, 2.78), (1.62, 2.22, 1.20, 2.78),
-                                          (.0, 2.35, .6, 2.42)):
+            for dx, dy, width, depth in ((2.74, 2.20, 1.20, 2.74), (.0, 2.35, .6, 2.42)):
                 probe = g.rect(x+dx*sign, y+sense*dy, width, depth)
                 if (probe-sec).area() > .0001:
                     return False
         return True
 
+    def fits(gaps):
+        return np.all(np.array(gaps) >= [.50, .40, .40])
+
+    for (low, high), lace in zip(p.battery_clips, battery.laces(p, lay, negative), strict=True):
+        for sense in (-1,1):
+            rep.expect(held(clip, sense, low, high), f"{name} 固定溝 {sense} {low:g} mm")
+            cut = g.box(*ends,*sorted((y,y+4*sense)),low,high)
+            detects(rep, not held(clip-cut, sense, low, high), f"{name} {low:g} mmの片側リブ {sense} を除去")
+        opened = opening_envelope(lace)
+        gaps = [opened.min_gap(silver, 10.), lace.min_gap(assembly, 10.), lace.min_gap(rear, 80.)]
+        hit = max(volume(opened,silver), volume(lace,assembly), volume(lace,rear), volume(lace,foot))
+        z = (low+high)/2-.1
+        blocked = b.shaft(.5, z-.5, z+.5, (x+sign*p.tie_eye, y+2.))
+        rep.expect(hit < EPS and fits(gaps)
+                   and len(lace.decompose()) == 1, f"{name} 結び目とひも {z:g} mm {gaps} {hit:.6f}")
+        detects(rep, volume(lace, foot+blocked) > EPS, f"{name} の結束穴を埋める {z:g} mm")
+        # A gauge just outside the knot, clear in volume but short on gap.
+        face = lace.bounding_box()[1 if negative else 4]
+        direction = -1 if negative else 1
+        for idx, (gap, label) in enumerate(((.50, "銀ケース"), (.40, "電池箱"), (.40, "背面基板"))):
+            stop = g.box(x-2,x+2,*sorted((face+direction*(gap-.01),face+direction)),z-.2,z+.2)
+            probe = opened if gap == .50 else lace
+            reduced = gaps.copy()
+            reduced[idx] = probe.min_gap(stop, 1.)
+            detects(rep, reduced[idx] > 0 and not fits(reduced),
+                    f"{name} {z:g} mmの結び目と{label}の余裕を0.01 mm不足させる")
+        rep.add(f"- {name} 高さ {z:.2f} mm。結び目込みのひもから銀ケース（0〜48 mm）まで {gaps[0]:.3f} mm、"
+                f"電池箱と両端子まで {gaps[1]:.3f} mm、背面基板まで {gaps[2]:.3f} mm。干渉 {hit:.3f} mm³。")
+
     stresses = []
-    for sense, (low, high) in zip((-1,1), p.battery_clips, strict=True):
-        rep.expect(held(clip, sense, low, high), f"{name} 固定溝と結束穴 {low:g} mm")
-        cut = g.box(x-3,x+3,*sorted((y, y+4*sense)),low,high)
-        detects(rep, not held(clip-cut, sense, low, high), f"{name} {low:g} mmの独立したリブを除去")
-        # No load sharing. At each height count only the connected rib
-        # directly under the jaw, excluding the neighbouring board ledge.
+    for sense in (-1, 1):
+        # Each jaw takes the entire lateral load. At the through-hole
+        # integrate both ligaments of that jaw, excluding the void itself.
+        window = g.rect(x+sign*(heel-p.tie_edge)/2, y+sense*p.tie_depth/2, heel+p.tie_edge, p.tie_depth)
         for z in np.arange(p.foot_h+.05, top, .10):
-            reach = (6.4 if negative else 4.65) if z < (12. if negative else 7.45) else 2.37
-            window = g.rect(x+sign*(reach-2.90)/2, y+1.85*sense, reach+2.90, 3.70)
-            cuts = (foot.slice(z) ^ window).decompose()
-            section = max(cuts, key=lambda s:s.area()) if cuts else window-window
+            section = foot.slice(z) ^ window
             stresses.append(bending(section, top-z))
     worst = max(stresses)
-    rep.expect(p.battery_channel_wall >= 1.20 and p.battery_throat < 1.70 and worst <= 10.,
+    reach = p.tie_reach if negative else min(p.tie_reach, p.tie_upper_reach)
+    wall = min(reach-p.tie_eye-.45, p.tie_depth-p.battery_wire_d/2-p.battery_channel_gap)
+    rep.expect(wall >= 1.20 and p.battery_throat < 1.70 and worst <= 10.,
                f"{name} 固定部の壁と横荷重 {worst:.3f} MPa")
     thin = foot.slice(6.1) ^ g.rect(x+sign*1.7, y+2.4, 1.0, 2.2)
     detects(rep, bending(thin, top-6.1) > 10, name+" の根元を幅1 mmに削る")
@@ -361,6 +463,10 @@ def wiring(rep, p, lay, lift, obstacles):
                 f"自由区間の直線距離に対する余長 {slack:.2f} mm。最小曲げ半径 {bend:.3f} mm、"
                 f"ウエイトまで {insulation:.3f} mm、ネジまで {screw:.3f} mm、ソケットまで {sockets:.3f} mm、"
                 f"実装部品まで {mounted:.3f} mm、最大干渉 {worst:.3f} mm³。")
+        near_line = "BAT+" if negative else "背面7極"
+        gap = wire.min_gap(obstacles[near_line], 30)
+        rep.expect(gap > 0, f"{name} と{near_line}の被覆")
+        rep.add(f"- {name} と{near_line}の被覆の間は開き {lift:g} mmで {gap:.3f} mm。")
         obstacles[name] = wire
 
 
@@ -376,7 +482,7 @@ def inspect(rep, p, lay, parts):
     rep.expect(np.allclose(data["pads"], p.battery_pads, atol=1e-5), "電池線のJ1パッド")
     lug(rep, p, lay, parts)
     from .interfaces import battery_play
-    _, swept = battery_play(parts)
+    _, swept = battery_play(parts, p)
     packages = pcb.components(p, lay)
     rep.expect(swept.min_gap(packages, 4) >= 1.30 and volume(packages, parts["foot"]) < EPS,
                "全実装部品と電池箱、黒ベース")

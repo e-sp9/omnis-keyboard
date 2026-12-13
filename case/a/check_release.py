@@ -24,7 +24,7 @@ CHANGED = {
     "right_main_pcb_mock.stl",
     "right_sensor_mock.stl",
 }
-NEW = set()
+NEW = {"dial_fit_test.stl"}
 HERE = Path(__file__).resolve().parent
 
 
@@ -33,8 +33,8 @@ def verify(folder, repeat):
         raise ValueError("別の出力先でビルドし直してください")
     _, p, files = manifest.load_intact_set(folder, None, None)
     expected = set(files.values())
-    if p != DEFAULT or len(expected) != 30 or not NEW <= expected:
-        raise ValueError("既定値の30点が必要です")
+    if p != DEFAULT or len(expected) != 31 or not NEW <= expected:
+        raise ValueError("既定値の31点が必要です")
     for path in (folder, repeat):
         if {file.name for file in path.glob("*.stl")} != expected:
             raise ValueError(f"{path} のSTL一覧が一致しません")
@@ -64,7 +64,7 @@ def verify(folder, repeat):
     if same != {name: manifest.digest(folder / name) for name in old - differences}:
         raise ValueError("前版と共通のSHA-256が記録と一致しません")
     print(
-        f"30 STL + build.json 一致、前版から変更{len(differences)}点、SHA-256一致{len(same)}点。"
+        f"31 STL + build.json 一致、前版から変更{len(differences)}点、追加{len(NEW)}点、SHA-256一致{len(same)}点。"
         f"一式の指紋 {manifest.fingerprint(folder, files)}"
     )
 
