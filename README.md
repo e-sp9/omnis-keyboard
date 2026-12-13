@@ -46,12 +46,12 @@ Omnis（オムニス）はこれ一台あれば何でもできる、自分にと
 | 音声入力キー | 銅色の独立したキー。膝の上から左手を伸ばし、指一本で押す。短押しで開始・終了、長押しで押している間だけ入力する。各自が使うアプリのショートカットを割り当てる | 左手の角の上の段で、1.75uのクリックキーの奥側に14 mm角で置く。キャップは `keycap_voice.stl`。ソケットを下に逃がすため、スイッチとソケットを180°回している |
 | 電源 | 交換式の単三電池が候補。毎日仕事で使い、電池交換が月1回程度で済むのが理想。消費電力とサイズが許せばボタン電池も試す。電池の種類と実際の持ちは未確定 | 左右とも黒ベースに57 × 17 × 14 mmの単三電池ボックスと、プラス側の8 × 6 × 1.6 mmのラグ基板が入る |
 | 無線と接続先 | Bluetooth などで、机にケーブルを出さない。自宅はMac、オフィスではMacとWindowsを頻繁に切り替えるので、接続先を手元で切り替える。コピーなどはどちらでも同じ位置で押し、記号はUS配列どおりに打つ | メイン基板の裏に無線モジュールの空間を設けた。USB-Cと電源スイッチは左右共通の背面基板に載せる想定 |
-| 質感と安定 | アルミの重みと、机に置いて眺めたくなる外観。打鍵で揺れたり角度が変わったりせず、持ち運んでも壊れにくい | PLAの3Dプリント。黒ベースに5 gのウエイトを右20枚（100 g）、左35枚（175 g）積める。仮基板、ウエイト、スイッチを含む推定質量は右412.61 g（球を含む）、左389.74 g。締結金具の重さは含まない |
+| 質感と安定 | アルミの重みと、机に置いて眺めたくなる外観。打鍵で揺れたり角度が変わったりせず、持ち運んでも壊れにくい | PLAの3Dプリント。黒ベースに5 gのウエイトを右20枚（100 g）、左35枚（175 g）積める。仮基板、ウエイト、スイッチを含む推定質量は右412.65 g（球を含む）、左389.76 g。締結金具の重さは含まない |
 | スイッチ | ZENAIM のような軽い押し始め。打鍵音はほどよく、押した感覚が残ればよい | Kailh Choc V2。プレートと左手の角のモジュールの穴は、試刷りで決めた14.0 × 14.0 mm。仮基板は、ホットスワップソケット（Kailh CPG135001S30）の外形が収まる形にしている |
 
 ## 現在の3Dモデル
 
-A案ケースの現行版は **A-5.7.0-35deg** です。STLは28種類で、一式の指紋は `5195c8506fe3` です。左右とも角の向きは35°で、右手には直径55 mmの球、左手には水平ダイヤルと1.75uのクリックキー2個、14 mm角の音声入力キーがあります。側面の割りピンを廃止し、底から左右各3本のM2ネジで黒ベースを固定します。
+A案ケースの現行版は **A-5.7.0-35deg** です。STLは28種類で、一式の指紋は `c794ac76044b` です。左右とも角の向きは35°で、右手には直径55 mmの球、左手には水平ダイヤルと1.75uのクリックキー2個、14 mm角の音声入力キーがあります。側面の割りピンを廃止し、底から左右各3本のM2ネジで黒ベースを固定します。
 
 A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enterと左Spaceを1.25uに縮めました。仮メイン基板は左右とも18キー用です。キャップ4種はA-5.5.2の試し刷りで決めた柱外径5.20 mm、十字穴の幅1.32 mmを引き継ぎました。設計の詳細、組み立て方、試刷りの見積もりは [case/a/README.md](case/a/README.md) にあります。
 
@@ -115,9 +115,9 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 
 ### STL
 
-各STLは印刷する向きで出力しています。圧入試験片と圧入穴のある部品、左エンコーダー押さえは壁ループを5にします。左右のプレートはArachneも指定してください。リンクを開くと、GitHubの画面で3Dモデルを回して見られます。
+各STLは印刷する向きで出力しています。圧入試験片と圧入穴のある部品、左エンコーダー押さえは壁ループを5にします。左右のプレートはBambuStudioの「品質」→「壁ジェネレーター」でArachneも選びます（`wall_generator = arachne`）。リンクを開くと、GitHubの画面で3Dモデルを回して見られます。
 
-[背面の拡大図](case/a/preview/rear.jpg)でUSB-Cの開口と電源つまみの位置を確認できます。仮メイン基板の穴は左右それぞれ18キー分の72穴、M2ネジ用の4穴、位置決め用の2穴です。段付きキーでプレートと基板の位置を決め、ネジ4本と内壁の受け3か所で基板を支えます。電池を交換するときは[線束をつないだままケースを48 mm開けます](case/a/preview/service.png)。[左メイン仮基板の断面図](case/a/preview/left_main_pcb_thumb.png)
+[背面の拡大図](case/a/preview/rear.jpg)でUSB-Cの開口と電源つまみの位置を確認できます。仮メイン基板の穴は左右それぞれ18キー分の72穴、M2ネジ用の4穴、位置決め用の2穴です。[段付きキーの頭部](case/a/preview/left_section_vertical.png)はプレート裏から0.20 mm引っ込みます。基板をプレート裏に密着させ、ネジ4本と内壁の受け3か所で基板を支えます。電池を交換するときは[線束をつないだままケースを48 mm開けます](case/a/preview/service.png)。[左メイン仮基板の断面図](case/a/preview/left_main_pcb_thumb.png)
 
 | 区分 | ファイル |
 | --- | --- |
@@ -126,7 +126,7 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | 右手 | [right_plate.stl](case/a/stl/right_plate.stl)（プレート）、[right_base.stl](case/a/stl/right_base.stl)（銀ケース）、[right_foot.stl](case/a/stl/right_foot.stl)（黒ベース）、[right_ball_cup.stl](case/a/stl/right_ball_cup.stl)（球のカップ） |
 | 右手の仮部品 | [right_main_pcb_mock.stl](case/a/stl/right_main_pcb_mock.stl)（仮メイン基板）、[right_ball_pcb_mock.stl](case/a/stl/right_ball_pcb_mock.stl)（仮光学基板）、[right_sensor_mock.stl](case/a/stl/right_sensor_mock.stl)（センサー外形） |
 | 左の押さえ | [left_corner_washer.stl](case/a/stl/left_corner_washer.stl)（左基板押さえ）、[left_corner_clamp.stl](case/a/stl/left_corner_clamp.stl)（窓枠用）を各2個 |
-| 左右共通 | [rear_usb_pcb_mock.stl](case/a/stl/rear_usb_pcb_mock.stl)（背面基板）、[right_aa_mock.stl](case/a/stl/right_aa_mock.stl)（電池ボックスとラグ基板）を各2個、[plate_key.stl](case/a/stl/plate_key.stl)（段付きキー）を4個 |
+| 左右共通 | [rear_usb_pcb_mock.stl](case/a/stl/rear_usb_pcb_mock.stl)（背面基板）、[right_aa_mock.stl](case/a/stl/right_aa_mock.stl)（電池ボックスとラグ基板）を各2個、[plate_key.stl](case/a/stl/plate_key.stl)（段付きキー）を4個。紛失に備え、予備を含め6個ほどの印刷を推奨 |
 | キーキャップ | [keycap_1u.stl](case/a/stl/keycap_1u.stl)（文字・第2・第3親指キー、計34個）、[keycap_space.stl](case/a/stl/keycap_space.stl)（左手の角のクリックキー2個）、[keycap_enter.stl](case/a/stl/keycap_enter.stl)（1.25u、右Enter・左Spaceに各1個）、[keycap_voice.stl](case/a/stl/keycap_voice.stl)（左手の角の音声入力キー） |
 | 試刷り | [fit_test.stl](case/a/stl/fit_test.stl)（スイッチ穴の大きさを比べる板）、[cap_fit_test.stl](case/a/stl/cap_fit_test.stl)（キャップの柱の外径と十字穴の幅を比べる板）、[insert_fit_test.stl](case/a/stl/insert_fit_test.stl)（インサートの下穴径と深さを選ぶ板） |
 

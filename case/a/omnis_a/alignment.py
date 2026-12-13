@@ -51,7 +51,7 @@ def rev_c_clearance(rep, p, lay, printed):
     clash = abs((occupied ^ board).volume())
     from . import fasteners
     keepout = geom.union_all([fasteners.disc(q, 4.6) for q in p.plate_screws] +
-                             [fasteners.disc(q, p.dowel_d + 2 * p.dowel_gap) for q in p.plate_locators])
+                             [fasteners.disc(q, p.dowel_d + 2 * p.key_pcb_gap) for q in p.plate_locators])
     occupied_area = geom.union_all(area for _, _, area in footprints.values())
     overlap = (occupied_area ^ keepout).area()
     copper = geom.union_all(pads for _, pads, _ in footprints.values())

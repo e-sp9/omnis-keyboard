@@ -252,7 +252,7 @@ def controller(p, left):
 def main_ports(p, left):
     if left:
         return [(*p.left_main_fpc,40.), (6.25,35.35,10.,4.25,2.95,180.),
-                (62.2,38.9,7.,4.25,2.95,165.)]
+                (62.2,38.9,7.,4.25,2.95,159.)]
     return [(*p.main_fpc,25.), (6.0,35.77,10.,4.25,2.95,180.),
             (61.2,31.6,7.,4.25,2.95,180.)]
 
@@ -303,7 +303,7 @@ def main_board(p, lay):
         outline -= geom.rect(u - 5., v, 17.6, 7.6)
     outline += geom.grow(holes, 1.02, True) + geom.grow(lands, .45, True)
     outline -= geom.grow(rim, .44, True)
-    holes += fasteners.mounting_holes(p, p.plate_screws, p.plate_locators)
+    holes += fasteners.mounting_holes(p, p.plate_screws, p.plate_locators, p.key_pcb_gap)
     board = geom.prism(outline - holes, bottom, top)
 
     # Paired raised chevrons on the component face identify reversed keys.

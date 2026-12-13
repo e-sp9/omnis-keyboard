@@ -89,7 +89,7 @@ def _segments(archive, wanted):
     return layers, supported
 
 
-def _clear(lines, probes):
+def _free_radius(lines, probes):
     a, b, w = [np.array([line[i] for line in lines]) for i in range(3)]
     ab = b - a
     norm = np.maximum(np.sum(ab * ab, axis=1), 1e-12)
@@ -99,7 +99,11 @@ def _clear(lines, probes):
         free.append(
             float(np.min(np.linalg.norm(a + t[:, None] * ab - q, axis=1) - w / 2))
         )
-    return round(min(free), 3)
+    return min(free)
+
+
+def _clear(lines, probes):
+    return round(_free_radius(lines, probes), 3)
 
 
 def _walls(lines, a, b, end_radius=0.0):
@@ -557,12 +561,15 @@ def inspect(archive, name, p, stl=None):
     }
     from . import insert_audit
     zones = list(insert_audit.bands(p, lay, name))
-    if left or zones:
+    if left or zones or name == 'plate_key':
         wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
     slot_layers = cap_fit_layers(archive, p) if name == "cap_fit_test" else []
     wanted.update(slot_layers)
     layers, support = _segments(archive, wanted)
     out = {"support_lines": support}
+    if name == "plate_key" or name.endswith(("_base", "_plate")):
+        from . import plate_audit
+        out.update(plate_audit.profile(layers, name, p, lay))
     if zones:
         out.update(insert_audit.inspect(zones,layers,p.layer))
     if name.endswith("_base"):

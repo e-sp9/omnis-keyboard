@@ -280,9 +280,14 @@ class Params:
     m2_head_depth: float = 2.60
     dowel_d: float = 1.60
     dowel_gap: float = 0.08
+    key_head_d: float = 2.60
+    key_head_gap: float = 0.058
+    key_pcb_gap: float = 0.041
+    key_head_h: float = 1.20
+    key_depth: float = 1.40
     seat_t: float = 2.20
     plate_screws: tuple = ((-2.3, -26.5), (18.5, 38.5), (32.0, -13.0), (69.5, -13.0))
-    plate_locators: tuple = ((-8.9, 16.), (47.0, -34.8))
+    plate_locators: tuple = ((-10.35, 15.6), (47.0, -35.20))
     tongues: tuple = (3.0, 29.0)
     def supports(self,side):
         # Opposite socket orientations leave different gaps between the pins.

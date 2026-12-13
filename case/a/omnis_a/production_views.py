@@ -146,19 +146,23 @@ def render(p, stl, files, out, read):
             "基板上面はプレート上面から 2.20 mm 下です。下段は高い側の外縁を別の位置で切っています。",
         )
         xyz = np.eye(3)
-        for col, title in enumerate(("底面のネジと内壁のボス", "プレートとメイン基板の締結")):
-            caption(380 + 730 * col, title)
+        from .interfaces import plate_lock, register_gap
+
+        play = register_gap(p, lay, h)
+        caption(270, "底面のネジと内壁のボス")
+        caption(750, "プレートとメイン基板の締結")
+        caption(1230, f"段付きキーの引っ込み {play[:, 4].min():.2f} mm")
         x, y = p.base_screws[0]
         v.slice_scene(
-            im, section, xyz[0] * x, (xyz[1], xyz[2]), (55, 201, 710, 434), (y - 18, -2, y + 18, 19), palette
+            im, section, xyz[0] * x, (xyz[1], xyz[2]), (55, 201, 485, 434), (y - 16, -2, y + 16, 16), palette
         )
         x, y = p.plate_screws[2]
         axes = (deck[:, 0], deck[:, 2])
 
-        def cut(y, box, bounds):
+        def cut(y, box, bounds, visible=full):
             return v.slice_scene(
                 im,
-                {k: h[k] for k in full if k != "switch_lower"},
+                {k: h[k] for k in visible if k != "switch_lower"},
                 origin + deck[:, 1] * y,
                 axes,
                 box,
@@ -166,8 +170,10 @@ def render(p, stl, files, out, read):
                 palette,
             )
 
-        cut(y, (777, 201, 1440, 434), (x - 18, -9, x + 18, 8))
-        from .interfaces import plate_lock
+        cut(y, (535, 201, 965, 434), (x - 15, -9, x + 15, 7))
+        x, y = p.plate_locators[0]
+        cut(y, (1015, 201, 1445, 394), (x - 5, -4.1, x + 5, .35), ("plate", "main_pcb", "keys"))
+        v.words(im, (1230, 404), f"くぼみの周壁は最小 {play[:, 3].min():.2f} mm", 19, anchor="mt")
 
         rise, _, width, depth, _, _ = plate_lock(p, lay, h)[0]
         v.words(
@@ -195,9 +201,9 @@ def render(p, stl, files, out, read):
         keys = ["base", "foot", "battery", "main_pcb", "rear_pcb", "weights"]
         scene = [(k, at_height(k, h[k], harness.OPEN)) for k in keys]
         scene.append(("rear_wire", harness.rear(p, lay, harness.OPEN)))
-        scene.append(
-            ("wire", h["wire"].translate((0, 0, harness.OPEN)) if left else harness.tube(p, lay, 0, "rear"))
-        )
+        if left:
+            scene.append(("wire", h["wire"].translate((0, 0, harness.OPEN))))
+            keys.append("wire")
         cell = (
             geom.Manifold.cylinder(50.5, 7.25, 7.25, 64, True)
             .rotate((90, 0, 0))
@@ -216,7 +222,7 @@ def render(p, stl, files, out, read):
             scene.append(("straight", fixtures.cable_tube(path[:9], harness.DIAMETERS[idx] + 0.20)))
         v.projection(im, scene, (785, 228, 1430, 700), (0.28, 0.52, 1), palette)
         v.words(im, (1110, 723), f"両端の直線部は各 {harness.STRAIGHT:.2f} mm", 20, anchor="mt")
-        save(im, "service", keys + ["wire", "rear_wire", "cell", "straight"])
+        save(im, "service", keys + ["rear_wire", "cell", "straight"])
         im = v.sheet(
             hand + "の横断面",
             "背面側を上にして、机と平行に切りました。左右の図は共通の設計座標で示しています。",

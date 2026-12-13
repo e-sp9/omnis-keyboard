@@ -26,7 +26,7 @@ def plate_lock(p, lay, h):
     results = []
     for y in p.tongues:
         zone = g.rect(78.5, y, 2.5, 8)
-        contact = plate.slice(-0.201) ^ case.slice(-0.059) ^ zone
+        contact = plate.slice(-0.401) ^ case.slice(-0.199) ^ zone
         failure = (np.inf, np.inf, 0.0, 0.0, 0.0, 0.0)
         if contact.is_empty() or len(contact.decompose()) != 1:
             results.append(failure)
@@ -39,8 +39,8 @@ def plate_lock(p, lay, h):
         wedge, gaps, thickness = [], [], []
         for u in np.linspace(a + 0.02, c - 0.02, 6):
             for v in np.linspace(b0 + 0.02, d - 0.02, 9):
-                roof = case.ray_cast([u, v, -0.13], [u, v, 6])
-                lug = plate.ray_cast([u, v, -0.13], [u, v, -4])
+                roof = case.ray_cast([u, v, -0.30], [u, v, 6])
+                lug = plate.ray_cast([u, v, -0.30], [u, v, -4])
                 if len(roof) < 2 or len(lug) < 2:
                     gaps.append(np.inf)
                     continue
@@ -48,6 +48,12 @@ def plate_lock(p, lay, h):
                 for face, sign in ((roof, -1), (lug, 1)):
                     wedge.append(np.degrees(np.arcsin(np.clip(sign * face[0].normal[2], -1, 1))))
                 thickness.append(lug[0].position[2] - lug[1].position[2])
+        # The lead face leans back ~0.1 mm. Measure the first full
+        # section behind that bevel, before the thicker shell wall.
+        for v in np.linspace(b0 + 0.02, d - 0.02, 9):
+            nose = case.ray_cast([a + 0.105, v, -0.30], [a + 0.105, v, 6])
+            if len(nose) < 2 or nose[1].position[2] - nose[0].position[2] < 0.65:
+                gaps.append(np.inf)
         if not np.isfinite(max(gaps)):
             results.append(failure)
             continue
@@ -56,8 +62,8 @@ def plate_lock(p, lay, h):
         axis = np.array([*p.deck_screws[0], -p.seat_t])
         direction = g.unit(np.subtract(p.deck_screws[1], p.deck_screws[0]))
         turn = g.rot_z(np.degrees(np.arctan2(-direction[0], direction[1])))
-        pad = plate ^ g.box(a - 0.02, c + 0.01, b0, d, -2.22, -0.17)
-        ceiling = case ^ g.box(a - 0.02, c + 0.15, b0, d, -0.10, 1.55)
+        pad = plate ^ g.box(a - 0.02, c + 0.01, b0, d, -2.22, -0.37)
+        ceiling = case ^ g.box(a - 0.02, c + 0.15, b0, d, -0.24, 1.55)
         lo, hi = 0.0, 0.6
         for _ in range(15):
             mid = (lo + hi) / 2
@@ -67,14 +73,14 @@ def plate_lock(p, lay, h):
             else:
                 lo = mid
         rot = turn @ g.rot_y(-hi) @ turn.T
-        rise = max(((rot - np.eye(3)) @ (np.array([c, v, -0.20]) - axis))[2] for v in (b0, d))
+        rise = max(((rot - np.eye(3)) @ (np.array([c, v, -0.40]) - axis))[2] for v in (b0, d))
         # Conservative section screening, 10 MPa bending / 6 MPa shear,
         # load at the outer edge of the lug. Include the roof at its root.
-        root = case.ray_cast([c + 0.20, y, -0.13], [c + 0.20, y, 6])
+        root = case.ray_cast([c + 0.18, y, -0.30], [c + 0.18, y, 6])
         roof_t = root[1].position[2] - root[0].position[2] if len(root) >= 2 else 0.0
         capacity = min(
             min(6 * width * t, 10 * width * t * t / (6 * arm))
-            for t, arm in ((min(thickness), c - 77.15), (roof_t, depth + 0.20))
+            for t, arm in ((min(thickness), c - 77.15), (roof_t, depth + 0.18))
         )
         results.append((max(gaps), rise, width, depth, min(wedge), capacity))
     return results
@@ -82,7 +88,7 @@ def plate_lock(p, lay, h):
 
 def retained(results):
     return len(results) == 2 and all(
-        0 <= dz <= 0.20 and 0 < turn <= 0.25 and w >= 4 and d >= 1.2 and angle >= 75 and force >= 15
+        0.18 <= dz <= 0.22 and 0 < turn <= 0.25 and w >= 4 and d >= 1.2 and angle >= 75 and force >= 15
         for dz, turn, w, d, angle, force in results
     )
 
@@ -252,34 +258,70 @@ def support_span(p, lay, h, jobs, rep=None):
     return len(sites), max(min(np.linalg.norm(np.array(q) - [k.u, k.v]) for q in sites) for k in lay.keys)
 
 
+def socket_wall(plate, u, v, seat):
+    # Keep the bevel and conical ceiling. A breakout joins the bore to
+    # another cavity, so require a closed component around the axis.
+    zone = g.box(u - 6, u + 6, v - 6, v + 6, seat + 0.0001, seat + 2.3)
+    cavities = (zone - plate).decompose()
+    for n, bore in enumerate(cavities):
+        a, b0, z, c, d, top = bore.bounding_box()
+        if a < u < c and b0 < v < d and max(u - a, c - u, v - b0, d - v) < 2 and top < seat + 2.3 - 1e-5:
+            return min((bore.min_gap(other, 4) for other in cavities[:n] + cavities[n + 1 :]), default=4)
+    return 0.0
+
+
 def register_gap(p, lay, h):
-    # Probe both flanks of the captured taper independently of the PCB.
-    # An enlarged pocket or a shortened key must fail even with perfect holes.
+    """Probe each cylindrical fit and the flat stop on separate meshes."""
     frame = shell.frame(p, lay)
     pin, plate, pcb = (local(h[k], frame) for k in ("keys", "plate", "main_pcb"))
+    seat = pcb.bounding_box()[5]
     results = []
     for u, v in p.plate_locators:
-        for phi in range(0, 360, 15):
+        wall = socket_wall(plate, u, v, seat)
+        for phi in range(0, 360, 5):
             direction = g.rot_z(phi)[:, 0]
 
             def radius(m, z):
-                start = np.array([u, v, z - p.seat_t])
+                start = np.array([u, v, z + seat])
                 hits = m.ray_cast(start, start + direction * 3.0)
                 if not hits:
                     return np.nan
                 return np.linalg.norm(np.array(hits[0].position) - start)
 
-            flank = [radius(plate, z) - radius(pin, z) for z in (0.15, 0.68, 1.21)]
+            def axial(m, r):
+                pt = np.array([u, v, seat]) + direction * r
+                return [hit.position[2] - seat for hit in m.ray_cast(pt - [0, 0, 1], pt + [0, 0, 3])]
+
+            head = axial(pin, 1.0)
+            stop = axial(plate, 1.0)
+            face = axial(plate, 1.8)
+            if len(head) != 2 or not stop or not face:
+                return np.full((1, 6), np.nan)
+            flank = [radius(plate, z) - radius(pin, z) for z in (0.25, 0.65, 1.15)]
             hole = radius(pcb, -0.75) - radius(pin, -0.75)
-            results.append((min(flank), max(flank), hole))
+            results.append(
+                (min(flank), max(flank), hole, wall, head[0], max(abs(stop[0] - head[1]), abs(face[0])))
+            )
     return np.array(results)
+
+
+def registration_ok(play):
+    return (
+        np.isfinite(play).all()
+        and play[:, 0].min() > 0
+        and play[:, 2].min() > 0
+        and play[:, 1].max() + play[:, 2].max() <= 0.10001
+        and play[:, 3].min() >= 1.2
+        and play[:, 4].min() >= 0.15 - 1e-5
+        and play[:, 5].max() < 0.0001
+    )
 
 
 def register_check(rep, p, lay, h):
     play = register_gap(p, lay, h)
-    valid = np.isfinite(play).all() and play[:, 0].min() >= -0.0001 and play[:, 1].max() <= 0.001
-    offset = (play[:, 1] + play[:, 2]).max()
-    rep.expect(valid and 0.06 <= offset <= 0.09001, "段付きキーの座りと基板の横ずれ")
+    valid = registration_ok(play)
+    offset = play[:, 1].max() + play[:, 2].max()
+    rep.expect(valid, "段付きキーの周壁、座り、引っ込みと基板の横ずれ")
     if not valid:
         return
     # A switch follows the hole in the one-piece plate. Sweep its lower
@@ -323,7 +365,8 @@ def register_check(rep, p, lay, h):
     )
     rep.expect(worst < EPS, f"基板の遊び全域でスイッチが接触 {worst:.6f}")
     rep.add(
-        f"- 段付きキーの座面すき間 {play[:, 1].max():.4f} mm、片側の横ずれ {offset:.4f} mm。"
+        f"- 段付きキーの最小周壁 {play[:, 3].min():.3f} mm、引っ込み {play[:, 4].min():.3f} mm。"
+        f"片側の遊びは頭 {play[:, 1].max():.4f} mm、軸 {play[:, 2].max():.4f} mm、計 {offset:.4f} mm。"
         f"全{len(lay.keys)}キーの最大干渉 {worst:.3f} mm³。"
     )
 
@@ -492,6 +535,8 @@ def harness_checks(rep, p, lay, h, jobs):
             worst, name = max((abs((wire ^ m).volume()), key) for key, m in obstacles.items())
             ins = wire.min_gap(h["weights"], 12)
             gap = wire.min_gap(obstacles["sockets"], 100)
+            if lay.side == "left" and idx == 2:
+                rep.expect(gap >= 0.25, f"左4極線束とソケットのすき間 {gap:.3f}")
             rep.expect(
                 abs(sum(segments) - length) < 0.04
                 and abs(arc - length) < 0.04
@@ -705,12 +750,33 @@ def boundaries(rep, p, lay, h):
     y = p.tongues[0]
     detects(
         "受け天井の中央を抜く",
-        not retained(plate_lock(p, lay, cut("base", (77, 79.5, y - 2, y + 2, -0.1, 1.5)))),
+        not retained(plate_lock(p, lay, cut("base", (77, 79.5, y - 2, y + 2, -0.25, 1.5)))),
     )
     web = cut("base", (73.8, 74.4, 17, 19.5, -22, -4.15))
     detects("高い側のリブを細くする", pad_stiffness(p, lay, web["base"], 2) < 150)
     wrong = h | {"keys": h["keys"].translate(shell.frame(p, lay)[0][:, 0] * 0.13)}
-    detects("段付きキーの偏心", register_gap(p, lay, wrong)[:, 1].max() > 0.001)
+    detects("段付きキーの偏心", not registration_ok(register_gap(p, lay, wrong)))
+    u, v = p.plate_locators[0]
+    thin = cut("plate", (u - 3, u - 2.55, v - 0.5, v + 0.5, -3, 0))
+    detects("くぼみの周壁を薄くする", not registration_ok(register_gap(p, lay, thin)))
+    proud = h | {"keys": h["keys"].translate(-shell.frame(p, lay)[0][:, 2] * 0.10)}
+    detects("キー頭の引っ込み不足", register_gap(p, lay, proud)[:, 4].min() < 0.15)
+    wide = b.shaft(2.78, -3, -0.81, (u, v))
+    loose = h | {"plate": h["plate"] - shell.to_world(p, lay, wide)}
+    detects("頭と軸の遊びの合計超過", not registration_ok(register_gap(p, lay, loose)))
+    # An oversized road in the first layer can block insertion even
+    # when all of the final, registered layer pairs have clearance.
+    from .plate_audit import fit
+
+    outer = [1.22] + [1.30] * 5 + [0.80]
+    inner = [1.33] * 7 + [0.73]
+    fit(inner, outer, 0.20)
+    try:
+        fit([1.31] + inner[1:], outer, 0.20)
+    except ValueError:
+        detects("くぼみ入口の造形線が張り出す", True)
+    else:
+        detects("くぼみ入口の造形線が張り出す", False)
     blocked = service_parts(h, jobs, harness.OPEN)
     blocked["foot"] += g.box(3, 5, -3, 3, 0, 28)
     detects("電池の取り出し口を塞ぐ", service_overlap(p, blocked)[0] > EPS)

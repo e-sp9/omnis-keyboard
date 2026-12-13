@@ -251,9 +251,15 @@ def main() -> None:
     if not args.only and not failed and sum(r["inserts"] for r in bands) != 45:
         failed.append("圧入穴の検査数が本体30か所と試験片15か所の合計に一致しない")
     if bands:
-        print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、外周5本、プレートはArachne。"
+        print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレートはArachne。"
               f"幅1.20 mmの帯に入る疎充填 {sum(r['sparse_mm2'] for r in bands):.5f} mm²、"
               f"ノズル径以上の空白の中心領域 {sum(r['missing_road_mm2'] for r in bands):.5f} mm²。")
+    if not (failed or args.only or args.support_audit):
+        from omnis_a import plate_audit
+        try:
+            plate_audit.audit(results, files, p.layer)
+        except (KeyError, ValueError) as error:
+            failed.append(f"段付きキーと舌片の造形線を検査できない（{error}）")
     capfit = results.get(files.get("cap_fit_test", ""), {})
     posts, audited = capfit.get("cap_fit_posts"), capfit.get("cap_fit_layers")
     if posts and audited and audited["count"]:

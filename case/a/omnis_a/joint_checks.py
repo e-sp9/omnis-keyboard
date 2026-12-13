@@ -181,7 +181,9 @@ def inspect(rep, p, lay, h):
     rep.expect(clear > 0, "底のざぐりとゴム足の距離")
     rep.add(f"- 底のざぐりからゴム足まで {clear:.3f} mm。")
     gaps = list(locator_gaps(p, lay, h))
-    rep.expect(.07999 <= min(gaps) and max(gaps) <= .10001, "位置決めピンの片側すき間")
+    main = 4 * len(p.plate_locators)
+    rep.expect(.03999 <= min(gaps[:main]) and max(gaps[:main]) <= .05001, "段付きキー軸の片側すき間")
+    rep.expect(.07999 <= min(gaps[main:]) and max(gaps[main:]) <= .10001, "位置決めピンの片側すき間")
     rep.add(f"- 位置決めの片側すき間 {min(gaps):.3f}〜{max(gaps):.3f} mm。")
     for i, j in enumerate(jobs):
         errors, result = measure(p, j, h)

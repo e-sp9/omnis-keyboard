@@ -154,9 +154,10 @@ def repeated(body, sites, z=0):
     return g.union_all(body.translate((x, y, z)) for x, y in sites)
 
 
-def mounting_holes(p, screws, locators):
+def mounting_holes(p, screws, locators, gap=None):
+    gap = p.dowel_gap if gap is None else gap
     return g.union_all(
-        [disc(q, p.m2_clear_d) for q in screws] + [disc(q, p.dowel_d + 2 * p.dowel_gap) for q in locators]
+        [disc(q, p.m2_clear_d) for q in screws] + [disc(q, p.dowel_d + 2 * gap) for q in locators]
     )
 
 
@@ -191,33 +192,50 @@ def optical_keys(p):
 
 
 def key_blank(p):
-    # A conical shoulder self-centres under PCB clamping. The boss clears
-    # the blind end and the pin stops 0.2 mm short of the far face.
-    key = Manifold.cylinder(1.40, 1.26, 1.38, 64)
-    key += shaft(p.dowel_d, 1.35, 2.5)
-    return key + Manifold.cylinder(0.3, p.dowel_d / 2, p.dowel_d / 2 - 0.30, 64).translate((0, 0, 2.5))
+    # The flat end seats on an annular shoulder, independently of the radial fit.
+    r, h = p.key_head_d / 2, p.key_head_h
+    key = Manifold.cylinder(0.18, r - 0.18, r, 64) + shaft(2 * r, 0.18, h)
+    key += shaft(p.dowel_d, h - 0.04, h + 1.3)
+    return key + Manifold.cylinder(0.3, p.dowel_d / 2, p.dowel_d / 2 - 0.30, 64).translate((0, 0, h + 1.3))
 
 
 def keys_in_place(p, key):
-    return repeated(key.rotate((180, 0, 0)), p.plate_locators, 1.4 - p.seat_t)
+    return repeated(key.rotate((180, 0, 0)), p.plate_locators, p.key_depth - p.seat_t)
+
+
+def key_socket(p):
+    r = p.key_head_d / 2 + p.key_head_gap
+    wall = shaft(2 * r, -0.01, p.key_depth)
+    lead = Manifold.cylinder(0.20, r + 0.20, r, 64).translate((0, 0, -0.02))
+    roof = Manifold.cylinder(0.85, 0.85, 0, 64).translate((0, 0, p.key_depth))
+    return repeated(wall + lead + roof, p.plate_locators, -p.seat_t)
+
+
+def edge_section(points, v, half):
+    # Extrude a section in the plate's (u,w) plane over the full width of the lug.
+    return g.move(g.prism(g.section(points), -half, half), g.rot_x(90), np.array([0, v, 0]))
 
 
 def plate_back(p, m):
     m -= g.box(-120, 120, -120, 120, -20, -p.seat_t)
     holes = repeated(pilot(p, p.insert_depth).mirror((0, 0, 1)), p.plate_screws + p.deck_screws, -p.seat_t)
-    socket = key_blank(p) + shaft(2.54, -0.18, 0.005)
-    holes += keys_in_place(p, socket)
+    holes += key_socket(p)
     for centre in (11.6, 21.35):
         m += g.loft(g.rect(75.63, centre, 0.98, 1.9), -p.seat_t, g.rect(75.86, centre, 1.44, 1.9), -1.2)
     for v in p.tongues:
-        m += g.box(75.80, 79.12, v - 3.50, v + 3.50, -p.seat_t, -0.20)
+        m += g.box(75.80, 79.39, v - 3.50, v + 3.50, -p.seat_t, -0.40)
+        holes += edge_section(
+            [(77.78, -0.38), (81, -0.38), (81, 1.18), (78.37, 1.18), (77.78, 0.59)], v, 3.90
+        )
     return g.weld(m - holes)
 
 
 def pocket(p, v):
     # The ceiling and the tongue are normal to the pull, including the
     # centre of the pocket. Keep the outer face and upper seam intact.
-    return g.loft(g.rect(77.04, v, 4.48, 7.46), -2.55, g.rect(77.17, v, 4.74, 7.46), -0.06)
+    return g.loft(g.rect(77.16, v, 4.72, 7.46), -2.55, g.rect(77.27, v, 4.94, 7.46), -0.20) + edge_section(
+        [(75, -0.30), (77.95, -0.30), (78.05, 0.55), (75, 0.55)], v, 3.73
+    )
 
 
 def supports(p, lay):
@@ -321,6 +339,7 @@ def base(p, lay, m):
             m += block ^ limit ^ g.box(-10, 150, -60, 60, p.foot_h, 50)
             holes += g.move(crown(p, p.insert_depth, slope=slope).translate((x, y, 13.0)), *face)
     for v in p.tongues:
+        m += g.move(g.box(77.94, 79.26, v - 3.75, v + 3.75, -0.24, 0.49), *deck)
         holes += g.move(pocket(p, v), *deck)
     m += supports(p, lay)
     if lay.side == "left":
