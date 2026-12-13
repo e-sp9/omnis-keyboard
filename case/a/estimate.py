@@ -6,12 +6,12 @@
     .venv/bin/python estimate.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 スライスするのは、STL と同じ場所の build.json（build.py が書く記録）に登録された一式の部品
-（29 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
+（28 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
 別の版で作ってある、build.py が書いたあとで中身が変わっている、のどれかなら、そう知らせて
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
 
-圧入穴のある部品と小基板押さえは外周5本、左右のプレートはArachneで刷る。
+圧入穴のある部品と左エンコーダー押さえは壁ループ5本、左右のプレートはArachneで刷る。
 下穴から1.20 mmの帯に疎充填やノズル径以上の空白を検出した場合は不合格にする。
 スライスするだけで、プリンターには何も送らない。BambuStudio の設定フォルダは読むだけにし、
 CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き場の中に閉じ込める（--datadir）。
@@ -20,7 +20,7 @@ CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き�
 --support-audit では自動サポートを有効にしてスライスし、サポートの区間数（G-code の「; FEATURE: Support」と
 「; FEATURE: Support interface」の数）を記録する。不合格にするのは次の 2 つ：
   - 左右のプレートと銀ケースのほかの部品（キーキャップ、試し刷りの fit_test と cap_fit_test、仮基板などを含む
-    25 点）に、区間が 1 つでも出たとき
+    24 点）に、区間が 1 つでも出たとき
   - 銀ケースの区間が、下の SUPPORT_AUDIT_BASE の上限を超えたとき
 左右のプレートは区間を記録するだけで、不合格にはしない。
 
@@ -79,7 +79,7 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
 ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear_usb_pcb_mock", "left_corner_clamp", "left_corner_washer", "right_aa_mock", "right_sensor_mock")
 
 
-ORDER += ("left_backing", "right_backing")
+ORDER += ("plate_key",)
 ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
 
 

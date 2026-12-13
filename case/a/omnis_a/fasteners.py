@@ -112,14 +112,12 @@ def joints(p, lay):
         "main_pcb",
         p.plate_screws,
         deck,
-        p.backing_t - p.seat_t,
-        p.pcb_t + p.backing_t,
+        -p.seat_t,
+        p.pcb_t,
         5,
         True,
     )
-    add(
-        "プレート", "plate", "base", p.deck_screws, deck, p.backing_t - p.seat_t, 2.6 + p.backing_t, 6, True
-    )
+    add("プレート", "plate", "base", p.deck_screws, deck, -p.seat_t, 2.6, 6, True)
     add("背面", "foot", "rear_pcb", p.rear_screws, rear_frame(p, lay), 0.0, p.pcb_t, 5)
     if lay.side == "right":
         r, o = f.optical_frame(p)
@@ -192,50 +190,34 @@ def optical_keys(p):
     return repeated(pin, p.optical_locators)
 
 
-def hook(p, released=False):
-    # Draw the section in u,w. A 0.75 mm return enters the wall pocket.
-    points = [
-        (75.33, p.backing_t - p.seat_t),
-        (75.33, -15.2),
-        (76.0, -15.2),
-        (77.0, -13.8),
-        (77.0, -13.44),
-        (76.25, -12.54),
-        (76.25, p.backing_t - p.seat_t),
-    ]
-    if released:
-        points = [(x - max(0, -z - p.seat_t) * 0.103, z) for x, z in points]
-    shape = g.prism(g.section(points), -2.7, 2.7).rotate((90, 0, 0))
-    # The upper end of the root must leave the adjacent switch clip open.
-    # Widen the return gradually from the three-layer backing.
-    shape -= g.box(74, 78, 1.85, 3.0, -4, 0) ^ g.convex(
-        [g.Plane.through((0, -1.0, -1.0), (75.0, 1.85, -2.4))]
-    )
-    return repeated(shape, [(0, y) for y in p.hook_centres])
+def key_blank(p):
+    # A conical shoulder self-centres under PCB clamping. The boss clears
+    # the blind end and the pin stops 0.2 mm short of the far face.
+    key = Manifold.cylinder(1.40, 1.26, 1.38, 64)
+    key += shaft(p.dowel_d, 1.35, 2.5)
+    return key + Manifold.cylinder(0.3, p.dowel_d / 2, p.dowel_d / 2 - 0.30, 64).translate((0, 0, 2.5))
 
 
-def release(p, lay, body):
-    # Use the actual printed tongues. Apply the small release displacement
-    # below the root and leave the plate face and all keys stationary.
-    r, o = shell.frame(p, lay)
-    slot = repeated(g.box(74.95, 77.2, -2.8, 2.8, -15.4, -p.seat_t), [(0, y) for y in p.hook_centres])
-    local = g.move(body, r.T, -r.T @ o)
-    tabs = local ^ slot
-    shear = np.array([[1.0, 0, 0.103], [0, 1, 0], [0, 0, 1]])
-    return g.move((local - slot) + g.move(tabs, shear, np.array([p.seat_t * 0.103, 0, 0])), r, o)
+def keys_in_place(p, key):
+    return repeated(key.rotate((180, 0, 0)), p.plate_locators, 1.4 - p.seat_t)
 
 
 def plate_back(p, m):
-    # Two parts clamped through one continuous planar interface. Keep the clip
-    # lands and wells on the face part and print the integral keys pointing up.
-    join = -p.seat_t + p.backing_t
     m -= g.box(-120, 120, -120, 120, -20, -p.seat_t)
-    sites = p.plate_screws + p.deck_screws
-    holes = repeated(pilot(p, p.insert_depth).mirror((0, 0, 1)), sites, join)
-    holes += repeated(shaft(p.m2_clear_d, -1, 0.01), sites, join)
-    pin = shaft(p.dowel_d, -1.1, 0.05)
-    pin += Manifold.cylinder(0.3, p.dowel_d / 2 - 0.3, p.dowel_d / 2, 64).translate((0, 0, -1.4))
-    return g.weld((m - holes) + repeated(pin, p.plate_locators, -p.seat_t) + hook(p))
+    holes = repeated(pilot(p, p.insert_depth).mirror((0, 0, 1)), p.plate_screws + p.deck_screws, -p.seat_t)
+    socket = key_blank(p) + shaft(2.54, -0.18, 0.005)
+    holes += keys_in_place(p, socket)
+    for centre in (11.6, 21.35):
+        m += g.loft(g.rect(75.63, centre, 0.98, 1.9), -p.seat_t, g.rect(75.86, centre, 1.44, 1.9), -1.2)
+    for v in p.tongues:
+        m += g.box(75.80, 79.12, v - 3.50, v + 3.50, -p.seat_t, -0.20)
+    return g.weld(m - holes)
+
+
+def pocket(p, v):
+    # The ceiling and the tongue are normal to the pull, including the
+    # centre of the pocket. Keep the outer face and upper seam intact.
+    return g.loft(g.rect(77.04, v, 4.48, 7.46), -2.55, g.rect(77.17, v, 4.74, 7.46), -0.06)
 
 
 def supports(p, lay):
@@ -252,8 +234,16 @@ def supports(p, lay):
         elif i == 1:
             root = g.box(x, x + 2, 43.25, 44.0, h - 7.4, h - 3)
         else:
-            top = h - (35.2 if lay.side == "left" else 36.0)
-            root = g.box(x + 18.0, x + 20.0, 43.55, 44.0, top - 2.0, top)
+            # A short shelf with a triangular web under the pad.
+            # Centre the left web between the two possible pin envelopes.
+            half = 0.77 if lay.side == "left" else 0.92
+            pad = g.move(g.box(u - 1.1, 77, v - half, v + half, z - 1.2, z), r, o)
+            toe = o + r @ [u - 1.1, v, z]
+            # Continue the lower face into the wall so even the first layer
+            # of the shelf grows directly out of the shell.
+            heel = g.box(105, 105.1, v - half, v + half, toe[2] - (105 - toe[0]) / 0.98, 71)
+            out.append(Manifold.batch_hull([pad, heel]) ^ shell.monolith(p, lay))
+            continue
         block = Manifold.batch_hull([seat, root])
         block ^= g.convex([g.Plane.through(r[:, 2], o + r[:, 2] * z)])
         if i == 0:
@@ -299,6 +289,12 @@ def base_pillars(p, lay):
     return g.union_all(shapes) ^ shell.monolith(p, lay)
 
 
+def facet_boss(p):
+    # Widen the gusset and flatten the roof of larger horizontal holes together.
+    step = max(0.0, (p.insert_hole_d - 3.1) / 0.1)
+    return tuple(round(x, 3) for x in (3.23 + 0.25 * step, 3.40 + 0.12 * step, 1.15 - 0.10 * step))
+
+
 def base(p, lay, m):
     bosses = base_pillars(p, lay)
     r = p.insert_hole_d / 2
@@ -316,32 +312,16 @@ def base(p, lay, m):
     if lay.side == "left":
         face = shell.ball_cup_frame(p, lay)
         for x, y in p.clamp_screws:
-            pad = g.box(x - 3.23, x + 3.23, y - 3.4, y + 4.55, 0, 13.0)
+            width, offset, slope = facet_boss(p)
+            pad = g.box(x - width, x + width, y - offset, y + 4.55, 0, 13.0)
             support = g.move(pad, *face)
             foot = g.prism(support.project(), p.foot_h, p.foot_h + 0.1)
             block = Manifold.batch_hull([support, foot]) ^ shell.monolith(p, lay)
             limit = g.move(g.box(-40, 40, -55, y + 4.55, -20, 13.0), *face)
             m += block ^ limit ^ g.box(-10, 150, -60, 60, p.foot_h, 50)
-            holes += g.move(crown(p, p.insert_depth, slope=1.15).translate((x, y, 13.0)), *face)
-    for y in p.hook_centres:
-        r, o = deck
-        # Bridge between the two cheeks at constant print height. The
-        # 45-degree inside face guides the spring into the undercut.
-        x, _, z = o + r @ [76.4, y, -11.85]
-        # A pair of 45° webs carries a pitched pocket, with no flat ceiling.
-        reach = 6.9 if lay.side == "left" else 5.0
-        root = g.box(x - 10, x + 12.0, y - reach, y + reach, z - 16.0, z + 7.45)
-        rail = root ^ g.convex([g.Plane.through((-1, 0, -1), (x, y, z))])
-        sides = []
-        for sign in (-1, 1):
-            surface = g.Plane.through((0, -sign, -1), (x, y, z + 2.64))
-            ramp = g.Plane.through((-1, 0, -1), (x + 2.8, y, z))
-            shoulder = g.Plane.through((0, -sign, 0), (x, y + sign * 3.3, z))
-            sides += [rail ^ g.convex([surface]), rail ^ g.convex([ramp, shoulder])]
-        m += g.union_all(sides) ^ shell.monolith(p, lay)
-        holes += g.convex([g.Plane.through((1, 0, 1), (x + 0.02, y, z))]) ^ g.move(
-            g.box(72, 78.5, y - 3.8, y + 3.8, -12.1, -1.5), *deck
-        )
+            holes += g.move(crown(p, p.insert_depth, slope=slope).translate((x, y, 13.0)), *face)
+    for v in p.tongues:
+        holes += g.move(pocket(p, v), *deck)
     m += supports(p, lay)
     if lay.side == "left":
         # Relief for the outer land of c2r2.
@@ -453,10 +433,12 @@ def foot(p, lay, m):
     m -= g.prism(g.grow(rim.project(), 0.11, True), p.foot_h, p.foot_h + 1.7)
     if lay.side == "left":
         for x, y in p.clamp_screws:
-            pad = g.move(
-                g.box(x - 3.5, x + 3.5, y - 3.6, y + 4.75, 0, 13.25), *shell.ball_cup_frame(p, lay)
-            )
+            pad = g.move(g.box(x - 3.8, x + 3.8, y - 3.85, y + 4.82, 0, 13.25), *shell.ball_cup_frame(p, lay))
             m -= g.prism(pad.project(), p.foot_h, p.foot_h + 3.0)
+        # Lower only the hidden part of the lip beneath the strap.
+        seats = corner_keepers(p, washer(p), clamp(p))["clamps"]
+        recess = g.move(seats, *shell.ball_cup_frame(p, lay)).project()
+        m -= g.prism(g.grow(recess, 0.5, True), p.foot_h - 0.52, p.foot_h + 3.0)
     m -= bottom_holes(p)
     return m - g.move(repeated(pilot(p, p.insert_depth), p.rear_screws), *rear_frame(p, lay))
 

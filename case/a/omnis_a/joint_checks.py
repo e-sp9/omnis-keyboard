@@ -13,7 +13,7 @@ EPS = .0005  # mm³, rounds to zero at 3 decimals
 def installed(j, h):
     """Fastening order. The foot is on the bench until the very last step."""
     groups = {
-        '主基板': ('plate', 'main_pcb', 'sockets'),
+        '主基板': ('plate', 'keys', 'main_pcb', 'sockets'),
         '光学': ('foot', 'ball_pcb', 'sensor_chip'),
         '背面': ('foot', 'ball_pcb', 'sensor_chip', 'rear_pcb'),
         'コーナー基板': ('corner_module', 'corner_pcb', 'corner_sockets', 'washer',
@@ -72,8 +72,8 @@ def wall_thickness(host, p, j):
     r = p.insert_hole_d / 2
     void = b.pilot(p, j.depth + .01, 2*r + .01)
     if j.group in ('光学','ファセット'):
-        void = b.crown(p,j.depth+.01,2*r+.01,1.15 if j.group=='ファセット' else 1.)
-        void += b.crown(p,j.depth,2*r,1.15 if j.group=='ファセット' else 1.)
+        void = b.crown(p,j.depth+.01,2*r+.01,b.facet_boss(p)[2] if j.group=='ファセット' else 1.)
+        void += b.crown(p,j.depth,2*r,b.facet_boss(p)[2] if j.group=='ファセット' else 1.)
         if j.group == '光学':
             void = void.mirror((0,1,0))
     def missing(w):
@@ -282,7 +282,7 @@ def isolation(board, weights):
 
 def locator_gaps(p, lay, h):
     """Measure both sides of each fit in the actual bore at half board thickness."""
-    cases = [('main_pcb', 'plate', shell.frame(p, lay), p.plate_locators, -p.seat_t, -1),
+    cases = [('main_pcb', 'keys', shell.frame(p, lay), p.plate_locators, -p.seat_t, -1),
              ('rear_pcb', 'foot', b.rear_frame(p, lay), p.rear_locators, 0., 1)]
     if lay.side == 'left':
         cases.append(('corner_pcb', 'corner_module', shell.ball_cup_frame(p, lay),

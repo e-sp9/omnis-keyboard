@@ -18,17 +18,17 @@ PLA = 1.24e-3        # g/mm³
 SWITCH_G = 1.8       # Choc V2 1個のおおよその重さ
 BALL_DENSITY = 1.35e-3
 # 印刷物は中が粗く埋まるので、体積から出した重さより軽い。BambuStudio の見積もり
-# （0.20mm Standard、圧入部品と小基板押さえは壁5本、充填15%）と体積の比から決めた。
+# （0.20mm Standard、圧入部品と左エンコーダー押さえは壁5本、充填15%）と体積の比から決めた。
 FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
-# Both plate entries include the corresponding backing. Normalize to solid PLA.
+# Normalize the printed parts to solid PLA. The loose keys are counted separately.
 RIGHT_FILL = {
-    "plate": 0.8749471,
-    "base": 0.8962306,
-    "foot": 0.6619191,
+    "plate": 0.8488659,
+    "base": 0.9026082,
+    "foot": 0.6598564,
     "ball_cup": 0.6859185,
-    "main_pcb": 0.9817111,
-    "ball_pcb": 0.9658388,
-    "rear_pcb": 0.9015913,
+    "main_pcb": 0.9812447,
+    "ball_pcb": 0.9656526,
+    "rear_pcb": 0.9014661,
     "battery": 0.3505335,
     "sensor_chip": 1.1678961
 }
@@ -138,6 +138,11 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                 grams, nominal = LEFT_PRINT_MASSES[LEFT_STL[name]]
                 density = grams / nominal
             items.append((vol * density, c))
+    from . import fasteners
+    register=shell.to_world(p,lay,fasteners.keys_in_place(p,fasteners.key_blank(p)))
+    c,vol=centroid(register)
+    gram,nominal=LEFT_PRINT_MASSES["plate_key"]
+    items.append((gram*vol/nominal,c))
     if "corner_switch" in half:
         from . import left_corner
         c, _ = centroid(half["corner_switch"])

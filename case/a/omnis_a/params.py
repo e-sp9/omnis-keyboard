@@ -235,7 +235,7 @@ class Params:
     encoder_mount_x: tuple = (15.5, 18.0)   # ダイヤルの軸から押さえのネジの軸まで（左、右）
     encoder_bridge_top: float = 3.7          # 横梁の上端（横梁の基準から）。ダイヤルの裏の円盤まで約 1 mm
     encoder_card_dy: float = -5.35   # 押さえの横梁と足の基準。ダイヤルの y から測る
-    encoder_mount_dy: tuple = (0.8, -8.5)  # 押さえのネジ頭の面。ダイヤルの y から測る（左、右）
+    encoder_mount_dy: tuple = (1.65, -8.5)  # 押さえのネジ頭の面。ダイヤルの y から測る（左、右）
     encoder_head_z: float = 20.0
     encoder_seat_gap: float = 0.10
     corner_pull: float = 10.4
@@ -279,15 +279,14 @@ class Params:
     m2_head_d: float = 4.50
     m2_head_depth: float = 2.60
     dowel_d: float = 1.60
-    dowel_gap: float = 0.09
+    dowel_gap: float = 0.08
     seat_t: float = 2.20
     plate_screws: tuple = ((-2.3, -26.5), (18.5, 38.5), (32.0, -13.0), (69.5, -13.0))
     plate_locators: tuple = ((-8.9, 16.), (47.0, -34.8))
-    backing_t: float = .60
-    hook_centres: tuple = (11.5, 25.5)
+    tongues: tuple = (3.0, 29.0)
     def supports(self,side):
         # Opposite socket orientations leave different gaps between the pins.
-        return ((-7.6, 11.), (26.55 if side=='right' else 25., 40.), (71.,19.4) if side=="left" else (73.7,18.4))
+        return ((-7.6, 11.), (26.55 if side=='right' else 25., 40.), (72.25, 18.40 if side == "left" else 18.55))
 
     deck_screws: tuple = ((-5.0, -32.5), (-3.5, 32.65))
     base_screws: tuple = ((24.0, -36.6), (28.5, 39.0), (88.5, 35.0))
@@ -348,11 +347,11 @@ class Params:
     cup_ear_x: float = 27.7
     cup_ear_y: tuple[float, ...] = (2.5, 9.5)
     cup_post_span: tuple[float, ...] = (24.8, 30.7)
-    pcb_flip_keys: tuple[str, ...] = ("c0r0", "c2r2", "c3r0", "thumb3")
+    pcb_flip_keys: tuple[str, ...] = ("c0r0", "c1r2", "c2r1", "c2r2", "c3r0", "thumb3")
     board_seat_sites: tuple = ((22.5, 38.5, 45), (59.5, 39.7, 45), (53, -34, -43))
     weight_cells: tuple = (
-        (41.5, 13.6, True, 8),
-        (59.75, 17.4, False, 8),
+        (41.5, 9.4, True, 8),
+        (59.75, 13.1, False, 8),
         (77.0, 31.0, True, 8),
         (58, -5, True, 4),   # A-5.5 で球と一緒に 4 mm 手前へ
     )

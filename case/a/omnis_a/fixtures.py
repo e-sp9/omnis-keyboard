@@ -251,10 +251,10 @@ def controller(p, left):
 
 def main_ports(p, left):
     if left:
-        return [(*p.left_main_fpc,40.), (6.,35.75,10.,4.25,2.95,180.),
-                (61.2,39.3,7.,4.25,2.95,180.)]
-    return [(*p.main_fpc,25.), (9.35,35.85,10.,4.25,2.95,15.),
-            (61.2,30.8,7.,4.25,2.95,180.)]
+        return [(*p.left_main_fpc,40.), (6.25,35.35,10.,4.25,2.95,180.),
+                (62.2,38.9,7.,4.25,2.95,165.)]
+    return [(*p.main_fpc,25.), (6.0,35.77,10.,4.25,2.95,180.),
+            (61.2,31.6,7.,4.25,2.95,180.)]
 
 
 def sh_space(p, port, z):
@@ -303,8 +303,6 @@ def main_board(p, lay):
         outline -= geom.rect(u - 5., v, 17.6, 7.6)
     outline += geom.grow(holes, 1.02, True) + geom.grow(lands, .45, True)
     outline -= geom.grow(rim, .44, True)
-    for v in p.hook_centres:
-        outline -= geom.rect(80.,v,9.96,6.15)
     holes += fasteners.mounting_holes(p, p.plate_screws, p.plate_locators)
     board = geom.prism(outline - holes, bottom, top)
 
@@ -404,7 +402,7 @@ def cable_tube(points, diameter):
     from manifold3d import Mesh
     t = np.gradient(points, axis=0)
     t /= np.linalg.norm(t, axis=1)[:, None]
-    u = geom.unit(np.cross(t[0], [0, 0, 1]))
+    u = geom.unit(np.cross(t[0], np.eye(3)[np.argmin(abs(t[0]))]))
     rings = []
     sides = 24
     a = np.arange(sides) * 2 * math.pi / sides

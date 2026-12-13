@@ -1,7 +1,7 @@
 """Measured fit, installation and rearward stops for the right-hand mock assembly."""
 
 from itertools import combinations
-from . import plate, fasteners
+from . import fasteners
 
 import numpy as np
 
@@ -23,7 +23,7 @@ def pose_parts(p, stl, files, read):
     solid = lambda name: read(stl / files[name])[1]
     r, o = shell.ball_cup_frame(p, lay)
     h.update(
-        plate=shell.to_world(p, lay, plate.unprint(solid("right_plate"), p,solid("right_backing")).mirror((1, 0, 0)).translate((0, 0, -p.seat_t))),
+        plate=shell.to_world(p, lay, solid("right_plate").mirror((1, 0, 0)).translate((0, 0, -p.seat_t))),
         base=solid("right_base").mirror((1, 0, 0)).translate((0, 0, p.foot_h)),
         foot=solid("right_foot").mirror((1, 0, 0)),
         ball_cup=geom.move(solid("right_ball_cup"), r, o),
@@ -31,7 +31,7 @@ def pose_parts(p, stl, files, read):
         ball_pcb=f.sensor_world(p, solid("right_ball_pcb_mock")),
         sensor_chip=f.package_world(p, solid("right_sensor_mock")),
     )
-    from . import fasteners
+    h["keys"] = shell.to_world(p,lay,fasteners.keys_in_place(p,solid("plate_key")))
     h["battery"] = solid("right_aa_mock").translate((*p.aa_xy, p.aa_floor))
     h["rear_pcb"] = geom.move(solid("rear_usb_pcb_mock"), *fasteners.rear_frame(p, lay))
     # A real switch has one orientation. The legacy shell test separately checks
@@ -165,7 +165,6 @@ def inspect(rep, p, stl, files, read, alternate=None):
     opt, _ = f.optical_frame(p)
     moves = [
         ("ケースを持ち上げる", upper + plate_set + pcb_set, lower, [0, 0, 1], 75),
-        ("爪を寄せて基板とプレートを抜く", fasteners.release(p,lay,h["plate"]) + (plate_set - h["plate"]) + pcb_set, upper, deck, 35),
         (
             "光学基板を裏へ外す",
             h["ball_pcb"] + h["sensor_chip"],
@@ -259,7 +258,7 @@ def inspect(rep, p, stl, files, read, alternate=None):
                 f"{label}の15 N曲げ {deflect:.3f} mm / {100 * strain:.3f}%",
             )
     if alternate:
-        alt = plate.unprint(read(alternate)[1],p).mirror((1, 0, 0)).translate((0, 0, -p.seat_t))
+        alt = read(alternate)[1].mirror((1, 0, 0)).translate((0, 0, -p.seat_t))
         alt = shell.to_world(p, lay, alt)
         for k in (*new, "base", "foot", "ball_cup", "ball", "switch_lower", "switch_pins", "switch_leg"):
             v = abs((alt ^ h[k]).volume())

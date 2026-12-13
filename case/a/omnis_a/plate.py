@@ -1,4 +1,4 @@
-"""プレート。キー面の座標で作る。天面を造形台に置き、裏の突起を上に向ける。
+"""プレート。キー面の座標で作る。キーを載せる面を上にして一体で造形する。
 
 左右とも文字キー15個と親指キー3個。内側から主親指キー（1.25u）、第2・第3親指キー（各1u）。
 """
@@ -217,20 +217,6 @@ def plate(p: Params, lay: Layout) -> Manifold:
     return fasteners.plate_back(p, m)
 
 
-def printable(p: Params, lay: Layout, backing=False) -> Manifold:
-    z = p.backing_t - p.seat_t
-    bounds = (-25,z) if backing else (z,12)
-    m = plate(p,lay) ^ geom.box(-120,120,-120,120,*bounds)
-    m = m.translate((0,0,-z))
-    if backing:
-        m = m.rotate((180,0,0))
-    if lay.side == "right":
-        m = m.mirror((1,0,0))
-    return geom.weld(m)
-
-
-def unprint(m,p,back=None):
-    """Face and integral locating plate, PCB bearing plane at zero."""
-    if back is not None:
-        m += back.rotate((180,0,0))
-    return m.translate((0,0,p.backing_t))
+def printable(p: Params, lay: Layout) -> Manifold:
+    m = plate(p, lay).translate((0., 0., p.seat_t))
+    return geom.weld(m.mirror((1,0,0)) if lay.side == "right" else m)

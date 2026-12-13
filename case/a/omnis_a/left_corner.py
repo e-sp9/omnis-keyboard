@@ -194,7 +194,7 @@ def encoder_saddle(p):
     saddle = bridge + shoe + shoe.mirror((1, 0, 0))
     for sign, x, yp in mounts(p):
         a, b = sorted((sign * 8.8, x - x0 + sign * 3.6))
-        saddle += geom.box(a, b, yp - 6.95, yp - .85, 10.5, z)
+        saddle += geom.box(a, b, yp - (6.5 if sign < 0 else 6.95), yp - .85, 10.5, z)
     # The lead exits through the open side of the bridge when the saddle is withdrawn.
     saddle -= geom.box(
         p.encoder_lead_x - 1.78,
@@ -326,7 +326,7 @@ def module(p, lay):
     panel -= geom.box(14., 15.8, -13.5, -12., p.corner_datum, 42)
     x,y,w,d,_ = p.corner_fpc
     panel -= geom.box(x-w/2-.7,x+w/2+.7,y,y+d/2+p.sh_stroke+.7,3.1,35.)
-    panel -= geom.box(x-2.8,x+7,y+3.,y+9.,3.8,35.)
+    panel -= geom.box(x-2.8,x+7,y+3.,y+10.15,3.8,35.)
     # Join the two rear pockets and relieve the tip of the ear where it
     # passes the fitted thumb socket during withdrawal.
     panel -= geom.box(-7.5,-5.95,9.55,15.,3.75,38.)

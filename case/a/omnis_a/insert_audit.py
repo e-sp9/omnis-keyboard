@@ -22,7 +22,7 @@ def bands(p, lay, name):
             continue
         if j.host == "plate":
             rot, off = shell.frame(p, lay)
-            off = off + rot[:, 2] * (p.backing_t - p.seat_t)
+            off = off + rot[:, 2] * (-p.seat_t)
         elif j.host == "corner_module":
             rot, off = shell.ball_cup_frame(p, lay)
         else:
@@ -31,7 +31,7 @@ def bands(p, lay, name):
         mat = np.diag([-1 if lay.side == "right" else 1, 1, 1]) @ rot.T
         void = fasteners.pilot(p, j.depth)
         if j.group == "ファセット":
-            void = fasteners.crown(p, j.depth, slope=1.15)
+            void = fasteners.crown(p, j.depth, slope=fasteners.facet_boss(p)[2])
         if j.group == "光学":
             void = fasteners.crown(p, j.depth).mirror((0, 1, 0))
         axes.append((void, j.depth, mat @ j.rotation, mat @ (j.origin - off)))

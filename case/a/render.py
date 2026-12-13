@@ -531,7 +531,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
         v.projection(img, [(material, todo[name])], (x + 15, y + 34, x + 245, y + 258), (1, -1, 1.2))
         labels = {
             "plate": "プレート",
-            "backing": "位置決め裏板",
+            "plate_key": "段付きキー ×4",
             "base": "銀ケース",
             "foot": "黒ベース",
             "ball_cup": "ボールカップ",
@@ -550,7 +550,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "sensor_mock": "センサー外形",
             "fit_test": "スイッチ試験片",
             "cap_fit_test": "キャップ嵌合試験片",
-            "keycap_1u": "1uキャップ",
+            "keycap_1u": "1uキャップ ×34",
             "keycap_space": "1.75uクリック×2",
             "keycap_enter": f"{p.enter_w:g}u 右Enter・左Space",
             "keycap_voice": "音声入力キャップ",

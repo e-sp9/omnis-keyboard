@@ -483,6 +483,49 @@ def archive_shape(archive):
     return Manifold(Mesh(vertices.astype(np.float32), triangles))
 
 
+def shelf_roads(shape,layers,p,lay):
+    """Inspect the printed shelf at every layer up to its PCB contact.
+
+    The wall is measured on either side of the web. A connected region of
+    deposited beads must reach from the emerging shelf to this wall.
+    """
+    from manifold3d import CrossSection, FillRule
+    from . import geom
+    r,o=shell.frame(p,lay)
+    u,v=p.supports(lay.side)[2]
+    x,_,top=o+r@[u,v,-p.seat_t-p.pcb_t]
+    sign=1 if lay.side=="left" else -1
+    count=0
+    missed=[]
+    for level,lines in sorted(layers.items()):
+        h=level-p.layer/2
+        if not top-34 < h+p.foot_h < top+1.0:
+            continue
+        def inner(y):
+            hits=shape.ray_cast((sign*(x-4),y,h),(sign*112,y,h))
+            return sign*hits[0].position[0] if hits else np.inf
+        tip=inner(v)
+        wall=min(inner(v-1.16),inner(v+1.16))
+        if not np.isfinite(wall) or wall-tip<.65:
+            continue
+        count+=1
+        beads=[]
+        for a,b,width,kind in lines:
+            if min(a[1],b[1])>v+1.8 or max(a[1],b[1])<v-1.8 or 'support' in kind.lower():
+                continue
+            if max(sign*a[0],sign*b[0])<tip-1 or min(sign*a[0],sign*b[0])>wall+3:
+                continue
+            beads.extend(_bead(a,b,width))
+        roads=CrossSection(beads,FillRule.Positive)
+        roi=geom.rect(sign*(tip+wall)/2,v,wall-tip+4,3.0)
+        # Allow 0.04 mm per flank for polygonisation and road overlap.
+        runs=geom.grow(roads^roi,.04,True).decompose()
+        if not any(q.bounds()[0]<=min(sign*tip,sign*wall)+.36 and
+                   q.bounds()[2]>=max(sign*tip,sign*wall)-.36 for q in runs):
+            missed.append((round(h,2),round(tip,2),round(wall,2)))
+    return count,missed
+
+
 def inspect(archive, name, p, stl=None):
     left = name.startswith("left_")
     lay = assembly.layout(p, "left" if left else "right")
@@ -522,6 +565,13 @@ def inspect(archive, name, p, stl=None):
     out = {"support_lines": support}
     if zones:
         out.update(insert_audit.inspect(zones,layers,p.layer))
+    if name.endswith("_base"):
+        from check import load_manifold
+        shape = load_manifold(stl)[1] if stl is not None else archive_shape(archive)
+        count, broken=shelf_roads(shape,layers,p,lay)
+        if not count or broken:
+            raise ValueError(f"高い側の受けが内壁に続いていない層 {broken[:6]}、調べた層 {count}")
+        out["shelf_layers"]=count
     if left:
         from check import load_manifold
 
@@ -530,7 +580,7 @@ def inspect(archive, name, p, stl=None):
         if name == "left_plate":
             seam, low = shell.seat_levels(p)
             seats = [
-                round((np.floor((w + p.seat_t - p.backing_t) / p.layer + 1e-6) + 1) * p.layer, 3)
+                round((np.floor((w + p.seat_t) / p.layer + 1e-6) + 1) * p.layer, 3)
                 for w in (seam, low - shell.SEAT_OVER)
             ]
         out.update(unsupported_walls(layers, seats, shape, p.layer))

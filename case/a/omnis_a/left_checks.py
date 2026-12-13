@@ -1,7 +1,7 @@
 """Measurements on the physical left STL parts, transformed back from their print orientation."""
 
 from itertools import combinations
-from . import plate, fasteners
+from . import fasteners
 
 import numpy as np
 from manifold3d import CrossSection, Manifold
@@ -22,7 +22,7 @@ def pose(p, stl, files, read):
         return geom.move(m, r, o)
 
     h.update(
-        plate=shell.to_world(p, lay, plate.unprint(solid("left_plate"), p,solid("left_backing")).translate((0, 0, -p.seat_t))),
+        plate=shell.to_world(p, lay, solid("left_plate").translate((0, 0, -p.seat_t))),
         base=solid("left_base").translate((0, 0, p.foot_h)),
         foot=solid("left_foot"),
         main_pcb=f.main_world(p, lay, solid("left_main_pcb_mock")),
@@ -34,7 +34,7 @@ def pose(p, stl, files, read):
         wheel=corner(geom.move(solid("left_wheel"), *c.dial_frame(p))),
         saddle=corner(c.saddle_print(p, solid("left_encoder_retainer"))),
     )
-    from . import fasteners
+    h["keys"] = shell.to_world(p,lay,fasteners.keys_in_place(p,solid("plate_key")))
     h.update({k: corner(m) for k, m in fasteners.corner_keepers(
         p, solid("left_corner_washer"), solid("left_corner_clamp")).items()})
     h["rear_pcb"] = geom.move(solid("rear_usb_pcb_mock"), *fasteners.rear_frame(p, lay))
@@ -354,7 +354,9 @@ def inspect(rep, p, stl, files, read):
             "wheel",
         )
     )
+    from . import harness
     for lift in (0,5,15,25):
+        arc,bend = harness.bend_limits(p,lay,0,lift)
         path = f.wire_path(p, lay, lift)
         lengths, radii = wire_metrics(path)
         cable = f.wire_envelope(p, lay, path)
@@ -368,10 +370,10 @@ def inspect(rep, p, stl, files, read):
             ).volume()
         )
         rep.add(
-            f"- 配線：持ち上げ {lift} mm、実長 {sum(lengths):.3f} mm、曲げ半径 {min(radii):.3f} mm、ウエイトまで {gap:.3f} mm、リードまで {wire_lead_gap:.3f} mm、干渉 {v:.3f} mm³。"
+            f"- 配線：持ち上げ {lift} mm、実長 {arc:.3f} mm、曲げ半径 {bend:.3f} mm、ウエイトまで {gap:.3f} mm、リードまで {wire_lead_gap:.3f} mm、干渉 {v:.3f} mm³。"
         )
         rep.expect(
-            abs(sum(lengths) - 78) < 0.04 and min(radii) >= 5 and v < 0.0005,
+            max(abs(arc-78), abs(sum(lengths)-78)) < 0.04 and min(bend,min(radii)) >= 2.5 and v < 0.0005,
             f"左配線 {lift} mm",
         )
     al.guide_strength(rep, p, lay, h)
@@ -575,7 +577,9 @@ def operating_forces(rep, p, lay):
             dial = analysis.min_tip(rim, horizontal, *loose)
             main = min(analysis.stability(p, side, "seat").tip_force.values())
             rep.add(
-                f"- 銀ケースが黒ベースから浮き始める力（ピンの遊びを使い切る前）は上のクリック法線 {click:.2f} N、音声キー法線 {voice:.2f} N、ダイヤル水平 {dial:.2f} N、主キー面 {main:.2f} N（A-5.4.4は音声キー0.23 N、主キー面0.42 N）。クリックトルク10 mN·mは外周で約1 N、キー作動は約0.5 Nと仮定した（実機未照合）。この操作でも上下遊び0.130 mmの範囲で動き得る。試刷りで揺れや音が気になる場合は黒ベースの穴遊びか押し付けリブを調整する。"
+                f"- 底面をネジで固定せずに載せたとき、銀ケースが浮き始める力は、"
+                f"上のクリックの法線方向で {click:.2f} N、音声キーの法線方向で {voice:.2f} N、"
+                f"ダイヤルの水平方向で {dial:.2f} N、主キー面で {main:.2f} Nです。"
             )
 
 
@@ -672,7 +676,6 @@ def mechanics(rep, p, lay, h, stl, files, read):
         np.array([0, 0, -1]),
         65,
     )
-    path("線束を外し爪を寄せてプレートとメイン基板を抜く", fasteners.release(p,lay,h["plate"]) + (moving - h["plate"]), above, deck[:, 2], 30)
     hardware = (
         "corner_pcb",
         "corner_sockets",

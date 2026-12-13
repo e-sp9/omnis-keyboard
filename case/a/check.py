@@ -293,7 +293,6 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         if side == "right":
             plate, base = plate.mirror((1.0, 0.0, 0.0)), base.mirror((1.0, 0.0, 0.0))
         base = base.translate((0.0, 0.0, p.foot_h))
-        plate = plate_mod.unprint(plate, p)
         got = top_corners(plate, p)
         step = seam_step(plate, base, p, lay)
         rows.append([JP[side], got["straight"], got["rounded"], f"{got['kink']:.1f}°",
@@ -437,7 +436,6 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
     for side in assembly.SIDES:
         lay = assembly.layout(p, side)
         _mesh, m = load_manifold(stl / f"{side}_plate.stl")
-        m = plate_mod.unprint(m,p,load_manifold(stl / f"{side}_backing.stl")[1])
         sign = 1.0 if side == "left" else -1.0
         groups: dict[str, dict] = {}
         centres = {}
@@ -588,7 +586,6 @@ def mirror_symmetry(rep: Report, p: Params, stl: Path) -> None:
     left, right = assembly.layout(p, "left"), assembly.layout(p, "right")
     _mesh, m_left = load_manifold(stl / "left_plate.stl")
     _mesh, m_right = load_manifold(stl / "right_plate.stl")
-    m_left, m_right = (plate_mod.unprint(m,p) for m in (m_left,m_right))
     rows, worst_pos, worst_rot, worst_cap, worst_hole = [], 0.0, 0.0, 0.0, 0.0
     paired = 0
     for key in left.keys:
@@ -963,34 +960,6 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
 
 # ---- 5. 差し込む向き ------------------------------------------------------------
 
-def insertion(rep: Report, p: Params) -> None:
-    rep.add("## プレートを差し込む向き")
-    rep.add()
-    rep.add("スイッチ（脚は 4 つの向きを重ねた形）、ホイール、球を付けたプレートを、載せる位置から離して、傾斜台と重なる体積を見た。")
-    rep.add("高い側の爪を寄せ、傾斜面（キー面）に垂直な向きなら、どの距離でも重ならない。真上へ持ち上げると、プレートの差し込み部が、"
-            "寝ている壁（キー面が高い側の壁）に食い込む。")
-    rep.add()
-    lifts = (0.5, 1.0, 2.0, 5.0, 10.0, 20.0)
-    rows = []
-    for side in assembly.SIDES:
-        lay = assembly.layout(p, side)
-        half = assembly.half(p, side, knurl=False)
-        base = half["base"] + half["foot"]
-        from omnis_a import fasteners
-        moving = fasteners.release(p,lay,half["plate"]) + half["switch_lower"] + half["switch_pins"] + half["switch_leg"]
-        if lay.wheel is not None:
-            moving += half["wheel"]
-        base_fixed = base + half["ball_cup"] + half["ball"] if "ball_cup" in half else base
-        rot, _trans = shell.frame(p, lay)
-        for label, direction, must_clear in (("傾斜面に垂直", rot @ np.array([0.0, 0.0, 1.0]), True),
-                                             ("真上", np.array([0.0, 0.0, 1.0]), False)):
-            volumes = [(base_fixed ^ moving.translate(tuple(direction * d))).volume() for d in lifts]
-            rows.append([JP[side], label] + [f"{v:.1f}" for v in volumes])
-            if must_clear:
-                rep.expect(max(volumes) < 0.05, f"{side}: 傾斜面に垂直に差し込んでも {max(volumes):.1f} mm³ 重なる")
-    rep.table(["側", "離す向き"] + [f"{d:g} mm（mm³）" for d in lifts], rows)
-
-
 # ---- 6. 右手のトラックボール ------------------------------------------------------
 
 SENSOR_R = 10.0         # 余白を測る円柱の半径（mm）。幅 20 mm の基板が入るか
@@ -1305,7 +1274,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     face_elev = math.degrees(math.asin(float(face_n[2])))
     beyond = geom.convex([geom.Plane(-n_f, -(facet.d + GAP_TOL))])     # STL の座標の丸めぶんだけ外から
     _m, plate_stl = load_manifold(stl / files["right_plate"])
-    plate_world = shell.to_world(p, lay, plate_mod.unprint(plate_stl,p).mirror((1.0, 0.0, 0.0)).translate((0.0, 0.0, -p.seat_t)))
+    plate_world = shell.to_world(p, lay, plate_stl.mirror((1.0, 0.0, 0.0)).translate((0.0, 0.0, -p.seat_t)))
     over = {"銀ケース（right_base.stl）": (base ^ beyond).volume(),
             "プレート（right_plate.stl）": (plate_world ^ beyond).volume(),
             "カップ（right_ball_cup.stl）": (cup ^ beyond).volume()}
@@ -1868,7 +1837,8 @@ def main() -> None:
     args = ap.parse_args()
     stl = args.stl.expanduser().resolve()
     tag = manifest.posture_tag(args.tilt, args.slope)
-    report = args.report or workdir.scratch(f"check-report{tag}.md")
+    suffix = "" if stl == (HERE / "stl").resolve() else "-" + stl.name
+    report = args.report or workdir.scratch(f"check-report{tag}{suffix}.md")
 
     p_plate, p, files = manifest.load_set(stl, args.tilt, args.slope)     # 古い記録や別の版なら、ここで知らせて止まる
     rep = Report()
@@ -1888,7 +1858,6 @@ def main() -> None:
     clearances(rep, p, stl, files)
     cap_checks.wide_thumbs(rep, p, stl, files, load_manifold)
     cap_checks.corner_clicks(rep, p, stl, files, load_manifold)
-    insertion(rep, p)
     trackball(rep, p, stl, files)
     from omnis_a import fixture_checks
     fixture_checks.inspect(rep, p, stl, files, load_manifold, args.plate14)

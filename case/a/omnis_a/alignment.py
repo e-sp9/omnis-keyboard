@@ -289,6 +289,8 @@ def guide_strength(rep, p, lay, h):
 
 
 def accessories(rep, p, lay, h):
+    from . import harness
+    arc,bend=harness.bend_limits(p,lay,0,0)
     deck, origin = shell.frame(p, lay)
     opt, _ = f.optical_frame(p)
 
@@ -303,16 +305,17 @@ def accessories(rep, p, lay, h):
     )
     service = np.linalg.norm(path[-1] + deck[:, 2] * 25 - path[0])
     rep.add(
-        f"- 線束Ø{p.wire_d:g} mm、収納長 {sum(lengths):.2f} mm、最小曲げ半径 {min(radius):.2f} mm。基板を25 mm持ち上げたときの端点間 {service:.2f} mm。"
+        f"- 線束Ø{p.wire_d:g} mm、収納長 {arc:.2f} mm、最小曲げ半径 {bend:.2f} mm。基板を25 mm持ち上げたときの端点間 {service:.2f} mm。"
     )
     rep.expect(
-        sum(lengths) >= 60 and min(radius) >= 5 and sum(lengths) > service + 15,
+        sum(lengths) >= 60 and bend >= 2.5 and min(radius) >= 5 and sum(lengths) > service + 15,
         "配線長、曲げ半径、手で外すための余長",
     )
     fixed = geom.union_all(
         [h[k] for k in ("base", "foot", "weights", "ball", "ball_cup", "battery", "sensor_chip", "ball_pcb")]
     )
     for lift in (5,15,25):
+        arc,bend=harness.bend_limits(p,lay,0,lift)
         service_path = f.wire_path(p, lay, lift)
         tube = f.wire_envelope(p, lay, service_path)
         dd = np.diff(service_path, axis=0)
@@ -326,10 +329,10 @@ def accessories(rep, p, lay, h):
         raised = (h["main_pcb"] + h["sockets"]).translate(tuple(lift * deck[:, 2]))
         overlap = abs((tube ^ (fixed + raised)).volume())
         rep.add(
-            f"- 基板持ち上げ {lift} mm、線束 {sum(length):.2f} mm、最小曲げ半径 {min(radii):.2f} mm、干渉 {overlap:.5f} mm³。"
+            f"- 基板持ち上げ {lift} mm、線束 {arc:.2f} mm、最小曲げ半径 {bend:.2f} mm、干渉 {overlap:.5f} mm³。"
         )
         rep.expect(
-            abs(sum(length) - sum(lengths)) < 0.04 and min(radii) >= 5 and overlap < 0.0005,
+            abs(sum(length) - sum(lengths)) < 0.04 and bend>=2.5 and min(radii) >= 5 and overlap < 0.0005,
             "配線を手で支えた姿勢 " + str(lift),
         )
     guide_strength(rep, p, lay, h)
