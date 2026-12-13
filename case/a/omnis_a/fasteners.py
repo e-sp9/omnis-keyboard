@@ -372,17 +372,22 @@ def rear_pins(p):
     return repeated(shaft(p.dowel_d, -.05, .20), p.rear_locators)
 
 
+def rear_bosses(p, bottom):
+    # Allow the variable-width roads to turn at the flared mouth of the bore.
+    return (repeated(shaft(7.0, bottom, 0), p.rear_screws)
+            + repeated(shaft(p.insert_boss_d, bottom, 0), p.rear_locators))
+
+
 def rear_seat(p, lay):
-    d = p.insert_boss_d
     z = p.foot_h - p.rear_origin[2]
-    bosses = repeated(shaft(d, z - 0.2, 0), p.rear_screws + p.rear_locators)
+    bosses = rear_bosses(p, z - 0.2)
     seats = bosses + rear_pins(p)
     return g.move(seats, *rear_frame(p, lay))
 
 
 def bezel_notch(p, lay):
     from . import rear
-    return g.move(rear.panel(rear.SEAM), *rear_frame(p, lay))
+    return g.move(rear.notch(lay.side), *rear_frame(p, lay))
 
 
 def battery(p):

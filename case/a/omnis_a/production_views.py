@@ -40,7 +40,7 @@ def render(p, stl, files, out, read):
             face, hub = rot @ local, pivot + rot @ q
 
         def save(im, name, keys):
-            if name in ("section_horizontal", "section_vertical", "internal_cutaway"):
+            if name in ("section_horizontal", "internal_cutaway"):
                 # Only include colours actually visible after clipping.
                 colours = {colour for count, colour in im.crop((40, 200, 1460, 755)).getcolors(65536)}
                 keys = [
@@ -219,7 +219,9 @@ def render(p, stl, files, out, read):
             (-6, -5, 6, 2.7),
             palette,
         )
-        v.legend(im, {k: palette[k] for k in full if k in palette}, y0=1120)
+        visible = {colour for _, colour in im.crop((40, 200, 1460, 1090)).getcolors(65536)}
+        v.legend(im, {k: item for k, item in palette.items()
+                      if tuple(bytes.fromhex(item[0][1:])) in visible}, y0=1120)
         im.save(out / (prefix + "section_vertical.png"))
 
         im = v.sheet(

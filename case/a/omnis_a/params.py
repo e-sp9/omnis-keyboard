@@ -295,7 +295,7 @@ class Params:
         return ((-7.6, 11.), (26.55 if side=='right' else 25., 40.), (72.25, 18.40 if side == "left" else 18.55))
 
     deck_screws: tuple = ((-5.0, -32.5), (-3.5, 32.65))
-    base_screws: tuple = ((24.0, -36.6), (28.5, 39.0), (88.5, 35.0))
+    base_screws: tuple = ((24.0, -36.6), (28.5, 38.5), (88.5, 35.0))
     corner_screws: tuple = ((-17.0, -13.2), (19.5, -9.5))
     corner_locators: tuple = ((-6.7, -5.0), (15.9, 1.0))
     clamp_screws: tuple = ((-10.5, -35.2), (10.5, -35.2))

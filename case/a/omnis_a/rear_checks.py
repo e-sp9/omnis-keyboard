@@ -8,7 +8,7 @@ from . import rear
 from .interfaces import local
 
 EPS = 0.0005
-LIMIT = 1.25
+LIMIT = 1.55
 
 
 def effective_stem_push(half_travel, half_play):
@@ -17,12 +17,54 @@ def effective_stem_push(half_travel, half_play):
 
 
 def stroke_ok(push):
-    return 1.10 - 1e-5 <= push <= 1.30 + 1e-5
+    return 1.31 - 1e-5 <= push <= 1.46 + 1e-5
 
 
 def tolerance_margin(half_travel):
     # Narrowest stem, widest groove, longest required switch travel.
     return effective_stem_push(half_travel, (1.77 - 1.45) / 2) - 1.05
+
+
+# Two fixed bearing pairs, one for each half of the travel. Even at the
+# stop the nearer end of the apron extends 3.35 mm past the centre. The
+# inner probes are 2.94 mm off centre and avoid the 0.27 mm corner bevel.
+BEARINGS = ((8.76, 15.74), (9.86, 17.18))
+
+
+def tilted_push(half_slot, points, y_gap, z_gap):
+    """Lower bound for both directions, including simultaneous yaw and roll.
+
+    For Rz(yaw) Ry(roll), the front face slopes by tan(yaw) along
+    world X. A line along the apron at fixed local Y (near the front,
+    over both rails) slopes vertically by tan(roll)/cos(yaw). The
+    intercepted thickness cannot decrease. Use the shorter supported
+    span and bound each slope independently, even if the two extreme
+    angles cannot coexist. This also bounds intermediate orientations.
+    """
+    span = min(b - a for a, b in BEARINGS)
+    yaw, roll = np.arctan(np.array([y_gap, z_gap]) / span)
+    # A point on the driving face at y=-2.76, z=5.65 stays within the
+    # 1.45 mm square stem through both angular and translational plays.
+    # Bound the X separation of this point and every thumb vertex. Drop
+    # cosine factors <= 1 and use absolute values for both signs of tilt.
+    x, y, z = np.asarray(points).T
+    dy, dz = abs(y + 2.76), abs(z - 5.65)
+    # Allow up to 0.33 mm displacement at either end of the thumb.
+    # Below 3.14 the corner is continuous. Above 5.14 only the last
+    # 0.02 mm of the throat is rounded (the rest follows the gusset).
+    corner = np.where((z <= 3.47001) | ((z >= 4.79999) & (y >= 1.27999)), 0.10, 0)
+    play = (1.77 - 1.45) / 2
+
+    def bound(a, b):
+        return half_slot - play - np.max(abs(x) + dy * np.sin(a) + dz * np.sin(b) + corner)
+
+    return {
+        "yaw_deg": np.degrees(yaw),
+        "roll_deg": np.degrees(roll),
+        "yaw_push": bound(yaw, 0),
+        "roll_push": bound(0, roll),
+        "tilted_push": bound(yaw, roll),
+    }
 
 
 def dimensions(m):
@@ -52,12 +94,12 @@ def shadows(slot, slider, x, overlap):
 
 
 def slot_light(foot, slide, x, slot):
-    skirt = slide ^ g.box(x - 4.30, x + 4.30, -0.95, 0.135, 2.4, 7)
+    skirt = slide ^ g.box(x - 4.90, x + 4.90, -0.95, 0.135, 2.4, 7)
     wall = foot ^ g.box(x - 5, x + 5, -0.2, 1.6, 1, 8)
     wall += skirt.translate((-LIMIT, 0, 0)) ^ skirt.translate((LIMIT, 0, 0))
     areas = []
     for angle in (30, 45):
-        for theta in np.arange(8) * (np.pi / 4):
+        for theta in np.arange(24) * (np.pi / 12):
             u, v = np.tan(np.radians(angle)) * np.array([np.cos(theta), np.sin(theta)])
             shear = [[1, u, 0, -1.59 * u], [0, 1, 0, 0], [0, v, 1, -1.59 * v]]
             blocking = wall.transform(shear).rotate((-90, 0, 0)).project()
@@ -176,7 +218,7 @@ def inspect(rep, p, lay, h, stl, files, read):
         "シェル先端と基板端",
     )
     rep.expect(
-        np.allclose(slit, [2.25, 2.25, 1.1, 1.1], atol=0.001)
+        np.allclose(slit, [2.55, 2.55, 1.1, 1.1], atol=0.001)
         and abs(face(foot, [x + 3, 3, 4.2]) - 1.6) < 0.001
         and abs(slide.bounding_box()[4] - 2.25) < 0.001,
         "つまみと指掛け寸法",
@@ -235,8 +277,38 @@ def inspect(rep, p, lay, h, stl, files, read):
     )
     slot = g.rect(x, 4.14, 6, 3) - section(foot, 1.59)
     exposed = max(shadows(slot, part, x, 0.60), slot_light(foot, slide, x, slot))
-    rep.expect(abs(slot.area() - 9.878) < 0.01 and exposed < EPS, f"スリットの全周遮蔽 {exposed:.5f}")
+    rep.expect(abs(slot.area() - 11.211) < 0.01 and exposed < EPS, f"スリットの全周遮蔽 {exposed:.5f}")
     thumb = (part ^ g.box(-2, 2, 0.60, 1.60, 3, 7)).bounding_box()
+    # Split at the two corner regions before taking the vertex maxima.
+    # Each projected distance is convex within its own clipped region.
+    tip = part ^ g.box(-2, 2, 0.18, 2.3, 3, 7)
+    lower = tip ^ g.box(-2, 2, 0.18, 2.3, 3, 3.47)
+    upper = tip ^ g.box(-2, 2, 1.28, 2.3, 4.80, 7)
+    points = np.vstack([m.to_mesh().vert_properties[:, :3] for m in (tip, lower, upper)])
+    # Check that the fork really has the two contact faces used in the bound.
+    for sign in (-1, 1):
+        contact = part.ray_cast([0, -2.76, 5.65], [sign * 2, -2.76, 5.65])
+        rep.expect(bool(contact) and abs(contact[0].position[0]) <= 0.885, "フォークの押し面")
+    # Probe the actual seats and underside of the retaining cap in the STL.
+    gaps = []
+    apron = part ^ g.box(2.6, 4.6, -1.2, 0.2, 2, 7)
+    for u in np.ravel(BEARINGS):
+        front = foot.ray_cast([u, 0, 4], [u, 2, 4])[0].position[1]
+        back = housing.ray_cast([u, 0, 4], [u, -3, 4])[0].position[1]
+        floor = foot.ray_cast([u, -0.1, 4], [u, -0.1, 1])[0].position[2]
+        cap = foot.ray_cast([u, -0.1, 4], [u, -0.1, 8])[0].position[2]
+        gaps.append((front - back, cap - floor) - dimensions(apron)[1:])
+    yg, zg = np.max(gaps, axis=0)
+    tilted = tilted_push(min(slit[:2]), points, yg, zg)
+    # With these guides the whole thumb stays inside the displacement
+    # allowance used above. The fork contact stays within the stem footprint.
+    rep.expect(yg <= 0.341 and zg <= 0.401, "遮光板とガイドの総すき間")
+    rep.expect(tilted["tilted_push"] >= 1.05, f"回転時の有効押し込み {tilted}")
+    rep.expect(dimensions(part)[0] / 2 - LIMIT - max(slit[:2]) >= 0.79999, "遮光板の横の重なり")
+    rep.add(
+        f"- ヨー {tilted['yaw_deg']:.3f}°、ロール {tilted['roll_deg']:.3f}° までの押し込み下限は"
+        f"各 {tilted['yaw_push']:.4f}／{tilted['roll_push']:.4f} mm、同時に傾けて {tilted['tilted_push']:.4f} mm。"
+    )
     stem = peg.bounding_box()
     pushes, margins, plays = [], [], {}
     for sign in (-1, 1):
@@ -255,7 +327,7 @@ def inspect(rep, p, lay, h, stl, files, read):
         rep.expect(hit(slide, relative) < EPS, "フォークと突起の係合")
         rep.expect(
             hit(foot, slide.translate((sign * LIMIT, 0, 0))) < EPS
-            and hit(foot, slide.translate((sign * 1.26, 0, 0))) > EPS,
+            and hit(foot, slide.translate((sign * 1.56, 0, 0))) > EPS,
             "つまみの終端",
         )
         for y, z, width in ((-3.1, 6, 0.87), (-4.48, 6, 1.17), (-3.1, 6.84, 1.06)):
@@ -290,13 +362,22 @@ def inspect(rep, p, lay, h, stl, files, read):
         narrow = foot + g.box(x + 2.08, x + 2.5, 0.6, 1.6, 3, 5.3)
         shortened = opening(narrow, x, 4.14)[0] - thumb[3]
         for label, detected in [
+            ("前後ガイドを広げる", tilted_push(slit[0], points, yg + 0.45, zg)["tilted_push"] < 1.05),
+            ("上下ガイドを広げる", tilted_push(slit[0], points, yg, zg + 0.5)["tilted_push"] < 1.05),
+            (
+                "傾いたつまみと狭いスリット",
+                tilted_push(shortened + thumb[3], points, yg, zg)["tilted_push"] < 1.05,
+            ),
             ("USB 下壁を切削", (sill - (foot - g.box(-2, 2, 0, 1, 0, 1))).volume() > EPS),
             ("脚の下を埋める", hit(fillets, foot + g.box(4, 5, -6, -5, -1, 0)) > EPS),
             ("ねじを前に移動", screws.translate((0, 0.35, 0)).min_gap(lands, 2) < 0.72),
             ("下唇を下げる", hit(board.translate((0, 0, 0.34)), g.box(10, 15, -0.2, 0.2, 1.82, 2)) > EPS),
             ("スリットを狭める", not stroke_ok(effective_stem_push(shortened, plays[1]))),
-            ("押し込み過ぎ", not stroke_ok(effective_stem_push(1.45, plays[1]))),
-            ("スリットを広げる", hit(foot - g.box(14, 16, 0, 3, 3, 6.5), slide.translate((1.26, 0, 0))) < EPS),
+            ("押し込み過ぎ", not stroke_ok(effective_stem_push(1.65, plays[1]))),
+            (
+                "スリットを広げる",
+                hit(foot - g.box(14, 16, 0, 3, 3, 6.5), slide.translate((1.56, 0, 0))) < EPS,
+            ),
             ("遮光板を短縮", shadows(slot, part - g.box(3, 6, -2, 1, 0, 8), x, 0) > EPS),
             ("目地の裏を切削", front_gap(case - g.box(-9, -8, -2, 3, 0, 3), foot) > EPS),
             ("プラグを横にずらす", hit(plug.translate((1, 0, 0)), foot) > EPS),

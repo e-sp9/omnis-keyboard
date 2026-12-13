@@ -11,7 +11,7 @@
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
 
-圧入穴のある部品と左エンコーダー押さえは壁ループ5本、左右のプレートだけArachneで刷る。
+圧入穴のある部品と左エンコーダー押さえは壁ループ5本、左右のプレート、黒ベース、背面試験片はArachneで刷る。
 下穴から1.20 mmの帯に疎充填やノズル径以上の空白を検出した場合は不合格にする。
 スライスするだけで、プリンターには何も送らない。BambuStudio の設定フォルダは読むだけにし、
 CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き場の中に閉じ込める（--datadir）。
@@ -97,7 +97,11 @@ def resolve(kind: str, name: str) -> dict:
     return merged
 
 
-def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> dict:
+BEZELS = ("left_foot", "right_foot", "rear_fit_test")
+ARACHNE = ("left_plate", "right_plate", *BEZELS)
+
+
+def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, classic_sill=False) -> dict:
     """STL を 1 個スライスして、時間と重さを読む。できなければ {"error": 理由} を返す。"""
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
@@ -106,7 +110,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
         # Reinforce the entire load-bearing host. Never change user presets.
         preset = json.loads(process.read_text())
         preset["wall_loops"] = "5"
-        if stl.stem.endswith("_plate"):
+        if stl.stem in ARACHNE and not classic_sill:
             preset["wall_generator"] = "arachne"
         process = work / "insert-process.json"
         process.write_text(json.dumps(preset, ensure_ascii=False, indent=1))
@@ -128,6 +132,11 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False) -> 
         with zipfile.ZipFile(out) as z:
             info = z.read("Metadata/slice_info.config").decode()
             from omnis_a import toolpaths
+            if classic_sill:
+                from omnis_a import rear_roads
+                layers, _ = toolpaths._segments(z, {round(i * p.layer, 3) for i in range(1, 85)})
+                host = rear_roads.bezel(layers, stl.stem, p, classic=True)
+                return {k: host[k] for k in ("sill_walls", "sill_width_mm", "return_left", "return_right")}
             lines = toolpaths.inspect(z, stl.stem, p, stl)
             gcode = z.read("Metadata/plate_1.gcode").splitlines()
             lines["support_sections"] = sum(line.startswith(b"; FEATURE: Support") for line in gcode)
@@ -238,6 +247,15 @@ def main() -> None:
     for name in todo:
         file = files[name]
         r = slice_stl(stl / file, work, settings, p, args.support_audit)
+        if name in BEZELS and not args.support_audit and "error" not in r:
+            # Keep the Classic fallback check separate from the actual print estimates.
+            fallback = work / "classic"
+            fallback.mkdir(exist_ok=True)
+            sill = slice_stl(stl / file, fallback, settings, p, classic_sill=True)
+            if "error" in sill:
+                r["error"] = "Classic の下壁 " + sill["error"]
+            else:
+                r["classic_sill"] = sill
         results[file] = r
         if "error" in r:
             failed.append(file)
@@ -253,7 +271,7 @@ def main() -> None:
     if not args.only and not failed and sum(r["inserts"] for r in bands) != 47:
         failed.append("圧入穴の検査数が本体30か所と試験片17か所の合計に一致しない")
     if bands:
-        print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレートだけArachne。"
+        print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレート、黒ベース、背面試験片はArachne。"
               f"幅1.20 mmの帯に入る疎充填 {sum(r['sparse_mm2'] for r in bands):.5f} mm²、"
               f"ノズル径以上の空白の中心領域 {sum(r['missing_road_mm2'] for r in bands):.5f} mm²。")
     if not (failed or args.only):
@@ -300,7 +318,7 @@ def main() -> None:
                     "machine": MACHINE,
                     "process": PROCESS,
                     "filament": FILAMENT,
-                    "reinforcement": {"wall_loops": 5, "plate_wall_generator": "arachne"},
+                    "reinforcement": {"wall_loops": 5, "arachne": ARACHNE},
                     "model": MODEL,
                     "fingerprint": mark,
                     "parts": results,

@@ -26,9 +26,7 @@ def ink(lines, offset, window):
 
 
 def limits(layers, rect):
-    occupied = [
-        (z, (layer ^ rect).bounds()) for z, layer in layers.items() if not (layer ^ rect).is_empty()
-    ]
+    occupied = [(z, (layer ^ rect).bounds()) for z, layer in layers.items() if not (layer ^ rect).is_empty()]
     if not occupied:
         raise ValueError("背面の測定位置に造形線がありません")
     return occupied
@@ -59,7 +57,12 @@ def slider(lines, step):
     require(min(gaps) >= 0.10 and max(gaps) <= 0.13, f"フォーク {min(gaps):.3f}〜{max(gaps):.3f}")
     require(min(walls) >= 2, "フォークの外周不足")
     face = limits(layers, g.rect(0, -1.1, 2.1, 2.2))
+    vertices = []
+    for k, shape in layers.items():
+        for path in (shape ^ g.rect(0, -1.29, 4, 2.22)).to_polygons():
+            vertices.extend((x, -y, 6.85 - k + h) for x, y in path for h in (0, step))
     return {
+        "thumb_vertices": np.round(vertices, 6).tolist(),
         "ramp": [(round(6.85 - z + step, 4), round(-box[1], 4)) for z, box in face],
         "fork_first_mm": min(first),
         "fork_min_mm": min(gaps),
@@ -75,7 +78,34 @@ def slider(lines, step):
     }
 
 
-def bezel(lines, name, p):
+def overlap(paths, offset, sign, inner=4.8, outer=6.65):
+    """Area of extruded strips / union, clipped to one 0.48 mm return.
+
+    Butt joints avoid counting the end of every G-code segment twice.
+    """
+    region = g.rect(sign * (outer + inner) / 2, 1.36, outer - inner, 0.48)
+    strips = []
+    for a, b, w, kind in paths:
+        if (
+            "support" in kind.lower()
+            or min(a[1], b[1]) > offset[1] + 1.6 + w
+            or max(a[1], b[1]) < offset[1] + 1.12 - w
+            or min(a[0], b[0]) > offset[0] + sign * 5.725 + 0.925 + w
+            or max(a[0], b[0]) < offset[0] + sign * 5.725 - 0.925 - w
+        ):
+            continue
+        a, b = a - offset, b - offset
+        dx, dy = b - a
+        length = np.hypot(dx, dy)
+        if length > 1e-9:
+            n = np.array([-dy, dx]) * w / (2 * length)
+            strips.append(g.section([a - n, b - n, b + n, a + n]) ^ region)
+    union = CrossSection([path for strip in strips for path in strip.to_polygons()], FillRule.Positive)
+    require(union.area() > 0, "リブ裏の壁が欠損")
+    return sum(strip.area() for strip in strips), union.area()
+
+
+def bezel(lines, name, p, *, classic=False):
     x, y, z = p.rear_origin
     if name == "rear_fit_test":
         x, y, z = 0, 0, 6.16
@@ -108,7 +138,8 @@ def bezel(lines, name, p):
     floor, roof = edges(0, 5.4)
     # Check the entire straight wall and the two thinner returns behind
     # the silver ribs. Count only wall roads, never the gap infill.
-    counts, widths = [], []
+    counts, widths, ratios = [], [], []
+    totals = {-1: np.zeros(2), 1: np.zeros(2)}
     # Require continuous coverage of both outer skins over the full width.
     # Allow 0.01 mm for G-code coordinate rounding on each edge.
     sill = g.rect(0, 0.81, 9.6, 0.40) + g.rect(0, 1.39, 9.6, 0.40)
@@ -116,21 +147,40 @@ def bezel(lines, name, p):
     for k, layer in layers.items():
         if -0.3 < k < 5.3:
             require((returns - layer).area() < 1e-5, f"リブ裏の壁が欠損 Z={k}")
+        if 0.9 < k < 5.3:
+            for sign in (-1, 1):
+                paths = lines[round(k + z, 3)]
+                totals[sign] += overlap(paths, np.array([x, y]), sign)
+                # The lower return is cut back around the PCB. Only the
+                # straight part inside the rounded recess is 0.48 mm thick.
+                inner = 5.83 if k - p.layer / 2 < 2.02 else 4.8
+                outer = 4.25 + np.sqrt(2.4**2 - max(0, abs(k - p.layer / 2 - 3.24) - 1.25) ** 2)
+                if outer > inner:
+                    deposited, covered = overlap(paths, np.array([x, y]), sign, inner, outer)
+                    ratio = deposited / covered
+                    ratios.append(ratio)
+                    if not classic:
+                        require(ratio <= 1.25, f"リブ裏の重複押出 Z={k} 比率 {ratio:.3f}")
         if not -0.3 < k < 1.3:
             continue
         require((sill - layer).area() < 1e-5, f"USB 下壁が欠損 Z={k}")
         roads = [
-            (a, b, w) for a, b, w, kind in lines[round(k + z, 3)]
+            (a, b, w)
+            for a, b, w, kind in lines[round(k + z, 3)]
             if "wall" in kind.lower() and min(a[1], b[1]) <= y + 1.6 and max(a[1], b[1]) >= y + 0.6
         ]
         for u in x + np.linspace(-4.8, 4.8, 49):
             crossed = [
-                w for a, b, w in roads
+                w
+                for a, b, w in roads
                 if min(a[0], b[0]) <= u < max(a[0], b[0])
                 and 0.6 <= a[1] - y + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0]) <= 1.6
             ]
             counts.append(len(crossed))
             widths.append(sum(crossed))
+    means = [area / union for area, union in totals.values()]
+    if not classic:
+        require(max(means) <= 1.25, f"リブ裏の重複押出 {means}")
     require(len(counts) == 8 * 49 and min(counts) >= 2 and min(widths) >= 0.8, "USB 下壁の外周不足")
     require(
         min(seat + 1.61 - floor, roof - seat - 4.87) >= 0.32,
@@ -147,19 +197,30 @@ def bezel(lines, name, p):
             left = layer ^ g.rect(p.switch_x - 1.5, 1.1, 3, 1)
             right = layer ^ g.rect(p.switch_x + 1.5, 1.1, 3, 1)
             require(not left.is_empty() and not right.is_empty(), "スリット端の欠損")
-            stops.append((k, round(p.switch_x - left.bounds()[2], 4),
-                          round(right.bounds()[0] - p.switch_x, 4)))
+            stops.append(
+                (k, round(p.switch_x - left.bounds()[2], 4), round(right.bounds()[0] - p.switch_x, 4))
+            )
     rail = limits(layers, g.rect(13, 0, 6, 0.1))
     passage = min(k for k, _ in rail if k > 1) - p.layer - pin - p.pcb_t
     require(passage >= 0.15, f"ピン上の通過余裕 {passage:.3f}")
-    guide = limits(
-        {k: v for k, v in layers.items() if 2.3 < k < 6.4}, g.rect(p.switch_x + 3.1, 0.75, 0.8, 2)
-    )
+    guide = limits({k: v for k, v in layers.items() if 2.3 < k < 6.4}, g.rect(p.switch_x + 3.1, 0.75, 0.8, 2))
+    from .rear_checks import BEARINGS
+
+    pads, floors, caps = [], [], []
+    for u in np.ravel(BEARINGS):
+        pad = limits(layers, g.rect(u, 0.6, 0.04, 1.2))
+        pads.append(max(box[1] for k, box in pad if 3.6 < k < 4.6))
+        lip = limits(layers, g.rect(u, -0.1, 0.04, 0.04))
+        floors.append(max(k for k, _ in lip if k < 4))
+        caps.append(min(k for k, _ in lip if k > 4) - p.layer)
     # For every roof layer take the innermost road across the full swept
     # width. Compare its bottom to the highest overlapping thumb layer.
     roof_lines = limits({k: v for k, v in layers.items() if 5.24 < k < 6.5}, g.rect(p.switch_x, 1, 4, 2))
     return {
         "ramp": [(round(k - p.layer, 4), round(box[1], 4)) for k, box in roof_lines],
+        "return_peak": max(ratios),
+        "return_left": means[0],
+        "return_right": means[1],
         "sill_walls": min(counts),
         "sill_width_mm": min(widths),
         "passage_mm": passage,
@@ -170,7 +231,10 @@ def bezel(lines, name, p):
         "slit_floor": low,
         "slit_roof": high,
         "stops": stops,
-        "guide_floor": max(k for k, _ in rail),
+        "guide_floor": max(k for k, _ in rail if k < 4),
+        "guide_cap": min(caps),
+        "guide_height": max(caps) - min(floors),
+        "guide_front": max(pads),
         "guide_back": min(box[1] for _, box in guide),
     }
 
@@ -182,7 +246,10 @@ def inspect(lines, name, p):
         result = bezel(lines, name, p)
     else:
         return {}
-    return {key: value if key in ("ramp", "stops") else round(float(value), 4) for key, value in result.items()}
+    return {
+        key: value if key in ("ramp", "stops", "thumb_vertices") else round(float(value), 4)
+        for key, value in result.items()
+    }
 
 
 def guide(name, host, moving):
@@ -192,15 +259,21 @@ def guide(name, host, moving):
         ),
         "upper": host["slit_roof"] - moving["thumb_top"],
         "lower": moving["thumb_bottom"] - host["slit_floor"],
+        "cap": host["guide_cap"] - 6.85,
         "rail": moving["skirt_bottom"] - host["guide_floor"],
         "front": host["guide_back"] - moving["skirt_front"],
         "back": moving["switch_body_mm"],
     }
     require(
-        min(gaps.values()) >= 0.12 and gaps["upper"] >= 0.30 and gaps["chamfer"] > 0.15,
+        min(gaps.values()) >= 0.1599 and gaps["upper"] >= 0.30 and gaps["chamfer"] > 0.15,
         f"{name} ガイド {gaps}",
     )
-    from .rear_checks import effective_stem_push, stroke_ok, tolerance_margin
+    from .rear_checks import (
+        effective_stem_push,
+        stroke_ok,
+        tilted_push,
+        tolerance_margin,
+    )
 
     # Bound both directions using the narrowest throat and widest thumb.
     # Use both extrema of the measured play to check under- and over-travel.
@@ -211,11 +284,21 @@ def guide(name, host, moving):
         low = effective_stem_push(travel, moving["fork_max_mm"])
         high = effective_stem_push(travel, moving["fork_min_mm"])
         margin = tolerance_margin(travel)
-        require(stroke_ok(low) and stroke_ok(high) and margin > 0, f"{name} 有効押し込み {low:.4f}〜{high:.4f}")
+        require(
+            stroke_ok(low) and stroke_ok(high) and margin > 0, f"{name} 有効押し込み {low:.4f}〜{high:.4f}"
+        )
         gaps[side + "_travel"] = travel
         gaps[side + "_push"] = low
         gaps[side + "_margin"] = margin
-    return {k: round(v, 4) for k, v in gaps.items()}
+    tilted = tilted_push(
+        min(min(row) for row in occupied),
+        moving["thumb_vertices"],
+        host["guide_front"] - moving["skirt_front"] + gaps["back"],
+        host["guide_height"] - (6.85 - moving["skirt_bottom"]),
+    )
+    require(tilted["tilted_push"] >= 1.05, f"{name} 傾き時の有効押し込み {tilted}")
+    gaps.update(tilted)
+    return {k: round(float(v), 4) for k, v in gaps.items()}
 
 
 def audit(results):
@@ -226,6 +309,11 @@ def audit(results):
         print(
             f"{name} 有効押し込み {gaps['left_push']:.4f}/{gaps['right_push']:.4f} mm、"
             f"公差込み余裕 {gaps['left_margin']:.4f}/{gaps['right_margin']:.4f} mm"
+        )
+        print(
+            f"{name} ヨー {gaps['yaw_deg']:.3f}°、ロール {gaps['roll_deg']:.3f}°、"
+            f"同時に傾けた押し込み下限 {gaps['tilted_push']:.4f} mm、"
+            f"リブ裏の面積比 左右 {host['return_left']:.4f}/{host['return_right']:.4f}、薄壁最大 {host['return_peak']:.4f}"
         )
         print(
             f"{name} 下壁 {host['sill_walls']:.0f}本 {host['sill_width_mm']:.3f} mm、"
@@ -263,16 +351,31 @@ def boundaries(p, coupon, slider_lines, moving):
             label, message, lambda lines=changed: guide("試験片", bezel(lines, "rear_fit_test", p), moving)
         )
 
+    duplicate = (np.array([4.8, 1.36]), np.array([6.65, 1.36]), 0.45, "Outer wall")
+    changed = coupon | {9.8: [*coupon[9.8], duplicate]}
+    rejects("リブ裏に二重押出", "重複押出", lambda: bezel(changed, "rear_fit_test", p))
+    host = bezel(coupon, "rear_fit_test", p)
+    for key in ("guide_front", "guide_height"):
+        rejects(
+            "ガイドの遊びを拡大 " + key,
+            "傾き時",
+            lambda k=key: guide("試験片", host | {k: host[k] + 0.5}, moving),
+        )
+
     edge = p.switch_x + 2.36
     wall = (np.array([edge, 0.8]), np.array([edge, 1.4]), 0.42, "Outer wall")
     changed = coupon | {10.0: [*coupon[10.0], wall]}
-    rejects("スリット端の押出線を内側へ", "有効押し込み",
-            lambda: guide("試験片", bezel(changed, "rear_fit_test", p), moving))
+    rejects(
+        "スリット端の押出線を内側へ",
+        "有効押し込み",
+        lambda: guide("試験片", bezel(changed, "rear_fit_test", p), moving),
+    )
 
     for u, v, message in [(0, 0.81, "USB 下壁"), (5.8, 1.36, "リブ裏")]:
         height = 6.8 if not u else 9.8
         paths = [
-            (a, b, w, kind) for a, b, w, kind in coupon[height]
+            (a, b, w, kind)
+            for a, b, w, kind in coupon[height]
             if min(a[0], b[0]) > u or max(a[0], b[0]) < u or abs(a[1] - v) > 0.25
         ]
         changed = coupon | {height: paths}

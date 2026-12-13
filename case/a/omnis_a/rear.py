@@ -38,9 +38,9 @@ def relief(x, z, w, h, r):
 
 
 def openings(p):
-    slit = along_y(rounded(p.switch_x, 4.14, 4.50, 2.2, 0.16), -1, 4)
+    slit = along_y(rounded(p.switch_x, 4.14, 5.10, 2.2, 0.10), -1, 4)
     # Chamfer the underside of the upper guide to follow the thumb gusset.
-    slit += along_x([(0.4, 4), (1.58, 4), (1.58, 5.24), (0.4, 6.42)], p.switch_x - 2.25, p.switch_x + 2.25)
+    slit += along_x([(0.4, 4), (1.58, 4), (1.58, 5.24), (0.4, 6.42)], p.switch_x - 2.55, p.switch_x + 2.55)
     return usb(p) + relief(0, 3.24, 13.3, 7.3, 2.4) + slit + relief(p.switch_x, 4.14, 10, 4.5, 1.3)
 
 
@@ -81,8 +81,15 @@ def board(p):
 
 def slider():
     """The full-width skirt stops on the switch body. The fork opens in -Y."""
-    skirt = g.box(-4.30, 4.30, -0.96, 0.14, 2.43, 6.85)
+    profile = g.section(
+        [(-4.9, 0.14), (4.9, 0.14), (4.9, -0.86), (4.63, -1.13), (-4.63, -1.13), (-4.9, -0.86)][::-1]
+    )
+    skirt = g.prism(profile, 2.43, 6.85)
     thumb = along_x([(0.1, 3.29), (2.25, 3.29), (2.25, 4.29), (0.1, 6.44)], -1, 1)
+    # Taper the lower and outer edges so that the shoulder, nearest
+    # the fork, reaches the end of the slot first even under rotation.
+    thumb ^= along_y(g.section([(-0.83, 3.29), (0.83, 3.29), (1, 4.35), (1, 7), (-1, 7), (-1, 4.35)]), 0, 3)
+    thumb ^= g.prism(g.section([(-1, 0), (1, 0), (1, 0.8), (0.83, 2.25), (-0.83, 2.25), (-1, 0.8)]), 3, 7)
     arms = g.box(-2.25, 2.25, -4.5, -0.8, 5.55, 6.85)
     # Open the mouth by 0.32 per side. Relieve the bed-facing edges
     # separately so the first layer cannot constrict the working slot.
@@ -114,12 +121,23 @@ def ribs(e=0):
     ) - g.box(-5.65 + e, 5.65 - e, 0, 2, -3, 2.2 - e)
 
 
+def cap_clearance():
+    return g.box(8.17, 17.83, 0.1, 1.12, 6.3, 7.93)
+
+
+def notch(side):
+    cut = panel(SEAM) + cap_clearance()
+    if side == "right":
+        # Clear the skirt at the positive stop throughout vertical removal.
+        relief = g.section([(18.2, -1.49), (19.14, -1.49), (19.62, -1.01), (19.62, 0), (18.2, 0)])
+        cut += g.prism(relief, -2.4, 7.3)
+    return cut
+
+
 def base(p, lay, m):
     frame = f.rear_frame(p, lay)
-    top = g.box(-9, 21, 0.51, 0.94, 6.65, 7.7)
+    top = g.box(-9, 21, 0.51, 0.94, 6.65, 7.7) - cap_clearance()
     if lay.side == "right":
-        # Clear the skirt at the positive stop throughout vertical removal.
-        m -= g.move(g.box(18.2, 18.75, -1.4, 0, -2.4, 7), *frame)
         # Fill the inside corner beside the rear bottom insert. This gives
         # both first-layer perimeters room to turn without leaving a void.
         x, y = RIGHT + SEAM, -0.1 - SEAM
@@ -127,7 +145,7 @@ def base(p, lay, m):
             [(x - 0.25, y - 0.30), (x + 0.30, y - 0.30), (x + 0.30, y + 0.25), (x, y + 0.25), (x - 0.25, y)]
         )
         top += g.prism(corner, -2.36, 6.9)
-    return (m - g.move(panel(SEAM), *frame)) + g.move(ribs() + top, *frame)
+    return (m - f.bezel_notch(p, lay)) + g.move(ribs() + top, *frame)
 
 
 def bezel(p):
@@ -136,8 +154,13 @@ def bezel(p):
     root = along_x([(0.05, -4.5), (0.78, -4.5), (2.4, -2.36), (2.4, -2.2), (0.05, -2.2)], LEFT, RIGHT)
     rail = g.box(8.5, 17.5, 0.32, 0.75, -2.3, 2.22)
     rail += along_x(
-        [(0.32, 1.70), (0.75, 1.70), (0.75, 2.22), (-0.18, 2.22), (-0.18, 2.02), (0, 2.02)], 9.3, 16.7
+        [(0.32, 1.70), (0.75, 1.70), (0.75, 2.22), (-0.18, 2.22), (-0.18, 2.02), (0, 2.02)], 8.5, 17.5
     )
+    for lo, hi in [(8.5, 10.08), (15.52, 17.5)]:
+        rail += g.box(lo, hi, 0.31, 0.94, 2.2, 6.6)
+    rail += g.box(8.5, 17.5, 0.31, 0.94, 6.47, 7.75)
+    for lo, hi in [(8.5, 10.24), (15.36, 17.5)]:
+        rail += g.box(lo, hi, -0.30, 0.94, 7.03, 7.75)
     return (wall + root + rail) - openings(p) - ribs(SEAM)
 
 
@@ -161,7 +184,7 @@ def foot(p, lay, m):
 
 def coupon(p):
     # Keep the same bosses and build phase. A thin web replaces the weight bay.
-    seat = f.repeated(f.shaft(p.insert_boss_d, -6.16, 0), p.rear_screws + p.rear_locators)
+    seat = f.rear_bosses(p, -6.16)
     seat += f.rear_pins(p)
     seat -= f.repeated(f.pilot(p, p.insert_depth), p.rear_screws)
     web = g.box(-17.7, 20.7, -14, 1.5, -6.16, -4.4)
