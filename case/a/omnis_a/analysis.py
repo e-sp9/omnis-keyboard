@@ -54,6 +54,7 @@ def centroid(manifold) -> tuple[np.ndarray, float]:
 
 # ---- 倒れにくさ -----------------------------------------------------------------
 
+PAD_CONTACTS = {"centres": "頂点接触（下限）", "pads": "全面接触（上限）"}
 SUPPORTS = ("pads", "centres", "foot")
 SPOTS = ("centre", "top", "box")
 
@@ -77,8 +78,8 @@ def hull(points: np.ndarray) -> np.ndarray:
 def support_polygon(p: Params, lay, support: str = "pads") -> tuple[np.ndarray, float]:
     """机に触れている範囲を囲む多角形と、ケースが机から浮く高さ。
 
-    pads     平らなゴム足をくぼみに貼ったとき。支点はゴム足の縁
-    centres  半球形のゴム足など、中心だけで机に触れるものを同じ位置に貼ったとき
+    pads     ドームが圧縮され、貼付面と同じ直径で机に触れると仮定した上限
+    centres  無圧縮のドームの頂点だけで机に触れると仮定した下限
     foot     ゴム足を貼らず、底の台をじかに机に置いたとき。支点は台の縁
     seat     傾斜台を黒ベースに載せただけのとき、傾斜台の底の実材が黒ベースの上面に触れている範囲
              （seat_contact）。支点はその縁で、高さは黒ベースの上面（戻す「浮く高さ」は負）

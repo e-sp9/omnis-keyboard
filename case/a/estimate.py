@@ -45,7 +45,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from omnis_a import manifest, workdir  # noqa: E402
+from omnis_a import manifest, pad_checks, workdir  # noqa: E402
 from omnis_a.params import MODEL  # noqa: E402
 
 APP = Path("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio")
@@ -190,6 +190,8 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
                     f"（上限は BambuStudio {SUPPORT_AUDIT_BASE['slicer']} で数えた {SUPPORT_AUDIT_BASE['basis']}）",
                     **lines,
                 }
+    except pad_checks.PadGCodeError as err:
+        return {"error": f"ゴム足のG-code検査で不合格（{err}）"}
     except (zipfile.BadZipFile, KeyError, ValueError) as err:
         return {"error": f"3MF を読めなかった（{err}）"}
 

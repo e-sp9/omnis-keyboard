@@ -506,7 +506,7 @@ def encoder_loads(rep, p, rot, local):
         )
 
 
-def operating_forces(rep, p, lay):
+def operating_forces(rep, p, lay, support="pads"):
     """Balance 3-D torques about each supporting edge. Check every azimuth, including upward pushes."""
     az = np.radians(np.arange(360))
     horizontal = np.column_stack((np.cos(az), np.sin(az), np.zeros_like(az)))
@@ -515,7 +515,7 @@ def operating_forces(rep, p, lay):
         rot, origin = shell.ball_cup_frame(p, layout)
         normal = rot[:, 2]
         mass, cg = analysis.mass_and_cg(p, side)
-        poly, lift = analysis.support_polygon(p, layout)
+        poly, lift = analysis.support_polygon(p, layout, support)
         state = mass, cg, poly, lift
         disk = horizontal[:, :2] @ rot[:, :2].T
         if side == "left":
@@ -566,7 +566,7 @@ def operating_forces(rep, p, lay):
             min(loads) >= (1.45 if side == "left" else 1.0) and min(slips) >= 1.0,
             "外周の横荷重余裕",
         )
-        if side == "left":
+        if side == "left" and support == "centres":
             loose = (
                 *analysis.mass_and_cg(p, side, True),
                 *analysis.support_polygon(p, layout, "seat"),
@@ -854,7 +854,9 @@ def mechanics(rep, p, lay, h, stl, files, read):
                         for source,target in ((a,b),(b,a)) for point in source)
         rep.expect(deviation < .001, f"銀ケースの外形 {z} mm、偏差 {deviation:.6f} mm")
     rep.add(f"- 左右外寸 {' × '.join(f'{v:.1f}' for v in ext[1] - ext[0])} mm。")
-    operating_forces(rep, p, lay)
+    for support, label in analysis.PAD_CONTACTS.items():
+        rep.add(f"### 操作部を押したときの転倒力と滑り始める力　{label}")
+        operating_forces(rep, p, lay, support)
     stack = analysis.weight_stack(p, "left")
     z_floor = p.foot_h - p.weight_bay_d
     electrical = union(

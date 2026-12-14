@@ -955,6 +955,9 @@ def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
             outward = -outward
         i = int((outward @ ahead).argmax())
         out[1:2] = [pts[i], pts[(i + 1) % len(pts)]]
+        # 奥は背面下穴の中点より電池室側に支点を寄せる。X=41なら電池室の
+        # 突起逃げ直下の床厚1.20 mmと底ネジざぐり周囲の壁厚2.50 mm以上を保ち、
+        # 既定径の背面インサート下穴の真下も避けられる。
         out.append(np.array([41.0, hi[1]]))
     return out
 

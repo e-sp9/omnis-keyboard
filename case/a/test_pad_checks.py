@@ -1,6 +1,7 @@
 """底面のくぼみの境界テスト。配布STLはメモリ上でだけ変更する。"""
 
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -9,7 +10,7 @@ from manifold3d import CrossSection
 
 import build
 import check
-from omnis_a import assembly, fasteners, geom, pad_checks, shell
+from omnis_a import analysis, assembly, fasteners, geom, pad_checks, shell
 from omnis_a.params import DEFAULT as P
 
 
@@ -64,6 +65,14 @@ class Pads(unittest.TestCase):
                         for diameter in (3.1, 3.2):
                             self.assertIn(expected, self.inspect(moved, P.with_(insert_hole_d=diameter)))
 
+    def test_rear_pilot_position(self):
+        # 下穴を左右から中央に寄せる。許容範囲は背面基板の配置に追従する。
+        screws = tuple((.995 * x, y) for x, y in P.rear_screws)
+        for diameter in (3.0, 3.1, 3.2):
+            p = P.with_(rear_screws=screws, insert_hole_d=diameter)
+            errors = self.inspect(self.foot, p)
+            self.assertEqual("背面下穴の平面投影" in errors, diameter == 3.0)
+
     def test_floor(self):
         for c, label in ((P.aa_xy, "電池室"), ((41, 10), "ウエイト室")):
             self.assertIn(label + "の重なり", self.inspect(self.foot - fasteners.shaft(2, -1, .6, c)))
@@ -91,10 +100,10 @@ class Pads(unittest.TestCase):
         self.assertEqual(len(pad_checks.bridge_ends(layers, "left_foot", P)), 6)
         broken = dict(layers)
         broken[.8] = layers[.8][:10] + layers[.8][12:]
-        with self.assertRaisesRegex(ValueError, "天井に欠損"):
+        with self.assertRaisesRegex(pad_checks.PadGCodeError, "天井に欠損"):
             pad_checks.bridge_ends(broken, "left_foot", P)
         layers[.6].pop()
-        with self.assertRaisesRegex(ValueError, "橋の端"):
+        with self.assertRaisesRegex(pad_checks.PadGCodeError, "橋の端"):
             pad_checks.bridge_ends(layers, "left_foot", P)
 
     def test_support_interface(self):
@@ -105,8 +114,27 @@ class Pads(unittest.TestCase):
 
         self.assertEqual(inspect(), [.2])
         for kwargs in (dict(z=.6), dict(end=4.1), dict(kind="Support")):
-            with self.subTest(kwargs), self.assertRaisesRegex(ValueError, "サポート"):
+            with self.subTest(kwargs), self.assertRaisesRegex(pad_checks.PadGCodeError, "サポート"):
                 inspect(**kwargs)
+
+    def test_point_contact_limit(self):
+        # 頂点接触の外接矩形だけを下限以下にし、全面接触の合格に隠れないか調べる。
+        original = analysis.stability
+
+        def boundary(p, side, support="pads", spot="centre"):
+            st = original(p, side, support, spot)
+            if support == "centres" and spot == "box":
+                key = min(st.tip_force, key=st.tip_force.get)
+                limit = 4.0 if side == "right" else 3.9999
+                return replace(st, tip_force={**st.tip_force, key: limit})
+            return st
+
+        with patch.object(analysis, "stability", side_effect=boundary):
+            rep = check.Report()
+            check.tipping(rep, P)
+        self.assertEqual(len(rep.failures), 2, rep.failures)
+        for side in ("left", "right"):
+            self.assertTrue(any(f"{side} 頂点接触（下限） キー外接矩形" in s for s in rep.failures))
 
     def test_tipping(self):
         # 支点を中央に寄せると、外周キーで転倒力の下限を割り込む。
@@ -114,7 +142,8 @@ class Pads(unittest.TestCase):
         with patch.object(shell, "pad_centres", return_value=centres):
             rep = check.Report()
             check.tipping(rep, P)
-            self.assertTrue(any("キー外接矩形の転倒力" in s for s in rep.failures))
+            for contact in ("頂点接触", "全面接触"):
+                self.assertTrue(any(contact in s and "キー外接矩形の転倒力" in s for s in rep.failures))
 
 
 if __name__ == "__main__":

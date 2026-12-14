@@ -6,6 +6,10 @@ from manifold3d import CrossSection
 from . import assembly, fasteners, geom, shell
 
 
+class PadGCodeError(ValueError):
+    """ゴム足の天井または自動サポートの造形線が検査条件を満たさない。"""
+
+
 def bridge_ends(layers, name, p):
     """天井を渡る直線の両端が、それぞれ直下の造形線に接することを確かめる。"""
     from .rear_roads import ink
@@ -22,7 +26,7 @@ def bridge_ends(layers, name, p):
         previous = ink(layers[floor], c, window)
         pocket = CrossSection.circle(radius, 96)
         if (pocket - ink(layers[roof], c, window)).area() > 1e-5:
-            raise ValueError(f"{name} ゴム足 {c} の天井に欠損")
+            raise PadGCodeError(f"{name} ゴム足 {c} の天井に欠損")
         count = 0
         for a, b, width, kind in layers[roof]:
             if kind != "Bridge":
@@ -37,13 +41,13 @@ def bridge_ends(layers, name, p):
             for point in (a, b):
                 end = CrossSection.circle(width / 2, 32).translate(point - c)
                 if (end ^ previous).is_empty():
-                    raise ValueError(f"{name} ゴム足 {c} の橋の端 {point} が浮いている")
+                    raise PadGCodeError(f"{name} ゴム足 {c} の橋の端 {point} が浮いている")
                 count += 1
         if not count:
-            raise ValueError(f"{name} ゴム足 {c} の橋がない")
+            raise PadGCodeError(f"{name} ゴム足 {c} の橋がない")
         counts.append(count)
     if len(counts) != 6:
-        raise ValueError(f"{name} ゴム足の天井が6か所ない")
+        raise PadGCodeError(f"{name} ゴム足の天井が6か所ない")
     return counts
 
 
@@ -96,7 +100,10 @@ def inspect(rep, p, lay, foot):
     allowed = CrossSection()
     if p.insert_hole_d in (3.1, 3.2):
         rear_pad = CrossSection.circle(4.3, 96).translate(CENTRES[-1])
-        allowed = rear_pad ^ fasteners.disc((35.5, 34.6), p.insert_hole_d)
+        # 背面基板の座標を左右共通の机座標へ戻し、外側の下穴だけを対象にする。
+        sites = (origin + rot @ [x, y, 0] for x, y in p.rear_screws)
+        outer = min(sites, key=lambda site: site[0])
+        allowed = rear_pad ^ fasteners.disc(outer[:2], p.insert_hole_d)
     rep.expect((overlap - allowed).area() < EPS, f"{side} ゴム足と背面下穴の平面投影")
     penetration = (geom.prism(openings, 0, p.pad_pocket_depth) ^ pilots).volume()
     rep.expect(penetration < 1e-6, f"{side} ゴム足と背面下穴の干渉")
@@ -167,9 +174,9 @@ def support_interfaces(layers, name, p):
             if "support" not in kind.lower():
                 continue
             if kind != "Support interface" or z not in (.2, .4):
-                raise ValueError(f"{name} ゴム足の界面材以外のサポート Z={z} {kind}")
+                raise PadGCodeError(f"{name} ゴム足の界面材以外のサポート Z={z} {kind}")
             distances = np.maximum(np.linalg.norm(centres - a, axis=1), np.linalg.norm(centres - b, axis=1))
             if distances.min() + width / 2 > p.pad_pocket_d / 2:
-                raise ValueError(f"{name} くぼみの外にサポート Z={z} {a}〜{b}")
+                raise PadGCodeError(f"{name} くぼみの外にサポート Z={z} {a}〜{b}")
             seen.add(z)
     return sorted(seen)
