@@ -145,7 +145,7 @@ pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::Watc
                 );
             }
         }
-        if right && discharge.is_some() {
+        if right && discharge.is_some() && s.state() != State::Calibrating {
             let mv = s.sample(Sensor).unwrap_or(u16::MAX);
             out(5, u32::from(mv));
             if mv < 100 {
@@ -192,8 +192,8 @@ pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::Watc
             },
         );
         watchdog.pet();
-        // No timer gap during either pulse. The bench image has no radio
-        // or USB transport; SWD accesses RAM independently of the executor.
+        // Keep checking supply edges between the supervisor's 10 ms
+        // calibration samples. No other task samples AIN1 during the hold.
         if !energized {
             Timer::after_micros(if discharge.is_some() { 800 } else { 1000 }).await
         }

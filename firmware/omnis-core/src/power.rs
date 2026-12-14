@@ -53,8 +53,6 @@ pub enum Source {
     Bounded,
     // USB inserted while running on battery. No D+ and no test load.
     Detached,
-    // Timed close with a stable USB rail, no D+ and a live battery backup.
-    BatteryBacked,
 }
 impl Source {
     /// Separate an acceptable USB attach test from proof of a dropout slope.
@@ -79,7 +77,7 @@ impl Source {
             && match self {
                 Self::Bounded => true,
                 Self::Regulated => mv >= 4786,
-                Self::Unknown | Self::Detached | Self::BatteryBacked => false,
+                Self::Unknown | Self::Detached => false,
             }
     }
     pub fn start(self, s: Supply, mv: u16) -> bool {
@@ -117,36 +115,13 @@ impl StoreWindow {
 }
 impl Stop {
     pub fn valid(self) -> bool {
-        let backed = self.source == Source::BatteryBacked;
         if self.supply.transition
             || self.first < 2731
-            || self.last
-                < if backed {
-                    2750
-                } else {
-                    self.supply.threshold()
-                }
+            || self.last < self.supply.threshold()
             || self.cycles > 468
             || !(1750..=2050).contains(&self.sensor)
         {
             return false;
-        }
-        if backed {
-            // This is never a startup authorization. The host has waited a
-            // full second and observed two stable readings before this stop.
-            return self.supply.usb
-                && !self.supply.attached
-                && self.supply.pf_high
-                && !self.supply.suspended
-                && self.age <= 5279
-                && (3400..=5214).contains(&self.before)
-                && (3400..=5214).contains(&self.after)
-                && self.before.abs_diff(self.after) <= 20
-                && self.previous.is_some_and(|v| {
-                    (3400..=5214).contains(&v)
-                        && v.abs_diff(self.before) <= 20
-                        && v.abs_diff(self.after) <= 20
-                });
         }
         if self.supply.usb {
             (matches!(self.source, Source::Regulated | Source::Bounded)
@@ -176,11 +151,7 @@ impl Stop {
         let battery = !self.supply.usb || self.supply.pf_high;
         let (full, steady) = if battery { (3800, 1056) } else { (25760, 7156) };
         let worst = |v: u16| u32::from(v.saturating_sub(if v <= 2830 { 31 } else { 34 })) * 1000;
-        let pre = if self.supply.usb && self.source != Source::BatteryBacked {
-            25760
-        } else {
-            3800
-        };
+        let pre = if self.supply.usb { 25760 } else { 3800 };
         let at_cut = worst(self.last).checked_sub(5 * pre)?;
         if at_cut < 2_700_000 {
             return None;

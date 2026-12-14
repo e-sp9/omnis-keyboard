@@ -169,11 +169,11 @@ impl Port for Fixture {
             } else {
                 self.samples.vsys.get()
             }),
-            Channel::Sensor => Some(if self.samples.enabled.get() {
-                self.samples.sensor.get()
-            } else {
-                0
-            }),
+            Channel::Sensor if self.samples.enabled.get() => {
+                let mv = self.samples.sensor.get();
+                (mv != u16::MAX).then_some(mv)
+            }
+            Channel::Sensor => Some(0),
             Channel::Battery => self.battery(),
             Channel::Usb => {
                 self.samples.samples.set(self.samples.samples.get() + 1);
@@ -662,26 +662,41 @@ fn removal_after_end_in_usb_backed_session_refuses_check() {
 }
 
 #[test]
-fn low_usb_insertion_closes_on_battery_at_one_second() {
+fn low_usb_insertion_locks_at_one_second_even_with_a_healthy_battery() {
     for v in [3400, 4300, 4625, 4786, 4833] {
         let (mut s, h) = running();
         h.inserted.set(true);
         h.bus.set(v);
-        h.vsys.set(2787);
-        h.after_end.set(100);
+        h.vsys.set(3250);
         s.inserted();
         s.finish_insertion(999_999);
         assert!(s.running());
         h.advance(850);
         s.finish_insertion(1_000_000);
-        assert_eq!(s.state(), State::Off, "{v}");
+        assert_eq!(s.fault, Some(Fault::NoBackup), "{v}");
         assert!(!h.enabled.get());
-        assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
+        let f = s.idle().unwrap();
+        let abnormal = 0xffff_0000 | (Fault::NoBackup as u32 + 1);
+        assert_eq!(&f.words[4..7], &[START, abnormal, u32::MAX]);
+        assert_eq!(journal::boot(f, true), Boot::Locked);
         h.removed.set(true);
         h.inserted.set(false);
         s.tick(false);
-        assert_eq!(s.state(), State::Off);
+        assert_eq!(s.state(), State::Locked);
     }
+}
+#[test]
+fn usb_at_threshold_can_still_close_on_the_deadline() {
+    let (mut s, h) = running();
+    h.inserted.set(true);
+    h.bus.set(4834);
+    s.inserted();
+    s.finish_insertion(999_150);
+    assert!(s.running());
+    h.advance(850);
+    s.finish_insertion(1_000_000);
+    assert_eq!(s.state(), State::Off);
+    assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
 }
 #[test]
 fn insertion_timeout_cuts_with_no_check_for_bad_or_stale_backup() {
@@ -689,7 +704,7 @@ fn insertion_timeout_cuts_with_no_check_for_bad_or_stale_backup() {
         (true, 5000, 850, false, false),
         (false, 3399, 850, false, false),
         (false, 5215, 850, false, false),
-        (false, 4750, 5280, false, false),
+        (false, 5000, 5280, false, false),
         (false, 4750, 850, true, false),
         (false, 4750, 850, false, true),
     ] {
@@ -706,9 +721,7 @@ fn insertion_timeout_cuts_with_no_check_for_bad_or_stale_backup() {
         assert_eq!(s.state(), State::Locked);
         assert!(!h.enabled.get());
         assert_eq!(s.idle().unwrap().words[6], u32::MAX);
-        if low {
-            assert_eq!(s.fault, Some(Fault::NoBackup))
-        }
+        assert_eq!(s.fault, Some(Fault::NoBackup))
     }
 }
 #[test]
@@ -720,11 +733,13 @@ fn meter_hold_requires_usb_and_always_cuts_without_spi() {
         (1998, Fault::MeasurementComplete),
         (1800, Fault::Voltage),
         (1999, Fault::Voltage),
+        (u16::MAX, Fault::Voltage),
     ] {
         let mut f = Fixture::new();
         f.usb = true;
         let h = f.samples.clone();
         h.bus.set(5000);
+        h.time.set(u32::MAX - 20_000);
         let mut s = Supervisor::new(f);
         assert!(s.start_measurement());
         s.tick(false);
@@ -733,18 +748,27 @@ fn meter_hold_requires_usb_and_always_cuts_without_spi() {
         assert_eq!(s.state(), State::Calibrating);
         assert!(!s.start_measurement());
         h.sensor.set(mv);
-        h.advance(1_000_000);
-        s.tick(false);
-        if expected == Fault::MeasurementComplete {
+        for i in 1..=300 {
             assert!(h.enabled.get());
-            h.advance(1_999_989);
+            h.advance(9_999);
+            let before = s.now();
             s.tick(false);
+            // A conversion advances this fixture's clock by 10 us.
+            assert_eq!(s.now(), before);
             assert!(h.enabled.get());
+            h.advance(1);
             s.tick(false);
+            if expected == Fault::Voltage {
+                break;
+            }
+            if i < 300 {
+                assert_eq!(s.now().wrapping_sub(before), 11);
+            }
+            assert_eq!(s.last_sensor, Some(mv));
         }
         assert_eq!(s.fault, Some(expected));
         assert!(!h.enabled.get());
-        assert_eq!(s.last_sensor, Some(mv));
+        assert_eq!(s.last_sensor, (mv != u16::MAX).then_some(mv));
         assert!(!h.armed.get());
         assert!(s.idle().unwrap().history.is_empty());
         assert_eq!(journal::boot(s.idle().unwrap(), true), Boot::Locked);

@@ -62,6 +62,7 @@ pub struct Supervisor<P> {
     previous: Option<(u16, u32)>,
     bench: bool,
     measure: bool,
+    last_calibration_sample: u32,
     pub fault: Option<Fault>,
     pub last_sensor: Option<u16>,
 }
@@ -81,6 +82,7 @@ impl<P: Port> Supervisor<P> {
             previous: None,
             bench: false,
             measure: false,
+            last_calibration_sample: 0,
             fault: None,
             last_sensor: None,
             active,
@@ -174,18 +176,7 @@ impl<P: Port> Supervisor<P> {
         if sample.is_some_and(|mv| self.can_close_inserted(mv)) {
             self.stop();
         } else if elapsed >= 1_000_000 {
-            let s = self.supply();
-            let stable = self.previous.is_some_and(|(prev, t)| {
-                self.now().wrapping_sub(t) <= 5279
-                    && (3400..=5214).contains(&prev)
-                    && sample.is_some_and(|v| (3400..=5214).contains(&v) && prev.abs_diff(v) <= 20)
-            });
-            if s.usb && s.usable() && s.pf_high && !s.attached && stable {
-                self.source = Source::BatteryBacked;
-                self.stop();
-            } else {
-                self.fail(Fault::NoBackup);
-            }
+            self.fail(Fault::NoBackup);
         } else {
             self.monitor(sample);
         }
@@ -380,6 +371,7 @@ impl<P: Port> Supervisor<P> {
                     verify_bench(v)?;
                     if self.measure {
                         self.enter(State::Calibrating);
+                        self.last_calibration_sample = self.phase;
                         return Ok(None);
                     }
                     // Route a simulated out-of-window sample through the same trip comparator.
@@ -395,10 +387,13 @@ impl<P: Port> Supervisor<P> {
                 self.enter(State::Reset)
             }
             State::Calibrating => {
-                // Keep sampling throughout the three-second meter interval.
-                // Even on success leave the test interlock latched.
+                // Allow AIN1 to settle for 10 ms after each conversion.
+                if self.now().wrapping_sub(self.last_calibration_sample) < 10_000 {
+                    return Ok(None);
+                }
                 verify_bench(self.sample(Sensor).ok_or(Fault::Voltage)?)?;
-                if elapsed >= 3_000_000 {
+                self.last_calibration_sample = self.now();
+                if self.last_calibration_sample.wrapping_sub(self.phase) >= 3_000_000 {
                     return Err(Fault::MeasurementComplete);
                 }
             }

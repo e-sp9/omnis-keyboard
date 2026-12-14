@@ -277,19 +277,23 @@ fn store_deadline_preserves_both_voltage_limits_across_wrap() {
     assert!(b.store_window(start, 109, cut, cut + 10, 2787).is_none());
 }
 #[test]
-fn backed_close_needs_both_rails_and_stable_usb_readings() {
+fn detached_close_requires_usb_voltage_and_both_system_samples() {
     let b = Stop {
-        source: Source::BatteryBacked,
-        first: 2787,
-        last: 2787,
-        previous: Some(4800),
-        before: 4810,
-        after: 4820,
+        source: Source::Detached,
         ..stop(true)
     };
     assert!(b.valid());
-    assert!(!Stop { after: 4821, ..b }.valid());
-    assert!(!Stop { last: 2749, ..b }.valid());
+    assert!(!Stop { first: 3145, ..b }.valid());
+    assert!(!Stop { last: 3145, ..b }.valid());
+    assert!(
+        !Stop {
+            previous: Some(4833),
+            ..b
+        }
+        .valid()
+    );
+    assert!(!Stop { before: 4833, ..b }.valid());
+    assert!(!Stop { after: 4833, ..b }.valid());
     assert!(
         !Stop {
             supply: Supply {
