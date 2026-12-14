@@ -310,7 +310,9 @@ def main_board(p, lay):
         [switch_holes(p, lay.side == "left").rotate(k.rot + key_turn(p, k, lay.side == "left")).translate((k.u, k.v)) for k in lay.keys]
     )
     rot, origin = shell.frame(p, lay)
-    inside = geom.move(shell.cavity(p, lay), rot.T, -rot.T @ origin)
+    # Freeze the mock outline at the A-5.7.2 insertion envelope. The
+    # assembly audit still seats this unchanged board in the new shell.
+    inside = geom.move(shell.cavity(p, lay, mock_datum=True), rot.T, -rot.T @ origin)
     allowable = geom.grow(inside.slice(bottom) ^ inside.slice(top) ^ inside.slice(top + 1.15), -0.90)
     outline = geom.grow(outline, 1.7, True) ^ allowable
     outline += geom.grow(holes, 0.98, True)
@@ -320,7 +322,7 @@ def main_board(p, lay):
     copper = geom.union_all(on_board_key(p, k, pads, left).project() for k in lay.keys)
     outline += geom.grow(copper, 0.32, True)
     # Respect the narrowest part of the entire insertion opening.
-    walls = geom.move(shell.base(p, lay), rot.T, -rot.T @ origin)
+    walls = geom.move(shell.base(p, lay, mock_datum=True), rot.T, -rot.T @ origin)
     rim = (walls ^ geom.box(-160, 160, -120, 120, bottom + 0.04, p.top + 1)).project()
     outline -= geom.grow(rim, 0.16, True)
     for u, v in p.plate_screws + p.plate_locators:

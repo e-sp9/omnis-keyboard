@@ -75,12 +75,9 @@ PLATES = {
 
 
 def walls(items):
-    (loops, generator), = {
-        ("5" if name.endswith(estimate.REINFORCED) else "2",
-         "arachne" if name in estimate.ARACHNE else "classic")
-        for name, _, _ in items
-    }
-    return {"wall_loops": loops, "wall_generator": generator}
+    settings = estimate.reinforcement(items[0][0])
+    require(all(estimate.reinforcement(name) == settings for name, _, _ in items), "Mixed presets")
+    return settings
 
 
 def run_cli(work, *args):
@@ -277,6 +274,8 @@ def check_project(path, items):
     different = settings["different_settings_to_system"][0].split(";")
     for key, default in (("wall_generator", "classic"), ("wall_loops", "2")):
         require((key in different) == (values[key] != default), f"Preset difference: {key}")
+    if "top_shell_layers" in values:
+        require("top_shell_layers" in different, "Missing solid top override")
     config = ET.fromstring(entries[CONFIG])
     plate, = config.findall("plate")
     objects = {obj.get("id"): metadata(obj) for obj in config.findall("object")}
@@ -304,7 +303,7 @@ def check_project(path, items):
 
 def check_header(gcode, values):
     settings = dict(re.findall(r"^; (\w+) = (.*)$", gcode, re.M))
-    for key, value in dict(values, enable_support="0", nozzle_diameter="0.4", layer_height="0.2",
+    for key, value in dict(values, enable_support="0", initial_layer_line_width="0.5", nozzle_diameter="0.4", layer_height="0.2",
                            printable_area="0x0,180x0,180x180,0x180", print_settings_id=estimate.PROCESS,
                            printer_settings_id=estimate.MACHINE, filament_settings_id=estimate.FILAMENT).items():
         require(settings[key].strip('"') == value, f"G-code {key}: expected {value}, got {settings[key]}")
@@ -401,7 +400,12 @@ def verify(folder, p, files):
         sliced = slice_project(path, workdir.scratch("roundtrip", name).resolve())
         with zipfile.ZipFile(sliced) as z:
             results, report[name] = inspect_plate(z, items, offsets, p)
-            negative_controls(path, items, z.read("Metadata/plate_1.gcode").decode())
+            negative_controls(path, items, offsets, p, z.read("Metadata/plate_1.gcode").decode())
+        plate, = json.loads((sliced.parent / "result.json").read_text())["sliced_plates"]
+        require(plate["warning_message"] == "", f"{name}: {plate['warning_message']}")
+        report[name]["warning_message"] = plate["warning_message"]
+        report[name]["adhesion_layers"] = sum(r["adhesion_layers"] for _, r in results)
+        report[name]["floating_islands"] = sum(r["floating_islands"] for _, r in results)
         parts.extend(results)
         print(report[name], flush=True)
     audit_parts(parts, files, p)
@@ -425,7 +429,7 @@ def wall_extrusion(gcode):
     return lengths
 
 
-def negative_controls(path, items, original):
+def negative_controls(path, items, offsets, p, original):
     """Independently revert each nonstandard setting at both scopes and reslice."""
     expected = walls(items)
     positive = wall_extrusion(original)
@@ -450,6 +454,22 @@ def negative_controls(path, items, original):
         print(f"Negative control: {path.stem}, {key}={default}", flush=True)
         with zipfile.ZipFile(slice_project(control, work)) as z:
             gcode = z.read("Metadata/plate_1.gcode").decode()
+            name = items[0][0]
+            if key == "wall_generator" and name in estimate.SILVER:
+                from omnis_a import rear_roads, toolpaths
+
+                # The re-export recentres the STL in a component. Keep the
+                # original build translation, as in inspect_plate.
+                layers = {0.2: [], 0.4: []}
+                origin, = offsets
+
+                def collect(label, level, a, b, width, feature, feed):
+                    if level in layers:
+                        layers[level].append((a - origin, b - origin, width, feature))
+
+                toolpaths._segments(z, (), collect=collect)
+                count = rear_roads.classic_control(layers, name, p)
+                print(f"{name}: missing first layer and {count} floating islands at Z=0.4")
         check_header(gcode, {**expected, key: default})
         try:
             check_header(gcode, expected)
@@ -474,7 +494,7 @@ def main():
     parser.add_argument("--dir", type=Path, default=PROJECTS, help="project directory")
     args = parser.parse_args()
     _, p, files = manifest.load_intact_set(STL, None, None)
-    require(manifest.fingerprint(STL, files) == "a8c077291573", "Expected A-5.7.2 with 3.0 mm pilots")
+    require(manifest.fingerprint(STL, files) == "96bbc3a31899", "Expected A-5.7.3 with 3.0 mm pilots")
     workdir.scratch().mkdir(parents=True, exist_ok=True)
     if args.verify:
         verify(args.dir.resolve(), p, files)

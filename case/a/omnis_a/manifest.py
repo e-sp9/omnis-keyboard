@@ -104,9 +104,10 @@ def registered(folder: Path) -> list[str]:
     return sorted(_load(folder)["files"])
 
 
-# Fixed comparison set from fb35e771. A clean archive can build offline.
+# Fixed comparison set from e5e9e8a8. A clean archive can build offline.
 PREVIOUS = {
     "cap_fit_test.stl": "9cf5dc03ff68a8d50f966ce9ce2146cb1319fb8a74d11e08974cda40e49c35e3",
+    "dial_fit_test.stl": "840c9687bd5ab8f01d74ec16229286e72098cede3d46222e27e58e2aea94ab39",
     "fit_test.stl": "d675d13d4c621e6a23837c0cc160bb1d7f9fcd7c36af043b823cb51148017c85",
     "insert_fit_test.stl": "ae7d8cbcfb9b4d4086e0261e220449ecf2eb4a44ef3766247c122093838c9e55",
     "keycap_1u.stl": "541ce46f9d089ef2d7ce18f6bae9f575e2f35952a1d7eeb6e575d03178f1b48f",
@@ -115,15 +116,27 @@ PREVIOUS = {
     "keycap_voice.stl": "52f8a83adc1de93913fcba027731f75a1a5bea9a13dab8e78f45dda3f57518f7",
     "left_base.stl": "5d96a079b2fb9feaf194ad71c9e1bd35d6ed772414d1b4bbdb6931561f449bb2",
     "left_corner_clamp.stl": "50e6e6bedcf873156e10b41635d6c2e8424cb586d1a833607e53b4a9d6877938",
+    "left_corner_module.stl": "806a0830dce05905d949dc0dfe642e7e16361a2c481de4f58f362addb1371a21",
+    "left_corner_pcb_mock.stl": "25abac4532e7fe654d168df62bccef06f9b94d65591fbcbd0c8fcf099a7bd33e",
     "left_corner_washer.stl": "af1364f95984d1c4f8d6f061e4ab171560fd5fbf60cb39bb3cddd384dadb14fe",
+    "left_encoder_mock.stl": "e9664931c60c3abae23a26b872f3eefaa9f1637b18d8e3e3efcaad98b7ccb9d2",
+    "left_encoder_retainer.stl": "50b696e7fc85c32230d093e77acef0fa0be29ce73d073d8f4f971bc064270424",
+    "left_foot.stl": "18c0d55c2bbc52222008ad22e1690cc738408221dbd87169ddc540d2ba9c8ecd",
+    "left_main_pcb_mock.stl": "cd20f158040fc94957680c87764dd079282acd59a0702c250bf9fb0af0a721a3",
     "left_plate.stl": "2c8bb365b405d4f2ca816e0f8d328f3960a423e592b0385e4bfb16e6b3b4ec9f",
+    "left_wheel.stl": "df829a71e046406630d5a2e3eb0c9ed9b00cf1b31243d6131e0c0384f47d4015",
     "plate_key.stl": "afe22cd2a37a7ab59dc2d15f3ecdea2bf1097b9550ad0109745ff639e5e5f83d",
     "rear_fit_test.stl": "5e04542489a05b6733a7bf3cc43005655616988ef5b66444845f77034e77b30a",
     "rear_switch_slider.stl": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f",
     "rear_usb_pcb_mock.stl": "4a066bdfaf938a30245cbda897d14fcf2ec1dd9e58ffb56e4132caf08af5ff60",
+    "right_aa_mock.stl": "7e4665495cc5ab925597b1b2f7313c193ca6e320b9a969f2fb65d0984370693c",
     "right_ball_cup.stl": "91d3e172edca395b6f508693313f74115c445a80fd99177e025d47a3927a79c0",
+    "right_ball_pcb_mock.stl": "abe20fb167e3b27d97f40c9d6fd3a7ee6feab79a3078c69a5de5c796b12e7277",
     "right_base.stl": "6edf9a55e15f9035539d5e6701dae8e0185b83b004bb6dc1327362c19c4058ec",
+    "right_foot.stl": "d84cba02c7c4bd7f16ea938e1b1c196abf18cc0d875356fa3ea3650e96055ce4",
+    "right_main_pcb_mock.stl": "6b8a6629452b483126f0da0eb0a3e8e1a6246a8205df398f7038c1baa93fdb0f",
     "right_plate.stl": "b8b5a90f1825913120caacbfa982079125729f556e1802ff2ce674deee84d533",
+    "right_sensor_mock.stl": "c5d4762c40c6145107738b24c724d681961597c3762dda231c9e2716bfaa01b7"
 }
 
 
@@ -144,7 +157,7 @@ def record(folder: Path, written: dict[str, Params]) -> None:
     sets = {key: value for key, value in sorted(doc["sets"].items()) if key in used}
     same = {name: sha for name, sha in PREVIOUS.items() if files.get(name, {}).get("sha256") == sha}
     out = {"format": FORMAT, "sets": sets, "files": files,
-           "unchanged_sha256_from_A-5.7.1-35deg": same}
+           "unchanged_sha256_from_A-5.7.2-35deg": same}
     (folder / NAME).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
 
 

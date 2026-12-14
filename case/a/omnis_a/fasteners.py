@@ -230,11 +230,13 @@ def plate_back(p, m):
     return g.weld(m - holes)
 
 
-def pocket(p, v):
+def pocket(p, v, *, mock_datum=False):
     # The ceiling and the tongue are normal to the pull, including the
-    # centre of the pocket. Keep the outer face and upper seam intact.
+    # centre of the pocket. Set the leading edge back 0.10 mm so the
+    # first Arachne bead clears the tongue. Keep the outer seam intact.
+    tip = 77.95 if mock_datum else 78.05
     return g.loft(g.rect(77.16, v, 4.72, 7.46), -2.55, g.rect(77.27, v, 4.94, 7.46), -0.20) + edge_section(
-        [(75, -0.30), (77.95, -0.30), (78.05, 0.55), (75, 0.55)], v, 3.73
+        [(75, -0.30), (tip, -0.30), (tip + 0.10, 0.55), (75, 0.55)], v, 3.73
     )
 
 
@@ -313,7 +315,7 @@ def facet_boss(p):
     return tuple(round(x, 3) for x in (3.23 + 0.25 * step, 3.40 + 0.12 * step, 1.15 - 0.10 * step))
 
 
-def base(p, lay, m):
+def base(p, lay, m, *, mock_datum=False):
     bosses = base_pillars(p, lay)
     r = p.insert_hole_d / 2
     point = Manifold.cylinder(r + 0.05, r, 0, 64).translate((0, 0, p.insert_depth - 0.01))
@@ -340,7 +342,7 @@ def base(p, lay, m):
             holes += g.move(crown(p, p.insert_depth, slope=slope).translate((x, y, 13.0)), *face)
     for v in p.tongues:
         m += g.move(g.box(77.94, 79.26, v - 3.75, v + 3.75, -0.24, 0.49), *deck)
-        holes += g.move(pocket(p, v), *deck)
+        holes += g.move(pocket(p, v, mock_datum=mock_datum), *deck)
     m += supports(p, lay)
     if lay.side == "left":
         # Relief for the outer land of c2r2.

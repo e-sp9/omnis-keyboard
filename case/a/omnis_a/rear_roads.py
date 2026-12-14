@@ -37,6 +37,107 @@ def require(test, what):
         raise ValueError("背面の造形線 " + what)
 
 
+def floating_islands(lines, step, count=None):
+    """Check whole components, so a bridge landing at either end is supported."""
+    from scipy.spatial import cKDTree
+    from .toolpaths import _bead
+
+    def footprint(roads):
+        return CrossSection([poly for a, b, w, _ in roads for poly in _bead(a, b, w)], FillRule.Positive)
+
+    unsupported = []
+    previous = lower = None
+    for k in range(1, (count or round(max(lines) / step)) + 1):
+        z = round(k * step, 3)
+        roads = [road for road in lines.get(z, ())
+                 if road[3] not in ("Skirt", "Brim") and "support" not in road[3].lower()]
+        require(roads, f"Z={z} に造形線がありません")
+        a, b, widths, _ = zip(*roads)
+        starts, ends = np.asarray(a), np.asarray(b)
+        points = np.vstack((starts, ends))
+        radii = np.tile(widths, 2) / 2
+        layer = None
+        if previous is not None:
+            # Fast positive proof: each continuous run has at least one
+            # endpoint disc overlapping an endpoint disc one layer down.
+            dist, idx = tree.query(points)
+            hits = (dist < radii + last_radii[idx]).reshape(2, -1).any(axis=0)
+            breaks = np.flatnonzero(np.any(starts[1:] != ends[:-1], axis=1)) + 1
+            if not np.logical_or.reduceat(hits, np.r_[0, breaks]).all():
+                # Include mid-segment contacts and adjacent paths before
+                # rejecting a run. Do not dilate or bridge gaps in the ink.
+                layer = footprint(roads)
+                if lower is None:
+                    lower = footprint(previous)
+                for island in layer.decompose():
+                    if (island ^ lower).is_empty():
+                        unsupported.append((z, island.bounds()))
+        previous, lower = roads, layer
+        tree, last_radii = cKDTree(points), radii
+    return unsupported
+
+
+def adhesion(lines, step):
+    unsupported = floating_islands(lines, step)
+    require(not unsupported, f"孤立浮遊島 {unsupported[:5]}")
+    return {"floating_islands": len(unsupported), "adhesion_layers": round(max(lines) / step)}
+
+
+def silver_ribs(lines, name, p):
+    """Check the three single beads until the USB roof joins the divider."""
+    x, y, z = p.rear_origin
+    x = -x if name == "right_base" else x
+    end = round((z - p.foot_h + 6.65) / p.layer)
+    ratios, gaps = [], []
+    for k in range(1, end + 1):
+        h = round(k * p.layer, 3)
+        # The USB opening narrows above the board tab. Leave 0.22 at
+        # free ends for rounded tips and stop at the shell junctions.
+        edge = 5.65 if h - p.layer / 2 < z - p.foot_h + 2.2 else 4.85
+        for lo, hi in ((edge + 0.22, 7.95), (-8.6, -edge - 0.22), (18.05, 20.7)):
+            label = f"{name} Z={h} X={lo:.2f}〜{hi:.2f}"
+            intervals = []
+            for a, b, width, kind in lines.get(h, ()):
+                if "support" in kind.lower() or min(a[0], b[0]) >= x + hi or max(a[0], b[0]) <= x + lo:
+                    continue
+                if min(a[1], b[1]) > y + 1.12 + width / 2 or max(a[1], b[1]) < y + 0.33 - width / 2:
+                    continue
+                require(kind in ("Outer wall", "Overhang wall") and abs(a[1] - b[1]) < 0.001,
+                        f"{label} 外周以外の線")
+                gap = min(min(a[1], b[1]) - y - 0.33, y + 1.12 - max(a[1], b[1])) - width / 2
+                require(gap > 0 and abs(width - 0.43) < 0.001 and abs(a[1] - y - 0.725) < 0.001,
+                        f"{label} 溝の余裕 {gap:.4f} mm、線幅 {width:.4f} mm")
+                gaps.append(gap)
+                intervals.append((max(lo, min(a[0], b[0]) - x), min(hi, max(a[0], b[0]) - x), width))
+            # Collinear beads. Count butt joints once, even if the slicer
+            # splits a continuous path into many short overhang segments.
+            cursor, area = lo, 0
+            for start, stop, width in sorted(intervals):
+                require(abs(start - cursor) < 0.001, f"{label} 単線の途切れまたは重複")
+                area += (stop - start) * width
+                cursor = stop
+            require(abs(hi - cursor) < 0.001, f"{label} 単線の欠落")
+            ratios.append(area / ((hi - lo) * 0.43))
+    require(max(ratios) <= 1.25, "銀ケースの二重押出")
+    return {"rib_layers": end, "rib_ratio": max(ratios), "rib_gap_mm": min(gaps)}
+
+
+def classic_control(lines, name, p):
+    """Require both defects in a real Classic slice, independently of its header."""
+    try:
+        silver_ribs(lines, name, p)
+    except ValueError as error:
+        require("Z=0.2 " in str(error) and "欠落" in str(error), str(error))
+    else:
+        raise ValueError(f"{name} Classic の初層欠落を検出できません")
+    islands = floating_islands(lines, p.layer, 2)
+    x, y, _ = p.rear_origin
+    x = -x if name == "right_base" else x
+    require(any(a < x + 6.91 < b and c < y + 0.725 < d for _, (a, c, b, d) in islands),
+            f"{name} Classic の中央支柱の孤立浮遊島を検出できません")
+    return len(islands)
+
+
 def slider(lines, step):
     from .toolpaths import _walls
 
@@ -288,7 +389,7 @@ def bezel(lines, name, p, *, classic=False):
 
 def inspect(lines, name, p, *, feeds=None):
     if name.endswith("_base"):
-        result = bridge(lines, feeds, name, p)
+        result = bridge(lines, feeds, name, p) | silver_ribs(lines, name, p)
     elif name == "rear_switch_slider":
         result = slider(lines, p.layer)
     elif name in ("left_foot", "right_foot", "rear_fit_test"):
@@ -401,6 +502,11 @@ def boundaries(p, coupon, slider_lines, moving, base_lines, feeds):
             raise ValueError(f"境界試験で見逃し {label}")
 
     base = bridge(base_lines, feeds, "left_base", p)
+    # Keep both lower layers intact and add a disconnected island high
+    # above them. A check restricted to the second layer would miss this.
+    stray = (np.array([150, 0]), np.array([151, 0]), 0.42, "Overhang wall")
+    detached = coupon | {10.4: [*coupon[10.4], stray]}
+    rejects("上層に孤立した外周を追加", "孤立浮遊島 [(10.4,", lambda: adhesion(detached, p.layer))
     band = (np.array([9, 0.65]), np.array([17, 0.65]), 0.42, "Outer wall")
     height = round(6.16 + base["bridge_bottom"], 3)
     raised = coupon | {height: [*coupon[height], band]}

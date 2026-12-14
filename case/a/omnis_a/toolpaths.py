@@ -61,7 +61,7 @@ def _segments(archive, wanted, *, feeds=None, collect=None):
                 if "support" in feature.lower():
                     supported += 1
                 if (collect is not None and feature != "Custom") or (
-                    z in wanted and feature not in ("Custom", "Skirt", "Brim")
+                    (wanted is None or z in wanted) and feature not in ("Custom", "Skirt", "Brim")
                 ):
                     points = [pos, end]
                     if arc:
@@ -562,33 +562,18 @@ def inspect(archive, name, p, stl=None, *, roads=None):
         if name == "right_foot"
         else ()
     )
-    wanted = {
-        0.2,
-        0.6,
-        1.0,
-        2.0,
-        3.0,
-        20.0,
-        base_z,
-        *band,
-        *height,
-    }
     from . import insert_audit
     zones = list(insert_audit.bands(p, lay, name))
-    if left or zones or name in ("plate_key", "rear_switch_slider", "dial_fit_test"):
-        wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
     slot_layers = cap_fit_layers(archive, p) if name == "cap_fit_test" else []
-    wanted.update(slot_layers)
-    if name == "left_wheel":
-        wanted.add(round(round((p.dial_t + p.dial_engagement / 2) / p.layer) * p.layer, 3))
     feeds = {} if name.endswith("_base") else None
     if roads is None:
-        layers, support = _segments(archive, wanted, feeds=feeds)
+        layers, support = _segments(archive, None, feeds=feeds)
     else:
         layers, feeds = roads
         support = 0  # counted once across the whole plate by _segments
     out = {"support_lines": support}
     from . import rear_roads, satellite_roads
+    out.update(rear_roads.adhesion(layers, p.layer))
     out.update(rear_roads.inspect(layers, name, p, feeds=feeds))
     out.update(satellite_roads.inspect(layers, name, p))
     if name == "plate_key" or name.endswith(("_base", "_plate")):
