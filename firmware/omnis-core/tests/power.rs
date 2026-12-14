@@ -250,3 +250,105 @@ fn elapsed_and_sample_age_include_the_slowest_clock() {
     assert!(!b.hold(u32::MAX, 2787, 0));
     assert!(!b.hold(0, 2787, u32::MAX));
 }
+
+#[test]
+fn store_deadline_preserves_both_voltage_limits_across_wrap() {
+    let cut = u32::MAX - 149;
+    let start = cut - 100;
+    let b = Stop {
+        last: 2787,
+        ..stop(false)
+    };
+    // Cut voltage dominates when the sample is late, live voltage when early.
+    for sample_offset in [0, 100, 172, 173, 180, 217, 218] {
+        let sampled = cut.wrapping_add(sample_offset);
+        let window = b.store_window(start, 19_744, cut, sampled, 2787);
+        for age in 0..=220 {
+            let now = sampled.wrapping_add(age);
+            assert_eq!(
+                window.is_some_and(|w| w.allows(now)),
+                age <= 44 && sample_offset + age <= 217
+            );
+        }
+    }
+    let window = b.store_window(start, 130, cut, cut + 10, 2787).unwrap();
+    assert!(window.allows(cut + 30));
+    assert!(!window.allows(cut + 31));
+    assert!(b.store_window(start, 109, cut, cut + 10, 2787).is_none());
+}
+#[test]
+fn backed_close_needs_both_rails_and_stable_usb_readings() {
+    let b = Stop {
+        source: Source::BatteryBacked,
+        first: 2787,
+        last: 2787,
+        previous: Some(4800),
+        before: 4810,
+        after: 4820,
+        ..stop(true)
+    };
+    assert!(b.valid());
+    assert!(!Stop { after: 4821, ..b }.valid());
+    assert!(!Stop { last: 2749, ..b }.valid());
+    assert!(
+        !Stop {
+            supply: Supply {
+                attached: true,
+                ..b.supply
+            },
+            ..b
+        }
+        .valid()
+    );
+    assert!(
+        !Stop {
+            supply: Supply {
+                pf_high: false,
+                ..b.supply
+            },
+            ..b
+        }
+        .valid()
+    );
+    assert!(
+        !Stop {
+            supply: Supply {
+                usb: false,
+                ..b.supply
+            },
+            ..b
+        }
+        .valid()
+    );
+}
+
+#[test]
+fn inverted_deadline_matches_direct_voltage_budget() {
+    // Independent forward calculation. Exercise the 31/34 mV boundary,
+    // both clock rounding directions and the strict 2360 mV floor.
+    for usb in [false, true] {
+        for last in [2750, 2787, 2830, 2831, 3113, 3146, 3333] {
+            let b = Stop { last, ..stop(usb) };
+            let worst = |v: u16| i64::from(v) * 1000 - if v <= 2830 { 31000 } else { 34000 };
+            let at_cut = worst(last) - if usb { 5 * 25760 } else { 5 * 3800 };
+            let finish = |t: u32| i64::from(((t + 1) * 100).div_ceil(92)) + 55;
+            for elapsed in 0..=512 {
+                let planned = at_cut - 25 * 3800 - (finish(elapsed) - 25) * 1056;
+                for (age, fresh) in [
+                    (0, 2590),
+                    (27, 2717),
+                    (27, 2718),
+                    (44, 2787),
+                    (45, 2787),
+                    (15, last),
+                ] {
+                    let live = worst(fresh) - finish(age) * 3800;
+                    assert_eq!(
+                        b.hold(elapsed, fresh, age),
+                        at_cut >= 2_700_000 && planned > 2_360_000 && live > 2_360_000
+                    );
+                }
+            }
+        }
+    }
+}

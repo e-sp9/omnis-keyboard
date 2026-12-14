@@ -5,14 +5,16 @@ use crate::{board::*, settings::Request};
 use core::{
     cell::RefCell,
     ptr::null_mut,
-    sync::atomic::{AtomicBool, Ordering::*},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering::*},
 };
 use cortex_m::interrupt::{Mutex, free};
 use embassy_nrf::interrupt::{self, InterruptExt};
 use embassy_time::Timer;
 use nrf_mpsl::raw::*;
 use omnis_core::{
+    journal::Step,
     power::Channel,
+    schedule::{Pending, Priority, SlotPolicy},
     supervisor::{State, Supervisor},
 };
 
@@ -21,12 +23,26 @@ pub enum Job {
     Rotate,
     Store(Request),
 }
+impl Job {
+    pub fn kind(&self) -> Pending {
+        match self {
+            Self::Start => Pending::Start,
+            Self::Rotate => Pending::Rotate,
+            Self::Store(_) => Pending::Store,
+        }
+    }
+}
 pub struct Work {
     pub s: Supervisor<Board>,
     pub job: Option<Job>,
     pub finished: Option<bool>,
 }
 static OWNER: Mutex<RefCell<Option<&'static mut Work>>> = Mutex::new(RefCell::new(None));
+pub static THREAD_TICK: AtomicU32 = AtomicU32::new(0);
+static POLICY: Mutex<RefCell<SlotPolicy>> = Mutex::new(RefCell::new(SlotPolicy::NEW));
+fn policy<R>(f: impl FnOnce(&mut SlotPolicy) -> R) -> R {
+    free(|cs| f(&mut POLICY.borrow(cs).borrow_mut()))
+}
 static QUEUED: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false);
 pub static RETURNED: AtomicBool = AtomicBool::new(false);
@@ -46,13 +62,14 @@ fn perform(w: &mut Work) {
     let s = &mut w.s;
     match job {
         Job::Start => {
-            if !STOP.load(Acquire) && !s.supply().usb {
-                s.start(false);
+            if !STOP.load(Acquire) && !s.supply().usb && !s.start(false) && s.state() == State::Off
+            {
+                w.job = Some(Job::Start)
             }
         }
         Job::Rotate => {
-            if s.state() == State::Servicing {
-                s.advance()
+            if s.state() == State::Servicing && s.advance() == Step::Wait {
+                w.job = Some(Job::Rotate)
             }
         }
         Job::Store(req) => {
@@ -86,9 +103,11 @@ static mut END_SLOT: mpsl_timeslot_signal_return_param_t = mpsl_timeslot_signal_
 unsafe extern "C" fn callback(_: u8, signal: u32) -> *mut mpsl_timeslot_signal_return_param_t {
     match signal {
         MPSL_TIMESLOT_SIGNAL_START => {
+            let mut deferred = false;
             if let Some(w) = take() {
                 begin_window();
                 perform(w);
+                deferred = w.job.is_some();
                 end_window();
                 release(w);
                 RETURNED.store(true, Release);
@@ -96,11 +115,17 @@ unsafe extern "C" fn callback(_: u8, signal: u32) -> *mut mpsl_timeslot_signal_r
                 // waking the executor to an application interrupt.
                 interrupt::GPIOTE.pend();
             }
+            policy(|p| p.completed(now(), deferred));
             &raw mut END_SLOT
         }
-        MPSL_TIMESLOT_SIGNAL_CANCELLED
-        | MPSL_TIMESLOT_SIGNAL_BLOCKED
-        | MPSL_TIMESLOT_SIGNAL_SESSION_IDLE => {
+        MPSL_TIMESLOT_SIGNAL_CANCELLED | MPSL_TIMESLOT_SIGNAL_BLOCKED => {
+            // Re-request from thread mode. A synchronous BLOCKED callback
+            // must never re-enter an outstanding mutable borrow.
+            policy(SlotPolicy::denied);
+            BUSY.store(false, Release);
+            null_mut()
+        }
+        MPSL_TIMESLOT_SIGNAL_SESSION_IDLE => {
             BUSY.store(false, Release);
             null_mut()
         }
@@ -118,7 +143,7 @@ pub async fn scheduler() {
         unsafe { mpsl_timeslot_session_open(Some(callback), &mut session) },
         0
     );
-    let request = mpsl_timeslot_request_t {
+    let mut request = mpsl_timeslot_request_t {
         request_type: MPSL_TIMESLOT_REQ_TYPE_EARLIEST as u8,
         params: mpsl_timeslot_request_t__bindgen_ty_1 {
             earliest: mpsl_timeslot_request_earliest_t {
@@ -130,12 +155,26 @@ pub async fn scheduler() {
         },
     };
     loop {
-        if QUEUED.load(Acquire)
-            && !BUSY.swap(true, AcqRel)
-            && unsafe { mpsl_timeslot_request(session, &request) } != 0
-        {
-            BUSY.store(false, Release)
+        // The thread executor also runs during USB suspend, independently
+        // of the transport and matrix tasks.
+        THREAD_TICK.fetch_add(1, Release);
+        let queued = QUEUED.load(Acquire);
+        let mut wait_ms = if queued { 1 } else { 10 };
+        if queued && !BUSY.load(Acquire) {
+            if let Some(priority) = policy(|p| p.request(now())) {
+                request.params.earliest.priority = match priority {
+                    Priority::Normal => MPSL_TIMESLOT_PRIORITY_NORMAL as u8,
+                    Priority::High => MPSL_TIMESLOT_PRIORITY_HIGH as u8,
+                };
+                BUSY.store(true, Release);
+                if unsafe { mpsl_timeslot_request(session, &request) } != 0 {
+                    BUSY.store(false, Release);
+                    wait_ms = 40;
+                }
+            } else {
+                wait_ms = 10;
+            }
         }
-        Timer::after_millis(if QUEUED.load(Acquire) { 1 } else { 10 }).await
+        Timer::after_millis(wait_ms).await
     }
 }

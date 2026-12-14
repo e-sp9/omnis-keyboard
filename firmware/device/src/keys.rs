@@ -208,7 +208,7 @@ pub async fn matrix(right: bool) {
         KEYS_DOWN.store(stable != 0, Ordering::Release);
         // Physical right-hand service chord. Require a release between requests.
         if right {
-            let next = filter.report(stable, now());
+            let next = filter.report(stable);
             let mut changes = visible ^ next;
             while changes != 0 {
                 let i = changes.trailing_zeros() as u8;

@@ -70,6 +70,8 @@ pub enum Fault {
     Voltage,
     Timeout,
     Simulated,
+    NoBackup,
+    MeasurementComplete,
 }
 #[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
 pub struct Delta {

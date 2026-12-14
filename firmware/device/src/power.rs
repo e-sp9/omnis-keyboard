@@ -14,7 +14,8 @@ use embassy_time::{Duration, Timer, with_timeout};
 use omnis_core::{
     calibration::recalibrate,
     power::{Battery, Channel, Link, Monitor, OpticalGate, Source},
-    sensor::{Delta, MotionBuffer, Rotation},
+    schedule::Stall,
+    sensor::{Delta, Fault, MotionBuffer, Rotation},
     supervisor::{State, Supervisor},
 };
 use rmk::{
@@ -35,6 +36,8 @@ static SEEN: AtomicBool = AtomicBool::new(false);
 static CLEARED: AtomicBool = AtomicBool::new(false);
 #[unsafe(no_mangle)]
 pub static OMNIS_OPTICAL: AtomicU32 = AtomicU32::new(0);
+#[unsafe(no_mangle)]
+pub static OMNIS_SLOT: AtomicU32 = AtomicU32::new(0);
 
 pub fn notify() {
     WAKE.signal(())
@@ -192,17 +195,7 @@ impl Host {
             return;
         }
         if right {
-            // No USBD, source load or D+ on the peripheral. Close a
-            // battery session only after the new rail has settled.
-            if s.running()
-                && now().wrapping_sub(self.changed) >= 10_000
-                && let Some(mv) = s.sample(Channel::Usb)
-            {
-                if s.can_close_inserted(mv) {
-                    s.stop()
-                }
-                s.monitor(Some(mv))
-            }
+            s.finish_insertion(now().wrapping_sub(self.changed));
             return;
         }
         if !self.advertised
@@ -295,6 +288,8 @@ pub async fn run(
     let mut previous_state = None;
     let mut progress = now();
     let mut pending = None;
+    let mut stall = Stall::default();
+    let mut thread_tick = 0;
     loop {
         // START, page rotation and RMK writes run only inside MPSL slots.
         // The executor owns the same unique reference for all other work.
@@ -316,9 +311,6 @@ pub async fn run(
         host.update(s, right, inserted);
         let activity = ACTIVITY.swap(false, AcqRel) && !inserted;
         let authorized = gate.update(host.usb, activity);
-        if !authorized && matches!(w.job, Some(Job::Start)) {
-            w.job = None;
-        }
         if let Some(ok) = w.finished.take() {
             Request::finish(ok)
         }
@@ -351,11 +343,22 @@ pub async fn run(
         if UNLOCK.swap(false, AcqRel) && right && s.supply().usb && s.idle().is_some() {
             STOP.store(false, Release);
             if s.state() == State::Locked && s.sample(Channel::Sensor).is_some_and(|v| v < 100) {
+                // A deferred Store cannot run while servicing. Resume it
+                // after the interlock page has been committed.
+                if let Some(Job::Store(req)) = w.job.take() {
+                    pending = Some(req);
+                }
                 s.service(true)
             }
             last_io = now();
         }
+        if (!authorized || STOP.load(Acquire) || pending.is_some())
+            && matches!(w.job, Some(Job::Start))
+        {
+            w.job = None;
+        }
         if w.job.is_none() {
+            stall.observe(None, now());
             if s.state() == State::Servicing {
                 w.job = Some(Job::Rotate);
                 last_io = now()
@@ -389,6 +392,7 @@ pub async fn run(
         if right {
             OMNIS_OPTICAL.store(
                 match s.state() {
+                    State::Locked if s.fault == Some(Fault::NoBackup) => 8,
                     State::Locked => 2,
                     State::Uncalibrated => 3,
                     State::Servicing if now().wrapping_sub(progress) >= 60_000_000 => 5,
@@ -416,7 +420,12 @@ pub async fn run(
             }
             next_battery = now().wrapping_add(60_000_000)
         }
-        watchdog.pet();
+        OMNIS_SLOT.store(stall.observe(w.job.as_ref().map(Job::kind), now()), Release);
+        let current = slot::THREAD_TICK.load(Acquire);
+        if current != thread_tick {
+            thread_tick = current;
+            watchdog.pet();
+        }
         end_window();
         slot::release(w);
         let _ = with_timeout(

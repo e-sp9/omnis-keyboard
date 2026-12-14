@@ -250,20 +250,47 @@ fn split_disconnect_drains_used_pending_and_combo() {
     l.tick(100, &mut |_| panic!());
 }
 #[test]
-fn service_chords_suppress_roll_repeat_and_release() {
-    for chord in [SERVICE, SHUTDOWN] {
-        let enter = 1 << 22;
+fn service_keys_forward_single_and_two_key_events_immediately() {
+    let mut f = ServiceKeys::default();
+    for i in [0, 4, 12, 16, 22] {
+        let bit = 1 << i;
+        for raw in [bit, bit | 1 << 15, 1 << 15, 0] {
+            assert_eq!(f.report(raw), raw);
+        }
+    }
+}
+
+#[test]
+fn alternating_hands_and_enter_layer_keep_typing_order() {
+    for (index, left, expected) in [
+        (4, 2, vec![17, 8]),
+        (16, 2, vec![28, 8]),
+        (12, 10, vec![19, 4]),
+        (4, 12, vec![17, 7]),
+        (22, 0, vec![225, 30]),
+    ] {
         let mut f = ServiceKeys::default();
-        assert_eq!(f.report(enter, 0), 0);
-        assert_eq!(f.report(chord, 40000), 0);
-        assert_eq!(f.report(chord, 5_100_000), 0);
-        assert_eq!(f.report(enter, 5_200_000), 0);
-        assert_eq!(f.report(0, 5_210_000), 0);
-        assert_eq!(f.report(enter, 5_220_000), 0);
-        assert_eq!(f.report(0, 5_230_000), enter);
-        assert_eq!(f.report(0, 5_240_000), 0);
-        f.report(enter, 6_000_000);
-        assert_eq!(f.report(enter, 6_060_000), enter);
-        assert_eq!(f.report(chord, 6_070_000), 0)
+        let raw = f.report(1 << index);
+        let i = raw.trailing_zeros() as u8;
+        let right = position(true, i / 6, i % 6).unwrap();
+        assert_eq!(sequence(&[(right, true, 0), (left, true, 1)]), expected);
+    }
+}
+#[test]
+fn completed_chord_releases_once_and_preserves_unrelated_keys() {
+    for chord in [SERVICE, SHUTDOWN] {
+        let mut f = ServiceKeys::default();
+        let other = 1 << 15;
+        let two = chord & !(1 << 22);
+        let visible = f.report(two);
+        assert_eq!(visible, two);
+        let next = f.report(chord);
+        assert_eq!(visible & !next, two); // both KeyUp edges, no third KeyDown
+        assert_eq!(next, 0);
+        for raw in [chord, two, chord, chord | other, (1 << 22) | other, other] {
+            assert_eq!(f.report(raw), raw & other);
+        }
+        assert_eq!(f.report(1 << 22), 1 << 22);
+        assert_eq!(f.report(0), 0);
     }
 }

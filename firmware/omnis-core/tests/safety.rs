@@ -164,7 +164,7 @@ impl Port for Fixture {
                 Some(2749)
             }
             Channel::System if self.samples.sag.get() && self.words[5] == END => Some(2490),
-            Channel::System => Some(if self.supply().usb {
+            Channel::System => Some(if self.supply().usb && self.samples.bus.get() >= 4834 {
                 3250
             } else {
                 self.samples.vsys.get()
@@ -231,7 +231,7 @@ impl Port for Fixture {
             self.samples.bus.set(150)
         }
         Some((
-            if self.supply().usb {
+            if self.supply().usb && self.samples.bus.get() >= 4834 {
                 3250
             } else {
                 self.samples.vsys.get()
@@ -458,7 +458,7 @@ fn bench_pulse_trip_reboot_and_manual_service() {
         assert_eq!(journal::boot(s.idle().unwrap(), true), Boot::Locked);
         s.service(true);
         for _ in 0..49 {
-            s.advance()
+            s.advance();
         }
         assert_eq!(s.state(), State::Off);
         assert!(!h.enabled.get())
@@ -659,4 +659,94 @@ fn removal_after_end_in_usb_backed_session_refuses_check() {
     s.stop();
     assert_eq!(s.state(), State::Locked);
     assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, u32::MAX]);
+}
+
+#[test]
+fn low_usb_insertion_closes_on_battery_at_one_second() {
+    for v in [3400, 4300, 4625, 4786, 4833] {
+        let (mut s, h) = running();
+        h.inserted.set(true);
+        h.bus.set(v);
+        h.vsys.set(2787);
+        h.after_end.set(100);
+        s.inserted();
+        s.finish_insertion(999_999);
+        assert!(s.running());
+        h.advance(850);
+        s.finish_insertion(1_000_000);
+        assert_eq!(s.state(), State::Off, "{v}");
+        assert!(!h.enabled.get());
+        assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
+        h.removed.set(true);
+        h.inserted.set(false);
+        s.tick(false);
+        assert_eq!(s.state(), State::Off);
+    }
+}
+#[test]
+fn insertion_timeout_cuts_with_no_check_for_bad_or_stale_backup() {
+    for (low, v, age, rise, sag) in [
+        (true, 5000, 850, false, false),
+        (false, 3399, 850, false, false),
+        (false, 5215, 850, false, false),
+        (false, 4750, 5280, false, false),
+        (false, 4750, 850, true, false),
+        (false, 4750, 850, false, true),
+    ] {
+        let (mut s, h) = running();
+        h.inserted.set(true);
+        h.pf_low.set(low);
+        h.bus.set(v);
+        h.cut_rise.set(rise);
+        h.sag.set(sag);
+        s.inserted();
+        s.finish_insertion(995_000);
+        h.advance(age);
+        s.finish_insertion(1_000_000);
+        assert_eq!(s.state(), State::Locked);
+        assert!(!h.enabled.get());
+        assert_eq!(s.idle().unwrap().words[6], u32::MAX);
+        if low {
+            assert_eq!(s.fault, Some(Fault::NoBackup))
+        }
+    }
+}
+#[test]
+fn meter_hold_requires_usb_and_always_cuts_without_spi() {
+    let mut battery = Supervisor::new(Fixture::new());
+    assert!(!battery.start_measurement());
+    for (mv, expected) in [
+        (1801, Fault::MeasurementComplete),
+        (1998, Fault::MeasurementComplete),
+        (1800, Fault::Voltage),
+        (1999, Fault::Voltage),
+    ] {
+        let mut f = Fixture::new();
+        f.usb = true;
+        let h = f.samples.clone();
+        h.bus.set(5000);
+        let mut s = Supervisor::new(f);
+        assert!(s.start_measurement());
+        s.tick(false);
+        h.advance(10_000);
+        s.tick(false);
+        assert_eq!(s.state(), State::Calibrating);
+        assert!(!s.start_measurement());
+        h.sensor.set(mv);
+        h.advance(1_000_000);
+        s.tick(false);
+        if expected == Fault::MeasurementComplete {
+            assert!(h.enabled.get());
+            h.advance(1_999_989);
+            s.tick(false);
+            assert!(h.enabled.get());
+            s.tick(false);
+        }
+        assert_eq!(s.fault, Some(expected));
+        assert!(!h.enabled.get());
+        assert_eq!(s.last_sensor, Some(mv));
+        assert!(!h.armed.get());
+        assert!(s.idle().unwrap().history.is_empty());
+        assert_eq!(journal::boot(s.idle().unwrap(), true), Boot::Locked);
+    }
 }

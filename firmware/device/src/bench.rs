@@ -9,6 +9,9 @@ use omnis_core::{
     supervisor::{State, Supervisor},
 };
 
+const TEST: u32 = 0x5445_5354;
+const MEASURE: u32 = 0x5450_3132;
+
 // Single-command protocol: command, status, system, USB, battery, optical,
 // peak, settled, elapsed-to-discharge, result, flags, sequence, then
 // four nominal readings, four reference values and four captured readings.
@@ -64,16 +67,21 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
             s.service(true);
             if s.state() == State::Servicing { 0 } else { 15 }
         }
-        0x5445_5354 if matches!(s.state(), State::Off | State::Uncalibrated) => {
+        TEST | MEASURE if matches!(s.state(), State::Off | State::Uncalibrated) => {
             if s.sample(System).is_none_or(|v| !(3211..=3333).contains(&v)) {
                 return 13;
             }
             if s.sample(Usb).is_none_or(|v| !(4626..=5214).contains(&v)) {
                 return 14;
             }
-            if s.start(true) { 0 } else { 15 }
+            let started = if command == MEASURE {
+                s.start_measurement()
+            } else {
+                s.start(true)
+            };
+            if started { 0 } else { 15 }
         }
-        0x5445_5354 | 0x5345_5256 => 11,
+        TEST | MEASURE | 0x5345_5256 => 11,
         _ => 16,
     }
 }
@@ -87,13 +95,22 @@ pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::Watc
     loop {
         let command = OMNIS_BENCH[0].swap(0, AcqRel);
         let supply = s.supply();
+        let active = matches!(
+            s.state(),
+            State::Rising | State::Settling | State::Calibrating
+        );
         if supply.transition || !supply.usb {
             s.stop();
+            if active {
+                out(9, 2);
+                discharge = Some(now());
+            }
             clear_edges()
         }
-        if command != 0 {
+        if command != 0 && !(active && s.state() == State::Locked) {
             let code = accept(&mut s, right, command);
-            if command == 0x5445_5354 && code == 0 {
+            if matches!(command, TEST | MEASURE) && code == 0 {
+                out(15, u32::from(u16::MAX));
                 peak = 0;
                 out(7, 0);
                 out(8, u32::MAX)
@@ -101,9 +118,12 @@ pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::Watc
             out(9, code)
         }
         if s.state() == State::Servicing {
-            s.advance()
+            s.advance();
         }
-        let energized = matches!(s.state(), State::Rising | State::Settling);
+        let energized = matches!(
+            s.state(),
+            State::Rising | State::Settling | State::Calibrating
+        );
         if energized {
             let before = now();
             s.tick(false);
@@ -117,10 +137,10 @@ pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::Watc
                 out(7, mv);
                 out(
                     9,
-                    if s.fault == Some(Fault::Simulated) {
-                        1
-                    } else {
-                        2
+                    match s.fault {
+                        Some(Fault::Simulated) => 1,
+                        Some(Fault::MeasurementComplete) => 5,
+                        _ => 2,
                     },
                 );
             }
@@ -172,11 +192,10 @@ pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::Watc
             },
         );
         watchdog.pet();
-        Timer::after_micros(if energized || discharge.is_some() {
-            800
-        } else {
-            1000
-        })
-        .await
+        // No timer gap during either pulse. The bench image has no radio
+        // or USB transport; SWD accesses RAM independently of the executor.
+        if !energized {
+            Timer::after_micros(if discharge.is_some() { 800 } else { 1000 }).await
+        }
     }
 }

@@ -1,6 +1,6 @@
 //! Register-level I/O. The power task moves in the SAADC, NVMC and TIMER2
 //! tokens at construction. No other task gets access to these peripherals.
-use core::sync::atomic::{AtomicBool, Ordering, compiler_fence};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering, compiler_fence};
 use embassy_nrf::{
     Peri,
     interrupt::{self, InterruptExt},
@@ -11,11 +11,15 @@ use omnis_core::{
     calibration::{Gains, WORDS as CAL_WORDS},
     journal::{Flash, WORDS},
     pins::*,
-    power::{Channel, Supply, word_fits},
+    power::{Channel, StoreWindow, Supply, word_fits},
     sensor::{self, Bus, Clock, Wire},
     supervisor::Port,
 };
 
+/// Last stop, in core clock cycles: sample-to-cut, END setup, CHECK setup.
+/// Zero means the corresponding step has not been reached in this stop.
+#[unsafe(no_mangle)]
+pub static OMNIS_CYCLES: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
 pub const CALIBRATION: usize = 0xed000;
 pub static ACTIVITY: AtomicBool = AtomicBool::new(false);
 pub static ENUMERATED: AtomicBool = AtomicBool::new(false);
@@ -245,7 +249,6 @@ pub fn take_battery_warning() -> bool {
 
 pub struct Board {
     right: bool,
-    critical_start: Option<u32>,
     gains: Option<Gains>,
     cut: u32,
     pub nominal: [u32; 4],
@@ -261,6 +264,10 @@ impl Board {
         timer: Peri<'static, peripherals::TIMER2>,
     ) -> Self {
         RIGHT.store(right, Ordering::Relaxed);
+        NVMC.icachecnf().modify(|w| w.set_cacheen(true));
+        cortex_m::asm::dsb();
+        cortex_m::asm::isb();
+        assert!(NVMC.icachecnf().read().cacheen());
         CLOCK.traceconfig().write(|w| w.0 = 0);
         assert_eq!(CLOCK.traceconfig().read().0, 0);
         if right {
@@ -306,7 +313,6 @@ impl Board {
             gains: read_gains(right),
             cut: 0,
             nominal: [65535; 4],
-            critical_start: None,
             _adc: adc,
             _flash: flash,
             _timer: timer,
@@ -345,28 +351,19 @@ impl Board {
         compiler_fence(Ordering::SeqCst);
         a.tasks_start().write_value(1);
         let started = until(30, || a.events_started().read() != 0);
-        let t = cycles();
-        let mut valid = started;
-        if started {
-            a.tasks_sample().write_value(1);
-            while a.events_end().read() == 0 {
-                if cycles().wrapping_sub(t) > 3200 {
-                    valid = false;
-                    break;
-                }
-            }
-        }
-        if cut {
-            P0.outclr().write(|w| w.0 = 1 << SENS_EN);
-            TIMER2.tasks_capture(2).write_value(1);
-            valid &= P0.out().read().0 & (1 << SENS_EN) == 0;
-        }
-        let elapsed = cycles().wrapping_sub(t);
-        if cut {
+        let (valid, elapsed) = if cut {
+            let (ok, elapsed) = sample_cut(started);
             self.cut = BASE
                 .load(Ordering::Relaxed)
-                .wrapping_add(TIMER2.cc(2).read())
-        }
+                .wrapping_add(TIMER2.cc(2).read());
+            OMNIS_CYCLES[0].store(elapsed, Ordering::Relaxed);
+            (ok, elapsed)
+        } else if started {
+            a.tasks_sample().write_value(1);
+            (until(50, || a.events_end().read() != 0), 0)
+        } else {
+            (false, 0)
+        };
         a.tasks_stop().write_value(1);
         // A DMA target may not go out of scope before STOPPED.
         if !until(40, || a.events_stopped().read() != 0) {
@@ -506,37 +503,38 @@ impl Board {
     pub fn program_at(&mut self, addr: usize, v: u32) -> bool {
         self.program_checked(addr, v, None)
     }
-    fn program_checked(&mut self, addr: usize, v: u32, closing: Option<Supply>) -> bool {
+    fn program_checked(
+        &mut self,
+        addr: usize,
+        v: u32,
+        closing: Option<(Supply, StoreWindow)>,
+    ) -> bool {
         if !word_fits(slack()) || read_word(addr) & v != v {
             return false;
         }
         NVMC.config().write(|w| w.0 = 1);
         ready();
         // At the store boundary check the live peripheral flags once more.
-        let ok = cortex_m::interrupt::free(|_| {
-            let live = self.supply();
-            if !word_fits(slack())
-                || !consume_slots(1)
-                || live.transition
-                || closing.is_some_and(|expected| live != expected)
-                || live.usb != POWER.usbregstatus().read().vbusdetect()
-                || POWER.events_usbremoved().read() != 0
-            {
-                return false;
-            }
-            // 470 cycles at the slowest HFINT are less than 8 us.
-            // The hold calculation reserves 55 us. Reject setup over 8 us,
-            // leaving at least 2 us for the store and 45 us for the word.
-            if self
-                .critical_start
-                .is_some_and(|t| cycles().wrapping_sub(t) > 470)
-            {
-                return false;
-            }
-            // NVMC is exclusively held. read_word validated alignment and bounds.
-            unsafe { core::ptr::write_volatile(addr as *mut u32, v) }
-            true
-        });
+        let ok = if let Some((supply, window)) = closing {
+            // Right only: no USBD monitoring or test load. All slow work,
+            // including NVMC setup, precedes the final timestamp check.
+            commit_close(supply, window, addr, v)
+        } else {
+            cortex_m::interrupt::free(|_| {
+                let live = self.supply();
+                if !word_fits(slack())
+                    || !consume_slots(1)
+                    || live.transition
+                    || live.usb != POWER.usbregstatus().read().vbusdetect()
+                    || POWER.events_usbremoved().read() != 0
+                {
+                    return false;
+                }
+                // NVMC is exclusively held. read_word validated alignment and bounds.
+                unsafe { core::ptr::write_volatile(addr as *mut u32, v) }
+                true
+            })
+        };
         ready();
         NVMC.config().write(|w| w.0 = 0);
         ready();
@@ -661,25 +659,74 @@ impl Port for Board {
     }
     fn sample_and_cut(&mut self) -> Option<(u16, u32, u32)> {
         motion_off();
-        let result = cortex_m::interrupt::free(|_| self.convert(Channel::System, true));
+        for count in &OMNIS_CYCLES {
+            count.store(0, Ordering::Relaxed);
+        }
+        let result = self.convert(Channel::System, true);
         mode(MOTION_MCU, 2);
         result.map(|(v, c)| (v, c, self.cut))
     }
-    fn close_word(&mut self, supply: Supply, index: usize, word: u32) -> bool {
+    fn close_word(&mut self, supply: Supply, index: usize, word: u32, window: StoreWindow) -> bool {
         // Match PF_N and VBUS to the budget *inside* the final store check.
         self.right
             && index < WORDS * 2
             && self.word(index) == u32::MAX
-            && self.program_checked(LOG + 4 * index, word, Some(supply))
+            && self.program_checked(LOG + 4 * index, word, Some((supply, window)))
     }
     fn critical<T>(&mut self, op: impl FnOnce(&mut Self) -> T) -> T {
-        cortex_m::interrupt::free(|_| {
-            self.critical_start = Some(cycles());
-            let result = op(self);
-            self.critical_start = None;
-            result
-        })
+        cortex_m::interrupt::free(|_| op(self))
     }
+}
+
+// Keep both timed paths separate for release disassembly. No logging,
+// conversions or NVMC preparation between the final checks and the store.
+#[inline(never)]
+fn commit_close(s: Supply, window: StoreWindow, addr: usize, word: u32) -> bool {
+    let (ok, duration) = cortex_m::interrupt::free(|_| {
+        let start = cycles();
+        let allowed = window.allows(fine())
+            && (s.usb
+                || (POWER.events_usbdetected().read() == 0 && GPIOTE.events_in(1).read() == 0))
+            && get(PF_N) == s.pf_high
+            && POWER.usbregstatus().read().vbusdetect() == s.usb
+            && POWER.events_usbremoved().read() == 0;
+        let elapsed = cycles().wrapping_sub(start);
+        if !allowed || elapsed > 470 {
+            return (false, elapsed);
+        }
+        // Address and blank word checked by the exclusive NVMC owner.
+        unsafe { core::ptr::write_volatile(addr as *mut u32, word) }
+        (true, elapsed)
+    });
+    let index = if word == omnis_core::journal::END {
+        1
+    } else {
+        2
+    };
+    OMNIS_CYCLES[index].store(duration, Ordering::Relaxed);
+    ok
+}
+
+#[inline(never)]
+fn sample_cut(started: bool) -> (bool, u32) {
+    cortex_m::interrupt::free(|_| {
+        let start = cycles();
+        if started {
+            SAADC.tasks_sample().write_value(1);
+            while SAADC.events_end().read() == 0 {
+                if cycles().wrapping_sub(start) > 468 {
+                    break;
+                }
+            }
+        }
+        // Cut even if STARTED or END never arrives. Do not move any
+        // arithmetic or DMA cleanup ahead of the pin write and readback.
+        P0.outclr().write(|w| w.0 = 1 << SENS_EN);
+        TIMER2.tasks_capture(2).write_value(1);
+        let low = P0.out().read().0 & (1 << SENS_EN) == 0;
+        let elapsed = cycles().wrapping_sub(start);
+        (started && low && SAADC.events_end().read() != 0, elapsed)
+    })
 }
 
 fn offset() {

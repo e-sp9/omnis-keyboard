@@ -1,7 +1,7 @@
 //! One executor owns the port. Interrupts only latch requests. No async
 //! cancellation point exists between a decision and the corresponding edge.
 use crate::journal::{self, Boot, Flash, Rotation, Step};
-use crate::power::{Channel, Channel::*, Source, Stop, Supply};
+use crate::power::{Channel, Channel::*, Source, Stop, StoreWindow, Supply};
 use crate::sensor::{self, Bus, Delta, Diagnostics, Fault};
 
 fn verify_bench(mv: u16) -> Result<(), Fault> {
@@ -26,11 +26,13 @@ pub trait Port: Bus + Flash {
     fn arm_motion(&mut self);
     /// Final system sample and cutoff without an intervening conversion.
     fn sample_and_cut(&mut self) -> Option<(u16, u32, u32)>;
-    fn close_word(&mut self, s: Supply, index: usize, word: u32) -> bool
+    fn close_word(&mut self, s: Supply, index: usize, word: u32, window: StoreWindow) -> bool
     where
         Self: Sized,
     {
-        self.supply() == s && journal::append(self, index, word)
+        self.critical(|p| {
+            window.allows(p.now()) && p.supply() == s && journal::append(p, index, word)
+        })
     }
     fn critical<T>(&mut self, op: impl FnOnce(&mut Self) -> T) -> T;
 }
@@ -42,6 +44,7 @@ pub enum State {
     Off,
     Rising,
     Settling,
+    Calibrating,
     Reset,
     Testing,
     Running,
@@ -58,6 +61,7 @@ pub struct Supervisor<P> {
     pub source: Source,
     previous: Option<(u16, u32)>,
     bench: bool,
+    measure: bool,
     pub fault: Option<Fault>,
     pub last_sensor: Option<u16>,
 }
@@ -76,6 +80,7 @@ impl<P: Port> Supervisor<P> {
             source: Source::Unknown,
             previous: None,
             bench: false,
+            measure: false,
             fault: None,
             last_sensor: None,
             active,
@@ -109,20 +114,23 @@ impl<P: Port> Supervisor<P> {
             self.rotation = Some(r)
         }
     }
-    pub fn advance(&mut self) {
-        if let Some(r) = self.rotation.as_mut() {
-            match r.advance(&mut self.port) {
-                Step::Complete => {
-                    self.rotation = None;
-                    self.scan()
-                }
-                Step::Failed => {
-                    self.rotation = None;
-                    self.state = State::Locked
-                }
-                _ => (),
+    pub fn advance(&mut self) -> Step {
+        let Some(r) = self.rotation.as_mut() else {
+            return Step::Failed;
+        };
+        let step = r.advance(&mut self.port);
+        match step {
+            Step::Complete => {
+                self.rotation = None;
+                self.scan()
             }
+            Step::Failed => {
+                self.rotation = None;
+                self.state = State::Locked
+            }
+            _ => (),
         }
+        step
     }
     pub fn state(&self) -> State {
         if self.state == State::Off && !self.port.calibrated() {
@@ -155,6 +163,32 @@ impl<P: Port> Supervisor<P> {
                 (4834..=5214).contains(&mv) && self.now().wrapping_sub(t) <= 5279
             })
             && self.sample(System).is_some_and(|v| v >= 3146)
+    }
+    /// EGU1 supplies the time since USB insertion. Never wait indefinitely
+    /// with optics on. Invalid or changing readings cannot close the record.
+    pub fn finish_insertion(&mut self, elapsed: u32) {
+        if !self.running() || self.source != Source::Detached || elapsed < 10_000 {
+            return;
+        }
+        let sample = self.sample(Usb);
+        if sample.is_some_and(|mv| self.can_close_inserted(mv)) {
+            self.stop();
+        } else if elapsed >= 1_000_000 {
+            let s = self.supply();
+            let stable = self.previous.is_some_and(|(prev, t)| {
+                self.now().wrapping_sub(t) <= 5279
+                    && (3400..=5214).contains(&prev)
+                    && sample.is_some_and(|v| (3400..=5214).contains(&v) && prev.abs_diff(v) <= 20)
+            });
+            if s.usb && s.usable() && s.pf_high && !s.attached && stable {
+                self.source = Source::BatteryBacked;
+                self.stop();
+            } else {
+                self.fail(Fault::NoBackup);
+            }
+        } else {
+            self.monitor(sample);
+        }
     }
     pub fn now(&self) -> u32 {
         self.port.now()
@@ -215,6 +249,15 @@ impl<P: Port> Supervisor<P> {
         };
         self.source
     }
+    /// Sensor absent, SWD-commanded test only. The same START interlock,
+    /// voltage checks and manual recovery apply to both bench commands.
+    pub fn start_measurement(&mut self) -> bool {
+        if !self.start(true) {
+            return false;
+        }
+        self.measure = true;
+        true
+    }
     pub fn start(&mut self, bench: bool) -> bool {
         if self.state != State::Off
             || !self.port.reset_ok()
@@ -241,6 +284,7 @@ impl<P: Port> Supervisor<P> {
         }
         self.active = supply;
         self.bench = bench;
+        self.measure = false;
         self.diag = Diagnostics::default();
         // Re-sample after START and its readback. A decline during that
         // word must not authorize the edge from the earlier reading.
@@ -334,6 +378,10 @@ impl<P: Port> Supervisor<P> {
                 let v = self.sample(Sensor).ok_or(Fault::Voltage)?;
                 if self.bench {
                     verify_bench(v)?;
+                    if self.measure {
+                        self.enter(State::Calibrating);
+                        return Ok(None);
+                    }
                     // Route a simulated out-of-window sample through the same trip comparator.
                     return verify_bench(2051)
                         .map_err(|_| Fault::Simulated)
@@ -345,6 +393,14 @@ impl<P: Port> Supervisor<P> {
                 self.port.connect_motion();
                 sensor::reset(&mut self.port)?;
                 self.enter(State::Reset)
+            }
+            State::Calibrating => {
+                // Keep sampling throughout the three-second meter interval.
+                // Even on success leave the test interlock latched.
+                verify_bench(self.sample(Sensor).ok_or(Fault::Voltage)?)?;
+                if elapsed >= 3_000_000 {
+                    return Err(Fault::MeasurementComplete);
+                }
             }
             State::Reset if elapsed >= 10_000 => {
                 sensor::begin_test(&mut self.port)?;
@@ -437,12 +493,10 @@ impl<P: Port> Supervisor<P> {
                 };
                 fresh = retry;
             }
-            if !self.port.critical(|p| {
-                let now = p.now();
-                now.wrapping_sub(t) <= limit
-                    && check.hold(now.wrapping_sub(cut), fresh, now.wrapping_sub(sampled))
-                    && p.close_word(s, index, value)
-            }) {
+            let Some(window) = check.store_window(t, limit, cut, sampled, fresh) else {
+                return;
+            };
+            if !self.port.close_word(s, index, value, window) {
                 return;
             }
         }

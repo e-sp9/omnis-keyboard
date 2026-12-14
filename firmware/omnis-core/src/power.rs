@@ -53,6 +53,8 @@ pub enum Source {
     Bounded,
     // USB inserted while running on battery. No D+ and no test load.
     Detached,
+    // Timed close with a stable USB rail, no D+ and a live battery backup.
+    BatteryBacked,
 }
 impl Source {
     /// Separate an acceptable USB attach test from proof of a dropout slope.
@@ -77,7 +79,7 @@ impl Source {
             && match self {
                 Self::Bounded => true,
                 Self::Regulated => mv >= 4786,
-                Self::Unknown | Self::Detached => false,
+                Self::Unknown | Self::Detached | Self::BatteryBacked => false,
             }
     }
     pub fn start(self, s: Supply, mv: u16) -> bool {
@@ -100,15 +102,51 @@ pub struct Stop {
     pub sensor: u16,
     pub cycles: u32,
 }
+/// Bounded by the sample age, the cutoff budget and the overall deadline.
+/// Compare elapsed ticks (not absolute times) across TIMER2 wrap.
+#[derive(Clone, Copy, Debug)]
+pub struct StoreWindow {
+    pub sampled: u32,
+    pub max_age: u32,
+}
+impl StoreWindow {
+    #[inline(always)]
+    pub fn allows(self, now: u32) -> bool {
+        now.wrapping_sub(self.sampled) <= self.max_age
+    }
+}
 impl Stop {
     pub fn valid(self) -> bool {
+        let backed = self.source == Source::BatteryBacked;
         if self.supply.transition
             || self.first < 2731
-            || self.last < self.supply.threshold()
+            || self.last
+                < if backed {
+                    2750
+                } else {
+                    self.supply.threshold()
+                }
             || self.cycles > 468
             || !(1750..=2050).contains(&self.sensor)
         {
             return false;
+        }
+        if backed {
+            // This is never a startup authorization. The host has waited a
+            // full second and observed two stable readings before this stop.
+            return self.supply.usb
+                && !self.supply.attached
+                && self.supply.pf_high
+                && !self.supply.suspended
+                && self.age <= 5279
+                && (3400..=5214).contains(&self.before)
+                && (3400..=5214).contains(&self.after)
+                && self.before.abs_diff(self.after) <= 20
+                && self.previous.is_some_and(|v| {
+                    (3400..=5214).contains(&v)
+                        && v.abs_diff(self.before) <= 20
+                        && v.abs_diff(self.after) <= 20
+                });
         }
         if self.supply.usb {
             (matches!(self.source, Source::Regulated | Source::Bounded)
@@ -127,30 +165,52 @@ impl Stop {
             self.before < 120 && self.after < 120 && self.after <= self.before.saturating_add(20)
         }
     }
-    /// Elapsed time is from the falling edge, including any earlier write
-    /// and intervening IRQs. Only this word's handoff + NVMC time remains.
-    /// Rates are in uV/us, rounded up. The 25 us tail / 25 mA steady
-    /// envelope is a qualification target, NOT a guaranteed switch limit.
-    /// Independently demand enough energy at a *fresh* VDD sample to
-    /// finish even with the full 90 mA load for the entire remaining word.
-    pub fn hold(self, elapsed: u32, fresh: u16, sample_age: u32) -> bool {
-        if elapsed > 20_000 || sample_age > 20_000 {
-            return false;
+    // Invert ceil((ticks + 1) * 100 / 92) + 55 <= finish_us.
+    // One tick for quantization, slowest HFINT, 8 us for checks, 2 us
+    // for handoff, 45 us for NVMC. Compute both limits before PRIMASK.
+    fn hold_limits(self, fresh: u16) -> Option<(u32, u32)> {
+        fn ticks(finish_us: u32) -> Option<u32> {
+            let n = finish_us.checked_sub(55)? * 92 / 100;
+            Some(n.checked_sub(1)?.min(20_000))
         }
         let battery = !self.supply.usb || self.supply.pf_high;
         let (full, steady) = if battery { (3800, 1056) } else { (25760, 7156) };
-        let worst_mv = |v: u16| u32::from(v.saturating_sub(if v <= 2830 { 31 } else { 34 })) * 1000;
-        let pre = if self.supply.usb { 25760 } else { 3800 };
-        let at_cut = worst_mv(self.last).saturating_sub(5 * pre);
-        // Include one capture tick of quantization and the slowest HFINT.
-        // 8 us setup + 2 us handoff + 45 us tWRITE. PRIMASK excludes
-        // preemption from acceptance through the store. No IRQ surcharge.
-        let finish = |ticks: u32| ((ticks + 1) * 100).div_ceil(92) + 55;
-        let end = finish(elapsed);
-        let tail = end.min(25);
-        let planned = at_cut.saturating_sub(tail * full + (end - tail) * steady);
-        let live = worst_mv(fresh).saturating_sub(finish(sample_age) * full);
-        at_cut >= 2_700_000 && planned > 2_360_000 && live > 2_360_000
+        let worst = |v: u16| u32::from(v.saturating_sub(if v <= 2830 { 31 } else { 34 })) * 1000;
+        let pre = if self.supply.usb && self.source != Source::BatteryBacked {
+            25760
+        } else {
+            3800
+        };
+        let at_cut = worst(self.last).checked_sub(5 * pre)?;
+        if at_cut < 2_700_000 {
+            return None;
+        }
+        // Preserve a strict > 2360 mV bound even on exact division.
+        // 25 us at 90 mA then 25 mA is a qualification target. The fresh
+        // sample must independently cover the full 90 mA to completion.
+        let planned = 25 + at_cut.checked_sub(2_360_001 + 25 * full)? / steady;
+        let live = worst(fresh).checked_sub(2_360_001)? / full;
+        Some((ticks(planned)?, ticks(live)?))
+    }
+    pub fn hold(self, elapsed: u32, fresh: u16, sample_age: u32) -> bool {
+        self.hold_limits(fresh)
+            .is_some_and(|(cut, live)| elapsed <= cut && sample_age <= live)
+    }
+    pub fn store_window(
+        self,
+        start: u32,
+        limit: u32,
+        cut: u32,
+        sampled: u32,
+        fresh: u16,
+    ) -> Option<StoreWindow> {
+        let (planned, live) = self.hold_limits(fresh)?;
+        Some(StoreWindow {
+            sampled,
+            max_age: live
+                .min(planned.checked_sub(sampled.wrapping_sub(cut))?)
+                .min(limit.checked_sub(sampled.wrapping_sub(start))?),
+        })
     }
 }
 

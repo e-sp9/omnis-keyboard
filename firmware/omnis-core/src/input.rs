@@ -269,39 +269,22 @@ impl Layout {
 
 pub const SERVICE: u32 = (1 << 0) | (1 << 4) | (1 << 22);
 pub const SHUTDOWN: u32 = (1 << 12) | (1 << 16) | (1 << 22);
-/// Short grace period for rolling into either service chord. Drain any
-/// already-visible keys as soon as the chord is complete. Suppress all
-/// constituent releases until the last finger lifts.
+/// Forward normal keys immediately. A complete service chord releases any
+/// visible members, then masks them until all three have been released.
 #[derive(Default)]
 pub struct ServiceKeys {
-    deferred: u32,
-    since: u32,
     blocked: u32,
-    visible: u32,
 }
 impl ServiceKeys {
-    pub fn report(&mut self, raw: u32, now: u32) -> u32 {
-        if self.blocked != 0 && raw & self.blocked == 0 {
-            self.blocked = 0
+    pub fn report(&mut self, raw: u32) -> u32 {
+        if raw & self.blocked == 0 {
+            self.blocked = 0;
         }
-        if raw == SERVICE || raw == SHUTDOWN {
-            self.blocked = raw;
-            self.deferred = 0
+        for chord in [SERVICE, SHUTDOWN] {
+            if raw & chord == chord {
+                self.blocked |= chord;
+            }
         }
-        let keys = raw & !self.blocked;
-        let rolled = keys & !self.visible & (SERVICE | SHUTDOWN);
-        if self.deferred == 0 && rolled != 0 {
-            self.since = now
-        }
-        let taps = self.deferred & !keys;
-        self.deferred |= rolled;
-        if taps != 0
-            || now.wrapping_sub(self.since) >= 55_000
-            || (keys & !SERVICE != 0 && keys & !SHUTDOWN != 0)
-        {
-            self.deferred = 0;
-        }
-        self.visible = (keys & !self.deferred) | taps;
-        self.visible
+        raw & !self.blocked
     }
 }
