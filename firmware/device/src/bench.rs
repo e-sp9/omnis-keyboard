@@ -1,0 +1,201 @@
+//! SWD mailbox. No USB enumeration, radio or automatic test pulse.
+use crate::board::{Board, clear_edges, now};
+use core::sync::atomic::{AtomicU32, Ordering::*};
+use embassy_time::Timer;
+use omnis_core::{
+    calibration::{Gains, recalibrate},
+    power::Channel::*,
+    sensor::Fault,
+    supervisor::{State, Supervisor},
+};
+
+const TEST: u32 = 0x5445_5354;
+const MEASURE: u32 = 0x5450_3132;
+
+// Single-command protocol: command, status, system, USB, battery, optical,
+// peak, settled, elapsed-to-discharge, result, flags, sequence, then
+// four nominal readings, four reference values and four captured readings.
+#[unsafe(no_mangle)]
+pub static OMNIS_BENCH: [AtomicU32; 24] = [const { AtomicU32::new(0) }; 24];
+fn temperature() -> i32 {
+    // No MPSL or SDC in this image. The normal firmware uses MPSL.
+    let t = embassy_nrf::pac::TEMP;
+    t.events_datardy().write_value(0);
+    t.tasks_start().write_value(1);
+    while t.events_datardy().read() == 0 {
+        core::hint::spin_loop()
+    }
+    let raw = t.temp().read() as i32;
+    t.tasks_stop().write_value(1);
+    raw
+}
+
+fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
+    let supply = s.supply();
+    if !supply.usb || supply.transition {
+        return 10;
+    }
+    if s.idle().is_none() {
+        return 11;
+    }
+    if right && s.sample(Sensor).is_none_or(|v| v >= 100) {
+        return 12;
+    }
+    if command == 0x4341_4c31 || command == 0x4341_4c32 {
+        let preview = command == 0x4341_4c31;
+        let mut nominal = core::array::from_fn(|i| OMNIS_BENCH[20 + i].load(Acquire));
+        let mut reference = core::array::from_fn(|i| OMNIS_BENCH[16 + i].load(Acquire));
+        if preview {
+            nominal[2..].copy_from_slice(&[1300, 1900]);
+            reference[2..].copy_from_slice(&[1300, 1900]);
+        }
+        let Some(g) = Gains::derive(right, nominal, reference) else {
+            return 17;
+        };
+        let b = s.idle().unwrap();
+        if preview {
+            b.preview(g);
+            return 3;
+        }
+        return if b.save_calibration(g) { 4 } else { 18 };
+    }
+    if !right {
+        return 16;
+    }
+    match command {
+        0x5345_5256 if s.state() == State::Locked => {
+            s.service(true);
+            if s.state() == State::Servicing { 0 } else { 15 }
+        }
+        TEST | MEASURE if matches!(s.state(), State::Off | State::Uncalibrated) => {
+            if s.sample(System).is_none_or(|v| !(3211..=3333).contains(&v)) {
+                return 13;
+            }
+            if s.sample(Usb).is_none_or(|v| !(4626..=5214).contains(&v)) {
+                return 14;
+            }
+            let started = if command == MEASURE {
+                s.start_measurement()
+            } else {
+                s.start(true)
+            };
+            if started { 0 } else { 15 }
+        }
+        TEST | MEASURE | 0x5345_5256 => 11,
+        _ => 16,
+    }
+}
+pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::WatchdogHandle) {
+    let mut s = Supervisor::new(board);
+    let out = |i: usize, v: u32| OMNIS_BENCH[i].store(v, Release);
+    let mut discharge = None;
+    let mut peak = 0;
+    let mut baseline = temperature();
+    let mut last = now().wrapping_sub(100_000);
+    loop {
+        let command = OMNIS_BENCH[0].swap(0, AcqRel);
+        let supply = s.supply();
+        let active = matches!(
+            s.state(),
+            State::Rising | State::Settling | State::Calibrating
+        );
+        if supply.transition || !supply.usb {
+            s.stop();
+            if active {
+                out(9, 2);
+                discharge = Some(now());
+            }
+            clear_edges()
+        }
+        if command != 0 && !(active && s.state() == State::Locked) {
+            let code = accept(&mut s, right, command);
+            if matches!(command, TEST | MEASURE) && code == 0 {
+                out(15, u32::from(u16::MAX));
+                peak = 0;
+                out(7, 0);
+                out(8, u32::MAX)
+            }
+            out(9, code)
+        }
+        if s.state() == State::Servicing {
+            s.advance();
+        }
+        let energized = matches!(
+            s.state(),
+            State::Rising | State::Settling | State::Calibrating
+        );
+        if energized {
+            let before = now();
+            s.tick(false);
+            let mv = u32::from(s.last_sensor.unwrap_or(u16::MAX));
+            peak = peak.max(mv);
+            out(6, peak);
+            out(5, mv);
+            if s.state() == State::Locked {
+                discharge = Some(before);
+                out(15, s.idle().unwrap().nominal[3]);
+                out(7, mv);
+                out(
+                    9,
+                    match s.fault {
+                        Some(Fault::Simulated) => 1,
+                        Some(Fault::MeasurementComplete) => 5,
+                        _ => 2,
+                    },
+                );
+            }
+        }
+        if right && discharge.is_some() && s.state() != State::Calibrating {
+            let mv = s.sample(Sensor).unwrap_or(u16::MAX);
+            out(5, u32::from(mv));
+            if mv < 100 {
+                out(8, now().wrapping_sub(discharge.take().unwrap()))
+            }
+        }
+        if !energized && now().wrapping_sub(last) >= 100_000 {
+            last = now();
+            let temp = temperature();
+            if recalibrate(baseline, temp) {
+                s.refresh_offset();
+                baseline = temp
+            }
+            out(2, u32::from(s.sample(System).unwrap_or(u16::MAX)));
+            out(3, u32::from(s.sample(Usb).unwrap_or(u16::MAX)));
+            out(4, u32::from(s.battery().unwrap_or(u16::MAX)));
+            if right {
+                out(5, u32::from(s.sample(Sensor).unwrap_or(u16::MAX)))
+            }
+            if let Some(b) = s.idle() {
+                for (i, &mv) in b.nominal.iter().take(3).enumerate() {
+                    out(12 + i, mv)
+                }
+                out(
+                    10,
+                    u32::from(supply.usb)
+                        | u32::from(supply.pf_high) << 1
+                        | u32::from(b.stored()) << 2,
+                );
+            }
+            OMNIS_BENCH[11].fetch_add(1, Release);
+        }
+        out(
+            1,
+            if !right {
+                0
+            } else {
+                match s.state() {
+                    State::Off | State::Uncalibrated => 1,
+                    State::Locked => 2,
+                    State::Servicing => 3,
+                    _ => 4,
+                }
+            },
+        );
+        watchdog.pet();
+        // Keep checking supply edges between the supervisor's 10 ms
+        // calibration samples. No other task samples AIN1 during the hold.
+        if !energized {
+            Timer::after_micros(if discharge.is_some() { 800 } else { 1000 }).await
+        }
+    }
+}

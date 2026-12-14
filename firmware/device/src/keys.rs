@@ -1,0 +1,240 @@
+use crate::board::*;
+use core::sync::atomic::Ordering;
+use embassy_futures::select::{Either3, select3};
+use embassy_sync::{blocking_mutex::raw::ThreadModeRawMutex, channel::Channel};
+use embassy_time::Timer;
+use omnis_core::{
+    input::{Dial, Edge, Layout, PROFILE, SERVICE, SHUTDOWN, ServiceKeys, TRANSPORT},
+    pins::*,
+};
+use rmk::{
+    KeymapData,
+    event::*,
+    types::{
+        action::{Action, KeyAction},
+        constants::NUM_BLE_PROFILE,
+        keycode::{HidKeyCode, KeyCode},
+    },
+};
+
+// The split peripheral emits physical row/column coordinates. Rows 0..3
+// are inert in RMK; the shared layout resolves both hands into rows 4..19.
+// This keeps combo, tap-hold and OS state in one place on the central.
+pub fn actions() -> KeymapData<20, 16, 1, 0> {
+    let mut map = [[KeyAction::No; 16]; 20];
+    for code in 1..=TRANSPORT {
+        let action = match code {
+            PROFILE => Action::User(NUM_BLE_PROFILE as u8),
+            TRANSPORT => Action::User(NUM_BLE_PROFILE as u8 + 3),
+            _ => Action::Key(KeyCode::Hid(HidKeyCode::from(code))),
+        };
+        map[4 + usize::from(code / 16)][usize::from(code % 16)] = KeyAction::Single(action);
+    }
+    KeymapData::new([map])
+}
+enum Input {
+    Key(u8, bool),
+    Dial(i8),
+    Motion,
+    Disconnected,
+}
+static INPUT: Channel<ThreadModeRawMutex, Input, 64> = Channel::new();
+
+async fn incoming() {
+    let mut keys = KeyboardEvent::subscriber();
+    let mut points = PointingEvent::subscriber();
+    let mut link = PeripheralConnectedEvent::subscriber();
+    loop {
+        match select3(keys.next_event(), points.next_event(), link.next_event()).await {
+            Either3::First(e) => {
+                if let KeyboardEventPos::Key(p) = e.pos
+                    && let Some(k) = position(true, p.row, p.col)
+                {
+                    LAST_INPUT.store(now(), Ordering::Release);
+                    INPUT.send(Input::Key(k, e.pressed)).await
+                }
+            }
+            Either3::Second(_) => {
+                LAST_INPUT.store(now(), Ordering::Release);
+                INPUT.send(Input::Motion).await
+            }
+            Either3::Third(e) => {
+                if !e.connected {
+                    INPUT.send(Input::Disconnected).await
+                }
+            }
+        }
+    }
+}
+async fn resolve() {
+    let mut layout = Layout::default();
+    loop {
+        let event =
+            embassy_time::with_timeout(embassy_time::Duration::from_millis(2), INPUT.receive())
+                .await;
+        let now = embassy_time::Instant::now().as_millis() as u32;
+        let mut edges = rmk::heapless::Vec::<Edge, 64>::new();
+        let mut emit = |e| edges.push(e).unwrap();
+        match event {
+            Ok(Input::Key(k, down)) => layout.event(k, down, now, &mut emit),
+            Ok(Input::Motion) => layout.motion(now),
+            Ok(Input::Dial(d)) => layout.dial(d, &mut emit),
+            Ok(Input::Disconnected) => layout.release_right(&mut emit),
+            Err(_) => (),
+        }
+        layout.tick(now, &mut emit);
+        for e in edges {
+            publish_event_async(KeyboardEvent::key(4 + e.code / 16, e.code % 16, e.down)).await;
+        }
+    }
+}
+pub async fn central() {
+    embassy_futures::join::join3(incoming(), resolve(), encoder()).await;
+}
+
+async fn encoder() {
+    mode(ENC_A, 0);
+    mode(ENC_B, 0);
+    drive(ENC_PU_A, true, true);
+    drive(ENC_PU_B, false, true);
+    let mut dial = Dial::default();
+    let mut last = true;
+    let mut powered = false;
+    let mut change = now();
+    loop {
+        if scanning_paused() {
+            set(ENC_PU_A, false);
+            set(ENC_PU_B, false);
+            powered = false;
+            dial = Dial::default();
+            Timer::after_millis(10).await;
+            continue;
+        }
+        if !powered {
+            set(ENC_PU_A, true);
+            wait(250);
+            powered = true
+        }
+        let a = get(ENC_A);
+        if a != last {
+            set(ENC_PU_B, true);
+            wait(250);
+            if a == get(ENC_A) {
+                let step = dial.sample(a, get(ENC_B));
+                last = a;
+                change = now();
+                if step != 0 {
+                    LAST_INPUT.store(now(), Ordering::Release);
+                    INPUT.send(Input::Dial(step)).await
+                }
+            }
+        }
+        if now().wrapping_sub(change) >= 500_000 {
+            if last {
+                set(ENC_PU_B, false)
+            } else {
+                set(ENC_PU_A, false);
+                powered = false;
+                Timer::after_millis(99).await
+            }
+        }
+        Timer::after_micros(350).await
+    }
+}
+pub async fn matrix(right: bool) {
+    let cols = &COLS[..if right { 5 } else { 6 }];
+    for &c in cols {
+        drive(c, false, true)
+    }
+    for r in ROWS {
+        mode(r, 0)
+    }
+    let mut stable = 0u32;
+    let mut filter = ServiceKeys::default();
+    let mut visible = 0u32;
+    let mut prev = 0u32;
+    let mut changes = [0u32; 24];
+    let mut held = None;
+    let mut previous_chord = 0;
+    let mut done = false;
+    loop {
+        if scanning_paused() {
+            for &c in cols {
+                set(c, true)
+            }
+            for r in ROWS {
+                mode(r, 2 << 16)
+            }
+            arm_rows();
+            while scanning_paused() {
+                embassy_futures::select::select(ROW_WAKE.wait(), Timer::after_millis(2)).await;
+            }
+            disarm_rows();
+            for &c in cols {
+                set(c, false)
+            }
+            for r in ROWS {
+                mode(r, 0)
+            }
+        }
+        for (col, &c) in cols.iter().enumerate() {
+            set(c, true);
+            wait(12);
+            let sample = ROWS.map(get);
+            set(c, false);
+            for (row, pressed) in sample.into_iter().enumerate() {
+                let Some(k) = position(right, row as u8, col as u8) else {
+                    continue;
+                };
+                let i = row * 6 + col;
+                let bit = 1 << i;
+                if (prev & bit != 0) != pressed {
+                    prev ^= bit;
+                    changes[i] = now()
+                }
+                if (stable & bit != 0) != pressed && now().wrapping_sub(changes[i]) >= 5000 {
+                    stable ^= bit;
+                    LAST_INPUT.store(now(), Ordering::Release);
+                    if right {
+                        if pressed {
+                            ACTIVITY.store(true, Ordering::Release)
+                        }
+                    } else {
+                        INPUT.send(Input::Key(k, pressed)).await
+                    }
+                }
+            }
+        }
+        KEYS_DOWN.store(stable != 0, Ordering::Release);
+        // Physical right-hand service chord. Require a release between requests.
+        if right {
+            let next = filter.report(stable);
+            let mut changes = visible ^ next;
+            while changes != 0 {
+                let i = changes.trailing_zeros() as u8;
+                changes &= changes - 1;
+                publish_event_async(KeyboardEvent::key(i / 6, i % 6, next & (1 << i) != 0)).await
+            }
+            visible = next;
+            if previous_chord != stable {
+                previous_chord = stable;
+                held = None;
+                done = false
+            }
+            if stable == SERVICE || stable == SHUTDOWN {
+                let since = *held.get_or_insert_with(now);
+                if !done && now().wrapping_sub(since) >= 5_000_000 {
+                    if stable == SHUTDOWN {
+                        if !embassy_nrf::pac::POWER.usbregstatus().read().vbusdetect() {
+                            STOP.store(true, Ordering::Release)
+                        }
+                    } else {
+                        UNLOCK.store(true, Ordering::Release)
+                    }
+                    done = true
+                }
+            }
+        }
+        Timer::after_millis(1).await
+    }
+}

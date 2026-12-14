@@ -1,0 +1,437 @@
+use crate::{
+    board::*,
+    settings::{POINTER, REQUEST, Request},
+    slot::{self, Job, Work},
+};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::*};
+use embassy_nrf::{
+    interrupt,
+    pac::{POWER, USBD},
+    usb::vbus_detect::SoftwareVbusDetect,
+};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use embassy_time::{Duration, Timer, with_timeout};
+use omnis_core::{
+    calibration::recalibrate,
+    power::{Battery, Channel, Link, Monitor, OpticalGate, Source},
+    schedule::Stall,
+    sensor::{Delta, Fault, MotionBuffer, Rotation},
+    supervisor::{State, Supervisor},
+};
+use rmk::{
+    event::*,
+    types::{
+        battery::{BatteryStatus, ChargeState},
+        connection::UsbState,
+    },
+};
+use static_cell::StaticCell;
+
+static WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+static LEVEL: Signal<CriticalSectionRawMutex, Option<u8>> = Signal::new();
+static X: AtomicI32 = AtomicI32::new(0);
+static Y: AtomicI32 = AtomicI32::new(0);
+static TEMP: AtomicI32 = AtomicI32::new(i32::MIN);
+static SEEN: AtomicBool = AtomicBool::new(false);
+static CLEARED: AtomicBool = AtomicBool::new(false);
+#[unsafe(no_mangle)]
+pub static OMNIS_OPTICAL: AtomicU32 = AtomicU32::new(0);
+#[unsafe(no_mangle)]
+pub static OMNIS_SLOT: AtomicU32 = AtomicU32::new(0);
+
+pub fn notify() {
+    WAKE.signal(())
+}
+pub struct UsbIrq;
+impl interrupt::typelevel::Handler<interrupt::typelevel::USBD> for UsbIrq {
+    unsafe fn on_interrupt() {
+        let c = USBD.eventcause().read();
+        if c.suspend() && !SEEN.swap(true, AcqRel) {
+            suspend_scan();
+            // Clear only evidence sampled together with this SUSPEND.
+            // Leave a subsequent RESUME for Embassy's Bus::poll.
+            if c.resume() {
+                USBD.eventcause().write(|w| w.set_resume(true))
+            }
+            USBD.events_sof().write_value(0);
+            cortex_m::asm::dsb();
+            CLEARED.store(
+                !USBD.eventcause().read().resume() && USBD.events_sof().read() == 0,
+                Release,
+            );
+        } else if c.resume() && CLEARED.load(Acquire) {
+            SLEEP.store(false, Release);
+        }
+        notify();
+    }
+}
+fn bus_power() {
+    let c = USBD.eventcause().read();
+    if !c.suspend() {
+        SEEN.store(false, Release)
+    }
+    if SLEEP.load(Acquire) {
+        let sof = USBD.events_sof().read() != 0;
+        if !CLEARED.load(Acquire) {
+            if !sof && !c.resume() {
+                CLEARED.store(true, Release)
+            } else if sof {
+                USBD.events_sof().write_value(0)
+            }
+        } else if !c.suspend() && (c.resume() || sof) {
+            SLEEP.store(false, Release)
+        }
+    }
+}
+
+/// All MPSL API calls and RMK publications run at thread priority.
+#[embassy_executor::task]
+pub async fn bridge(m: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>, right: bool) {
+    let mut clocks = None;
+    let mut last = now().wrapping_sub(1_000_000);
+    let mut split = right.then(SleepStateEvent::subscriber);
+    let mut statuses = (!right).then(ConnectionStatusChangeEvent::subscriber);
+    let mut paused = false;
+    loop {
+        if !right && POWER.usbregstatus().read().vbusdetect() {
+            if clocks.is_none() {
+                clocks = Some(m.request_hfclk().await.unwrap())
+            }
+        } else {
+            clocks = None
+        }
+        if now().wrapping_sub(last) >= 1_000_000 {
+            last = now();
+            TEMP.store(m.get_temperature().raw(), Release)
+        }
+        if let Some(sub) = &mut statuses {
+            while let Some(e) = sub.try_next_message_pure() {
+                ENUMERATED.store(
+                    matches!(e.0.usb, UsbState::Configured | UsbState::Suspended),
+                    Release,
+                )
+            }
+        }
+        if let Some(sub) = &mut split {
+            while let Some(e) = sub.try_next_message_pure() {
+                paused = e.0
+            }
+        }
+        if let Some(level) = LEVEL.try_take() {
+            publish_event(BatteryStatusEvent(match level {
+                Some(v) => BatteryStatus::Available {
+                    charge_state: ChargeState::Discharging,
+                    level: Some(v),
+                },
+                _ => BatteryStatus::Unavailable,
+            }));
+        }
+        let take = |v: &AtomicI32| {
+            let n = v.load(Acquire).clamp(-32767, 32767);
+            v.fetch_sub(n, AcqRel);
+            n as i16
+        };
+        let (x, y) = (take(&X), take(&Y));
+        if x != 0 || y != 0 {
+            if paused {
+                publish_event(KeyboardEvent::key(3, 0, false));
+                paused = false
+            }
+            let axis = |axis, value| AxisEvent {
+                typ: AxisValType::Rel,
+                axis,
+                value,
+            };
+            publish_event_async(PointingEvent {
+                device_id: 0,
+                axes: [axis(Axis::X, x), axis(Axis::Y, y), axis(Axis::Z, 0)],
+            })
+            .await;
+        }
+        Timer::after_millis(if right { 8 } else { 2 }).await
+    }
+}
+
+struct Host {
+    vbus: &'static SoftwareVbusDetect,
+    usb: bool,
+    connected: bool,
+    tested: bool,
+    retest: bool,
+    advertised: bool,
+    changed: u32,
+    last_bus: u32,
+    monitor: Monitor,
+}
+impl Host {
+    fn update(&mut self, s: &mut Supervisor<Board>, right: bool, inserted: bool) {
+        let supply = s.supply();
+        if inserted || supply.transition {
+            if right && supply.usb && !supply.transition {
+                s.inserted()
+            } else {
+                s.stop();
+                s.source = Source::Unknown;
+            }
+            clear_edges();
+            self.usb = supply.usb;
+            self.changed = now();
+            self.tested = false;
+            self.retest = false;
+            self.connected = false;
+            self.advertised = false;
+            self.monitor = Monitor::default();
+            s.monitor(None);
+            if !right {
+                self.vbus.detected(false);
+                arm_deadline(false);
+                MISSED.store(false, Release);
+                SLEEP.store(false, Release);
+                SEEN.store(false, Release);
+                ENUMERATED.store(false, Release)
+            }
+        }
+        if !self.usb {
+            return;
+        }
+        if right {
+            s.finish_insertion(now().wrapping_sub(self.changed));
+            return;
+        }
+        if !self.advertised
+            && !self.tested
+            && now().wrapping_sub(self.changed) >= 10_000
+            && stable()
+        {
+            self.vbus.detected(true);
+            self.advertised = true;
+        }
+        if self.advertised
+            && !self.tested
+            && supply.ready
+            && !supply.suspended
+            && s.idle().is_some()
+        {
+            let src = s.test_source();
+            self.tested = true;
+            if src != Source::Unknown
+                && (!self.retest || src == Source::Bounded)
+                && s.supply().ready
+            {
+                arm_deadline(true);
+                self.vbus.ready();
+                self.connected = true;
+                self.last_bus = now();
+            } else {
+                self.vbus.detected(false)
+            }
+        }
+        if !self.connected {
+            return;
+        }
+        // Every poll, including the first one after a slot, samples before
+        // any battery conversion, offset calibration or other long work.
+        let sample = s.sample(Channel::Usb);
+        let late = MISSED.swap(false, AcqRel) || now().wrapping_sub(self.last_bus) > 5000;
+        let link = self.monitor.observe(s.source, sample, late);
+        if link == Link::Keep {
+            arm_deadline(true);
+        } else {
+            USBD.usbpullup().write(|w| w.set_connect(false));
+            self.vbus.detected(false);
+            self.connected = false;
+            arm_deadline(false);
+            s.source = Source::Unknown;
+            if link == Link::Retry && !self.retest {
+                self.tested = false;
+                self.retest = true;
+                self.advertised = false;
+                self.changed = now();
+            }
+        }
+        s.monitor(if late { None } else { sample });
+        self.last_bus = now()
+    }
+}
+
+#[embassy_executor::task]
+pub async fn run(
+    board: Board,
+    right: bool,
+    vbus: &'static SoftwareVbusDetect,
+    mut watchdog: embassy_nrf::wdt::WatchdogHandle,
+) {
+    static WORK: StaticCell<Work> = StaticCell::new();
+    slot::release(WORK.init(Work {
+        s: Supervisor::new(board),
+        job: None,
+        finished: None,
+    }));
+    let mut host = Host {
+        vbus,
+        usb: false,
+        connected: false,
+        tested: false,
+        retest: false,
+        advertised: false,
+        changed: now(),
+        last_bus: now(),
+        monitor: Monitor::default(),
+    };
+    let mut battery = Battery::default();
+    let mut gate = OpticalGate::default();
+    let mut rotation = Rotation::new(POINTER);
+    let mut motion = MotionBuffer::default();
+    let mut baseline = TEMP.load(Acquire);
+    let mut next_battery = now();
+    let mut last_io = now();
+    let mut previous_state = None;
+    let mut progress = now();
+    let mut pending = None;
+    let mut stall = Stall::default();
+    let mut thread_tick = 0;
+    loop {
+        // START, page rotation and RMK writes run only inside MPSL slots.
+        // The executor owns the same unique reference for all other work.
+        let w = slot::take().unwrap();
+        begin_window();
+        let s = &mut w.s;
+        if !right {
+            bus_power()
+        }
+        if take_battery_warning() {
+            s.stop()
+        }
+        consume_pf();
+        let supply = s.supply();
+        let inserted = host.usb != supply.usb;
+        if inserted || supply.transition {
+            last_io = now()
+        }
+        host.update(s, right, inserted);
+        let activity = ACTIVITY.swap(false, AcqRel) && !inserted;
+        let authorized = gate.update(host.usb, activity);
+        if let Some(ok) = w.finished.take() {
+            Request::finish(ok)
+        }
+        if pending.is_none() {
+            pending = REQUEST.try_take()
+        }
+        if host.usb {
+            LAST_INPUT.store(now(), Release);
+        }
+        if !host.usb && now().wrapping_sub(LAST_INPUT.load(Acquire)) >= 1_800_000_000 {
+            STOP.store(true, Release)
+        }
+        // An insertion takes precedence over a queued settings update.
+        // Host::update closes after two stable readings, never on the edge.
+        s.inserted();
+        if (STOP.load(Acquire) || (pending.is_some() && s.running()))
+            && !(s.running() && s.supply().usb && s.source == Source::Detached)
+        {
+            s.stop()
+        }
+        if STOP.load(Acquire)
+            && !host.usb
+            && !KEYS_DOWN.load(Acquire)
+            && s.idle().is_some()
+            && w.job.is_none()
+            && pending.is_none()
+        {
+            system_off(right)
+        }
+        if UNLOCK.swap(false, AcqRel) && right && s.supply().usb && s.idle().is_some() {
+            STOP.store(false, Release);
+            if s.state() == State::Locked && s.sample(Channel::Sensor).is_some_and(|v| v < 100) {
+                // A deferred Store cannot run while servicing. Resume it
+                // after the interlock page has been committed.
+                if let Some(Job::Store(req)) = w.job.take() {
+                    pending = Some(req);
+                }
+                s.service(true)
+            }
+            last_io = now();
+        }
+        if (!authorized || STOP.load(Acquire) || pending.is_some())
+            && matches!(w.job, Some(Job::Start))
+        {
+            w.job = None;
+        }
+        if w.job.is_none() {
+            stall.observe(None, now());
+            if s.state() == State::Servicing {
+                w.job = Some(Job::Rotate);
+                last_io = now()
+            } else if pending.is_some() && s.idle().is_some() {
+                w.job = pending.take().map(Job::Store);
+                last_io = now()
+            } else if right
+                && authorized
+                && s.state() == State::Off
+                && !STOP.load(Acquire)
+                && now().wrapping_sub(last_io) > 2_000_000
+            {
+                w.job = Some(Job::Start);
+                last_io = now()
+            }
+        }
+        if let Some(d) = s.tick(MOTION.swap(false, AcqRel)) {
+            if d != Delta::default() {
+                LAST_INPUT.store(now(), Release)
+            }
+            motion.add(rotation.apply(d));
+        }
+        if let Some(d) = motion.take(now()) {
+            X.fetch_add(i32::from(d.x), AcqRel);
+            Y.fetch_add(i32::from(d.y), AcqRel);
+        }
+        if previous_state != Some(s.state()) {
+            previous_state = Some(s.state());
+            progress = now();
+        }
+        if right {
+            OMNIS_OPTICAL.store(
+                match s.state() {
+                    State::Locked if s.fault == Some(Fault::NoBackup) => 8,
+                    State::Locked => 2,
+                    State::Uncalibrated => 3,
+                    State::Servicing if now().wrapping_sub(progress) >= 60_000_000 => 5,
+                    State::Servicing => 4,
+                    State::Running => 6,
+                    State::Off => 1,
+                    _ => 7,
+                },
+                Release,
+            )
+        }
+        let temp = TEMP.load(Acquire);
+        if temp != i32::MIN
+            && (baseline == i32::MIN || recalibrate(baseline, temp))
+            && !s.supply().suspended
+        {
+            s.refresh_offset();
+            baseline = temp
+        } else if now().wrapping_sub(next_battery) < 0x8000_0000 && !s.supply().suspended {
+            let level = s.battery().and_then(|v| battery.update(v, host.usb));
+            LEVEL.signal(level);
+            if level == Some(0) && !s.supply().usb {
+                s.stop();
+                STOP.store(true, Release)
+            }
+            next_battery = now().wrapping_add(60_000_000)
+        }
+        OMNIS_SLOT.store(stall.observe(w.job.as_ref().map(Job::kind), now()), Release);
+        let current = slot::THREAD_TICK.load(Acquire);
+        if current != thread_tick {
+            thread_tick = current;
+            watchdog.pet();
+        }
+        end_window();
+        slot::release(w);
+        let _ = with_timeout(
+            Duration::from_micros(if host.usb { 850 } else { 950 }),
+            WAKE.wait(),
+        )
+        .await;
+    }
+}

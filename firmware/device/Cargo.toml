@@ -1,0 +1,22 @@
+[package]
+name = "omnis-device"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+omnis-core = { path = "../omnis-core" }
+rmk = { version = "=0.9.0", default-features = false, features = ["defmt", "nrf52840_ble", "split"] }
+nrf-mpsl = { version = "0.4", features = ["nrf52840", "critical-section-impl", "defmt"] }
+nrf-sdc = { version = "0.4", features = ["nrf52840", "peripheral", "central", "defmt"] }
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "executor-interrupt"] }
+embassy-nrf = { version = "0.11", features = ["nrf52840", "time-driver-rtc1", "time", "unstable-pac", "defmt"] }
+embassy-time = { version = "0.5", features = ["tick-hz-32_768"] }
+embassy-sync = "0.8"
+embassy-futures = "0.1"
+embedded-storage-async = "0.4"
+static_cell = "2"
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+defmt = "1"
+defmt-rtt = "1"
