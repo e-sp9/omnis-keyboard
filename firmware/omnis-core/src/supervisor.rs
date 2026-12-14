@@ -13,6 +13,8 @@ fn verify_bench(mv: u16) -> Result<(), Fault> {
 }
 pub trait Port: Bus + Flash {
     fn reset_ok(&self) -> bool;
+    fn calibrated(&self) -> bool;
+    fn refresh_offset(&mut self);
     fn sample(&mut self, c: Channel) -> Option<u16>;
     fn supply(&self) -> Supply;
     fn battery(&mut self) -> Option<u16>;
@@ -23,13 +25,20 @@ pub trait Port: Bus + Flash {
     fn connect_motion(&mut self);
     fn arm_motion(&mut self);
     /// Final system sample and cutoff without an intervening conversion.
-    fn sample_and_cut(&mut self) -> Option<(u16, u32)>;
+    fn sample_and_cut(&mut self) -> Option<(u16, u32, u32)>;
+    fn close_word(&mut self, s: Supply, index: usize, word: u32) -> bool
+    where
+        Self: Sized,
+    {
+        self.supply() == s && journal::append(self, index, word)
+    }
     fn critical<T>(&mut self, op: impl FnOnce(&mut Self) -> T) -> T;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Locked,
+    Uncalibrated,
     Off,
     Rising,
     Settling,
@@ -116,7 +125,36 @@ impl<P: Port> Supervisor<P> {
         }
     }
     pub fn state(&self) -> State {
-        self.state
+        if self.state == State::Off && !self.port.calibrated() {
+            State::Uncalibrated
+        } else {
+            self.state
+        }
+    }
+    pub fn refresh_offset(&mut self) {
+        self.port.refresh_offset()
+    }
+    /// Consume an insertion between polls, never inside the final stop checks.
+    pub fn inserted(&mut self) {
+        let s = self.port.supply();
+        if !self.active.usb && s.usb && s.usable() && !s.attached {
+            self.active = s;
+            self.source = Source::Detached;
+            self.previous = None;
+        }
+    }
+    pub fn running(&self) -> bool {
+        self.state == State::Running
+    }
+    pub fn can_close_inserted(&mut self, sample: u16) -> bool {
+        self.running()
+            && self.source == Source::Detached
+            && self.supply().pf_high
+            && (4834..=5214).contains(&sample)
+            && self.previous.is_some_and(|(mv, t)| {
+                (4834..=5214).contains(&mv) && self.now().wrapping_sub(t) <= 5279
+            })
+            && self.sample(System).is_some_and(|v| v >= 3146)
     }
     pub fn now(&self) -> u32 {
         self.port.now()
@@ -178,7 +216,10 @@ impl<P: Port> Supervisor<P> {
         self.source
     }
     pub fn start(&mut self, bench: bool) -> bool {
-        if self.state != State::Off || !self.port.reset_ok() {
+        if self.state != State::Off
+            || !self.port.reset_ok()
+            || (!bench && (!self.port.calibrated() || self.supply().usb))
+        {
             return false;
         }
         let supply = self.supply();
@@ -228,7 +269,8 @@ impl<P: Port> Supervisor<P> {
             return false;
         }
         self.enter(State::Rising);
-        if self.supply() != supply || self.port.interrupted() {
+        self.inserted();
+        if !self.supply().same_session(self.active) || self.port.interrupted() {
             self.fail(Fault::Interrupted);
             return false;
         }
@@ -254,7 +296,8 @@ impl<P: Port> Supervisor<P> {
         if matches!(self.state, State::Off | State::Servicing | State::Locked) {
             return None;
         }
-        if self.port.interrupted() || self.supply() != self.active {
+        self.inserted();
+        if self.port.interrupted() || !self.supply().same_session(self.active) {
             self.stop();
             return None;
         }
@@ -303,19 +346,20 @@ impl<P: Port> Supervisor<P> {
                 sensor::reset(&mut self.port)?;
                 self.enter(State::Reset)
             }
-            State::Reset if elapsed >= 4_000 => {
+            State::Reset if elapsed >= 10_000 => {
                 sensor::begin_test(&mut self.port)?;
                 self.enter(State::Testing)
             }
-            State::Testing if elapsed >= 10_000 => {
-                sensor::configure(&mut self.port, 1200)?;
+            State::Testing if elapsed >= 15_000 => {
+                sensor::configure(&mut self.port)?;
                 let d = self.diag.check(&mut self.port)?;
+                self.inserted();
                 if !self.port.critical(|p| {
-                    if p.interrupted() || p.supply() != self.active {
+                    if p.interrupted() || !p.supply().same_session(self.active) {
                         return false;
                     }
                     p.arm_motion();
-                    !p.interrupted() && p.supply() == self.active
+                    !p.interrupted() && p.supply().same_session(self.active)
                 }) {
                     return Err(Fault::Interrupted);
                 }
@@ -362,7 +406,7 @@ impl<P: Port> Supervisor<P> {
             return;
         }
         let s = self.supply();
-        if s.transition || s.usb != self.active.usb || (s.usb && s.pf_high != self.active.pf_high) {
+        if s.transition || s.usb != self.active.usb {
             self.fail(Fault::Interrupted);
             return;
         }
@@ -380,12 +424,24 @@ impl<P: Port> Supervisor<P> {
             // The final observation and NVMC store share a PRIMASK section.
             // END is allowed to stand alone. Budget actual IRQ time between
             // END and CHECK; once stored, the controller programs autonomously.
+            let mut sampled = self.now();
+            let Some(mut fresh) = self.sample(System) else {
+                return;
+            };
+            // Do not charge a preempted sample's age to a newer one. The
+            // original cutoff time, unlike the sample time, never moves.
+            if self.now().wrapping_sub(sampled) > 25 {
+                sampled = self.now();
+                let Some(retry) = self.sample(System) else {
+                    return;
+                };
+                fresh = retry;
+            }
             if !self.port.critical(|p| {
                 let now = p.now();
                 now.wrapping_sub(t) <= limit
-                    && check.hold(now.wrapping_sub(cut), 50, 5)
-                    && p.supply() == s
-                    && journal::append(p, index, value)
+                    && check.hold(now.wrapping_sub(cut), fresh, now.wrapping_sub(sampled))
+                    && p.close_word(s, index, value)
             }) {
                 return;
             }
@@ -399,9 +455,7 @@ impl<P: Port> Supervisor<P> {
             return None;
         }
         let sensor = self.sample(Sensor)?;
-        // Start the post-cut budget early, before even setting up the final conversion.
-        let cut = self.now();
-        let (last, cycles) = self.port.sample_and_cut()?;
+        let (last, cycles, cut) = self.port.sample_and_cut()?;
         let after = self.sample(Usb)?;
         let age = self
             .previous

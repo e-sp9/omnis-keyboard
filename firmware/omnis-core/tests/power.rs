@@ -69,11 +69,26 @@ fn pre_cut_and_write_reserve_are_distinct() {
     let b = stop(false);
     assert!(!Stop { cycles: 469, ..b }.valid());
     assert!(!Stop { last: 2749, ..b }.valid());
-    assert!(b.hold(0, 45, 0));
-    assert!(!b.hold(45, 45, 0));
-    assert!(!b.hold(0, 45, 100));
-    assert!(!stop(true).hold(0, 45, 0));
-    assert!(Stop { last: 3100, ..b }.hold(40, 45, 50));
+    assert!(b.hold(14, 2750, 12));
+    assert!(!b.hold(500, 2750, 12));
+    assert!(!b.hold(14, 2550, 12));
+    assert!(!b.hold(14, 2750, 100));
+    let usb = Stop {
+        source: Source::Regulated,
+        ..stop(true)
+    };
+    assert!(usb.valid());
+    assert!(usb.hold(100, 3211, 12));
+    assert!(
+        !Stop {
+            supply: Supply {
+                pf_high: false,
+                ..usb.supply
+            },
+            ..usb
+        }
+        .hold(0, 3333, 0)
+    );
 }
 #[test]
 fn dropout_crossing_is_inconclusive() {
@@ -158,4 +173,80 @@ fn erase_requires_new_supply_and_no_suspend() {
         }
         .flash_ok(3300, 5000)
     );
+}
+
+#[test]
+fn zero_offsets_valid_but_faults_are_not() {
+    for c in omnis_core::calibration::CHANNELS {
+        for raw in -32..=0 {
+            assert_eq!(c.mv(raw), Some(0))
+        }
+        for raw in [i16::MIN, -33, 4095, i16::MAX] {
+            assert_eq!(c.mv(raw), None)
+        }
+    }
+}
+#[test]
+fn calibration_is_side_specific_and_sealed() {
+    use omnis_core::calibration::*;
+    let g = Gains::derive(true, [3200, 4850, 1250, 1850], [3300, 5000, 1300, 1900]).unwrap();
+    for (i, c) in CHANNELS.into_iter().enumerate() {
+        assert_eq!(
+            g.apply(c, [3200, 4850, 1250, 1850][i]),
+            [3300, 5000, 1300, 1900][i]
+        )
+    }
+    let words = g.encode(true);
+    assert_eq!(Gains::decode(true, words), Some(g));
+    assert_eq!(Gains::decode(false, words), None);
+    for i in 0..WORDS {
+        for bit in 0..32 {
+            let mut bad = words;
+            bad[i] ^= 1 << bit;
+            assert_eq!(Gains::decode(true, bad), None)
+        }
+    }
+    assert!(Gains::derive(true, [3200, 4850, 1250, 0], [3300, 5000, 1300, 1900]).is_none());
+    assert!(Gains::derive(true, [3000, 4850, 1250, 1850], [3300, 5000, 1300, 1900]).is_none());
+    assert!(Gains::derive(false, [3200, 4850, 1250, 0], [3300, 5000, 1300, 0]).is_some());
+    assert!(!recalibrate(100, 139));
+    assert!(recalibrate(100, 140));
+    assert!(recalibrate(30, -10))
+}
+#[test]
+fn usb_gate_waits_for_an_operation_after_removal() {
+    let mut g = OpticalGate::default();
+    assert!(!g.update(true, true));
+    assert!(!g.update(false, false));
+    assert!(g.update(false, true));
+    assert!(g.update(false, false));
+    assert!(!g.update(true, false));
+    assert!(!g.update(false, false))
+}
+#[test]
+fn consecutive_low_and_deadline_distinct_from_dropout() {
+    let mut m = Monitor::default();
+    let src = Source::Regulated;
+    assert_eq!(m.observe(src, None, false), Link::Keep);
+    assert_eq!(m.observe(src, None, false), Link::Disconnect);
+    let mut m = Monitor::default();
+    assert_eq!(m.observe(src, Some(4625), false), Link::Keep);
+    assert_eq!(m.observe(src, Some(5000), false), Link::Keep);
+    assert_eq!(m.observe(src, Some(4625), false), Link::Keep);
+    assert_eq!(m.observe(src, Some(4625), false), Link::Disconnect);
+    assert_eq!(m.observe(src, Some(5000), true), Link::Disconnect);
+    assert_eq!(m.observe(src, Some(4700), false), Link::Retry);
+    assert_eq!(m.observe(Source::Bounded, Some(4626), false), Link::Keep);
+}
+
+#[test]
+fn elapsed_and_sample_age_include_the_slowest_clock() {
+    let b = Stop {
+        last: 2787,
+        ..stop(false)
+    };
+    assert!(b.hold(210, 2787, 15));
+    assert!(!b.hold(210, 2787, 45));
+    assert!(!b.hold(u32::MAX, 2787, 0));
+    assert!(!b.hold(0, 2787, u32::MAX));
 }

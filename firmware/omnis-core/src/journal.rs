@@ -6,7 +6,7 @@ pub const CHECK: u32 = 0xffff_0000;
 const MAGIC: u32 = 0x4f4d_4e49;
 const COMMIT: u32 = 0xc3c3_3c3c;
 const BLANK: u32 = u32::MAX;
-pub const ERASE_STEPS: usize = 9 * 5; // 9 x 10 ms, with a voltage check every 2 ms
+pub const ERASE_STEPS: usize = 45; // One fresh voltage check per 2 ms pulse.
 pub const CAPACITY: usize = (WORDS - 4) / 3;
 
 pub trait Flash {
@@ -136,6 +136,14 @@ impl Rotation {
             _ => f.erase_2ms(old),
         };
         if !ok {
+            // A rejected store did not change the page. Keep the same step,
+            // even when writing GEN or GEN_INV. A torn word is not retryable.
+            if self.step < 3 && f.word(self.new + self.step) == BLANK
+                || self.step == end && f.word(self.new + 3) == BLANK
+                || (3..end).contains(&self.step)
+            {
+                return Step::Wait;
+            }
             return Step::Failed;
         }
         self.step += 1;

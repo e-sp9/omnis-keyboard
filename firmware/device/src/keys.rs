@@ -4,7 +4,7 @@ use embassy_futures::select::{Either3, select3};
 use embassy_sync::{blocking_mutex::raw::ThreadModeRawMutex, channel::Channel};
 use embassy_time::Timer;
 use omnis_core::{
-    input::{Dial, Edge, Layout, PROFILE, TRANSPORT},
+    input::{Dial, Edge, Layout, PROFILE, SERVICE, SHUTDOWN, ServiceKeys, TRANSPORT},
     pins::*,
 };
 use rmk::{
@@ -50,10 +50,14 @@ async fn incoming() {
                 if let KeyboardEventPos::Key(p) = e.pos
                     && let Some(k) = position(true, p.row, p.col)
                 {
+                    LAST_INPUT.store(now(), Ordering::Release);
                     INPUT.send(Input::Key(k, e.pressed)).await
                 }
             }
-            Either3::Second(_) => INPUT.send(Input::Motion).await,
+            Either3::Second(_) => {
+                LAST_INPUT.store(now(), Ordering::Release);
+                INPUT.send(Input::Motion).await
+            }
             Either3::Third(e) => {
                 if !e.connected {
                     INPUT.send(Input::Disconnected).await
@@ -98,7 +102,7 @@ async fn encoder() {
     let mut powered = false;
     let mut change = now();
     loop {
-        if SLEEP.load(Ordering::Acquire) {
+        if scanning_paused() {
             set(ENC_PU_A, false);
             set(ENC_PU_B, false);
             powered = false;
@@ -146,22 +150,26 @@ pub async fn matrix(right: bool) {
         mode(r, 0)
     }
     let mut stable = 0u32;
+    let mut filter = ServiceKeys::default();
+    let mut visible = 0u32;
     let mut prev = 0u32;
     let mut changes = [0u32; 24];
     let mut held = None;
     let mut previous_chord = 0;
     let mut done = false;
     loop {
-        if SLEEP.load(Ordering::Acquire) {
+        if scanning_paused() {
             for &c in cols {
                 set(c, true)
             }
             for r in ROWS {
                 mode(r, 2 << 16)
             }
-            while SLEEP.load(Ordering::Acquire) {
-                Timer::after_millis(2).await
+            arm_rows();
+            while scanning_paused() {
+                embassy_futures::select::select(ROW_WAKE.wait(), Timer::after_millis(2)).await;
             }
+            disarm_rows();
             for &c in cols {
                 set(c, false)
             }
@@ -188,7 +196,9 @@ pub async fn matrix(right: bool) {
                     stable ^= bit;
                     LAST_INPUT.store(now(), Ordering::Release);
                     if right {
-                        publish_event_async(KeyboardEvent::key(row as u8, col as u8, pressed)).await
+                        if pressed {
+                            ACTIVITY.store(true, Ordering::Release)
+                        }
                     } else {
                         INPUT.send(Input::Key(k, pressed)).await
                     }
@@ -198,18 +208,26 @@ pub async fn matrix(right: bool) {
         KEYS_DOWN.store(stable != 0, Ordering::Release);
         // Physical right-hand service chord. Require a release between requests.
         if right {
-            let service = (1 << 0) | (1 << 4) | (1 << 22);
-            let shutdown = (1 << 12) | (1 << 16) | (1 << 22);
+            let next = filter.report(stable, now());
+            let mut changes = visible ^ next;
+            while changes != 0 {
+                let i = changes.trailing_zeros() as u8;
+                changes &= changes - 1;
+                publish_event_async(KeyboardEvent::key(i / 6, i % 6, next & (1 << i) != 0)).await
+            }
+            visible = next;
             if previous_chord != stable {
                 previous_chord = stable;
                 held = None;
                 done = false
             }
-            if stable == service || stable == shutdown {
+            if stable == SERVICE || stable == SHUTDOWN {
                 let since = *held.get_or_insert_with(now);
                 if !done && now().wrapping_sub(since) >= 5_000_000 {
-                    if stable == shutdown {
-                        STOP.store(true, Ordering::Release)
+                    if stable == SHUTDOWN {
+                        if !embassy_nrf::pac::POWER.usbregstatus().read().vbusdetect() {
+                            STOP.store(true, Ordering::Release)
+                        }
                     } else {
                         UNLOCK.store(true, Ordering::Release)
                     }

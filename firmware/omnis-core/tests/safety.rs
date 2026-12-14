@@ -14,6 +14,14 @@ struct Stimulus {
     armed: Cell<bool>,
     connected: Cell<bool>,
     lost: Cell<bool>,
+    inserted: Cell<bool>,
+    pf_low: Cell<bool>,
+    uncalibrated: Cell<bool>,
+    vsys: Cell<u16>,
+    sag: Cell<bool>,
+    reject: Cell<bool>,
+    torn: Cell<bool>,
+    low_after_status: Cell<bool>,
     removed: Cell<bool>,
     bus: Cell<u16>,
     status: Cell<u8>,
@@ -45,6 +53,7 @@ impl Fixture {
     fn blank() -> Self {
         let s = Rc::new(Stimulus::default());
         s.status.set(8);
+        s.vsys.set(3050);
         s.sensor.set(1900);
         Self {
             samples: s,
@@ -85,6 +94,13 @@ impl Flash for Fixture {
     }
     fn program(&mut self, i: usize, v: u32) -> bool {
         assert!(!self.samples.enabled.get());
+        if self.samples.reject.replace(false) {
+            return false;
+        }
+        if self.samples.torn.replace(false) {
+            self.words[i] &= 0x5555_aaaa;
+            return false;
+        }
         self.words[i] &= v;
         self.delay(43);
         if v == END {
@@ -110,7 +126,12 @@ impl Bus for Fixture {
             0 => 0x3e,
             0x3f => self.inverse,
             0x2d => 15,
-            2 => self.samples.status.get(),
+            2 => {
+                if self.samples.low_after_status.get() {
+                    self.samples.low.set(true)
+                }
+                self.samples.status.get()
+            }
             3 => 1,
             4 | 5 => 0,
             _ => panic!(),
@@ -129,6 +150,10 @@ impl Bus for Fixture {
     }
 }
 impl Port for Fixture {
+    fn calibrated(&self) -> bool {
+        !self.samples.uncalibrated.get()
+    }
+    fn refresh_offset(&mut self) {}
     fn reset_ok(&self) -> bool {
         self.reset
     }
@@ -138,7 +163,12 @@ impl Port for Fixture {
             Channel::System if self.samples.drop_at_start.get() && self.words[4] == START => {
                 Some(2749)
             }
-            Channel::System => Some(if self.usb { 3250 } else { 3050 }),
+            Channel::System if self.samples.sag.get() && self.words[5] == END => Some(2490),
+            Channel::System => Some(if self.supply().usb {
+                3250
+            } else {
+                self.samples.vsys.get()
+            }),
             Channel::Sensor => Some(if self.samples.enabled.get() {
                 self.samples.sensor.get()
             } else {
@@ -157,9 +187,9 @@ impl Port for Fixture {
     }
     fn supply(&self) -> Supply {
         Supply {
-            usb: self.usb,
+            usb: self.usb || self.samples.inserted.get(),
             ready: self.usb,
-            pf_high: true,
+            pf_high: !self.samples.pf_low.get(),
             suspended: false,
             transition: self.samples.removed.get(),
             attached: false,
@@ -194,13 +224,21 @@ impl Port for Fixture {
         assert!(self.samples.connected.get());
         self.samples.armed.set(true)
     }
-    fn sample_and_cut(&mut self) -> Option<(u16, u32)> {
+    fn sample_and_cut(&mut self) -> Option<(u16, u32, u32)> {
         self.delay(8);
         self.off();
         if self.samples.cut_rise.get() {
             self.samples.bus.set(150)
         }
-        Some((if self.usb { 3250 } else { 3050 }, 460))
+        Some((
+            if self.supply().usb {
+                3250
+            } else {
+                self.samples.vsys.get()
+            },
+            460,
+            self.now(),
+        ))
     }
     fn critical<T>(&mut self, op: impl FnOnce(&mut Self) -> T) -> T {
         self.readbacks += 1;
@@ -220,9 +258,15 @@ fn running() -> (Supervisor<Fixture>, Rc<Stimulus>) {
     s.tick(false);
     assert!(h.connected.get());
     assert!(!h.armed.get());
-    h.advance(4_000);
+    h.advance(9_999);
     s.tick(false);
-    h.advance(10_000);
+    assert_eq!(s.state(), State::Reset);
+    h.advance(1);
+    s.tick(false);
+    h.advance(14_999);
+    s.tick(false);
+    assert_eq!(s.state(), State::Testing);
+    h.advance(1);
     s.tick(false);
     assert_eq!(s.state(), State::Running);
     assert!(h.armed.get());
@@ -326,8 +370,8 @@ fn clean_close_requires_live_checks_then_cut_then_two_words() {
     assert_eq!(f.history[0..3], [(0x41, 0xba), (0x3a, 0x5a), (0x41, 0xb5)]);
     assert!(
         f.history
-            .windows(3)
-            .any(|w| w == [(0x7f, 255), (5, 6), (0x7f, 0)])
+            .iter()
+            .all(|(reg, _)| matches!(reg, 0x02 | 0x11 | 0x1b | 0x1c | 0x1d | 0x2d | 0x3a | 0x41))
     );
     assert!(f.history.ends_with(&[(0x41, 0xba), (2, 0), (0x41, 0xb5)]))
 }
@@ -337,7 +381,7 @@ fn power_event_between_end_and_check_or_no_reserve() {
         let (mut s, h) = running();
         h.lost.set(lost);
         if !lost {
-            h.after_end.set(100)
+            h.after_end.set(600)
         }
         s.stop();
         assert_eq!(s.state(), State::Locked);
@@ -371,7 +415,8 @@ fn load_is_exclusive_and_uses_post_release_samples() {
     assert_eq!(s.test_source(), Source::Bounded);
     assert!(!h.load.get());
     assert_eq!(h.samples.get(), 24);
-    assert!(s.start(false));
+    assert!(!s.start(false));
+    assert!(s.start(true));
     let count = h.samples.get();
     assert_eq!(s.test_source(), Source::Unknown);
     assert_eq!(h.samples.get(), count)
@@ -463,14 +508,21 @@ fn motion_deadline_and_stuck_pin() {
     assert_eq!(d.check(&mut f), Err(Fault::Stuck));
 }
 #[test]
-fn inverse_id_and_cpi_and_signed_rotation() {
+fn inverse_id_and_default_resolution_and_signed_rotation() {
     let mut f = Fixture::new();
     f.inverse = 0;
     assert_eq!(sensor::identity(&mut f), Err(Fault::Identity));
-    assert_eq!(sensor::configure(&mut f, 201), Err(Fault::Resolution));
+    assert_eq!(sensor::configure(&mut f), Err(Fault::Identity));
     assert_eq!(Delta::decode(0, 255, 0x87), Delta { x: -2048, y: 2047 });
     assert_eq!(Delta::decode(255, 0, 0xf0), Delta { x: -1, y: 0 });
-    let mut r = sensor::Rotation::default();
+    let mut r = sensor::Rotation::new(sensor::Transform {
+        cos: 8192,
+        sin: 5736,
+        swap: false,
+        invert_x: false,
+        invert_y: false,
+        gain: 1000,
+    });
     let mut xy = (0, 0);
     for _ in 0..1000 {
         let d = r.apply(Delta { x: 1, y: 0 });
@@ -478,4 +530,133 @@ fn inverse_id_and_cpi_and_signed_rotation() {
         xy.1 += d.y
     }
     assert_eq!(xy, (819, 573))
+}
+
+#[test]
+fn uncalibrated_waits_without_start_or_abnormal_record() {
+    let f = Fixture::new();
+    f.samples.uncalibrated.set(true);
+    let mut s = Supervisor::new(f);
+    assert_eq!(s.state(), State::Uncalibrated);
+    assert!(!s.start(false));
+    assert_eq!(journal::boot(s.idle().unwrap(), true), Boot::Ready(4));
+}
+#[test]
+fn refused_generation_store_waits_in_place() {
+    for refused in [0, 1, 2, 3 + journal::ERASE_STEPS] {
+        let mut f = Fixture::blank();
+        let mut r = Rotation::begin(&f, true).unwrap();
+        for _ in 0..refused {
+            assert_eq!(r.advance(&mut f), Step::Advanced)
+        }
+        f.samples.reject.set(true);
+        assert_eq!(r.advance(&mut f), Step::Wait);
+        while r.advance(&mut f) == Step::Advanced {}
+        assert_eq!(journal::boot(&f, true), Boot::Ready(4));
+    }
+}
+#[test]
+fn fresh_sample_rejects_collapse_after_end() {
+    let (mut s, h) = running();
+    h.sag.set(true);
+    s.stop();
+    assert_eq!(s.state(), State::Locked);
+    assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, u32::MAX])
+}
+#[test]
+fn all_calibrated_battery_stops_close_including_intervening_irq() {
+    for mv in 2787..=3113 {
+        let (mut s, h) = running();
+        h.vsys.set(mv);
+        h.after_end.set(100);
+        s.stop();
+        assert_eq!(s.state(), State::Off, "{mv}");
+        assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK])
+    }
+}
+#[test]
+fn insertion_swaps_and_removal_after_close() {
+    let (mut s, h) = running();
+    h.inserted.set(true);
+    h.bus.set(5000);
+    // Insertion after the host poll but before the optical task runs.
+    s.tick(false);
+    assert_eq!(s.source, Source::Detached);
+    for low in [true, false, true, false] {
+        h.pf_low.set(low);
+        s.tick(false);
+        assert!(s.running())
+    }
+    assert!(!s.can_close_inserted(5000));
+    s.monitor(Some(5000));
+    h.advance(1000);
+    assert!(s.can_close_inserted(5000));
+    s.stop();
+    assert_eq!(s.state(), State::Off);
+    assert!(!s.start(false));
+    h.inserted.set(false);
+    h.removed.set(true);
+    s.stop();
+    assert_eq!(s.state(), State::Off);
+}
+#[test]
+fn status_edge_cancels_high_suspicion() {
+    let mut f = Fixture::new();
+    f.samples.connected.set(true);
+    f.samples.low_after_status.set(true);
+    f.samples.status.set(136);
+    let mut d = Diagnostics::default();
+    for _ in 0..4 {
+        f.samples.low.set(false);
+        assert!(d.check(&mut f).is_ok())
+    }
+}
+#[test]
+fn transform_and_coalescing_retain_motion_across_wrap() {
+    let mut r = sensor::Rotation::new(sensor::Transform {
+        cos: 10000,
+        sin: 0,
+        swap: true,
+        invert_x: true,
+        invert_y: false,
+        gain: 1500,
+    });
+    let mut buffer = sensor::MotionBuffer::default();
+    for _ in 0..8 {
+        buffer.add(r.apply(Delta { x: 1, y: 2 }))
+    }
+    assert_eq!(buffer.take(u32::MAX - 999), Some(Delta { x: -24, y: 12 }));
+    buffer.add(Delta { x: 20000, y: 0 });
+    buffer.add(Delta { x: 20000, y: 0 });
+    assert_eq!(buffer.take(6999), None);
+    assert_eq!(buffer.take(7000).unwrap().x, 32767);
+    assert_eq!(buffer.take(15000).unwrap().x, 7233);
+}
+
+#[test]
+fn torn_generation_store_is_not_a_retry() {
+    for n in [1, 2] {
+        let mut f = Fixture::blank();
+        let mut r = Rotation::begin(&f, true).unwrap();
+        for _ in 0..n {
+            assert_eq!(r.advance(&mut f), Step::Advanced)
+        }
+        f.samples.torn.set(true);
+        assert_eq!(r.advance(&mut f), Step::Failed);
+        assert_eq!(journal::boot(&f, true), Boot::Locked);
+    }
+}
+#[test]
+fn removal_after_end_in_usb_backed_session_refuses_check() {
+    let (mut s, h) = running();
+    h.inserted.set(true);
+    h.bus.set(5000);
+    s.tick(false);
+    s.monitor(Some(5000));
+    h.advance(850);
+    assert!(s.can_close_inserted(5000));
+    h.lost.set(true);
+    s.stop();
+    assert_eq!(s.state(), State::Locked);
+    assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, u32::MAX]);
 }

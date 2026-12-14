@@ -4,6 +4,8 @@ mod board;
 mod keys;
 mod power;
 mod settings;
+mod slot;
+use embassy_nrf::interrupt::{self, InterruptExt};
 
 use defmt_rtt as _;
 use embassy_executor::Spawner;
@@ -20,6 +22,7 @@ use rmk::{config::*, core_traits::Runnable, keyboard::Keyboard, split::Periphera
 use static_cell::StaticCell;
 
 bind_interrupts!(struct Irqs {
+    EGU1_SWI1 => SafetyIrq;
     GPIOTE => board::MotionIrq;
     TIMER2 => board::DeadlineIrq;
     USBD => power::UsbIrq,usb::InterruptHandler<USBD>;
@@ -30,6 +33,21 @@ bind_interrupts!(struct Irqs {
     TIMER0 => mpsl::HighPrioInterruptHandler;
     RTC0 => mpsl::HighPrioInterruptHandler;
 });
+
+static SAFETY: embassy_executor::InterruptExecutor = embassy_executor::InterruptExecutor::new();
+struct SafetyIrq;
+impl interrupt::typelevel::Handler<interrupt::typelevel::EGU1_SWI1> for SafetyIrq {
+    unsafe fn on_interrupt() {
+        // EGU1_SWI1 is bound exclusively to this executor at startup.
+        unsafe { SAFETY.on_interrupt() }
+    }
+}
+
+#[cortex_m_rt::exception]
+unsafe fn HardFault(_: &cortex_m_rt::ExceptionFrame) -> ! {
+    board::emergency();
+    cortex_m::peripheral::SCB::sys_reset()
+}
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
@@ -43,19 +61,29 @@ async fn radio(m: &'static MultiprotocolServiceLayer<'static>) -> ! {
 
 fn addr() -> [u8; 6] {
     let f = nrf::pac::FICR;
-    let addr = u64::from(f.deviceaddr(0).read()) | (u64::from(f.deviceaddr(1).read()) << 32);
+    let factory = nrf::pac::UICR;
+    let stored = (u64::from(factory.customer(0).read())
+        | (u64::from(factory.customer(1).read()) << 32))
+        & 0xffff_ffff_ffff;
+    let addr = if stored == 0 || stored == 0xffff_ffff_ffff {
+        u64::from(f.deviceaddr(0).read()) | (u64::from(f.deviceaddr(1).read()) << 32)
+    } else {
+        stored
+    };
     (addr | 0xc000_0000_0000).to_le_bytes()[..6]
         .try_into()
         .unwrap()
 }
-fn chip() -> nrf::Peripherals {
+fn chip(bench: bool) -> nrf::Peripherals {
     let mut config = nrf::config::Config::default();
     config.lfclk_source = nrf::config::LfclkSource::ExternalXtal;
-    config.hfclk_source = nrf::config::HfclkSource::ExternalXtal;
+    if bench {
+        config.hfclk_source = nrf::config::HfclkSource::ExternalXtal;
+    }
     nrf::init(config)
 }
 pub async fn bringup<const RIGHT: bool>() {
-    let p = chip();
+    let p = chip(true);
     bench::run(
         board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2),
         RIGHT,
@@ -65,7 +93,7 @@ pub async fn bringup<const RIGHT: bool>() {
 }
 
 pub async fn run<const RIGHT: bool>(spawner: Spawner) {
-    let p = chip();
+    let p = chip(false);
     let mut board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
     if !nrf::pac::POWER.usbregstatus().read().vbusdetect()
         && board.battery().is_none_or(|mv| mv < 1150)
@@ -83,9 +111,19 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     static MPSL: StaticCell<MultiprotocolServiceLayer<'static>> = StaticCell::new();
     let peripherals =
         mpsl::Peripherals::new(p.RTC0, p.TIMER0, p.TEMP, p.PPI_CH19, p.PPI_CH30, p.PPI_CH31);
-    let m = MPSL.init(MultiprotocolServiceLayer::new(peripherals, Irqs, clock).unwrap());
+    static MEMORY: StaticCell<mpsl::SessionMem<1>> = StaticCell::new();
+    let m = MPSL.init(
+        MultiprotocolServiceLayer::with_timeslots(
+            peripherals,
+            Irqs,
+            clock,
+            MEMORY.init(mpsl::SessionMem::new()),
+        )
+        .unwrap(),
+    );
     spawner.spawn(radio(m).unwrap());
-    let _hf = m.request_hfclk().await.unwrap();
+    spawner.spawn(slot::scheduler().unwrap());
+    spawner.spawn(power::bridge(m, RIGHT).unwrap());
     let mut rng = rng::Rng::new(p.RNG, Irqs);
     let resources = sdc::Peripherals::new(
         p.PPI_CH17, p.PPI_CH18, p.PPI_CH20, p.PPI_CH21, p.PPI_CH22, p.PPI_CH23, p.PPI_CH24,
@@ -179,10 +217,8 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
             .await;
         }
     };
-    join3(
-        power::run(board, RIGHT, vbus, board::watchdog(p.WDT)),
-        services,
-        keys::matrix(RIGHT),
-    )
-    .await;
+    interrupt::EGU1_SWI1.set_priority(interrupt::Priority::P5);
+    let safety = SAFETY.start(interrupt::EGU1_SWI1);
+    safety.spawn(power::run(board, RIGHT, vbus, board::watchdog(p.WDT)).unwrap());
+    join(services, keys::matrix(RIGHT)).await;
 }

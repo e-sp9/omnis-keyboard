@@ -1,0 +1,141 @@
+//! One persistent MPSL session. Hand off the exclusive supervisor reference
+//! only between executor polls. The callback never waits for a resource,
+//! wakes an Embassy task directly, or starts a second flash operation.
+use crate::{board::*, settings::Request};
+use core::{
+    cell::RefCell,
+    ptr::null_mut,
+    sync::atomic::{AtomicBool, Ordering::*},
+};
+use cortex_m::interrupt::{Mutex, free};
+use embassy_nrf::interrupt::{self, InterruptExt};
+use embassy_time::Timer;
+use nrf_mpsl::raw::*;
+use omnis_core::{
+    power::Channel,
+    supervisor::{State, Supervisor},
+};
+
+pub enum Job {
+    Start,
+    Rotate,
+    Store(Request),
+}
+pub struct Work {
+    pub s: Supervisor<Board>,
+    pub job: Option<Job>,
+    pub finished: Option<bool>,
+}
+static OWNER: Mutex<RefCell<Option<&'static mut Work>>> = Mutex::new(RefCell::new(None));
+static QUEUED: AtomicBool = AtomicBool::new(false);
+static BUSY: AtomicBool = AtomicBool::new(false);
+pub static RETURNED: AtomicBool = AtomicBool::new(false);
+pub fn take() -> Option<&'static mut Work> {
+    free(|cs| OWNER.borrow(cs).take())
+}
+pub fn release(w: &'static mut Work) {
+    let queued = w.job.is_some();
+    free(|cs| {
+        assert!(OWNER.borrow(cs).replace(Some(w)).is_none());
+        QUEUED.store(queued, Release);
+    });
+}
+
+fn perform(w: &mut Work) {
+    let Some(job) = w.job.take() else { return };
+    let s = &mut w.s;
+    match job {
+        Job::Start => {
+            if !STOP.load(Acquire) && !s.supply().usb {
+                s.start(false);
+            }
+        }
+        Job::Rotate => {
+            if s.state() == State::Servicing {
+                s.advance()
+            }
+        }
+        Job::Store(req) => {
+            let supply = s.supply();
+            // Re-check VBUS inside the granted timeslot, immediately before
+            // the operation. A queued request never inherits a stale sample.
+            let good =
+                !supply.attached || s.sample(Channel::Usb).is_some_and(|mv| s.source.keep(mv));
+            if good
+                && let Some(board) = s.idle()
+                && let Some(result) = req.execute(board)
+            {
+                w.finished = Some(result)
+            } else {
+                w.job = Some(Job::Store(req))
+            }
+        }
+    }
+}
+
+// The MPSL ABI requires this result to outlive the callback. Only an END
+// action is returned. The union's inactive request pointer is never read.
+static mut END_SLOT: mpsl_timeslot_signal_return_param_t = mpsl_timeslot_signal_return_param_t {
+    callback_action: MPSL_TIMESLOT_SIGNAL_ACTION_END as u8,
+    params: mpsl_timeslot_signal_return_param_t__bindgen_ty_1 {
+        request: mpsl_timeslot_signal_return_param_t__bindgen_ty_1__bindgen_ty_1 {
+            p_next: null_mut(),
+        },
+    },
+};
+unsafe extern "C" fn callback(_: u8, signal: u32) -> *mut mpsl_timeslot_signal_return_param_t {
+    match signal {
+        MPSL_TIMESLOT_SIGNAL_START => {
+            if let Some(w) = take() {
+                begin_window();
+                perform(w);
+                end_window();
+                release(w);
+                RETURNED.store(true, Release);
+                // TIMER0 is above the MPSL critical-section ceiling. Defer
+                // waking the executor to an application interrupt.
+                interrupt::GPIOTE.pend();
+            }
+            &raw mut END_SLOT
+        }
+        MPSL_TIMESLOT_SIGNAL_CANCELLED
+        | MPSL_TIMESLOT_SIGNAL_BLOCKED
+        | MPSL_TIMESLOT_SIGNAL_SESSION_IDLE => {
+            BUSY.store(false, Release);
+            null_mut()
+        }
+        MPSL_TIMESLOT_SIGNAL_OVERSTAYED => panic!("flash slot overrun"),
+        _ => null_mut(),
+    }
+}
+
+#[embassy_executor::task]
+pub async fn scheduler() {
+    let mut session = 0u8;
+    // MPSL was initialized with one SessionMem. This task is its only API
+    // caller. Requests are copied by MPSL and the session stays open.
+    assert_eq!(
+        unsafe { mpsl_timeslot_session_open(Some(callback), &mut session) },
+        0
+    );
+    let request = mpsl_timeslot_request_t {
+        request_type: MPSL_TIMESLOT_REQ_TYPE_EARLIEST as u8,
+        params: mpsl_timeslot_request_t__bindgen_ty_1 {
+            earliest: mpsl_timeslot_request_earliest_t {
+                hfclk: MPSL_TIMESLOT_HFCLK_CFG_XTAL_GUARANTEED as u8,
+                priority: MPSL_TIMESLOT_PRIORITY_NORMAL as u8,
+                length_us: 3200,
+                timeout_us: 30000,
+            },
+        },
+    };
+    loop {
+        if QUEUED.load(Acquire)
+            && !BUSY.swap(true, AcqRel)
+            && unsafe { mpsl_timeslot_request(session, &request) } != 0
+        {
+            BUSY.store(false, Release)
+        }
+        Timer::after_millis(if QUEUED.load(Acquire) { 1 } else { 10 }).await
+    }
+}

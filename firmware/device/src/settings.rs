@@ -1,19 +1,29 @@
 //! RMK sees only a bounded partition. Exactly one outstanding request from
 //! the storage driver. The power task schedules every word and erase pulse.
 use crate::board::{Board, LOG, SETTINGS, read_word};
-use embassy_sync::{blocking_mutex::raw::ThreadModeRawMutex, signal::Signal};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embedded_storage_async::nor_flash::{
     ErrorType, NorFlash, NorFlashErrorKind as Error, ReadNorFlash,
 };
 use omnis_core::journal::{ERASE_STEPS, Flash};
+
+/// Board orientation is a prototype choice. Q4 decimal sine/cosine pair.
+pub const POINTER: omnis_core::sensor::Transform = omnis_core::sensor::Transform {
+    cos: 8192,
+    sin: 5736,
+    swap: false,
+    invert_x: false,
+    invert_y: false,
+    gain: 1000,
+};
 
 pub struct Settings;
 pub enum Request {
     Word(usize, u32),
     Erase(usize),
 }
-pub static REQUEST: Signal<ThreadModeRawMutex, Request> = Signal::new();
-static DONE: Signal<ThreadModeRawMutex, bool> = Signal::new();
+pub static REQUEST: Signal<CriticalSectionRawMutex, Request> = Signal::new();
+static DONE: Signal<CriticalSectionRawMutex, bool> = Signal::new();
 impl Request {
     async fn submit(self) -> Result<(), Error> {
         REQUEST.signal(self);
@@ -23,15 +33,29 @@ impl Request {
             Err(Error::Other)
         }
     }
-    pub fn execute(&self, board: &mut Board) -> bool {
+    pub fn execute(&self, board: &mut Board) -> Option<bool> {
         if !board.permit(matches!(self, Self::Erase(_))) {
-            return false;
+            return None;
         }
-        DONE.signal(match *self {
-            Self::Word(addr, value) => board.program_at(addr, value),
-            Self::Erase(addr) => board.partial(addr),
-        });
-        true
+        match *self {
+            Self::Word(addr, value) => {
+                let before = read_word(addr);
+                if before & value != value {
+                    return Some(false);
+                }
+                if board.program_at(addr, value) {
+                    Some(true)
+                } else if read_word(addr) == before {
+                    None // Refused at the final voltage/deadline check.
+                } else {
+                    Some(false)
+                }
+            }
+            Self::Erase(addr) => board.partial(addr).then_some(true),
+        }
+    }
+    pub fn finish(ok: bool) {
+        DONE.signal(ok)
     }
 }
 fn bounds(offset: u32, len: usize, align: usize) -> Result<usize, Error> {

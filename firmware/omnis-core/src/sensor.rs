@@ -7,6 +7,9 @@ pub trait Clock {
 pub trait Wire: Clock {
     fn select(&mut self, active: bool);
     fn clock(&mut self, high: bool);
+    fn half_period(&mut self) {
+        self.delay(1)
+    }
     fn output(&mut self, bit: bool);
     fn input(&self) -> bool;
     /// Float MCU before selecting RX. Select TX before driving MCU.
@@ -16,9 +19,9 @@ fn send(w: &mut impl Wire, value: u8) {
     for bit in (0..8).rev() {
         w.clock(false);
         w.output(value & (1 << bit) != 0);
-        w.delay(1);
+        w.half_period();
         w.clock(true);
-        w.delay(1);
+        w.half_period();
     }
 }
 pub fn write(w: &mut impl Wire, reg: u8, value: u8) {
@@ -38,10 +41,10 @@ pub fn read(w: &mut impl Wire, reg: u8) -> u8 {
     let mut result = 0;
     for _ in 0..8 {
         w.clock(false);
-        w.delay(1);
+        w.half_period();
         w.clock(true);
         result = (result << 1) | u8::from(w.input());
-        w.delay(1);
+        w.half_period();
     }
     w.select(false);
     w.delay(1);
@@ -64,7 +67,6 @@ pub enum Fault {
     SelfTest,
     Stuck,
     Interrupted,
-    Resolution,
     Voltage,
     Timeout,
     Simulated,
@@ -89,24 +91,78 @@ impl Delta {
         self.y = self.y.saturating_add(other.y);
     }
 }
-/// Fixed-point rotation through 35 degrees, retaining sub-count motion.
-#[derive(Default)]
+/// Cosine and sine in ten-thousandths. Apply swap, inversion,
+/// in-plane rotation, then gain (milli-units). Preserve sub-count motion.
+#[derive(Clone, Copy)]
+pub struct Transform {
+    pub cos: i16,
+    pub sin: i16,
+    pub swap: bool,
+    pub invert_x: bool,
+    pub invert_y: bool,
+    pub gain: u16,
+}
 pub struct Rotation {
-    x: i32,
-    y: i32,
+    t: Transform,
+    x: i64,
+    y: i64,
 }
 impl Rotation {
+    pub const fn new(t: Transform) -> Self {
+        Self { t, x: 0, y: 0 }
+    }
     pub fn apply(&mut self, d: Delta) -> Delta {
-        let (x, y) = (i32::from(d.x), i32::from(d.y));
-        self.x += 8192 * x - 5736 * y;
-        self.y += 5736 * x + 8192 * y;
+        let t = self.t;
+        let (mut x, mut y) = (i64::from(d.x), i64::from(d.y));
+        if t.swap {
+            core::mem::swap(&mut x, &mut y)
+        }
+        if t.invert_x {
+            x = -x
+        }
+        if t.invert_y {
+            y = -y
+        }
+        let (c, s, g) = (i64::from(t.cos), i64::from(t.sin), i64::from(t.gain));
+        self.x += (x * c - y * s) * g;
+        self.y += (x * s + y * c) * g;
+        fn take(v: &mut i64) -> i16 {
+            let part = (*v / 10_000_000).clamp(-32767, 32767);
+            *v -= part * 10_000_000;
+            part as i16
+        }
+        Delta {
+            x: take(&mut self.x),
+            y: take(&mut self.y),
+        }
+    }
+}
+
+/// Drain at most one full relative report per 8 ms, retaining overflow.
+#[derive(Default)]
+pub struct MotionBuffer {
+    x: i32,
+    y: i32,
+    last: Option<u32>,
+}
+impl MotionBuffer {
+    pub fn add(&mut self, d: Delta) {
+        self.x = self.x.saturating_add(i32::from(d.x));
+        self.y = self.y.saturating_add(i32::from(d.y));
+    }
+    pub fn take(&mut self, now: u32) -> Option<Delta> {
+        if self.x == 0 && self.y == 0 || self.last.is_some_and(|last| now.wrapping_sub(last) < 8000)
+        {
+            return None;
+        }
+        self.last = Some(now);
         let d = Delta {
-            x: (self.x / 10000) as i16,
-            y: (self.y / 10000) as i16,
+            x: self.x.clamp(-32767, 32767) as i16,
+            y: self.y.clamp(-32767, 32767) as i16,
         };
-        self.x %= 10000;
-        self.y %= 10000;
-        d
+        self.x -= i32::from(d.x);
+        self.y -= i32::from(d.y);
+        Some(d)
     }
 }
 fn enable(b: &mut impl Bus) {
@@ -150,14 +206,11 @@ pub fn reset(b: &mut impl Bus) -> Result<(), Fault> {
     group(b, &[(0x3a, 0x5a)])?;
     Ok(())
 }
-/// Call after the reset delay. Leave the observation register clear for 10 ms.
+/// Call after the reset delay. Leave the observation register clear for at least 10 ms.
 pub fn begin_test(b: &mut impl Bus) -> Result<(), Fault> {
     group(b, &[(0x2d, 0)])
 }
-pub fn configure(b: &mut impl Bus, cpi: u16) -> Result<(), Fault> {
-    if !(200..=3200).contains(&cpi) || !cpi.is_multiple_of(200) {
-        return Err(Fault::Resolution);
-    }
+pub fn configure(b: &mut impl Bus) -> Result<(), Fault> {
     if b.read(0x2d) & 15 != 15 {
         return Err(Fault::SelfTest);
     }
@@ -167,18 +220,7 @@ pub fn configure(b: &mut impl Bus, cpi: u16) -> Result<(), Fault> {
         b.read(reg);
     }
     // Normal mode with automatic Rest. MOTION remains a wake source.
-    group(
-        b,
-        &[
-            (0x11, 0x0d),
-            (0x1b, 4),
-            (0x1c, 4),
-            (0x1d, 15),
-            (0x7f, 0xff),
-            (5, (cpi / 200) as u8),
-            (0x7f, 0),
-        ],
-    )?;
+    group(b, &[(0x11, 0x0d), (0x1b, 4), (0x1c, 4), (0x1d, 15)])?;
     identity(b)?;
     status(b)?;
     Ok(())
@@ -222,8 +264,9 @@ impl Diagnostics {
         };
         let first_low = b.low();
         if status(b)? & 128 != 0 {
+            let second_low = b.low();
             let d = delta(b);
-            high = !first_low && d != Delta::default();
+            high = !first_low && !second_low && d != Delta::default();
             total.add(d)
         }
         if b.interrupted() {

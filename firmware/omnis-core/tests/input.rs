@@ -229,3 +229,41 @@ fn quadrature_reversals_bounce_and_modes() {
     map.dial(1, &mut emit);
     assert_eq!(codes, [217, 225, 219, 169]);
 }
+
+#[test]
+fn split_disconnect_drains_used_pending_and_combo() {
+    for used in [false, true] {
+        let mut l = Layout::default();
+        let mut out = vec![];
+        l.event(ENTER, true, 0, &mut |_| ());
+        if used {
+            l.event(0, true, 2, &mut |_| ());
+            l.event(0, false, 3, &mut |_| ())
+        }
+        l.release_right(&mut |_| ());
+        l.event(0, true, 4, &mut |e| out.push(e.code));
+        assert_eq!(out, [20]);
+    }
+    let mut l = Layout::default();
+    l.event(16, true, 0, &mut |_| ());
+    l.release_right(&mut |_| ());
+    l.tick(100, &mut |_| panic!());
+}
+#[test]
+fn service_chords_suppress_roll_repeat_and_release() {
+    for chord in [SERVICE, SHUTDOWN] {
+        let enter = 1 << 22;
+        let mut f = ServiceKeys::default();
+        assert_eq!(f.report(enter, 0), 0);
+        assert_eq!(f.report(chord, 40000), 0);
+        assert_eq!(f.report(chord, 5_100_000), 0);
+        assert_eq!(f.report(enter, 5_200_000), 0);
+        assert_eq!(f.report(0, 5_210_000), 0);
+        assert_eq!(f.report(enter, 5_220_000), 0);
+        assert_eq!(f.report(0, 5_230_000), enter);
+        assert_eq!(f.report(0, 5_240_000), 0);
+        f.report(enter, 6_000_000);
+        assert_eq!(f.report(enter, 6_060_000), enter);
+        assert_eq!(f.report(chord, 6_070_000), 0)
+    }
+}

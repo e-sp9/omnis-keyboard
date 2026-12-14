@@ -7,3 +7,5 @@ pub mod pins;
 pub mod power;
 pub mod sensor;
 pub mod supervisor;
+
+pub mod calibration;

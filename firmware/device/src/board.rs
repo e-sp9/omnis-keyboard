@@ -8,12 +8,47 @@ use embassy_nrf::{
     peripherals,
 };
 use omnis_core::{
+    calibration::{Gains, WORDS as CAL_WORDS},
     journal::{Flash, WORDS},
     pins::*,
     power::{Channel, Supply, word_fits},
     sensor::{self, Bus, Clock, Wire},
     supervisor::Port,
 };
+
+pub const CALIBRATION: usize = 0xed000;
+pub static ACTIVITY: AtomicBool = AtomicBool::new(false);
+pub static ENUMERATED: AtomicBool = AtomicBool::new(false);
+pub static ROW_WAKE: embassy_sync::signal::Signal<
+    embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex,
+    (),
+> = embassy_sync::signal::Signal::new();
+static WOKE: AtomicBool = AtomicBool::new(false);
+pub fn scanning_paused() -> bool {
+    SLEEP.load(Ordering::Acquire)
+        && ENUMERATED.load(Ordering::Acquire)
+        && !WOKE.load(Ordering::Acquire)
+}
+pub fn arm_rows() {
+    GPIOTE.events_port(0).write_value(0);
+    GPIOTE.intenset(0).write(|w| w.0 = 1 << 31);
+    if ROWS.into_iter().any(get) {
+        wake_rows()
+    }
+}
+fn wake_rows() {
+    disarm_rows();
+    WOKE.store(true, Ordering::Release);
+    ROW_WAKE.signal(())
+}
+pub fn disarm_rows() {
+    GPIOTE.intenclr(0).write(|w| w.0 = 1 << 31);
+    GPIOTE.events_port(0).write_value(0);
+}
+pub fn suspend_scan() {
+    WOKE.store(false, Ordering::Release);
+    SLEEP.store(true, Ordering::Release);
+}
 
 pub const LOG: usize = 0xfe000;
 pub const SETTINGS: usize = 0xee000;
@@ -50,9 +85,39 @@ pub fn drive(p: u8, v: bool, strong: bool) {
     set(p, v);
     mode(p, 3 | if strong { 3 << 8 } else { 0 }); // output, input disconnected, optional H0H1
 }
+// Long intervals use the low-frequency RTC. TIMER2 is stopped between
+// synchronous measurement windows unless a USB deadline is armed.
 pub fn now() -> u32 {
+    embassy_time::Instant::now().as_micros() as u32
+}
+static BASE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+fn fine() -> u32 {
     TIMER2.tasks_capture(0).write_value(1);
-    TIMER2.cc(0).read()
+    BASE.load(Ordering::Relaxed)
+        .wrapping_add(TIMER2.cc(0).read())
+}
+fn timer() -> u32 {
+    TIMER2.tasks_capture(3).write_value(1);
+    TIMER2.cc(3).read()
+}
+pub fn begin_window() {
+    if TIMER2.intenset().read().0 & (1 << 17) == 0 {
+        TIMER2.tasks_clear().write_value(1);
+        // RTC ticks are coarser than a measurement window. A second poll
+        // in the same tick must not move a state-machine timestamp back.
+        let rtc = now();
+        let last = BASE.load(Ordering::Relaxed);
+        if rtc.wrapping_sub(last) < 0x8000_0000 {
+            BASE.store(rtc, Ordering::Relaxed);
+        }
+        TIMER2.tasks_start().write_value(1);
+    }
+}
+pub fn end_window() {
+    if TIMER2.intenset().read().0 & (1 << 17) == 0 {
+        TIMER2.tasks_stop().write_value(1);
+        BASE.store(fine(), Ordering::Relaxed)
+    }
 }
 #[inline(always)]
 fn cycles() -> u32 {
@@ -61,14 +126,15 @@ fn cycles() -> u32 {
 #[inline(always)]
 pub fn wait(us: u32) {
     let start = cycles();
-    while cycles().wrapping_sub(start) < 64 * us {
+    let total = if us > 1 && stable() { 64 * us } else { 70 * us };
+    while cycles().wrapping_sub(start) < total {
         core::hint::spin_loop()
     }
 }
 fn until(us: u32, condition: impl Fn() -> bool) -> bool {
-    let t = now();
+    let t = cycles();
     while !condition() {
-        if now().wrapping_sub(t) > us {
+        if cycles().wrapping_sub(t) > us * 70 {
             return false;
         }
     }
@@ -92,9 +158,20 @@ pub fn emergency() {
 pub struct MotionIrq;
 impl interrupt::typelevel::Handler<interrupt::typelevel::GPIOTE> for MotionIrq {
     unsafe fn on_interrupt() {
+        if crate::slot::RETURNED.swap(false, Ordering::AcqRel) {
+            crate::power::notify()
+        }
+        if GPIOTE.events_port(0).read() != 0 {
+            wake_rows()
+        }
+        if GPIOTE.events_in(1).read() != 0 {
+            GPIOTE.intenclr(0).write(|w| w.0 = 2);
+            crate::power::notify();
+        }
         if GPIOTE.events_in(0).read() != 0 {
             GPIOTE.events_in(0).write_value(0);
             MOTION.store(true, Ordering::Release);
+            crate::power::notify();
         }
     }
 }
@@ -109,10 +186,17 @@ impl interrupt::typelevel::Handler<interrupt::typelevel::TIMER2> for DeadlineIrq
         }
     }
 }
+pub fn consume_pf() {
+    if POWER.usbregstatus().read().vbusdetect() && GPIOTE.events_in(1).read() != 0 {
+        GPIOTE.events_in(1).write_value(0);
+        GPIOTE.intenset(0).write(|w| w.0 = 2);
+    }
+}
 pub fn clear_edges() {
     POWER.events_usbdetected().write_value(0);
     POWER.events_usbremoved().write_value(0);
     GPIOTE.events_in(1).write_value(0);
+    GPIOTE.intenset(0).write(|w| w.0 = 2);
     cortex_m::asm::dsb()
 }
 
@@ -152,6 +236,7 @@ pub fn system_off(right: bool) -> ! {
 pub fn take_battery_warning() -> bool {
     if !get(PF_N) && !POWER.usbregstatus().read().vbusdetect() && GPIOTE.events_in(1).read() != 0 {
         GPIOTE.events_in(1).write_value(0);
+        GPIOTE.intenset(0).write(|w| w.0 = 2);
         cortex_m::asm::dsb();
         return true;
     }
@@ -161,6 +246,9 @@ pub fn take_battery_warning() -> bool {
 pub struct Board {
     right: bool,
     critical_start: Option<u32>,
+    gains: Option<Gains>,
+    cut: u32,
+    pub nominal: [u32; 4],
     _adc: Peri<'static, peripherals::SAADC>,
     _flash: Peri<'static, peripherals::NVMC>,
     _timer: Peri<'static, peripherals::TIMER2>,
@@ -196,7 +284,7 @@ impl Board {
         cp.DWT.enable_cycle_counter();
         TIMER2.bitmode().write(|w| w.0 = 3);
         TIMER2.prescaler().write(|w| w.0 = 4);
-        TIMER2.tasks_start().write_value(1);
+        begin_window();
         GPIOTE
             .config(1)
             .write(|w| w.0 = 1 | (u32::from(PF_N) << 8) | (3 << 16));
@@ -212,11 +300,12 @@ impl Board {
         }
         SAADC.enable().write(|w| w.set_enable(true));
         SAADC.resolution().write(|w| w.0 = 2);
-        SAADC.events_calibratedone().write_value(0);
-        SAADC.tasks_calibrateoffset().write_value(1);
-        assert!(until(2000, || SAADC.events_calibratedone().read() != 0));
+        offset();
         Self {
             right,
+            gains: read_gains(right),
+            cut: 0,
+            nominal: [65535; 4],
             critical_start: None,
             _adc: adc,
             _flash: flash,
@@ -234,6 +323,13 @@ impl Board {
             }
             _ => return None,
         };
+        let i = match c {
+            Channel::System => 0,
+            Channel::Usb => 1,
+            Channel::Battery => 2,
+            Channel::Sensor => 3,
+        };
+        self.nominal[i] = u32::from(u16::MAX);
         let a = SAADC;
         a.ch(0).pselp().write(|w| w.set_pselp(source));
         a.ch(0).config().write(|w| {
@@ -262,9 +358,15 @@ impl Board {
         }
         if cut {
             P0.outclr().write(|w| w.0 = 1 << SENS_EN);
+            TIMER2.tasks_capture(2).write_value(1);
             valid &= P0.out().read().0 & (1 << SENS_EN) == 0;
         }
         let elapsed = cycles().wrapping_sub(t);
+        if cut {
+            self.cut = BASE
+                .load(Ordering::Relaxed)
+                .wrapping_add(TIMER2.cc(2).read())
+        }
         a.tasks_stop().write_value(1);
         // A DMA target may not go out of scope before STOPPED.
         if !until(40, || a.events_stopped().read() != 0) {
@@ -275,21 +377,27 @@ impl Board {
         if !valid || a.result().amount().read().0 != 1 {
             return None;
         }
-        Some((c.mv(sample)?, elapsed))
+        let mv = c.mv(sample)?;
+        self.nominal[i] = u32::from(mv);
+        Some((self.gains.map_or(mv, |g| g.apply(c, mv)), elapsed))
     }
     pub fn battery(&mut self) -> Option<u16> {
         drive(ADC_EN, true, false);
         wait(1000);
+        let mut nominal = 0;
         let samples = (0..8).try_fold(0u32, |sum, _| {
-            Some(sum + u32::from(self.sample(Channel::Battery)?))
+            let mv = self.sample(Channel::Battery)?;
+            nominal += self.nominal[2];
+            Some(sum + u32::from(mv))
         });
         set(ADC_EN, false);
+        self.nominal[2] = samples.map_or(u32::from(u16::MAX), |_| (nominal + 4) / 8);
         samples.map(|v| ((v + 4) / 8) as u16)
     }
 }
 impl Clock for Board {
     fn now(&self) -> u32 {
-        now()
+        fine()
     }
     fn delay(&mut self, us: u32) {
         wait(us)
@@ -301,6 +409,17 @@ impl Wire for Board {
     }
     fn clock(&mut self, v: bool) {
         set(SCLK_MCU, v)
+    }
+    #[inline(always)]
+    fn half_period(&mut self) {
+        // Target ~500 kHz including the bit loop and GPIO accesses. Even
+        // at +8% HFINT this wait alone is > 690 ns (2 MHz device limit).
+        // Charging a full extra microsecond *after* every GPIO access
+        // would leave too little time for the first diagnostic read.
+        let t = cycles();
+        while cycles().wrapping_sub(t) < 48 {
+            core::hint::spin_loop()
+        }
     }
     fn output(&mut self, v: bool) {
         set(SDIO_MCU, v)
@@ -358,7 +477,7 @@ pub fn arm_deadline(on: bool) {
         TIMER2.events_compare(1).write_value(0);
         if on {
             FLASH_SLOTS.store(4, Ordering::Release);
-            TIMER2.cc(1).write_value(now().wrapping_add(5000));
+            TIMER2.cc(1).write_value(timer().wrapping_add(5000));
             TIMER2.intenset().write(|w| w.0 = 1 << 17);
         }
     })
@@ -367,10 +486,10 @@ fn slack() -> u32 {
     if TIMER2.intenset().read().0 & (1 << 17) == 0 {
         return u32::MAX;
     }
-    let d = TIMER2.cc(1).read().wrapping_sub(now());
+    let d = TIMER2.cc(1).read().wrapping_sub(timer());
     if d > 5000 { 0 } else { d }
 }
-fn stable() -> bool {
+pub fn stable() -> bool {
     CLOCK.hfclkstat().read().0 & 0x10001 == 0x10001
 }
 fn ready() {
@@ -379,12 +498,15 @@ fn ready() {
     }
 }
 pub fn read_word(addr: usize) -> u32 {
-    assert!((SETTINGS..0x100000).contains(&addr) && addr.is_multiple_of(4));
+    assert!((CALIBRATION..0x100000).contains(&addr) && addr.is_multiple_of(4));
     // Only flash-backed aligned addresses in the reserved partitions.
     unsafe { core::ptr::read_volatile(addr as *const u32) }
 }
 impl Board {
     pub fn program_at(&mut self, addr: usize, v: u32) -> bool {
+        self.program_checked(addr, v, None)
+    }
+    fn program_checked(&mut self, addr: usize, v: u32, closing: Option<Supply>) -> bool {
         if !word_fits(slack()) || read_word(addr) & v != v {
             return false;
         }
@@ -392,14 +514,22 @@ impl Board {
         ready();
         // At the store boundary check the live peripheral flags once more.
         let ok = cortex_m::interrupt::free(|_| {
-            if !word_fits(slack()) || !consume_slots(1) || self.supply().transition {
+            let live = self.supply();
+            if !word_fits(slack())
+                || !consume_slots(1)
+                || live.transition
+                || closing.is_some_and(|expected| live != expected)
+                || live.usb != POWER.usbregstatus().read().vbusdetect()
+                || POWER.events_usbremoved().read() != 0
+            {
                 return false;
             }
+            // 470 cycles at the slowest HFINT are less than 8 us.
             // The hold calculation reserves 55 us. Reject setup over 8 us,
             // leaving at least 2 us for the store and 45 us for the word.
             if self
                 .critical_start
-                .is_some_and(|t| cycles().wrapping_sub(t) > 8 * 64)
+                .is_some_and(|t| cycles().wrapping_sub(t) > 470)
             {
                 return false;
             }
@@ -413,7 +543,7 @@ impl Board {
         ok && read_word(addr) == v
     }
     pub fn partial(&mut self, addr: usize) -> bool {
-        if !(SETTINGS..0x100000).contains(&addr)
+        if !(CALIBRATION..0x100000).contains(&addr)
             || !addr.is_multiple_of(4096)
             || !stable()
             || slack() < 2300
@@ -443,7 +573,7 @@ impl Flash for Board {
     }
     fn permit(&mut self, erase: bool) -> bool {
         let s = self.supply();
-        let start = now();
+        let start = fine();
         if !s.usable()
             || !stable()
             || !word_fits(slack())
@@ -459,7 +589,7 @@ impl Flash for Board {
         let Some(sys) = self.sample(Channel::System) else {
             return false;
         };
-        s.flash_ok(sys, usb) && self.supply() == s && now().wrapping_sub(start) <= 500
+        s.flash_ok(sys, usb) && self.supply().same_session(s) && fine().wrapping_sub(start) <= 500
     }
     fn program(&mut self, i: usize, v: u32) -> bool {
         self.right && i < 2 * WORDS && self.program_at(LOG + i * 4, v)
@@ -475,6 +605,12 @@ impl Port for Board {
     fn sample(&mut self, c: Channel) -> Option<u16> {
         self.convert(c, false).map(|s| s.0)
     }
+    fn calibrated(&self) -> bool {
+        self.gains.is_some()
+    }
+    fn refresh_offset(&mut self) {
+        offset()
+    }
     fn reset_ok(&self) -> bool {
         self.right && (0..2).all(|i| UICR.pselreset(i).read().0 == u32::from(RESET_N))
     }
@@ -484,11 +620,12 @@ impl Port for Board {
             usb: status.vbusdetect(),
             ready: status.outputrdy(),
             pf_high: get(PF_N),
-            suspended: SLEEP.load(Ordering::Acquire) || USBD.eventcause().read().suspend(),
+            suspended: !self.right
+                && (SLEEP.load(Ordering::Acquire) || USBD.eventcause().read().suspend()),
             transition: POWER.events_usbremoved().read() != 0
-                || POWER.events_usbdetected().read() != 0
-                || GPIOTE.events_in(1).read() != 0,
-            attached: USBD.usbpullup().read().connect(),
+                || POWER.events_usbdetected().read() != 0 && !(self.right && status.vbusdetect())
+                || (!status.vbusdetect() && GPIOTE.events_in(1).read() != 0),
+            attached: !self.right && USBD.usbpullup().read().connect(),
         }
     }
     fn load(&mut self, on: bool) {
@@ -522,11 +659,18 @@ impl Port for Board {
         }
         GPIOTE.intenset(0).write(|w| w.0 = 1)
     }
-    fn sample_and_cut(&mut self) -> Option<(u16, u32)> {
+    fn sample_and_cut(&mut self) -> Option<(u16, u32, u32)> {
         motion_off();
         let result = cortex_m::interrupt::free(|_| self.convert(Channel::System, true));
         mode(MOTION_MCU, 2);
-        result
+        result.map(|(v, c)| (v, c, self.cut))
+    }
+    fn close_word(&mut self, supply: Supply, index: usize, word: u32) -> bool {
+        // Match PF_N and VBUS to the budget *inside* the final store check.
+        self.right
+            && index < WORDS * 2
+            && self.word(index) == u32::MAX
+            && self.program_checked(LOG + 4 * index, word, Some(supply))
     }
     fn critical<T>(&mut self, op: impl FnOnce(&mut Self) -> T) -> T {
         cortex_m::interrupt::free(|_| {
@@ -535,5 +679,46 @@ impl Port for Board {
             self.critical_start = None;
             result
         })
+    }
+}
+
+fn offset() {
+    SAADC.events_calibratedone().write_value(0);
+    SAADC.tasks_calibrateoffset().write_value(1);
+    assert!(until(2000, || SAADC.events_calibratedone().read() != 0));
+}
+
+fn read_gains(right: bool) -> Option<Gains> {
+    Gains::decode(
+        right,
+        core::array::from_fn(|i| read_word(CALIBRATION + 4 * i)),
+    )
+}
+impl Board {
+    pub fn preview(&mut self, gains: Gains) {
+        self.gains = Some(gains)
+    }
+    pub fn stored(&self) -> bool {
+        read_gains(self.right).is_some()
+    }
+    // Bench only, without radio. Save a complete record, seal last. Never
+    // replace the installed gains until a reset reloads the readback.
+    pub fn save_calibration(&mut self, gains: Gains) -> bool {
+        for _ in 0..omnis_core::journal::ERASE_STEPS {
+            if !self.supply().usb || !self.permit(true) || !self.partial(CALIBRATION) {
+                return false;
+            }
+        }
+        if (0..1024).any(|i| read_word(CALIBRATION + 4 * i) != u32::MAX) {
+            return false;
+        }
+        let words: [u32; CAL_WORDS] = gains.encode(self.right);
+        for (i, w) in words.into_iter().enumerate() {
+            if !self.supply().usb || !self.permit(false) || !self.program_at(CALIBRATION + i * 4, w)
+            {
+                return false;
+            }
+        }
+        read_gains(self.right) == Some(gains)
     }
 }

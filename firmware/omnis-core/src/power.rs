@@ -15,9 +15,9 @@ impl Channel {
             Self::Sensor => 4600,
             Self::Battery => 1802,
         };
-        (0..4095)
+        (-32..4095)
             .contains(&raw)
-            .then(|| ((raw as u32 * scale + 2048) / 4096) as u16)
+            .then(|| ((raw.max(0) as u32 * scale + 2048) / 4096) as u16)
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +51,8 @@ pub enum Source {
     Unknown,
     Regulated,
     Bounded,
+    // USB inserted while running on battery. No D+ and no test load.
+    Detached,
 }
 impl Source {
     /// Separate an acceptable USB attach test from proof of a dropout slope.
@@ -75,7 +77,7 @@ impl Source {
             && match self {
                 Self::Bounded => true,
                 Self::Regulated => mv >= 4786,
-                Self::Unknown => false,
+                Self::Unknown | Self::Detached => false,
             }
     }
     pub fn start(self, s: Supply, mv: u16) -> bool {
@@ -109,8 +111,11 @@ impl Stop {
             return false;
         }
         if self.supply.usb {
-            self.source == Source::Bounded
-                && self.supply.ready
+            (matches!(self.source, Source::Regulated | Source::Bounded)
+                || (self.source == Source::Detached
+                    && !self.supply.attached
+                    && self.supply.pf_high))
+                && (!self.supply.attached || self.supply.ready)
                 && self.age <= 5279
                 && self.first >= 3146
                 && self.last >= 3146
@@ -122,21 +127,30 @@ impl Stop {
             self.before < 120 && self.after < 120 && self.after <= self.before.saturating_add(20)
         }
     }
-    /// After cutoff: conservative loss rates in uV/us, rounded up.
-    /// The 5 us before cutoff are budgeted separately. Allow the entire
-    /// remaining word, handoff and IRQ allowance even on a late sample.
-    pub fn hold(self, elapsed: u32, remaining: u32, irq: u32) -> bool {
-        let (loss, uncertainty) = if self.supply.usb {
-            (25760u64, 34)
-        } else {
-            (3800, 31)
-        };
-        let initial = u64::from(self.last.saturating_sub(uncertainty)) * 1000;
-        let at_cut = initial.saturating_sub(5 * loss);
-        at_cut >= 2_700_000
-            && at_cut
-                .saturating_sub(loss * (u64::from(elapsed) + u64::from(remaining) + u64::from(irq)))
-                > 2_360_000
+    /// Elapsed time is from the falling edge, including any earlier write
+    /// and intervening IRQs. Only this word's handoff + NVMC time remains.
+    /// Rates are in uV/us, rounded up. The 25 us tail / 25 mA steady
+    /// envelope is a qualification target, NOT a guaranteed switch limit.
+    /// Independently demand enough energy at a *fresh* VDD sample to
+    /// finish even with the full 90 mA load for the entire remaining word.
+    pub fn hold(self, elapsed: u32, fresh: u16, sample_age: u32) -> bool {
+        if elapsed > 20_000 || sample_age > 20_000 {
+            return false;
+        }
+        let battery = !self.supply.usb || self.supply.pf_high;
+        let (full, steady) = if battery { (3800, 1056) } else { (25760, 7156) };
+        let worst_mv = |v: u16| u32::from(v.saturating_sub(if v <= 2830 { 31 } else { 34 })) * 1000;
+        let pre = if self.supply.usb { 25760 } else { 3800 };
+        let at_cut = worst_mv(self.last).saturating_sub(5 * pre);
+        // Include one capture tick of quantization and the slowest HFINT.
+        // 8 us setup + 2 us handoff + 45 us tWRITE. PRIMASK excludes
+        // preemption from acceptance through the store. No IRQ surcharge.
+        let finish = |ticks: u32| ((ticks + 1) * 100).div_ceil(92) + 55;
+        let end = finish(elapsed);
+        let tail = end.min(25);
+        let planned = at_cut.saturating_sub(tail * full + (end - tail) * steady);
+        let live = worst_mv(fresh).saturating_sub(finish(sample_age) * full);
+        at_cut >= 2_700_000 && planned > 2_360_000 && live > 2_360_000
     }
 }
 
@@ -200,4 +214,56 @@ pub const fn word_fits(slack: u32) -> bool {
 }
 pub const fn timely(late: u32) -> bool {
     late <= 100
+}
+
+impl Supply {
+    // A battery swap under USB is not a supply change. Never ignore
+    // removal, a suspended bus or a change in the USB presence level.
+    pub fn same_session(self, other: Self) -> bool {
+        self.usb == other.usb
+            && (self.usb || self.pf_high == other.pf_high)
+            && self.suspended == other.suspended
+            && !self.transition
+            && !other.transition
+    }
+}
+
+#[derive(Default)]
+pub struct Monitor {
+    low: bool,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    Keep,
+    Retry,
+    Disconnect,
+}
+impl Monitor {
+    pub fn observe(&mut self, source: Source, sample: Option<u16>, missed: bool) -> Link {
+        if missed || sample.is_some_and(|v| v > 5214) || source == Source::Unknown {
+            return Link::Disconnect;
+        }
+        let v = sample.unwrap_or(0);
+        let low = v < 4626;
+        let previous = core::mem::replace(&mut self.low, low);
+        if low && previous {
+            Link::Disconnect
+        } else if !low && source == Source::Regulated && v < 4786 {
+            Link::Retry
+        } else {
+            Link::Keep
+        }
+    }
+}
+
+/// A fresh key after USB removal or boot authorizes a battery session.
+#[derive(Default)]
+pub struct OpticalGate {
+    armed: bool,
+}
+impl OpticalGate {
+    pub fn update(&mut self, usb: bool, activity: bool) -> bool {
+        self.armed = !usb && (self.armed || activity);
+        self.armed
+    }
 }
