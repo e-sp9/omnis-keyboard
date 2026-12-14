@@ -1833,7 +1833,7 @@ def main() -> None:
     ap.add_argument("--tilt", type=float, help="この左右の傾きで出した傾斜台（left_base_tilt20_slope0.stl など）を確かめる")
     ap.add_argument("--slope", type=float, help="この前後の傾きで出した傾斜台を確かめる")
     ap.add_argument("--report", type=Path, help="表を書くファイル（既定は使い捨ての置き場）")
-    ap.add_argument("--rear-gcode", type=Path, help="背面6部品の造形線も検査する（estimate.py の --work で指定した場所）")
+    ap.add_argument("--rear-gcode", type=Path, help="背面6部品、ダイヤル、レンズ受け、両極の固定溝の造形線も検査する（estimate.py の --work で指定した場所）")
     ap.add_argument("--plate14", type=Path, help="干渉を追加で調べる 14.0 mm 角の右プレート STL（印刷向き）")
     args = ap.parse_args()
     stl = args.stl.expanduser().resolve()
@@ -1864,22 +1864,26 @@ def main() -> None:
     fixture_checks.inspect(rep, p, stl, files, load_manifold, args.plate14)
     from omnis_a import left_checks
     left_checks.inspect(rep, p, stl, files, load_manifold)
-    from omnis_a import joint_checks, rear_checks
+    from omnis_a import dial_fit, joint_checks, rear_checks, satellite_checks
     for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, load_manifold)
         joint_checks.inspect(rep, p, lay, h)
         joint_checks.boundaries(rep, p, lay, h)
+        satellite_checks.inspect(rep, p, lay, h)
         rear_checks.inspect(rep, p, lay, h, stl, files, load_manifold)
     if args.rear_gcode:
-        from omnis_a import rear_roads
+        from omnis_a import rear_roads, satellite_roads
 
-        roads = rear_roads.archives(args.rear_gcode.expanduser().resolve(), p)
+        archives = args.rear_gcode.expanduser().resolve()
+        satellite_roads.replay(rep, archives, p)
+        roads = rear_roads.archives(archives, p)
         for name, values in roads.items():
             if "guide_mm" in values:
                 gaps = values["guide_mm"]
                 rep.add(f"- {name} の造形線から求めた有効押し込み量は左 {gaps['left_push']:.4f} mm、"
                         f"右 {gaps['right_push']:.4f} mm。")
+    dial_fit.inspect(rep, p, load_manifold(stl / files["dial_fit_test"])[1])
     joint_checks.coupon(rep, p, load_manifold(stl / files["insert_fit_test"])[1])
     printing(rep, meshes, files)
     weights(rep, p)

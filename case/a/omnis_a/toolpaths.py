@@ -566,15 +566,18 @@ def inspect(archive, name, p, stl=None):
     }
     from . import insert_audit
     zones = list(insert_audit.bands(p, lay, name))
-    if left or zones or name in ("plate_key", "rear_switch_slider"):
+    if left or zones or name in ("plate_key", "rear_switch_slider", "dial_fit_test"):
         wanted.update(np.round(np.arange(p.layer, 90, p.layer), 3))
     slot_layers = cap_fit_layers(archive, p) if name == "cap_fit_test" else []
     wanted.update(slot_layers)
+    if name == "left_wheel":
+        wanted.add(round(round((p.dial_t + p.dial_engagement / 2) / p.layer) * p.layer, 3))
     feeds = {} if name.endswith("_base") else None
     layers, support = _segments(archive, wanted, feeds=feeds)
     out = {"support_lines": support}
-    from . import rear_roads
+    from . import rear_roads, satellite_roads
     out.update(rear_roads.inspect(layers, name, p, feeds=feeds))
+    out.update(satellite_roads.inspect(layers, name, p))
     if name == "plate_key" or name.endswith(("_base", "_plate")):
         from . import plate_audit
         out.update(plate_audit.profile(layers, name, p, lay))
@@ -681,12 +684,18 @@ def inspect(archive, name, p, stl=None):
 
         x0, y0 = rig(p)
         top = y0 + p.encoder_bridge_top
-        # Printed upside down: model y is the negative of the facet y.
-        out["encoder_crossbar_perimeters"] = min(
-            _walls(layers[z], (x0 + x, -(top + 0.08)), (x0 + x, -(top - 1.20)), end_radius=0.08)
-            for z in (0.4, 1.0, 2.0, 3.0)
-            for x in (p.encoder_lead_x, 0.0, -p.encoder_lead_x)
-        )
+        # The dial relief cuts into the front of the beam above layer 11.
+        # Count the first 1.20 mm of actual wall from the sliced STL edge.
+        counts = []
+        for z in np.arange(p.layer, 3.01, p.layer):
+            h = z - p.layer/2
+            for x in (x0+p.encoder_lead_x, x0, x0-p.encoder_lead_x):
+                face = shape.ray_cast((x, -top-.1, h), (x, -top+1., h))
+                if not face:
+                    raise ValueError("左押さえの横梁が1 mm以上欠けている")
+                y = face[0].position[1]
+                counts.append(_walls(layers[round(z, 3)], (x, y-.08), (x, y+1.20), end_radius=.08))
+        out["encoder_crossbar_perimeters"] = min(counts)
     if name == "right_foot":
         rot, orig = fixtures.optical_frame(p)
         world = lambda x, y: ((orig + rot @ np.array([x, y, 20])) * [-1, 1, 1])[:2]
@@ -760,7 +769,10 @@ def inspect(archive, name, p, stl=None):
                                  "z_mm": [slot_layers[0], slot_layers[-1]] if slot_layers else []}
         out["cap_fit_posts"] = cap_fit_posts(layers, p, slot_layers)
     if name == "left_wheel":
-        out["axle_free_radius_mm"] = _clear(first, [np.zeros(2)])
+        # The wheel is printed face down. Probe the annulus between
+        # the D key and the sleeve halfway along the engagement.
+        z = round(round((p.dial_t + p.dial_engagement / 2) / p.layer) * p.layer, 3)
+        out["axle_free_radius_mm"] = _clear(layers[z], [np.array([2.25, 0.0])])
     if name in ("right_base", "left_base"):
         # Horizontal traverse at fixed G-code layer, through the material behind the groove.
         tests = []

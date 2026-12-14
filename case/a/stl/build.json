@@ -1,8 +1,8 @@
 {
  "format": 2,
  "sets": {
-  "7a4fb16e21": {
-   "model": "A-5.7.1-35deg",
+  "36b423e7e3": {
+   "model": "A-5.7.2-35deg",
    "params": {
     "tilt": 50.0,
     "slope": 0.0,
@@ -158,30 +158,45 @@
     "dial_y": 22.5,
     "dial_d": 20.4,
     "dial_t": 5.6,
-    "dial_projection": 4.8,
+    "dial_projection": 4.0,
     "dial_teeth": 48,
     "dial_knurl": 0.44,
-    "dial_axle_d": 6.0,
-    "dial_radial_gap": 0.16,
-    "dial_gap": 0.563,
+    "dial_axle_d": 6.05,
+    "dial_radial_gap": 0.035,
+    "dial_gap": 0.81,
+    "dial_room": 0.78,
+    "dial_outer_flat_y": 2.2,
+    "dial_flat_gap": 0.06,
+    "dial_inner_flat_gap": 0.042,
+    "dial_socket_d": 3.1,
+    "dial_flat_y": 0.55,
+    "dial_key_gap": 0.095,
+    "dial_engagement": 2.4,
+    "dial_hub_d": 9.2,
     "encoder_whd": [
-     12.0,
-     12.0,
-     7.0
+     12.4,
+     13.2,
+     5.8
     ],
+    "encoder_tip": 8.5,
+    "encoder_shoulder": 5.85,
+    "encoder_face_gap": 0.2,
+    "sk1_relief": 0.18,
+    "sk2_margin": 0.5,
+    "sk2_fit": 0.25,
     "encoder_board": [
      16.8,
      16.0,
      1.6
     ],
     "encoder_front": 7.0,
-    "encoder_neck": 1.4,
+    "encoder_neck": 2.6,
     "encoder_lead_x": -4.0,
     "encoder_lead_radius": 5.4,
     "encoder_lead_offset": 4.1,
     "left_main_fpc": [
-     53.95,
-     6.75,
+     60.083,
+     -16.431,
      11.0,
      4.25,
      2.95
@@ -189,6 +204,10 @@
     "left_wire_guide_xy": [
      58.55,
      25.7
+    ],
+    "left_wire_tip_xy": [
+     55.2,
+     28.75
     ],
     "left_board_toe": [
      53.0,
@@ -218,7 +237,7 @@
      15.5,
      18.0
     ],
-    "encoder_bridge_top": 3.7,
+    "encoder_bridge_top": 5.1,
     "encoder_card_dy": -5.35,
     "encoder_mount_dy": [
      1.65,
@@ -226,7 +245,8 @@
     ],
     "encoder_head_z": 20.0,
     "encoder_seat_gap": 0.1,
-    "corner_pull": 10.4,
+    "corner_pull": 8.5,
+    "corner_roll": -4.1,
     "left_cell_counts": [
      9,
      9,
@@ -370,7 +390,7 @@
       -3.2
      ],
      [
-      10.6,
+      14.2,
       -3.2
      ]
     ],
@@ -380,7 +400,7 @@
       2.6
      ],
      [
-      9.5,
+      12.95,
       2.6
      ]
     ],
@@ -413,9 +433,25 @@
     "switch_x": 12.8,
     "aa_lug": [
      8.0,
-     6.0,
+     6.35,
      1.6
     ],
+    "lug_setback": 0.45,
+    "lug_wrap": 0.25,
+    "lug_floor_relief": 0.4,
+    "lug_end_relief": 1.0,
+    "battery_wire_d": 1.7,
+    "battery_radius": 2.65,
+    "battery_free_length": 84.0,
+    "battery_pad_angle": 30.0,
+    "negative_pad_angle": -29.0,
+    "pad_straights": [
+     1.9,
+     0.5
+    ],
+    "minus_terminal_bond": 0.6,
+    "negative_free_length": 86.0,
+    "lug_tolerance": 0.1,
     "aa_height": 14.0,
     "pcb_t": 1.6,
     "pcb_key_width": 16.0,
@@ -457,8 +493,8 @@
      -30.0
     ],
     "main_fpc": [
-     62.75,
-     10.1,
+     62.053,
+     10.949,
      9.0,
      4.25,
      2.95
@@ -483,8 +519,54 @@
     ],
     "aa_xy": [
      24.73,
-     0.45
+     -1.35
     ],
+    "lug_wire_xy": [
+     2.41,
+     5.16
+    ],
+    "battery_pads": [
+     [
+      14.7,
+      3.64
+     ],
+     [
+      18.9,
+      3.64
+     ]
+    ],
+    "minus_tab": [
+     5.0,
+     2.1,
+     10.0
+    ],
+    "minus_exit": [
+     1.35,
+     5.0
+    ],
+    "minus_channel": [
+     6.57,
+     5.1
+    ],
+    "battery_channel_offset": 6.3,
+    "battery_channel_forward": 0.56,
+    "battery_channel_gap": 0.16,
+    "battery_throat": 1.56,
+    "battery_clips": [
+     [
+      8.6,
+      10.8
+     ],
+     [
+      11.8,
+      14.0
+     ]
+    ],
+    "tie_eye": 1.3,
+    "tie_edge": 0.82,
+    "tie_reach": 4.1,
+    "tie_upper_reach": 3.38,
+    "tie_depth": 3.6,
     "aa_play": 0.38,
     "aa_tape": 0.2,
     "aa_floor": 1.6,
@@ -495,28 +577,35 @@
      3.26
     ],
     "sensor_wh": [
-     27.0,
+     30.1,
      18.0
     ],
     "sensor_window": [
-     4.0,
-     4.0
+     16.96,
+     8.6
     ],
+    "sensor_window_x": 2.52,
+    "sensor_centre_x": 1.55,
+    "lens_x": 1.15,
+    "lens_gap": 0.4,
+    "lens_seat": 1.25,
+    "solder_gap": 0.25,
+    "solder_depth": 1.2,
     "lens_wh": [
      12.9,
      8.25
     ],
     "lens_height": 3.4,
     "sensor_package": [
-     10.9,
      16.2,
+     10.1,
      1.65
     ],
     "package_tongue": 1.2,
     "working_distance": 2.4,
     "sensor_connector": [
      9.0,
-     4.25,
+     2.4,
      2.95
     ],
     "sensor_port_x": 0.7,
@@ -593,14 +682,44 @@
     "weight_edge_gap": 0.35,
     "cheek_gap": 0.14,
     "wire_d": 1.8,
+    "main_angles": [
+     68.0,
+     43.0
+    ],
+    "rear_headers": [
+     [
+      [
+       6.231,
+       34.401,
+       184.0
+      ],
+      [
+       61.614,
+       38.318,
+       145.0
+      ]
+     ],
+     [
+      [
+       6.331,
+       34.521,
+       184.0
+      ],
+      [
+       61.2,
+       30.7,
+       180.0
+      ]
+     ]
+    ],
     "wire_loop_radius": 6.7,
     "wire_fold_v": 32.7,
     "wire_fold_w": -18.0,
     "wire_guide_radius": 1.1,
     "wire_guide_root": 2.35,
     "wire_guide_xy": [
-     50.4,
-     27.0
+     52.25,
+     26.8
     ],
     "wire_guide_tip": 1.2,
     "wire_guide_arc": [
@@ -629,124 +748,148 @@
  },
  "files": {
   "cap_fit_test.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "9cf5dc03ff68a8d50f966ce9ce2146cb1319fb8a74d11e08974cda40e49c35e3"
   },
+  "dial_fit_test.stl": {
+   "set": "36b423e7e3",
+   "sha256": "840c9687bd5ab8f01d74ec16229286e72098cede3d46222e27e58e2aea94ab39"
+  },
   "fit_test.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "d675d13d4c621e6a23837c0cc160bb1d7f9fcd7c36af043b823cb51148017c85"
   },
   "insert_fit_test.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "ae7d8cbcfb9b4d4086e0261e220449ecf2eb4a44ef3766247c122093838c9e55"
   },
   "keycap_1u.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "541ce46f9d089ef2d7ce18f6bae9f575e2f35952a1d7eeb6e575d03178f1b48f"
   },
   "keycap_enter.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "48f131be35fef3a7b52b6296d8c0ea8225931872bfb9877729db3294cf518110"
   },
   "keycap_space.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "ee9a3175030faae20bc2773787df6b6b25116b3384e94d36a183d07f79c243d7"
   },
   "keycap_voice.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "52f8a83adc1de93913fcba027731f75a1a5bea9a13dab8e78f45dda3f57518f7"
   },
   "left_base.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "5d96a079b2fb9feaf194ad71c9e1bd35d6ed772414d1b4bbdb6931561f449bb2"
   },
   "left_corner_clamp.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "50e6e6bedcf873156e10b41635d6c2e8424cb586d1a833607e53b4a9d6877938"
   },
   "left_corner_module.stl": {
-   "set": "7a4fb16e21",
-   "sha256": "38daa8c535aceea40070bb7781e7ecfa2227c065fecc9c2205b3da373a15d839"
+   "set": "36b423e7e3",
+   "sha256": "806a0830dce05905d949dc0dfe642e7e16361a2c481de4f58f362addb1371a21"
   },
   "left_corner_pcb_mock.stl": {
-   "set": "7a4fb16e21",
-   "sha256": "6a3c3e026e862815146402cc8914b83c19209e6cc5efdef655e92a3547b693c6"
+   "set": "36b423e7e3",
+   "sha256": "25abac4532e7fe654d168df62bccef06f9b94d65591fbcbd0c8fcf099a7bd33e"
   },
   "left_corner_washer.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "af1364f95984d1c4f8d6f061e4ab171560fd5fbf60cb39bb3cddd384dadb14fe"
   },
   "left_encoder_mock.stl": {
-   "set": "7a4fb16e21",
-   "sha256": "0f591ac898df419d9a702a72f1438c0fda61a03d6fa6ea0de77fe7e2b4ad7c2c"
+   "set": "36b423e7e3",
+   "sha256": "e9664931c60c3abae23a26b872f3eefaa9f1637b18d8e3e3efcaad98b7ccb9d2"
   },
   "left_encoder_retainer.stl": {
-   "set": "7a4fb16e21",
-   "sha256": "e81d35c4dd0acb3ae14122b4a0ac2c91432720a7c6befcbfb048a8a1d965f45c"
+   "set": "36b423e7e3",
+   "sha256": "50b696e7fc85c32230d093e77acef0fa0be29ce73d073d8f4f971bc064270424"
   },
   "left_foot.stl": {
-   "set": "7a4fb16e21",
-   "sha256": "ca13553754a6e1d9cc65af271d89c996a1d7f8c712b403f01ee19f77a1ec0b63"
+   "set": "36b423e7e3",
+   "sha256": "18c0d55c2bbc52222008ad22e1690cc738408221dbd87169ddc540d2ba9c8ecd"
   },
   "left_main_pcb_mock.stl": {
-   "set": "7a4fb16e21",
-   "sha256": "1e6b4bfee4ade8f43cf654c269c19545b27c7c1d9cfa2fbf9dd7a7468d907e37"
+   "set": "36b423e7e3",
+   "sha256": "cd20f158040fc94957680c87764dd079282acd59a0702c250bf9fb0af0a721a3"
   },
   "left_plate.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "2c8bb365b405d4f2ca816e0f8d328f3960a423e592b0385e4bfb16e6b3b4ec9f"
   },
   "left_wheel.stl": {
-   "set": "7a4fb16e21",
-   "sha256": "faa7080d7ce70bd5869c95af09ca0c52272ab0a92d7c117b2830bf351a89a66c"
+   "set": "36b423e7e3",
+   "sha256": "df829a71e046406630d5a2e3eb0c9ed9b00cf1b31243d6131e0c0384f47d4015"
   },
   "plate_key.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "afe22cd2a37a7ab59dc2d15f3ecdea2bf1097b9550ad0109745ff639e5e5f83d"
   },
   "rear_fit_test.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "5e04542489a05b6733a7bf3cc43005655616988ef5b66444845f77034e77b30a"
   },
   "rear_switch_slider.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f"
   },
   "rear_usb_pcb_mock.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "4a066bdfaf938a30245cbda897d14fcf2ec1dd9e58ffb56e4132caf08af5ff60"
   },
   "right_aa_mock.stl": {
-   "set": "7a4fb16e21",
-   "sha256": "c12bb048abed71f46e43151131ff7b0798ba51cbf0d786d37980e4b2677b6169"
+   "set": "36b423e7e3",
+   "sha256": "7e4665495cc5ab925597b1b2f7313c193ca6e320b9a969f2fb65d0984370693c"
   },
   "right_ball_cup.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "91d3e172edca395b6f508693313f74115c445a80fd99177e025d47a3927a79c0"
   },
   "right_ball_pcb_mock.stl": {
-   "set": "7a4fb16e21",
-   "sha256": "7b0d1da5f5cac6e8a15481d7ef11bb0cb23a7b8b5faecbdb9651fbfb1b211328"
+   "set": "36b423e7e3",
+   "sha256": "abe20fb167e3b27d97f40c9d6fd3a7ee6feab79a3078c69a5de5c796b12e7277"
   },
   "right_base.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "6edf9a55e15f9035539d5e6701dae8e0185b83b004bb6dc1327362c19c4058ec"
   },
   "right_foot.stl": {
-   "set": "7a4fb16e21",
-   "sha256": "6c6092e44370d4f99d34d143a4f79f26cbf39ea55443af88cb478b9251517ff1"
+   "set": "36b423e7e3",
+   "sha256": "d84cba02c7c4bd7f16ea938e1b1c196abf18cc0d875356fa3ea3650e96055ce4"
   },
   "right_main_pcb_mock.stl": {
-   "set": "7a4fb16e21",
-   "sha256": "1c2125831481949d45205ee85e5979d9d03a6debb9f63a0687897dd0b152790b"
+   "set": "36b423e7e3",
+   "sha256": "6b8a6629452b483126f0da0eb0a3e8e1a6246a8205df398f7038c1baa93fdb0f"
   },
   "right_plate.stl": {
-   "set": "7a4fb16e21",
+   "set": "36b423e7e3",
    "sha256": "b8b5a90f1825913120caacbfa982079125729f556e1802ff2ce674deee84d533"
   },
   "right_sensor_mock.stl": {
-   "set": "7a4fb16e21",
-   "sha256": "001667f9c96608e9c67fcad5a4a24da4bf965eb01d349304c1ea0697356be628"
+   "set": "36b423e7e3",
+   "sha256": "c5d4762c40c6145107738b24c724d681961597c3762dda231c9e2716bfaa01b7"
   }
+ },
+ "unchanged_sha256_from_A-5.7.1-35deg": {
+  "cap_fit_test.stl": "9cf5dc03ff68a8d50f966ce9ce2146cb1319fb8a74d11e08974cda40e49c35e3",
+  "fit_test.stl": "d675d13d4c621e6a23837c0cc160bb1d7f9fcd7c36af043b823cb51148017c85",
+  "insert_fit_test.stl": "ae7d8cbcfb9b4d4086e0261e220449ecf2eb4a44ef3766247c122093838c9e55",
+  "keycap_1u.stl": "541ce46f9d089ef2d7ce18f6bae9f575e2f35952a1d7eeb6e575d03178f1b48f",
+  "keycap_enter.stl": "48f131be35fef3a7b52b6296d8c0ea8225931872bfb9877729db3294cf518110",
+  "keycap_space.stl": "ee9a3175030faae20bc2773787df6b6b25116b3384e94d36a183d07f79c243d7",
+  "keycap_voice.stl": "52f8a83adc1de93913fcba027731f75a1a5bea9a13dab8e78f45dda3f57518f7",
+  "left_base.stl": "5d96a079b2fb9feaf194ad71c9e1bd35d6ed772414d1b4bbdb6931561f449bb2",
+  "left_corner_clamp.stl": "50e6e6bedcf873156e10b41635d6c2e8424cb586d1a833607e53b4a9d6877938",
+  "left_corner_washer.stl": "af1364f95984d1c4f8d6f061e4ab171560fd5fbf60cb39bb3cddd384dadb14fe",
+  "left_plate.stl": "2c8bb365b405d4f2ca816e0f8d328f3960a423e592b0385e4bfb16e6b3b4ec9f",
+  "plate_key.stl": "afe22cd2a37a7ab59dc2d15f3ecdea2bf1097b9550ad0109745ff639e5e5f83d",
+  "rear_fit_test.stl": "5e04542489a05b6733a7bf3cc43005655616988ef5b66444845f77034e77b30a",
+  "rear_switch_slider.stl": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f",
+  "rear_usb_pcb_mock.stl": "4a066bdfaf938a30245cbda897d14fcf2ec1dd9e58ffb56e4132caf08af5ff60",
+  "right_ball_cup.stl": "91d3e172edca395b6f508693313f74115c445a80fd99177e025d47a3927a79c0",
+  "right_base.stl": "6edf9a55e15f9035539d5e6701dae8e0185b83b004bb6dc1327362c19c4058ec",
+  "right_plate.stl": "b8b5a90f1825913120caacbfa982079125729f556e1802ff2ce674deee84d533"
  }
 }

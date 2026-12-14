@@ -273,14 +273,17 @@ def guide_strength(rep, p, lay, h):
     board = geom.move(h["main_pcb"], rot.T, -rot.T @ org)
     z0, z1 = p.wire_fold_w - 1, f.main_datum(p) - p.pcb_t
     x, y = p.left_wire_guide_xy if lay.side == "left" else p.wire_guide_xy
-    window = geom.rect(x, y, 2 * p.wire_guide_root + 0.2, 2 * p.wire_guide_root + 0.2)
+    root = np.array([x, y])
+    tip = np.array(p.left_wire_tip_xy) if lay.side == "left" else root
     stress = 0.0
     for z in np.linspace(z0 + 0.01, z1 - 0.01, 100):
+        centre = tip + (root - tip) * min(1., (z - z0) / (z1 - 2.25 - z0))
+        window = geom.rect(*centre, 2 * p.wire_guide_root + .2, 2 * p.wire_guide_root + .2)
         section = (board.slice(z) ^ window).to_polygons()
-        radius = min(edges(np.array([x, y]), section[0]))
+        radius = min(min(row) for row in (edges(centre, loop) for loop in section))
         # Conservative inscribed circular shell, two outer perimeters only.
         section_modulus = np.pi * (radius**4 - max(radius - 0.80, 0) ** 4) / (4 * radius)
-        stress = max(stress, 4 * (z - z0) / section_modulus)
+        stress = max(stress, 4 * np.hypot(z - z0, np.linalg.norm(centre - tip)) / section_modulus)
     rep.add(
         f"- 配線ガイド 根元Ø{2 * p.wire_guide_root:.2f} mm、先端Ø{2 * p.wire_guide_tip:.2f} mm、"
         f"長さ{z1 - z0:.2f} mm。先端横荷重4 Nで最大曲げ応力 {stress:.2f} MPa。"

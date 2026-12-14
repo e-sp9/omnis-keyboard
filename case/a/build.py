@@ -84,7 +84,7 @@ def all_parts(p: Params) -> dict:
     out["right_ball_cup"] = shell.ball_cup(p, assembly.layout(p, "right"))
     from omnis_a import left_corner
     left = assembly.layout(p, "left")
-    out["left_wheel"] = left_corner.dial(p)
+    out["left_wheel"] = left_corner.dial_print(p, left_corner.dial(p))
     out["left_encoder_retainer"] = left_corner.saddle_print(p, left_corner.encoder_saddle(p))
     out["left_encoder_mock"] = left_corner.encoder(p)
     out["left_corner_module"] = left_corner.module(p, left)
@@ -99,7 +99,8 @@ def all_parts(p: Params) -> dict:
     out["right_ball_pcb_mock"] = fixtures.sensor_print(p)
     from omnis_a import fasteners
     out["insert_fit_test"] = parts.insert_fit_test(p)
-    from omnis_a import rear
+    from omnis_a import dial_fit, rear
+    out["dial_fit_test"] = dial_fit.coupon(p)
     out["rear_switch_slider"] = rear.slider_print()
     out["rear_fit_test"] = rear.coupon(p)
     out["rear_usb_pcb_mock"] = fasteners.rear_board(p)

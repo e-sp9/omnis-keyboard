@@ -129,7 +129,7 @@ def bridge(lines, feeds, name, p):
     raise ValueError("銀ケースの橋がありません")
 
 
-def counterbore_walls(lines, name):
+def counterbore_walls(lines, name, p):
     from .toolpaths import _walls
 
     sign = 1 if name == "left_foot" else -1
@@ -138,8 +138,8 @@ def counterbore_walls(lines, name):
     # well inside their 0.21 mm radius and merge hits on the same perimeter.
     walls = min(
         _walls(lines[z], (sign * 28.5, 38.5), (sign * x, y), end_radius=0.08)
-        for z in (1.8, 2.0, 2.2, 2.4, 2.6)
-        for x, y in ((24.43, 34.65), (28.5, 34.95))
+        for z in (1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6)
+        for x, y in ((24.43, p.aa_xy[1] + 34.2), (28.5, p.aa_xy[1] + 34.5))
     )
     require(walls >= 2, "底ねじ横の外周不足")
     return walls
@@ -263,7 +263,7 @@ def bezel(lines, name, p, *, classic=False):
     roof_lines = limits({k: v for k, v in layers.items() if 5.24 < k < 6.5}, g.rect(p.switch_x, 1, 4, 2))
     return {
         "ramp": [(round(k - p.layer, 4), round(box[1], 4)) for k, box in roof_lines],
-        **({"web_walls": counterbore_walls(lines, name)} if name.endswith("_foot") else {}),
+        **({"web_walls": counterbore_walls(lines, name, p)} if name.endswith("_foot") else {}),
         "band_top": band_top,
         "return_peak": max(ratios),
         "return_left": means[0],

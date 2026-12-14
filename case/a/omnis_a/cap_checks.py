@@ -243,7 +243,7 @@ def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
     local = lambda m: geom.move(m, r.T, -r.T @ o)
     module = read(stl / files["left_corner_module"])[1]
     base = local(read(stl / files["left_base"])[1].translate((0.0, 0.0, p.foot_h)))
-    wheel = geom.move(read(stl / files["left_wheel"])[1], *c.dial_frame(p))
+    wheel = geom.move(c.dial_print(p, read(stl / files["left_wheel"])[1]), *c.dial_frame(p))
     keys = {k.name: k for k in c.keys(p)}
     click_cap = printed_cap(read, stl, files, "keycap_space", p.cap_top)
     voice = keys["voice"]

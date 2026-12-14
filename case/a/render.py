@@ -589,10 +589,11 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
     from estimate import ORDER
 
     todo = build.all_parts(p)
-    img = Image.new("RGB", (1560, 360 * ((len(ORDER) + 5) // 6)), v.BG)
+    img = Image.new("RGB", (1560, 360 * (1 + (len(ORDER) - 2) // 5)), v.BG)
     for i, name in enumerate(ORDER):
-        col, row = i % 6, i // 6
-        x, y = col * 260, row * 360
+        # Six large shell parts on the first row, then five items per row.
+        row, col = divmod(i-1, 5) if i >= 6 else (0, i)
+        x, y = (col*312+26 if row else col*260), row*360
         material = (
             "base"
             if "base" in name
@@ -618,6 +619,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "main_pcb_mock": "仮メイン基板",
             "corner_pcb_mock": "仮コーナー基板",
             "ball_pcb_mock": "仮光学基板",
+            "dial_fit_test": "ダイヤル嵌合試験片",
             "insert_fit_test": "圧入試験片",
             "rear_switch_slider": "電源スライダー ×2",
             "rear_fit_test": "背面試験片",

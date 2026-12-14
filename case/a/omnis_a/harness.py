@@ -41,24 +41,24 @@ def ends(p, lay, index, lift):
     return b, frame[:, 1], a + lift * r[:, 2], r @ q
 
 
-def spline(endpoints, controls):
+def spline(endpoints, controls, straight=STRAIGHT):
     # Keep the crimp exits straight. The cubic starts *after* the straight
     # tails and uses the actual connector axes as its boundary tangents.
     start, first, end, last = endpoints
-    points = np.vstack([start + first * STRAIGHT, np.reshape(controls, (-1, 3)), end + last * STRAIGHT])
+    points = np.vstack([start + first * straight, np.reshape(controls, (-1, 3)), end + last * straight])
     ticks = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))]
     bend = CubicSpline(ticks, points, bc_type=((1, first), (1, -last)))
     return bend
 
 
-def curve(endpoints, controls, samples=161):
+def curve(endpoints, controls, samples=161, straight=STRAIGHT):
     start, first, end, last = endpoints
-    bend = spline(endpoints, controls)
+    bend = spline(endpoints, controls, straight)
     return np.vstack(
         [
-            np.linspace(start, start + first * STRAIGHT, 8, endpoint=False),
+            np.linspace(start, start + first * straight, 8, endpoint=False),
             bend(np.linspace(0, bend.x[-1], samples)),
-            np.linspace(end + last * STRAIGHT, end, 9)[1:],
+            np.linspace(end + last * straight, end, 9)[1:],
         ]
     )
 
@@ -66,13 +66,16 @@ def curve(endpoints, controls, samples=161):
 def bend_limits(p, lay, index, lift):
     """Length and minimum radius of the continuous spline between straight tails."""
     from .routes import CONTROLS
+    return limits(spline(ends(p, lay, index, lift), CONTROLS[lay.side, index, lift]), STRAIGHT)
+
+
+def limits(bend, straight):
     from numpy.polynomial import Polynomial
 
-    bend = spline(ends(p, lay, index, lift), CONTROLS[lay.side, index, lift])
     # For each cubic the radius squared is A³/B, with A=v.v, B=|v×a|².
     # Check both ends and every stationary point, including between mesh rings.
     minimum = np.inf
-    length = 2 * STRAIGHT
+    length = 2 * straight
     nodes, weights = np.polynomial.legendre.leggauss(24)
     for k, span in enumerate(np.diff(bend.x)):
         v = [Polynomial(coeff[::-1]).deriv() for coeff in bend.c[:, k, :].T]

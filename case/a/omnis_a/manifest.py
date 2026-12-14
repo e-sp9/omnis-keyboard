@@ -27,7 +27,7 @@ PARTS = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
          "right_ball_cup", "left_wheel", "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice", "fit_test",
          "cap_fit_test")
 PARTS += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear_usb_pcb_mock", "left_corner_clamp", "left_corner_washer", "right_aa_mock", "right_sensor_mock")
-PARTS += ("plate_key", "rear_switch_slider", "rear_fit_test")
+PARTS += ("plate_key", "rear_switch_slider", "rear_fit_test", "dial_fit_test")
 PARTS += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
 BASES = ("left_base", "right_base", "left_foot", "right_foot")
 
@@ -104,6 +104,29 @@ def registered(folder: Path) -> list[str]:
     return sorted(_load(folder)["files"])
 
 
+# Fixed comparison set from fb35e771. A clean archive can build offline.
+PREVIOUS = {
+    "cap_fit_test.stl": "9cf5dc03ff68a8d50f966ce9ce2146cb1319fb8a74d11e08974cda40e49c35e3",
+    "fit_test.stl": "d675d13d4c621e6a23837c0cc160bb1d7f9fcd7c36af043b823cb51148017c85",
+    "insert_fit_test.stl": "ae7d8cbcfb9b4d4086e0261e220449ecf2eb4a44ef3766247c122093838c9e55",
+    "keycap_1u.stl": "541ce46f9d089ef2d7ce18f6bae9f575e2f35952a1d7eeb6e575d03178f1b48f",
+    "keycap_enter.stl": "48f131be35fef3a7b52b6296d8c0ea8225931872bfb9877729db3294cf518110",
+    "keycap_space.stl": "ee9a3175030faae20bc2773787df6b6b25116b3384e94d36a183d07f79c243d7",
+    "keycap_voice.stl": "52f8a83adc1de93913fcba027731f75a1a5bea9a13dab8e78f45dda3f57518f7",
+    "left_base.stl": "5d96a079b2fb9feaf194ad71c9e1bd35d6ed772414d1b4bbdb6931561f449bb2",
+    "left_corner_clamp.stl": "50e6e6bedcf873156e10b41635d6c2e8424cb586d1a833607e53b4a9d6877938",
+    "left_corner_washer.stl": "af1364f95984d1c4f8d6f061e4ab171560fd5fbf60cb39bb3cddd384dadb14fe",
+    "left_plate.stl": "2c8bb365b405d4f2ca816e0f8d328f3960a423e592b0385e4bfb16e6b3b4ec9f",
+    "plate_key.stl": "afe22cd2a37a7ab59dc2d15f3ecdea2bf1097b9550ad0109745ff639e5e5f83d",
+    "rear_fit_test.stl": "5e04542489a05b6733a7bf3cc43005655616988ef5b66444845f77034e77b30a",
+    "rear_switch_slider.stl": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f",
+    "rear_usb_pcb_mock.stl": "4a066bdfaf938a30245cbda897d14fcf2ec1dd9e58ffb56e4132caf08af5ff60",
+    "right_ball_cup.stl": "91d3e172edca395b6f508693313f74115c445a80fd99177e025d47a3927a79c0",
+    "right_base.stl": "6edf9a55e15f9035539d5e6701dae8e0185b83b004bb6dc1327362c19c4058ec",
+    "right_plate.stl": "b8b5a90f1825913120caacbfa982079125729f556e1802ff2ce674deee84d533",
+}
+
+
 def record(folder: Path, written: dict[str, Params]) -> None:
     """書き出した STL の寸法、コードの版、中身のハッシュを記録する。
 
@@ -119,7 +142,9 @@ def record(folder: Path, written: dict[str, Params]) -> None:
     files = {name: entry for name, entry in sorted(doc["files"].items()) if (folder / name).exists()}
     used = {entry.get("set") for entry in files.values()}
     sets = {key: value for key, value in sorted(doc["sets"].items()) if key in used}
-    out = {"format": FORMAT, "sets": sets, "files": files}
+    same = {name: sha for name, sha in PREVIOUS.items() if files.get(name, {}).get("sha256") == sha}
+    out = {"format": FORMAT, "sets": sets, "files": files,
+           "unchanged_sha256_from_A-5.7.1-35deg": same}
     (folder / NAME).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
 
 

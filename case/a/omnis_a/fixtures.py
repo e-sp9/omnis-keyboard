@@ -29,15 +29,14 @@ def board_plane(p):
 def sensor_print(p):
     """Back face on the bed. The recessed optical axis remains visible through the window."""
     w, h = p.sensor_wh
-    outline = geom.rect(0, 0, w, h) - geom.section(
-        [(-w / 2 - 1, h / 2 + 1), (-w / 2 - 1, h / 2 - 4), (7 - w / 2, h / 2 + 1)]
+    outline = geom.rect(p.sensor_centre_x, 0, w, h) - geom.section(
+        [(-14.5, 10), (-14.5, 5), (-6.5, 10)]
     )
     board = geom.prism(outline, 0, p.pcb_t)
-    lens = patch(0, 0, *p.lens_wh, p.pcb_t - 0.05, p.pcb_t + p.lens_height)
     cw, ch, ct = p.sensor_connector
     connector = patch(p.sensor_port_x, (h - ch) / 2, cw, ch, p.pcb_t - 0.05, p.pcb_t + ct)
-    window = patch(0, 0, *p.sensor_window, -1, p.pcb_t + p.lens_height + 1)
-    printed = board + lens + connector - window
+    window = patch(p.sensor_window_x, 0, *p.sensor_window, -1, p.pcb_t + p.lens_height + 1)
+    printed = board + connector - window
     holes = fasteners.mounting_holes(p, p.optical_screws, ())
     holes += geom.union_all(fasteners.optical_pin(p,p.dowel_gap).translate(q)
                             for q in p.optical_locators)
@@ -46,10 +45,13 @@ def sensor_print(p):
 
 def package_print(p):
     w, h, t = p.sensor_package
-    block = patch(0, 0, w, h, 0, t)
-    wx, wy = p.sensor_window
-    peg = patch(0, 0, wx - 2 * p.card_gap, wy - 2 * p.card_gap, t - 0.02, t + p.package_tongue)
-    return block + peg - patch(0, 0, wx / 2, wy / 2, -1, t + p.package_tongue + 1)
+    # Print the package and LM18 as one stack gauge. Only the pin lands
+    # sit on FR4. The centre projects into the window, then seats on the
+    # two rails at 2.40. The 0.95 mm offset is internal to the package.
+    z = p.pcb_t + t + p.lens_height
+    block = patch(3.40, 0, w, h, 0, t)
+    lens = patch(p.lens_x, 0, *p.lens_wh, t - 0.95, z)
+    return block + lens - patch(0, 0, 4, 4, -1, z + 1)
 
 
 def package_world(p, printed):
@@ -89,8 +91,8 @@ def cell_clearance(p, lay):
 
 
 def optical_stand(p):
-    # Continuous cheeks and a recessed lip capture the optical flange against
-    # the board. Insert from behind, before weights, battery or shell.
+    # Two axial lands react against the lens housing, inside the routed window.
+    # Insert the lens and chip from behind before fitting weights or shell.
     from . import assembly
     lay = assembly.layout(p, "right")
     y, z = board_plane(p), p.ball_z
@@ -106,11 +108,26 @@ def optical_stand(p):
         # stop tangencies identical, independent of the angle to the board.
         thick = geom.box(*sorted((sign*7.05,sign*14.3)), y-6.16, y-5., bottom,z+1.)
         seat += thick
-        edge = p.lens_wh[0] / 2 + .20
-        seat -= geom.box(-edge, edge, y - p.lens_height - .10, y + 1, z - 5, z + 6)
+        if sign > 0:
+            # Carry the entire horizontal insert on a 45° haunch.
+            reach = p.optical_screws[1][0] + p.insert_boss_d / 2
+            toe = geom.box(11., 14.3, y - 6.16, y, z - 10, z - 9.9)
+            boss = geom.box(11., reach, y - 6.16, y, z - 6.6, z + 1)
+            seat += Manifold.batch_hull([toe, boss])
         rib = fasteners.shaft(2 * p.rib_radius, bottom, z + p.rail_top, (x, cy))
         web = geom.box(x - p.rib_radius, x + p.rib_radius, cy, y, bottom, z + p.rail_top)
         stand = foot_gusset(p, root + seat + web + rib)
+        # Keep the outside stop tangencies. Grow each inner cheek towards
+        # the flange, starting below it, with a positive lower location stop.
+        edge = p.lens_x + sign * p.lens_wh[0] / 2
+        land = edge - sign * p.lens_seat
+        inner, outer = sorted((land, sign * 9.0))
+        face = y - p.lens_height
+        ledge = geom.box(inner, outer, face - 1.6, face, z - 4.5, z + 4.1)
+        toe = geom.box(*sorted((sign * 5.6, sign * 9.0)), face - 1.6, face,
+                       z - 8.5, z - 8.4)
+        stop = geom.box(inner, outer, face - 1.6, face + 1.5, z - 5.7, z - 4.325)
+        stand += Manifold.batch_hull([toe, stop]) + ledge
         # A vertical relief splits the wide infill span below the card.
         channel = (8.85, y - 2.0) if x > 0 else (-8., y - 1.4)
         end = z - 9.30
@@ -125,11 +142,22 @@ def optical_stand(p):
         lead = geom.convex([geom.Plane.through((0, -1, 1), (x, cy - p.rib_radius,
                                                           z + p.rail_top - p.lead_chamfer))])
         sides.append(stand ^ lead)
-    # Local +z is directed toward the ball.
+    # Local +z is directed toward the ball. All 16 lands are Ø1.20
+    # (square on pin 1). Cut the entire two rows with a sloping roof.
+    depth = p.solder_depth
+    row = .60 + p.solder_gap
+    cavity = geom.box(p.lens_x - p.lens_wh[0]/2 - p.lens_gap,
+                      p.lens_x + p.lens_wh[0]/2 + p.lens_gap,
+                      y - p.lens_height, y + .1, z - 4.325, z + 6)
+    for dz, first, last in ((-5.35, -3.18, 9.28), (5.35, -2.29, 10.17)):
+        roof = geom.section([(y-depth, z+dz-row), (y+.1, z+dz-row),
+                             (y+.1, z+dz+row+depth+.1), (y-depth, z+dz+row)])
+        cavity += geom.move(geom.prism(roof, first-row, last+row),
+                            np.eye(3)[:, [1,2,0]], np.zeros(3))
     pins = fasteners.optical_keys(p)
     bores = fasteners.repeated(fasteners.crown(p, p.insert_depth).mirror((0,0,1)),
                                p.optical_screws)
-    stand = geom.union_all(sides) + geom.move(pins, *fasteners.optical_mount(p))
+    stand = (geom.union_all(sides) - cavity) + geom.move(pins, *fasteners.optical_mount(p))
     stand -= geom.move(bores, *fasteners.optical_mount(p))
     deck, origin = shell.frame(p, lay)
     below = geom.Plane.through(deck[:, 2], origin + deck[:, 2] *
@@ -250,17 +278,18 @@ def controller(p, left):
 
 
 def main_ports(p, left):
-    if left:
-        return [(*p.left_main_fpc,40.), (6.25,35.35,10.,4.25,2.95,180.),
-                (62.2,38.9,7.,4.25,2.95,159.)]
-    return [(*p.main_fpc,25.), (6.0,35.77,10.,4.25,2.95,180.),
-            (61.2,31.6,7.,4.25,2.95,180.)]
+    operation = p.left_main_fpc if left else p.main_fpc
+    ports = [(*operation, p.main_angles[int(not left)])]
+    for (u, v, angle), width in zip(p.rear_headers[int(not left)], (10., 7.), strict=True):
+        ports.append((u, v, width, 4.25, 2.95, angle))
+    return ports
 
 
-def sh_space(p, port, z):
+def sh_space(p, port, z, *, main=False):
     x,y,w,d,h,angle = port
     body = patch(0,0,w,d,z-h,z)
-    plug = patch(0,(d+p.sh_stroke)/2,w-1.,p.sh_stroke,z-h,z)
+    stroke = p.sh_stroke + (1.3 if main else 0.)
+    plug = patch(0, (d + stroke) / 2, w - (2. if main else 1.), stroke, z-h, z)
     return (body+plug).rotate((0,0,angle)).translate((x,y,0))
 
 
@@ -331,10 +360,13 @@ def main_board(p, lay):
         board += geom.prism(CrossSection.batch_hull(posts), p.wire_fold_w - 1, bottom + 0.02)
     guide_xy = p.left_wire_guide_xy if left else p.wire_guide_xy
     root = CrossSection.circle(p.wire_guide_root, 64).translate(guide_xy)
-    tip = CrossSection.circle(p.wire_guide_tip, 64).translate(guide_xy)
-    board += Manifold.batch_hull(
-        [geom.prism(root, bottom, bottom + 0.02), geom.prism(tip, p.wire_fold_w - 1, p.wire_fold_w - 0.98)]
-    )
+    tip_xy = p.left_wire_tip_xy if left else guide_xy
+    tip = CrossSection.circle(p.wire_guide_tip, 64).translate(tip_xy)
+    # Start the offset past the socket tails. Keep a continuous tapered core.
+    neck = CrossSection.circle(2.18, 64).translate(guide_xy)
+    shoulder = geom.prism(neck, bottom - 2.25, bottom - 2.23)
+    board += Manifold.batch_hull([geom.prism(root, bottom, bottom + .02), shoulder])
+    board += Manifold.batch_hull([shoulder, geom.prism(tip, p.wire_fold_w - 1, p.wire_fold_w - .98)])
     return geom.weld(board)
 
 
