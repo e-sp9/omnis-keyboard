@@ -176,15 +176,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
         return {"error": "3MF に時間か重さの記録がなかった"}
     if not support_audit and (lines["support_lines"] or grab(r'key="support_used" value="(\w+)"') != "false"):
         return {"error": "サポートを使用", **lines}
-    if (
-        lines.get("sparse_mm2", 0) or lines.get("missing_road_mm2", 0)
-        or lines.get("unsupported_rib_roads", 0)
-        or lines.get("floating_starts", 0)
-        or lines.get("floating_vertical_void_mm", 0) > 0
-        or lines.get("unbraced_wall_mm", 0) > {"left_base": 10, "left_plate": 8, "left_foot": 8}.get(stl.stem, 0.0)
-        or any(v < 2 for k, v in lines.items() if k.endswith("_perimeters"))
-        or any(v <= 0 for k, v in lines.items() if k.endswith("_radius_mm"))
-    ):
+    if failed_roads(lines, stl.stem):
         return {"error": f"外周または貫通穴の検査 {lines}", **lines}
     return {
         **lines,
@@ -193,6 +185,18 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
         "meters": float(grab(r'used_m="([\d.]+)"') or 0.0),
         "support": "true" if lines["support_lines"] else "false",
     }
+
+
+def failed_roads(lines, name):
+    return (
+        lines.get("sparse_mm2", 0) or lines.get("missing_road_mm2", 0)
+        or lines.get("unsupported_rib_roads", 0)
+        or lines.get("floating_starts", 0)
+        or lines.get("floating_vertical_void_mm", 0) > 0
+        or lines.get("unbraced_wall_mm", 0) > {"left_base": 10, "left_plate": 8, "left_foot": 8}.get(name, 0.0)
+        or any(v < 2 for k, v in lines.items() if k.endswith("_perimeters"))
+        or any(v <= 0 for k, v in lines.items() if k.endswith("_radius_mm"))
+    )
 
 
 def clock(seconds: int) -> str:

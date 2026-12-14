@@ -1,5 +1,7 @@
 # Omnis A案ケース　A-5.7.2-35deg
 
+[BambuStudio用の3MFを選ぶ](#bambustudioで印刷する) ・ [全19枚の配置図](preview/bambu_plates.png) ・ [STLの一覧](#印刷する部品と見積もり)
+
 [本番基板の設計](https://github.com/e-sp9/omnis-keyboard-pcb/blob/e29779928a2681bbb1bc6d2b4fb5b249ee4da0cd/pcb/DESIGN.md)に合わせて、左の角とダイヤル、右のレンズ受け、電池ラグのくぼみと配線を変更しました。背面の黒ベゼルとUSB-C開口、39キーの配置、銀ケース、プレート、M2の締結方法は前版と同じです。
 
 最初に[圧入試験片](stl/insert_fit_test.stl)を1枚刷り、手元のM2インサートナットに合う下穴径を選んでください。見積もりは **20分59秒、5.18 g** です。ダイヤルは本体を刷る前に[5穴の試験片](stl/dial_fit_test.stl)で実軸に合わせます。既定径3.0 mmの一式の指紋は `a8c077291573` です。
@@ -190,6 +192,47 @@ J1から−v方向に向かって、プラス線は−u側へ30°、マイナス
 
 [基板の設計書](https://github.com/e-sp9/omnis-keyboard-pcb/blob/e29779928a2681bbb1bc6d2b4fb5b249ee4da0cd/pcb/DESIGN.md)の5.2節と9.4節に従い、固定後に各線を軸方向に5 Nで10秒間引きます。ランドの浮きや剥がれがなく、導通が変わらないことを確認してください。電池交換を10回、48 mmまでの開閉を50回繰り返し、被覆の傷や挟み込み、抜けを確認します。特にBAT+とBAT−の間、BAT+と背面7極線束の間で被覆がこすれていないか調べてください。
 
+## BambuStudioで印刷する
+
+[設定済みの3MF一式](3mf/)は下穴径3.0 mm専用です。先に07aで[圧入径](#圧入試験と寸法の変更)、07cで[ダイヤルのはまり具合](#変更箇所の試し刷り)を確かめます。下穴径や軸の寸法を変えた場合は、変更後のSTLを使ってください。
+
+必要な `.3mf` をダウンロードしてダブルクリックし、BambuStudioで「プロジェクトとして開く」を選びます。「準備」で手元のPLAの色とスロットを選び、スライスして造形してください。向き、個数、配置は保存済みです。壁ループ5やArachneを手で設定する必要はありません。形状だけを読み込むと設定が引き継がれません。
+
+- **A-5.5.2のキャップ35個を流用する場合**は、01a、01b、02a〜02d、03、04、05、06cを各1回刷ります。1uを32個、1.75uを2個、音声入力用を1個残し、05で親指用の4個を刷ります。
+- **39個すべてを新しく刷る場合**は、01a、01b、02a〜02d、03、04、06a〜06cを各1回刷ります。05の4個は06aに含まれます。
+
+04には段付きキーと電源スライダーの予備が各2個入っています。07a〜07eは試験片、08a・08bは仮組み用の模型です。
+
+1ファイルに造形プレート1枚を収めました。表はBambuStudio 02.09.02.65で、`Bambu Lab A1 mini 0.4 nozzle`（180 × 180 mm）、`0.20mm Standard @BBL A1M`、`Bambu PLA Basic @BBL A1M` を使った見積もりです。準備時間を含み、再スライスで数秒変わることがあります。プリンターを変えるときは機種とノズルに合うプリセットに切り替え、表の壁設定とベッド内の配置を確認してから再スライスしてください。
+
+[造形プレート19枚の配置図](preview/bambu_plates.png)
+
+| ファイル | 収録部品と個数 | 壁ループ・壁ジェネレーター | 時間（時:分:秒） | 重さ（g） |
+| --- | --- | --- | ---: | ---: |
+| [01a_silver_left_base.3mf](3mf/01a_silver_left_base.3mf) | 左銀ケース×1 | 5・Classic | 01:40:53 | 43.53 |
+| [01b_silver_right_base.3mf](3mf/01b_silver_right_base.3mf) | 右銀ケース×1 | 5・Classic | 01:35:32 | 42.85 |
+| [02a_black_left_plate.3mf](3mf/02a_black_left_plate.3mf) | 左プレート×1 | 5・Arachne | 00:51:19 | 19.92 |
+| [02b_black_right_plate.3mf](3mf/02b_black_right_plate.3mf) | 右プレート×1 | 5・Arachne | 00:51:11 | 19.92 |
+| [02c_black_left_foot.3mf](3mf/02c_black_left_foot.3mf) | 左黒ベース×1 | 5・Arachne | 01:48:26 | 50.00 |
+| [02d_black_right_foot.3mf](3mf/02d_black_right_foot.3mf) | 右黒ベース×1 | 5・Arachne | 02:01:11 | 53.88 |
+| [03_black_corner.3mf](3mf/03_black_corner.3mf) | 左の操作モジュール、エンコーダー押さえ各1 | 5・Classic | 01:01:58 | 19.73 |
+| [04_black_small.3mf](3mf/04_black_small.3mf) | 段付きキー×6、電源スライダー×4、窓枠押さえと左基板押さえ各2、ダイヤル×1 | 2・Classic | 00:17:44 | 2.77 |
+| [05_black_cap_delta.3mf](3mf/05_black_cap_delta.3mf) | 親指用の1.25uと1u各2 | 2・Classic | 00:17:27 | 3.37 |
+| [06a_black_caps.3mf](3mf/06a_black_caps.3mf) | 1u×34、1.75uと1.25u各2 | 2・Classic | 01:38:24 | 29.86 |
+| [06b_copper_voice.3mf](3mf/06b_copper_voice.3mf) | 音声入力キー×1 | 2・Classic | 00:09:36 | 0.51 |
+| [06c_black_ball_cup.3mf](3mf/06c_black_ball_cup.3mf) | 右の球のカップ×1 | 2・Classic | 00:34:46 | 9.82 |
+| [07a_black_insert_fit.3mf](3mf/07a_black_insert_fit.3mf) | 圧入試験片×1 | 5・Classic | 00:20:58 | 5.18 |
+| [07b_black_rear_fit.3mf](3mf/07b_black_rear_fit.3mf) | 背面試験片×1 | 5・Arachne | 00:16:34 | 2.52 |
+| [07c_black_dial_fit.3mf](3mf/07c_black_dial_fit.3mf) | ダイヤル試験片×1 | 2・Classic | 00:10:36 | 1.33 |
+| [07d_black_fit.3mf](3mf/07d_black_fit.3mf) | スイッチ穴の試験片×1 | 2・Classic | 00:16:34 | 3.63 |
+| [07e_black_cap_fit.3mf](3mf/07e_black_cap_fit.3mf) | キャップの柱の試験片×1 | 2・Classic | 00:34:29 | 13.62 |
+| [08a_black_left_mock.3mf](3mf/08a_black_left_mock.3mf) | 左の仮メイン基板、仮コーナー基板、仮エンコーダー各1 | 2・Classic | 00:50:12 | 15.57 |
+| [08b_black_right_mock.3mf](3mf/08b_black_right_mock.3mf) | 右の仮メイン基板、仮光学基板、センサー各1、背面基板と電池ボックス各2（左右共通） | 2・Classic | 01:10:20 | 28.56 |
+
+キャップはA-5.5.2で試した柱外径5.20 mm、十字穴幅1.32 mmのまま、標準のClassicで刷ります。07eの外径5.2 mm、幅1.30・1.35・1.40 mmの柱では、十字穴の腕先の壁を造形線が99.2〜99.8%覆いました。背の高い部品などを同じプレートに加えると、1層にかかる時間が延びて柱の造形速度やはまり具合が変わることがあります。04の部品はキャップと分けてください。
+
+07cは単独で刷る標準設定です。[ダイヤル試験片の速度差（#31）](https://github.com/e-sp9/omnis-keyboard/issues/31)に注意してください。5穴の試験片では、本体のダイヤルよりハブの造形速度が上がります。本体の速度に近づけて比べる場合は、07cだけ外壁と内壁の速度を25 mm/s前後に制限します。
+
 ## 印刷する部品と見積もり
 
 [全31種類を印刷方向で並べた図](preview/parts.jpg)です。BambuStudio 02.09.02.65、A1 mini、0.4 mmノズル、0.20mm Standard、PLA Basic、充填15%で見積もりました。プレートはキー面を上にして一体で刷ります。段付きキーは太い側を下にします。
@@ -276,6 +319,20 @@ python check.py --rear-gcode "$OMNIS_SCRATCH/standard"
 python render.py --spp 128
 python render.py rear --spp 256
 ```
+
+### 3MFの再生成と検査
+
+`python build_3mf.py` は `3mf/` の19ファイルを作り直します。配布ファイルを上書きせずに検査するときは、生成時と同じBambuStudioとシステムプリセットを使って次の順で実行してください。最初の2行で別の場所に生成した一式と配布ファイルのSHA-256を照合します。
+
+```sh
+python build_3mf.py --dir "$OMNIS_SCRATCH/projects"
+python check_release.py "$OMNIS_SCRATCH/replay" --projects "$OMNIS_SCRATCH/projects"
+python build_3mf.py --verify
+```
+
+`--verify` は各ファイルを外部設定なしでスライスし、プロジェクトと各部品の壁設定、G-codeの設定、サポートの有無を照合します。配置の合格条件は、線幅を含む造形範囲がベッドの端から5 mm以上、部品ごとの外接矩形が互いに3 mm以上離れていることです。造形線を部品ごとにSTLの座標に戻し、圧入穴47か所、背面、段付きキー、舌片、ダイヤル、レンズ受け、電池線の固定リブなども検査します。
+
+壁ループ5とArachneをそれぞれ既定値に戻した一時コピーもスライスします。設定の違いを検出できない場合や対象部品の内壁の押出量に差が出ない場合は不合格です。見積もりは `$OMNIS_SCRATCH/plates.json` に保存します。配布する3MFにはスライス済みのG-codeも画像も含めません。
 
 形状だけを確かめる場合は `python check.py` を実行します。保存した背面6部品の造形線だけを再検査する場合は `python -m omnis_a.rear_roads "$OMNIS_SCRATCH/standard"` を使います。
 
