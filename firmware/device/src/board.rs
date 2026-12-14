@@ -1,0 +1,539 @@
+//! Register-level I/O. The power task moves in the SAADC, NVMC and TIMER2
+//! tokens at construction. No other task gets access to these peripherals.
+use core::sync::atomic::{AtomicBool, Ordering, compiler_fence};
+use embassy_nrf::{
+    Peri,
+    interrupt::{self, InterruptExt},
+    pac::*,
+    peripherals,
+};
+use omnis_core::{
+    journal::{Flash, WORDS},
+    pins::*,
+    power::{Channel, Supply, word_fits},
+    sensor::{self, Bus, Clock, Wire},
+    supervisor::Port,
+};
+
+pub const LOG: usize = 0xfe000;
+pub const SETTINGS: usize = 0xee000;
+pub static MOTION: AtomicBool = AtomicBool::new(false);
+pub static MISSED: AtomicBool = AtomicBool::new(false);
+pub static SLEEP: AtomicBool = AtomicBool::new(false);
+pub static KEYS_DOWN: AtomicBool = AtomicBool::new(false);
+pub static STOP: AtomicBool = AtomicBool::new(false);
+pub static UNLOCK: AtomicBool = AtomicBool::new(false);
+pub static LAST_INPUT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+pub static RIGHT: AtomicBool = AtomicBool::new(false);
+
+fn gpio(p: u8) -> gpio::Gpio {
+    if p < 32 { P0 } else { P1 }
+}
+#[inline(always)]
+pub fn set(p: u8, v: bool) {
+    let mask = 1 << (p % 32);
+    if v {
+        gpio(p).outset().write(|w| w.0 = mask)
+    } else {
+        gpio(p).outclr().write(|w| w.0 = mask)
+    }
+}
+#[inline(always)]
+pub fn get(p: u8) -> bool {
+    gpio(p).in_().read().0 & (1 << (p % 32)) != 0
+}
+#[inline(always)]
+pub fn mode(p: u8, cnf: u32) {
+    gpio(p).pin_cnf(usize::from(p % 32)).write(|w| w.0 = cnf)
+}
+pub fn drive(p: u8, v: bool, strong: bool) {
+    set(p, v);
+    mode(p, 3 | if strong { 3 << 8 } else { 0 }); // output, input disconnected, optional H0H1
+}
+pub fn now() -> u32 {
+    TIMER2.tasks_capture(0).write_value(1);
+    TIMER2.cc(0).read()
+}
+#[inline(always)]
+fn cycles() -> u32 {
+    cortex_m::peripheral::DWT::cycle_count()
+}
+#[inline(always)]
+pub fn wait(us: u32) {
+    let start = cycles();
+    while cycles().wrapping_sub(start) < 64 * us {
+        core::hint::spin_loop()
+    }
+}
+fn until(us: u32, condition: impl Fn() -> bool) -> bool {
+    let t = now();
+    while !condition() {
+        if now().wrapping_sub(t) > us {
+            return false;
+        }
+    }
+    true
+}
+fn motion_off() {
+    GPIOTE.intenclr(0).write(|w| w.0 = 1);
+    GPIOTE.config(0).write(|w| w.0 = 0);
+    set(NCS_MCU, true);
+    set(SDIO_DIR, false);
+}
+pub fn emergency() {
+    if RIGHT.load(Ordering::Relaxed) {
+        motion_off();
+        set(SENS_EN, false);
+        mode(MOTION_MCU, 2);
+    }
+    set(VBL_EN, false)
+}
+
+pub struct MotionIrq;
+impl interrupt::typelevel::Handler<interrupt::typelevel::GPIOTE> for MotionIrq {
+    unsafe fn on_interrupt() {
+        if GPIOTE.events_in(0).read() != 0 {
+            GPIOTE.events_in(0).write_value(0);
+            MOTION.store(true, Ordering::Release);
+        }
+    }
+}
+pub struct DeadlineIrq;
+impl interrupt::typelevel::Handler<interrupt::typelevel::TIMER2> for DeadlineIrq {
+    unsafe fn on_interrupt() {
+        if TIMER2.events_compare(1).read() != 0 {
+            TIMER2.events_compare(1).write_value(0);
+            MISSED.store(true, Ordering::Release);
+            // Publish a missing sample even when the executor is busy.
+            USBD.usbpullup().write(|w| w.set_connect(false));
+        }
+    }
+}
+pub fn clear_edges() {
+    POWER.events_usbdetected().write_value(0);
+    POWER.events_usbremoved().write_value(0);
+    GPIOTE.events_in(1).write_value(0);
+    cortex_m::asm::dsb()
+}
+
+pub fn watchdog(wdt: Peri<'static, peripherals::WDT>) -> embassy_nrf::wdt::WatchdogHandle {
+    let mut config = embassy_nrf::wdt::Config::default();
+    config.timeout_ticks = 8192;
+    let (_, [handle]) = embassy_nrf::wdt::Watchdog::try_new(wdt, config)
+        .ok()
+        .unwrap();
+    handle
+}
+
+/// Enter only with the optical session closed. Wake on a new key or USB.
+pub fn system_off(right: bool) -> ! {
+    emergency();
+    SAADC.enable().write(|w| w.set_enable(false));
+    if !right {
+        for pin in [ENC_PU_A, ENC_PU_B] {
+            drive(pin, false, false)
+        }
+    }
+    for &c in &COLS[..if right { 5 } else { 6 }] {
+        drive(c, true, true)
+    }
+    for r in ROWS {
+        mode(r, 2 << 16)
+    }
+    cortex_m::asm::dsb();
+    POWER.systemoff().write(|w| w.0 = 1);
+    cortex_m::asm::dsb();
+    loop {
+        cortex_m::asm::wfe()
+    }
+}
+
+/// Consume a battery warning only. Leave both USB transition latches intact.
+pub fn take_battery_warning() -> bool {
+    if !get(PF_N) && !POWER.usbregstatus().read().vbusdetect() && GPIOTE.events_in(1).read() != 0 {
+        GPIOTE.events_in(1).write_value(0);
+        cortex_m::asm::dsb();
+        return true;
+    }
+    false
+}
+
+pub struct Board {
+    right: bool,
+    critical_start: Option<u32>,
+    _adc: Peri<'static, peripherals::SAADC>,
+    _flash: Peri<'static, peripherals::NVMC>,
+    _timer: Peri<'static, peripherals::TIMER2>,
+}
+impl Board {
+    pub fn new(
+        right: bool,
+        adc: Peri<'static, peripherals::SAADC>,
+        flash: Peri<'static, peripherals::NVMC>,
+        timer: Peri<'static, peripherals::TIMER2>,
+    ) -> Self {
+        RIGHT.store(right, Ordering::Relaxed);
+        CLOCK.traceconfig().write(|w| w.0 = 0);
+        assert_eq!(CLOCK.traceconfig().read().0, 0);
+        if right {
+            drive(SENS_EN, false, false);
+            mode(MOTION_MCU, 2);
+            for p in [NCS_MCU, SCLK_MCU, SDIO_MCU] {
+                drive(p, true, false)
+            }
+            drive(SDIO_DIR, false, false);
+            mode(SENS_MON, 2);
+        }
+        drive(VBL_EN, false, false);
+        drive(ADC_EN, false, false);
+        mode(PF_N, 0);
+        mode(VBAT_SENSE, 2);
+        mode(VBUS_MON, 2);
+        // Only this module uses the cycle counter, used for short blocking
+        // delays and end-to-end measurement of the cutoff path.
+        let mut cp = cortex_m::Peripherals::take().unwrap();
+        cp.DCB.enable_trace();
+        cp.DWT.enable_cycle_counter();
+        TIMER2.bitmode().write(|w| w.0 = 3);
+        TIMER2.prescaler().write(|w| w.0 = 4);
+        TIMER2.tasks_start().write_value(1);
+        GPIOTE
+            .config(1)
+            .write(|w| w.0 = 1 | (u32::from(PF_N) << 8) | (3 << 16));
+        clear_edges();
+        interrupt::USBD.set_priority(interrupt::Priority::P5);
+        interrupt::RNG.set_priority(interrupt::Priority::P5);
+        interrupt::GPIOTE.set_priority(interrupt::Priority::P3);
+        interrupt::TIMER2.set_priority(interrupt::Priority::P2);
+        // Handlers only latch deadlines/requests and never call the executor.
+        unsafe {
+            interrupt::GPIOTE.enable();
+            interrupt::TIMER2.enable()
+        }
+        SAADC.enable().write(|w| w.set_enable(true));
+        SAADC.resolution().write(|w| w.0 = 2);
+        SAADC.events_calibratedone().write_value(0);
+        SAADC.tasks_calibrateoffset().write_value(1);
+        assert!(until(2000, || SAADC.events_calibratedone().read() != 0));
+        Self {
+            right,
+            critical_start: None,
+            _adc: adc,
+            _flash: flash,
+            _timer: timer,
+        }
+    }
+    fn convert(&mut self, c: Channel, cut: bool) -> Option<(u16, u32)> {
+        use saadc::vals::{Gain, Psel, Tacq};
+        let (source, gain, acq) = match c {
+            Channel::System => (Psel::Vdd, Gain::Gain16, Tacq::_3us),
+            Channel::Usb => (Psel::from_bits(VBUS_AIN + 1), Gain::Gain1, Tacq::_3us),
+            Channel::Battery => (Psel::from_bits(VBAT_AIN + 1), Gain::Gain1, Tacq::_3us),
+            Channel::Sensor if self.right => {
+                (Psel::from_bits(SENS_AIN + 1), Gain::Gain1, Tacq::_20us)
+            }
+            _ => return None,
+        };
+        let a = SAADC;
+        a.ch(0).pselp().write(|w| w.set_pselp(source));
+        a.ch(0).config().write(|w| {
+            w.set_gain(gain);
+            w.set_tacq(acq)
+        });
+        let mut sample = 0i16;
+        a.result().ptr().write_value((&raw mut sample) as u32);
+        a.result().maxcnt().write(|w| w.0 = 1);
+        a.events_started().write_value(0);
+        a.events_end().write_value(0);
+        a.events_stopped().write_value(0);
+        compiler_fence(Ordering::SeqCst);
+        a.tasks_start().write_value(1);
+        let started = until(30, || a.events_started().read() != 0);
+        let t = cycles();
+        let mut valid = started;
+        if started {
+            a.tasks_sample().write_value(1);
+            while a.events_end().read() == 0 {
+                if cycles().wrapping_sub(t) > 3200 {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if cut {
+            P0.outclr().write(|w| w.0 = 1 << SENS_EN);
+            valid &= P0.out().read().0 & (1 << SENS_EN) == 0;
+        }
+        let elapsed = cycles().wrapping_sub(t);
+        a.tasks_stop().write_value(1);
+        // A DMA target may not go out of scope before STOPPED.
+        if !until(40, || a.events_stopped().read() != 0) {
+            emergency();
+            cortex_m::peripheral::SCB::sys_reset()
+        }
+        compiler_fence(Ordering::SeqCst);
+        if !valid || a.result().amount().read().0 != 1 {
+            return None;
+        }
+        Some((c.mv(sample)?, elapsed))
+    }
+    pub fn battery(&mut self) -> Option<u16> {
+        drive(ADC_EN, true, false);
+        wait(1000);
+        let samples = (0..8).try_fold(0u32, |sum, _| {
+            Some(sum + u32::from(self.sample(Channel::Battery)?))
+        });
+        set(ADC_EN, false);
+        samples.map(|v| ((v + 4) / 8) as u16)
+    }
+}
+impl Clock for Board {
+    fn now(&self) -> u32 {
+        now()
+    }
+    fn delay(&mut self, us: u32) {
+        wait(us)
+    }
+}
+impl Wire for Board {
+    fn select(&mut self, active: bool) {
+        set(NCS_MCU, !active)
+    }
+    fn clock(&mut self, v: bool) {
+        set(SCLK_MCU, v)
+    }
+    fn output(&mut self, v: bool) {
+        set(SDIO_MCU, v)
+    }
+    fn input(&self) -> bool {
+        get(SDIO_MCU)
+    }
+    fn receive(&mut self, rx: bool) {
+        if rx {
+            mode(SDIO_MCU, 0);
+            set(SDIO_DIR, true)
+        } else {
+            set(SDIO_DIR, false);
+            wait(1);
+            drive(SDIO_MCU, false, false)
+        }
+    }
+}
+impl Bus for Board {
+    fn reset_bus(&mut self) {
+        self.select(false);
+        wait(1);
+        self.select(true);
+        wait(1);
+        self.select(false)
+    }
+    fn read(&mut self, r: u8) -> u8 {
+        sensor::read(self, r)
+    }
+    fn write(&mut self, r: u8, v: u8) {
+        sensor::write(self, r, v)
+    }
+    fn low(&self) -> bool {
+        !get(MOTION_MCU)
+    }
+    fn interrupted(&self) -> bool {
+        let s = self.supply();
+        !s.usable() || STOP.load(Ordering::Acquire) || MISSED.load(Ordering::Acquire)
+    }
+}
+
+// One erase or up to four programming operations per valid USB sample.
+static FLASH_SLOTS: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(4);
+fn consume_slots(count: u8) -> bool {
+    TIMER2.intenset().read().0 & (1 << 17) == 0
+        || FLASH_SLOTS
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                n.checked_sub(count)
+            })
+            .is_ok()
+}
+pub fn arm_deadline(on: bool) {
+    cortex_m::interrupt::free(|_| {
+        TIMER2.intenclr().write(|w| w.0 = 1 << 17);
+        TIMER2.events_compare(1).write_value(0);
+        if on {
+            FLASH_SLOTS.store(4, Ordering::Release);
+            TIMER2.cc(1).write_value(now().wrapping_add(5000));
+            TIMER2.intenset().write(|w| w.0 = 1 << 17);
+        }
+    })
+}
+fn slack() -> u32 {
+    if TIMER2.intenset().read().0 & (1 << 17) == 0 {
+        return u32::MAX;
+    }
+    let d = TIMER2.cc(1).read().wrapping_sub(now());
+    if d > 5000 { 0 } else { d }
+}
+fn stable() -> bool {
+    CLOCK.hfclkstat().read().0 & 0x10001 == 0x10001
+}
+fn ready() {
+    while NVMC.ready().read().0 == 0 {
+        core::hint::spin_loop()
+    }
+}
+pub fn read_word(addr: usize) -> u32 {
+    assert!((SETTINGS..0x100000).contains(&addr) && addr.is_multiple_of(4));
+    // Only flash-backed aligned addresses in the reserved partitions.
+    unsafe { core::ptr::read_volatile(addr as *const u32) }
+}
+impl Board {
+    pub fn program_at(&mut self, addr: usize, v: u32) -> bool {
+        if !word_fits(slack()) || read_word(addr) & v != v {
+            return false;
+        }
+        NVMC.config().write(|w| w.0 = 1);
+        ready();
+        // At the store boundary check the live peripheral flags once more.
+        let ok = cortex_m::interrupt::free(|_| {
+            if !word_fits(slack()) || !consume_slots(1) || self.supply().transition {
+                return false;
+            }
+            // The hold calculation reserves 55 us. Reject setup over 8 us,
+            // leaving at least 2 us for the store and 45 us for the word.
+            if self
+                .critical_start
+                .is_some_and(|t| cycles().wrapping_sub(t) > 8 * 64)
+            {
+                return false;
+            }
+            // NVMC is exclusively held. read_word validated alignment and bounds.
+            unsafe { core::ptr::write_volatile(addr as *mut u32, v) }
+            true
+        });
+        ready();
+        NVMC.config().write(|w| w.0 = 0);
+        ready();
+        ok && read_word(addr) == v
+    }
+    pub fn partial(&mut self, addr: usize) -> bool {
+        if !(SETTINGS..0x100000).contains(&addr)
+            || !addr.is_multiple_of(4096)
+            || !stable()
+            || slack() < 2300
+        {
+            return false;
+        }
+        NVMC.erasepagepartialcfg().write(|w| w.0 = 2);
+        NVMC.config().write(|w| w.0 = 2);
+        ready();
+        let ok = cortex_m::interrupt::free(|_| {
+            if !self.supply().usable() || !stable() || slack() < 2300 || !consume_slots(4) {
+                return false;
+            }
+            NVMC.erasepagepartial().write_value(addr as u32);
+            true
+        });
+        ready();
+        NVMC.config().write(|w| w.0 = 0);
+        ready();
+        ok
+    }
+}
+impl Flash for Board {
+    fn word(&self, i: usize) -> u32 {
+        assert!(i < WORDS * 2);
+        read_word(LOG + i * 4)
+    }
+    fn permit(&mut self, erase: bool) -> bool {
+        let s = self.supply();
+        let start = now();
+        if !s.usable()
+            || !stable()
+            || !word_fits(slack())
+            || (erase && slack() < 2300)
+            || (TIMER2.intenset().read().0 & (1 << 17) != 0
+                && FLASH_SLOTS.load(Ordering::Acquire) < if erase { 4 } else { 1 })
+        {
+            return false;
+        }
+        let Some(usb) = self.sample(Channel::Usb) else {
+            return false;
+        };
+        let Some(sys) = self.sample(Channel::System) else {
+            return false;
+        };
+        s.flash_ok(sys, usb) && self.supply() == s && now().wrapping_sub(start) <= 500
+    }
+    fn program(&mut self, i: usize, v: u32) -> bool {
+        self.right && i < 2 * WORDS && self.program_at(LOG + i * 4, v)
+    }
+    fn erase_2ms(&mut self, p: usize) -> bool {
+        self.right && (p == 0 || p == WORDS) && self.partial(LOG + 4 * p)
+    }
+}
+impl Port for Board {
+    fn battery(&mut self) -> Option<u16> {
+        Board::battery(self)
+    }
+    fn sample(&mut self, c: Channel) -> Option<u16> {
+        self.convert(c, false).map(|s| s.0)
+    }
+    fn reset_ok(&self) -> bool {
+        self.right && (0..2).all(|i| UICR.pselreset(i).read().0 == u32::from(RESET_N))
+    }
+    fn supply(&self) -> Supply {
+        let status = POWER.usbregstatus().read();
+        Supply {
+            usb: status.vbusdetect(),
+            ready: status.outputrdy(),
+            pf_high: get(PF_N),
+            suspended: SLEEP.load(Ordering::Acquire) || USBD.eventcause().read().suspend(),
+            transition: POWER.events_usbremoved().read() != 0
+                || POWER.events_usbdetected().read() != 0
+                || GPIOTE.events_in(1).read() != 0,
+            attached: USBD.usbpullup().read().connect(),
+        }
+    }
+    fn load(&mut self, on: bool) {
+        set(VBL_EN, on)
+    }
+    fn power_on(&mut self) {
+        assert!(self.right);
+        set(SENS_EN, true)
+    }
+    fn off(&mut self) {
+        if self.right {
+            emergency();
+            MOTION.store(false, Ordering::Release)
+        }
+    }
+    fn mask_motion(&mut self) {
+        motion_off();
+        MOTION.store(false, Ordering::Release);
+    }
+    fn connect_motion(&mut self) {
+        mode(MOTION_MCU, 0)
+    }
+    fn arm_motion(&mut self) {
+        GPIOTE.intenclr(0).write(|w| w.0 = 1);
+        GPIOTE
+            .config(0)
+            .write(|w| w.0 = 1 | (u32::from(MOTION_MCU) << 8) | (2 << 16));
+        GPIOTE.events_in(0).write_value(0);
+        if self.low() {
+            MOTION.store(true, Ordering::Release)
+        }
+        GPIOTE.intenset(0).write(|w| w.0 = 1)
+    }
+    fn sample_and_cut(&mut self) -> Option<(u16, u32)> {
+        motion_off();
+        let result = cortex_m::interrupt::free(|_| self.convert(Channel::System, true));
+        mode(MOTION_MCU, 2);
+        result
+    }
+    fn critical<T>(&mut self, op: impl FnOnce(&mut Self) -> T) -> T {
+        cortex_m::interrupt::free(|_| {
+            self.critical_start = Some(cycles());
+            let result = op(self);
+            self.critical_start = None;
+            result
+        })
+    }
+}

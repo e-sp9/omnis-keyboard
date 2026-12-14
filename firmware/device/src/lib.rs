@@ -1,0 +1,188 @@
+#![no_std]
+mod bench;
+mod board;
+mod keys;
+mod power;
+mod settings;
+
+use defmt_rtt as _;
+use embassy_executor::Spawner;
+use embassy_futures::join::{join, join3};
+use embassy_nrf::usb::vbus_detect::SoftwareVbusDetect;
+use embassy_nrf::{
+    self as nrf, bind_interrupts,
+    peripherals::{RNG, USBD},
+    rng, usb,
+};
+use nrf_mpsl::{self as mpsl, MultiprotocolServiceLayer};
+use nrf_sdc as sdc;
+use rmk::{config::*, core_traits::Runnable, keyboard::Keyboard, split::PeripheralMatrixConfig};
+use static_cell::StaticCell;
+
+bind_interrupts!(struct Irqs {
+    GPIOTE => board::MotionIrq;
+    TIMER2 => board::DeadlineIrq;
+    USBD => power::UsbIrq,usb::InterruptHandler<USBD>;
+    RNG => rng::InterruptHandler<RNG>;
+    EGU0_SWI0 => mpsl::LowPrioInterruptHandler;
+    CLOCK_POWER => mpsl::ClockInterruptHandler;
+    RADIO => mpsl::HighPrioInterruptHandler;
+    TIMER0 => mpsl::HighPrioInterruptHandler;
+    RTC0 => mpsl::HighPrioInterruptHandler;
+});
+
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! {
+    board::emergency();
+    cortex_m::peripheral::SCB::sys_reset()
+}
+#[embassy_executor::task]
+async fn radio(m: &'static MultiprotocolServiceLayer<'static>) -> ! {
+    m.run().await
+}
+
+fn addr() -> [u8; 6] {
+    let f = nrf::pac::FICR;
+    let addr = u64::from(f.deviceaddr(0).read()) | (u64::from(f.deviceaddr(1).read()) << 32);
+    (addr | 0xc000_0000_0000).to_le_bytes()[..6]
+        .try_into()
+        .unwrap()
+}
+fn chip() -> nrf::Peripherals {
+    let mut config = nrf::config::Config::default();
+    config.lfclk_source = nrf::config::LfclkSource::ExternalXtal;
+    config.hfclk_source = nrf::config::HfclkSource::ExternalXtal;
+    nrf::init(config)
+}
+pub async fn bringup<const RIGHT: bool>() {
+    let p = chip();
+    bench::run(
+        board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2),
+        RIGHT,
+        board::watchdog(p.WDT),
+    )
+    .await
+}
+
+pub async fn run<const RIGHT: bool>(spawner: Spawner) {
+    let p = chip();
+    let mut board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
+    if !nrf::pac::POWER.usbregstatus().read().vbusdetect()
+        && board.battery().is_none_or(|mv| mv < 1150)
+        && !nrf::pac::POWER.usbregstatus().read().vbusdetect()
+    {
+        board::system_off(RIGHT)
+    }
+    let clock = mpsl::raw::mpsl_clock_lfclk_cfg_t {
+        source: mpsl::raw::MPSL_CLOCK_LF_SRC_XTAL as u8,
+        rc_ctiv: 0,
+        rc_temp_ctiv: 0,
+        accuracy_ppm: 50,
+        skip_wait_lfclk_started: false,
+    };
+    static MPSL: StaticCell<MultiprotocolServiceLayer<'static>> = StaticCell::new();
+    let peripherals =
+        mpsl::Peripherals::new(p.RTC0, p.TIMER0, p.TEMP, p.PPI_CH19, p.PPI_CH30, p.PPI_CH31);
+    let m = MPSL.init(MultiprotocolServiceLayer::new(peripherals, Irqs, clock).unwrap());
+    spawner.spawn(radio(m).unwrap());
+    let _hf = m.request_hfclk().await.unwrap();
+    let mut rng = rng::Rng::new(p.RNG, Irqs);
+    let resources = sdc::Peripherals::new(
+        p.PPI_CH17, p.PPI_CH18, p.PPI_CH20, p.PPI_CH21, p.PPI_CH22, p.PPI_CH23, p.PPI_CH24,
+        p.PPI_CH25, p.PPI_CH26, p.PPI_CH27, p.PPI_CH28, p.PPI_CH29,
+    );
+    let mut mem = sdc::Mem::<8192>::new();
+    let builder = sdc::Builder::new()
+        .unwrap()
+        .support_adv()
+        .support_peripheral()
+        .support_dle_peripheral()
+        .support_phy_update_peripheral()
+        .support_le_2m_phy();
+    let builder = if RIGHT {
+        builder
+    } else {
+        builder
+            .support_scan()
+            .support_central()
+            .support_dle_central()
+            .support_phy_update_central()
+    };
+    let controller = builder
+        .central_count(u8::from(!RIGHT))
+        .unwrap()
+        .peripheral_count(1)
+        .unwrap()
+        .buffer_cfg(251, 251, 3, 3)
+        .unwrap()
+        .build(resources, &mut rng, m, &mut mem)
+        .unwrap();
+    let storage_config = StorageConfig {
+        start_addr: board::SETTINGS,
+        num_sectors: 16,
+        ..Default::default()
+    };
+    static VBUS: StaticCell<SoftwareVbusDetect> = StaticCell::new();
+    let vbus: &'static _ = VBUS.init(SoftwareVbusDetect::new(false, false));
+    let services = async {
+        if RIGHT {
+            let mut storage =
+                rmk::storage::new_storage_without_keymap(settings::Settings, storage_config).await;
+            join(
+                storage.run(),
+                rmk::split::peripheral::run_rmk_split_peripheral(0, controller, addr()),
+            )
+            .await;
+        } else {
+            let device_config = DeviceConfig {
+                manufacturer: "Omnis",
+                product_name: "Omnis 39",
+                ..Default::default()
+            };
+            let mut actions = keys::actions();
+            let mut behavior = BehaviorConfig::default();
+            let positions = PositionalConfig::default();
+            let (map, mut storage) = rmk::initialize_keymap_and_storage(
+                &mut actions,
+                settings::Settings,
+                &storage_config,
+                &mut behavior,
+                &positions,
+            )
+            .await;
+            let config = RmkConfig {
+                device_config,
+                storage_config,
+                ble_battery_config: BleBatteryConfig::default(),
+            };
+            let mut usb =
+                rmk::usb::UsbTransport::new(usb::Driver::new(p.USBD, Irqs, vbus), device_config);
+            let mut ble = rmk::ble::BleTransport::new(
+                controller,
+                addr(),
+                config,
+                [PeripheralMatrixConfig {
+                    rows: 4,
+                    cols: 5,
+                    row_offset: 0,
+                    col_offset: 0,
+                }],
+            );
+            let mut keyboard = Keyboard::new(&map);
+            let mut cursor =
+                rmk::input_device::pointing::PointingProcessor::new(&map, Default::default());
+            join3(
+                keys::central(),
+                join3(usb.run(), ble.run(), storage.run()),
+                join(keyboard.run(), cursor.run()),
+            )
+            .await;
+        }
+    };
+    join3(
+        power::run(board, RIGHT, vbus, board::watchdog(p.WDT)),
+        services,
+        keys::matrix(RIGHT),
+    )
+    .await;
+}
