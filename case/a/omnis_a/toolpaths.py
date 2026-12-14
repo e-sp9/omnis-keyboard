@@ -10,7 +10,9 @@ import numpy as np
 from . import assembly, fixtures, parts, shell
 
 
-def _segments(archive, wanted, *, feeds=None):
+def _segments(archive, wanted, *, feeds=None, collect=None):
+    """With collect, stream all object roads in bed coordinates, preserving modal state."""
+    label = None
     root = ET.fromstring(archive.read("3D/3dmodel.model"))
     item = root.find(".//{*}build/{*}item")
     transform = np.fromstring(item.attrib["transform"], sep=" ")
@@ -28,7 +30,9 @@ def _segments(archive, wanted, *, feeds=None):
     relative = True
     epos = 0.0
     for line in archive.read("Metadata/plate_1.gcode").decode().splitlines():
-        if line.startswith("; Z_HEIGHT:"):
+        if line.startswith("; OBJECT_ID:"):
+            label = int(line.split(":")[1])
+        elif line.startswith("; Z_HEIGHT:"):
             z = round(float(line.split(":")[1]), 3)
         elif line.startswith("; FEATURE:"):
             feature = line.split(":", 1)[1].strip()
@@ -56,7 +60,9 @@ def _segments(archive, wanted, *, feeds=None):
             if z is not None and delta > 0 and (np.any(pos != end) or arc):
                 if "support" in feature.lower():
                     supported += 1
-                if z in wanted and feature not in ("Custom", "Skirt", "Brim"):
+                if (collect is not None and feature != "Custom") or (
+                    z in wanted and feature not in ("Custom", "Skirt", "Brim")
+                ):
                     points = [pos, end]
                     if arc:
                         centre = pos + np.array([args.get("I", 0), args.get("J", 0)])
@@ -80,6 +86,9 @@ def _segments(archive, wanted, *, feeds=None):
                         ) * np.column_stack((np.cos(theta), np.sin(theta)))
                         points[-1] = end
                     for a, b in zip(points, points[1:]):
+                        if collect is not None:
+                            collect(label, z, a, b, width, feature, feed)
+                            continue
                         if feeds is not None:
                             feeds.setdefault(z, []).append(feed)
                         layers[z].append(
@@ -535,7 +544,7 @@ def shelf_roads(shape,layers,p,lay):
     return count,missed
 
 
-def inspect(archive, name, p, stl=None):
+def inspect(archive, name, p, stl=None, *, roads=None):
     left = name.startswith("left_")
     lay = assembly.layout(p, "left" if left else "right")
     r, o = shell.ball_cup_frame(p, lay)
@@ -573,7 +582,11 @@ def inspect(archive, name, p, stl=None):
     if name == "left_wheel":
         wanted.add(round(round((p.dial_t + p.dial_engagement / 2) / p.layer) * p.layer, 3))
     feeds = {} if name.endswith("_base") else None
-    layers, support = _segments(archive, wanted, feeds=feeds)
+    if roads is None:
+        layers, support = _segments(archive, wanted, feeds=feeds)
+    else:
+        layers, feeds = roads
+        support = 0  # counted once across the whole plate by _segments
     out = {"support_lines": support}
     from . import rear_roads, satellite_roads
     out.update(rear_roads.inspect(layers, name, p, feeds=feeds))

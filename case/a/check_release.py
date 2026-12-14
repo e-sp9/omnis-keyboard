@@ -69,7 +69,28 @@ def verify(folder, repeat):
     )
 
 
+def verify_projects(repeat):
+    from build_3mf import PLATES, PROJECTS, check_project
+
+    if repeat.resolve() == PROJECTS.resolve():
+        raise ValueError("Supply an independent 3MF build")
+    expected = {f"{name}.3mf" for name in PLATES}
+    for folder in (PROJECTS, repeat):
+        if {file.name for file in folder.glob("*.3mf")} != expected:
+            raise ValueError(f"Unexpected project list: {folder}")
+    for name, items in PLATES.items():
+        path = PROJECTS / f"{name}.3mf"
+        check_project(path, items)
+        if manifest.digest(path) != manifest.digest(repeat / path.name):
+            raise ValueError(f"3MF build differs: {path.name}")
+    print(f"{len(expected)} unsliced projects: identical SHA-256")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repeat", type=Path)
-    verify(HERE / "stl", parser.parse_args().repeat)
+    parser.add_argument("--projects", type=Path, help="also compare with an independent 3MF build")
+    args = parser.parse_args()
+    verify(HERE / "stl", args.repeat)
+    if args.projects:
+        verify_projects(args.projects)
