@@ -314,7 +314,7 @@ def inspect_plate(z, items, offsets, p):
     from itertools import combinations
 
     import numpy as np
-    from omnis_a import toolpaths
+    from omnis_a import pad_checks, toolpaths
 
     plate, = ET.fromstring(z.read("Metadata/slice_info.config")).findall("plate")
     info = metadata(plate)
@@ -353,6 +353,8 @@ def inspect_plate(z, items, offsets, p):
         if part == "cap_fit_test":
             require(lines["cap_fit_layers"]["count"] and len(lines["cap_fit_posts"]) == 12 and
                     all(r["empty_layers"] < r["layers"] for r in lines["cap_fit_posts"]), "Missing posts")
+        if part.endswith("_foot"):
+            lines["pad_bridge_ends"] = pad_checks.bridge_ends(layers, part, p)
         results.append((part, lines))
     for (a, b), (c, d) in combinations(boxes, 2):
         require(np.maximum(c - b, a - d).max() >= 3, f"Object spacing: {a}..{b}, {c}..{d}")
@@ -406,6 +408,9 @@ def verify(folder, p, files):
         report[name]["warning_message"] = plate["warning_message"]
         report[name]["adhesion_layers"] = sum(r["adhesion_layers"] for _, r in results)
         report[name]["floating_islands"] = sum(r["floating_islands"] for _, r in results)
+        for _, lines in results:
+            if "pad_bridge_ends" in lines:
+                report[name]["pad_bridge_ends"] = lines["pad_bridge_ends"]
         parts.extend(results)
         print(report[name], flush=True)
     audit_parts(parts, files, p)
@@ -494,7 +499,7 @@ def main():
     parser.add_argument("--dir", type=Path, default=PROJECTS, help="project directory")
     args = parser.parse_args()
     _, p, files = manifest.load_intact_set(STL, None, None)
-    require(manifest.fingerprint(STL, files) == "96bbc3a31899", "Expected A-5.7.3 with 3.0 mm pilots")
+    require(manifest.fingerprint(STL, files) == "7dd578f1174f", "Expected A-5.7.4 with 3.0 mm pilots")
     workdir.scratch().mkdir(parents=True, exist_ok=True)
     if args.verify:
         verify(args.dir.resolve(), p, files)

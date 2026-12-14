@@ -24,7 +24,7 @@ FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 RIGHT_FILL = {
     "plate": 0.8495711,
     "base": 0.8793138,
-    "foot": 0.6547037,
+    "foot": 0.6569467,
     "ball_cup": 0.6859185,
     "main_pcb": 0.9817748,
     "ball_pcb": 1.0740753,
@@ -54,6 +54,7 @@ def centroid(manifold) -> tuple[np.ndarray, float]:
 
 # ---- 倒れにくさ -----------------------------------------------------------------
 
+PAD_CONTACTS = {"centres": "頂点接触（下限）", "pads": "全面接触（上限）"}
 SUPPORTS = ("pads", "centres", "foot")
 SPOTS = ("centre", "top", "box")
 
@@ -77,8 +78,8 @@ def hull(points: np.ndarray) -> np.ndarray:
 def support_polygon(p: Params, lay, support: str = "pads") -> tuple[np.ndarray, float]:
     """机に触れている範囲を囲む多角形と、ケースが机から浮く高さ。
 
-    pads     平らなゴム足を目印の位置に貼ったとき。支点はゴム足の縁
-    centres  半球形のゴム足など、中心だけで机に触れるものを同じ位置に貼ったとき
+    pads     ドームが圧縮され、貼付面と同じ直径で机に触れると仮定した上限
+    centres  無圧縮のドームの頂点だけで机に触れると仮定した下限
     foot     ゴム足を貼らず、底の台をじかに机に置いたとき。支点は台の縁
     seat     傾斜台を黒ベースに載せただけのとき、傾斜台の底の実材が黒ベースの上面に触れている範囲
              （seat_contact）。支点はその縁で、高さは黒ベースの上面（戻す「浮く高さ」は負）
@@ -92,11 +93,11 @@ def support_polygon(p: Params, lay, support: str = "pads") -> tuple[np.ndarray, 
         return hull(geom.polygons(shell.foot_outline(p, lay))[0]), 0.0
     centres = np.array(shell.pad_centres(p, lay))
     if support == "centres":
-        return hull(centres), p.pad_h
+        return hull(centres), p.pad_lift
     if support != "pads":
         raise ValueError(support)
     ring = np.array([[math.cos(a), math.sin(a)] for a in np.linspace(0.0, 2.0 * math.pi, 48, endpoint=False)])
-    return hull(np.concatenate([c + p.pad_d / 2.0 * ring for c in centres])), p.pad_h
+    return hull(np.concatenate([c + p.pad_d / 2.0 * ring for c in centres])), p.pad_lift
 
 
 @dataclass(frozen=True)
@@ -345,7 +346,7 @@ def stability(p: Params, side: str, support: str = "pads", spot: str = "centre")
 
     押す力の向きを机まで延ばした点が支えの内側なら、どれだけ強く押しても倒れない。
     外側なら、支えの縁を支点にして、力のモーメントが自重のモーメントを超えると倒れ始める。
-    ゴム足を貼るとケースがその厚みだけ浮き、力の向きが机に届く点はさらに内側へずれる。
+    ゴム足を貼るとケースがくぼみからの突出分だけ浮き、力の向きが机に届く点はさらに内側へずれる。
 
     押す位置は spot で選ぶ。どれも、候補のうち、いちばん倒れやすい所を取る。
     "centre"  各キーの中央

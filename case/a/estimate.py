@@ -18,11 +18,9 @@ CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き�
 置き場は環境変数 OMNIS_SCRATCH、なければ ~/.cache/omnis-case-a。リポジトリの中には書かない。
 
 --support-audit では自動サポートを有効にしてスライスし、サポートの区間数（G-code の「; FEATURE: Support」と
-「; FEATURE: Support interface」の数）を記録する。不合格にするのは次の 2 つ：
-  - 左右のプレートと銀ケースのほかの部品（キーキャップ、試し刷りの fit_test と cap_fit_test、仮基板などを含む
-    26 点）に、区間が 1 つでも出たとき
-  - 銀ケースの区間が、下の SUPPORT_AUDIT_BASE の上限を超えたとき
-左右のプレートは各17区間まで。
+「; FEATURE: Support interface」の数）を記録する。銀ケースには SUPPORT_AUDIT_BASE の上限を使う。
+左右のプレートは各17区間まで。黒ベースはゴム足のくぼみに収まる界面材だけを高さ0.2、0.4 mmに各1区間まで
+認める。橋の両端は界面材を除いて検査する。ほかの部品では1区間でも出たら不合格。
 
 cap_fit_test.stl は、12 本の柱の十字穴のある層で、腕先の壁（十字穴の端より外の、腕の幅の帯）を線が覆う割合、
 柱の線が層の中でいくつのかたまりに分かれるか、線の外側で測った外径を G-code から数えて表に出す。層は G-code の
@@ -47,7 +45,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from omnis_a import manifest, workdir  # noqa: E402
+from omnis_a import manifest, pad_checks, workdir  # noqa: E402
 from omnis_a.params import MODEL  # noqa: E402
 
 APP = Path("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio")
@@ -179,7 +177,11 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
             if support_audit and stl.stem.endswith("_plate") and lines["support_sections"] > 17:
                 return {"error": "プレートの支持区間が17を超えた", **lines}
             if support_audit and not stl.stem.endswith(("_base", "_plate")) and lines["support_sections"]:
-                return {"error": "自動サポートを有効にすると、サポートが要る", **lines}
+                # 黒ベースは造形線の種類、高さ、位置、幅を toolpaths.inspect で照合済み。
+                if not (stl.stem in ("left_foot", "right_foot")
+                        and lines["support_sections"] == lines["support_interface_sections"]
+                        == len(lines["pad_interface_z"])):
+                    return {"error": "想定外の自動サポートがある", **lines}
             if support_audit and stl.stem.endswith("_base") and lines["support_sections"] > SUPPORT_AUDIT_BASE["limit"]:
                 body = lines["support_sections"] - lines["support_interface_sections"]
                 return {
@@ -188,6 +190,8 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
                     f"（上限は BambuStudio {SUPPORT_AUDIT_BASE['slicer']} で数えた {SUPPORT_AUDIT_BASE['basis']}）",
                     **lines,
                 }
+    except pad_checks.PadGCodeError as err:
+        return {"error": f"ゴム足のG-code検査で不合格（{err}）"}
     except (zipfile.BadZipFile, KeyError, ValueError) as err:
         return {"error": f"3MF を読めなかった（{err}）"}
 

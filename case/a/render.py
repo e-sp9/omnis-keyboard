@@ -8,6 +8,7 @@
     front    真正面（平行投影）
     rear     背面の開口とプラグを挿した姿（--compare-stl で前版と比較）
     side     内側の真横（平行投影）
+    feet     左は黒ベースの底面、右はゴム足と底ネジを取り付けた状態
     layout   プレートを平らに置いて真上から
     parts    印刷する部品を、印刷する向きのまま並べた図
 
@@ -86,6 +87,8 @@ MATERIALS = {
              "roughness": 0.55, "specular": 0.5},
     "voice": {"type": "principled", "base_color": {"type": "rgb", "value": [0.78, 0.40, 0.25]},
               "metallic": 0.85, "roughness": 0.45},
+    "pad": {"type": "principled", "base_color": {"type": "rgb", "value": [0.68, 0.32, 0.17]},
+            "roughness": 0.47, "specular": 0.25},
     "ball": {"type": "principled", "base_color": {"type": "rgb", "value": [0.018, 0.018, 0.019]},
              "roughness": 0.40, "specular": 0.5},
     "wheel": {"type": "principled", "base_color": {"type": "rgb", "value": [0.05, 0.05, 0.055]},
@@ -150,7 +153,7 @@ def _shape(name: str, material: str, manifold, smooth: bool) -> dict:
     return shape
 
 
-def _lights(mi, scale: float) -> dict:
+def _lights(mi, scale: float, grazing: bool = False) -> dict:
     def panel(origin, target, w, h, radiance):
         to_world = mi.ScalarTransform4f().look_at(origin=origin, target=target, up=[0, 0, 1]) @ \
             mi.ScalarTransform4f().scale([w / 2.0, h / 2.0, 1.0])
@@ -158,6 +161,13 @@ def _lights(mi, scale: float) -> dict:
                 "emitter": {"type": "area", "radiance": {"type": "rgb", "value": radiance}}}
 
     k = scale
+    if grazing:
+        # 浅いくぼみの段差に影を落とし、ドームに細長い反射を入れる。
+        return {
+            "key": panel([-360, 100, 140], [0, 0, 52], 440, 78, [42*k, 41*k, 40*k]),
+            "fill": panel([225, -320, 460], [0, 0, 52], 340, 420, [2.4*k, 2.5*k, 2.7*k]),
+            "sky": {"type": "constant", "radiance": {"type": "rgb", "value": [0.09*k]*3}},
+        }
     return {
         "key": panel([-380, -480, 980], [0, 0, 20], 1100, 900, [5.6 * k, 5.5 * k, 5.4 * k]),
         "fill": panel([700, -520, 620], [0, 0, 20], 800, 600, [2.4 * k, 2.4 * k, 2.45 * k]),
@@ -174,7 +184,7 @@ def _tonemap(linear: np.ndarray, exposure: float) -> Image.Image:
 
 
 def shoot(items, origin, target, size, spp: int, fov: float = 20.0, ortho_width: float | None = None,
-          desk: str = "desk", light: float = 1.0, exposure: float = 1.0, up=(0, 0, 1)) -> Image.Image:
+          desk: str = "desk", light: float = 1.0, exposure: float = 1.0, up=(0, 0, 1), grazing: bool = False) -> Image.Image:
     """(名前, 材質, 形) の一覧を、決めたカメラで描く。ortho_width を渡すと平行投影。"""
     mi = _mi()
     to_world = mi.ScalarTransform4f().look_at(origin=list(origin), target=list(target), up=list(up))
@@ -192,7 +202,7 @@ def shoot(items, origin, target, size, spp: int, fov: float = 20.0, ortho_width:
         scene[f"mat_{name}"] = dict(bsdf)
     scene["floor"] = {"type": "rectangle", "to_world": mi.ScalarTransform4f().scale([4000.0, 4000.0, 1.0]),
                       "bsdf": {"type": "ref", "id": f"mat_{desk}"}}
-    scene.update(_lights(mi, light))
+    scene.update(_lights(mi, light, grazing))
     for name, material, manifold in items:
         scene[name] = _shape(name, material, manifold, material in SMOOTH)
     loaded = mi.load_dict(scene)
@@ -479,6 +489,32 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
     return im
 
 
+def feet(p, stl, spp):
+    """くぼみとざぐりを見比べる。右は貼り付け後のゴム足を色分けした。"""
+    from check import load_manifold
+    from manifold3d import Manifold
+    from omnis_a import fasteners
+
+    items = []
+    for side, dx in (("left", -113), ("right", 113)):
+        foot = load_manifold(stl / (side + "_foot.stl"))[1]
+        items.append((side, "caps", foot.rotate((180, 0, 0)).translate((dx, 0, 52))))
+        if side == "right":
+            lay = assembly.layout(p, side)
+            # SJ-5302の公称径と高さに合わせた半楕球。平面をくぼみの天井に合わせる。
+            dome = Manifold.sphere(1, 128).trim_by_plane((0, 0, -1), 0)
+            dome = dome.scale((p.pad_d / 2, p.pad_d / 2, p.pad_h))
+            pads = geom.union_all(dome.translate((*c, p.pad_pocket_depth)) for c in shell.pad_centres(p, lay))
+            socket = Manifold.cylinder(1.2, .866, .866, 6)
+            bolts = geom.union_all(j.screw() - j.world(socket.translate((0, 0, j.grip + 1)))
+                                   for j in fasteners.joints(p, lay) if j.group == "底面")
+            # パーツは組立座標なので、右のSTLと同じ向きに鏡映してから裏返す。
+            for name, material, m in (("pads", "pad", pads), ("screws", "case", bolts)):
+                items.append((name, material, m.mirror((1, 0, 0)).rotate((180, 0, 0)).translate((dx, 0, 52))))
+    return shoot(items, (0, -175, 440), (0, 4.8, 52), (1720, 790), spp or 192,
+                 ortho_width=238, desk="bed", exposure=1.25, grazing=True)
+
+
 def io_meshes(p, stl, side, old=False):
     from check import load_manifold
 
@@ -647,7 +683,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
 
 
 MATERIALS["caps_flat"] = MATERIALS["caps"]      # 印刷用のキャップ（角のある形）は面で分けて描く
-VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "layout", "parts", "sections")
+VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "parts", "sections")
 
 
 def compare_previous(p, stl, files, earlier, spp):
@@ -748,6 +784,8 @@ def main() -> None:
             save(front(p, args.spp), "front.jpg")
         elif name == "side":
             save(side(p, args.spp), "side.jpg")
+        elif name == "feet":
+            save(feet(p, stl, args.spp), "feet.jpg")
         elif name == "layout":
             save(layout(p, args.spp), "layout.jpg")
         elif name == "sections":

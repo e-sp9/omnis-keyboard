@@ -224,7 +224,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         foot = assembly.foot_world(p, side)
         floor = foot.slice(min(0.8, (p.foot_h - p.weight_bay_d) / 2.0 + 0.2))
         holes = sum(1 for poly in geom.polygons(floor) if _signed_area(poly) < 0)
-        marks = foot.slice(p.pad_mark_depth / 2.0)
+        marks = foot.slice(p.pad_pocket_depth / 2.0)
         closed_area = floor.area()
         window = shell.cable_window(p, lay) ^ shell.body(p, lay)
         window ^= geom.box(-100, 120, -80, p.rear_origin[1], 0, 100)
@@ -234,7 +234,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         rep.expect(holes == len(p.base_screws), f"{side} の底面の通し穴数")
         rep.expect(abs((bb[3] - bb[0]) - p.cable_w) < 0.01 and abs((bb[5] - bb[2]) - p.cable_h) < 0.01,
                    f"{side} のケーブルの窓が設計値と違う")
-    rep.table(["側", "底の台の面積（mm²）", "底を貫く穴の数", "ゴム足の目印の溝の面積（mm²）",
+    rep.table(["側", "底の台の面積（mm²）", "底を貫く穴の数", "ゴム足のくぼみの面積（mm²）",
                "ケーブルの窓 幅 × 高さ（mm）", "底の板の上面から窓の下端まで（mm）"], rows)
     rep.add("別体黒フットの引っ込みと、傾斜台の底板の厚みは、STL を測った。段差は外側寄りの x = 5〜35 mm で、"
             "左手は手前の壁、右手は奥の壁で測る（右手の手前は角の凸包と、それに合わせて広げた黒ベースになる）。"
@@ -1607,10 +1607,11 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.add()
     rows = []
     loose = analysis.ball_push(p, "right", "seat")
-    for label, (force, over) in analysis.ball_push(p, "right").items():
-        rows.append([label, f"{over:.1f}" if over > 0 else "内側", _force(force), _force(loose[label][0])])
-        rep.expect(force > 4.0, f"球を「{label}」と、{force:.1f} N で倒れ始める")
-    rep.table(["押し方", "力の向きが支えの外に出る量（mm）", "倒れ始める力（固定したとき）",
+    for support, contact in analysis.PAD_CONTACTS.items():
+        for label, (force, over) in analysis.ball_push(p, "right", support).items():
+            rows.append([contact, label, f"{over:.1f}" if over > 0 else "内側", _force(force), _force(loose[label][0])])
+            rep.expect(force > 4.0, f"球の転倒力が4 N以下（{contact}、{label}、{force:.3f} N）")
+    rep.table(["ゴム足の接触", "押し方", "力の向きが支えの外に出る量（mm）", "倒れ始める力（固定したとき）",
                "浮き始める力（載せただけのとき）"], rows)
 
 
@@ -1652,7 +1653,7 @@ def _force(value: float) -> str:
         return "倒れない"
     if value <= 0.0:
         return "自重で傾く（固定が要る）"
-    return f"{value:.1f} N（約 {value / 9.81e-3:.0f} gf）"
+    return f"{value:.2f} N（約 {value / 9.81e-3:.0f} gf）"
 
 
 # ---- 7.5 ウエイトの積み方 -----------------------------------------------------------
@@ -1711,17 +1712,17 @@ def tipping(rep: Report, p: Params) -> None:
         "左の印刷部品は標準15%充填で各STLを単体スライスした質量を使い、各部品内の密度を一様とした。ウエイトは左右別の枚数と重心を使う。"
         "載せただけのときの値は、この節の最後の表に書く。"
     )
-    count = "、".join(f"{JP[side]} {len(shell.pad_centres(p, assembly.layout(p, side)))} 枚" for side in assembly.SIDES)
-    rep.add(f"支えは、黒ベースの底の目印（輪の溝）に貼った平らなゴム足（{count}、直径 {p.pad_d:g} mm、厚み {p.pad_h:g} mm）とした。"
-            "右手は、球のファセットに平行な黒ベースの辺の両端にも貼る。"
-            f"ゴム足の縁は台の縁から {p.pad_edge:g} mm 内側に来る。ゴム足の厚みのぶんケースが浮き、"
-            "力の向きが机に届く点はそのぶん、キー面が高い側へずれる。")
+    count = "、".join(f"{JP[side]}{len(shell.pad_centres(p, assembly.layout(p, side)))}個" for side in assembly.SIDES)
+    rep.add(f"ドーム形のゴム足（SJ-5302、直径{p.pad_d:g} mm、{count}）をくぼみに貼り、"
+            "無圧縮で頂点だけが机に触れる場合を下限、圧縮で貼付面と同じ直径まで接触が広がる場合を上限とした。"
+            f"接触範囲の違いを比べるため、底面の浮きは両方とも{p.pad_lift:g} mmに固定した。"
+            "実際の圧縮量や接触面積は未測定。各列と親指キーの表は頂点接触で計算した。")
     rep.add(f"左右の印刷部品は標準15%充填の個別スライス質量を使い、各部品の幾何重心に置いた。バッテリーは共通ゲージ、"
             f"スイッチは1個 {analysis.SWITCH_G} g として見積もった。")
     rep.add()
     rows, notes = [], []
     for side in assembly.SIDES:
-        st = analysis.stability(p, side)
+        st = analysis.stability(p, side, "centres")
         jp = JP[side]
         for col in range(len(p.stagger)):
             names = [f"c{col}r{r}" for r in range(p.rows)]
@@ -1733,8 +1734,6 @@ def tipping(rep: Report, p: Params) -> None:
                 continue
             rows.append([jp, KEY_JP[key.name], f"{st.landing[key.name]:.1f}" if st.landing[key.name] > 0 else "内側",
                          _force(st.tip_force[key.name])])
-        worst = min(st.tip_force.values())
-        rep.expect(worst > 4.0, f"{side}: 各キーの中央を押して、{worst:.1f} N で倒れ始める")
         notes.append(f"{jp}：重さの見積もり {st.mass:.0f} g、重心は外側の手前の角から {st.cg[0]:.1f} mm 内側、"
                      f"{st.cg[1] - assembly.layout(p, side).v_front:.1f} mm 奥、底から {st.cg[2]:.1f} mm の高さ。")
     rep.table(["側", "キー（列は小指側から数える）", "力の向きが支えの外に出る量（mm）",
@@ -1746,33 +1745,24 @@ def tipping(rep: Report, p: Params) -> None:
     rep.add("押す位置を変えたとき（いちばん倒れやすいキー。ゴム足は上と同じ）。「平らな上面の縁」は、印刷用のキャップの"
             "平らな上面の、各辺のまん中と丸めた四隅のうち、いちばん倒れやすい所を押した場合。指で押せる範囲の端に当たる。"
             "「キャップを囲む長方形の角」は、キャップの外形を囲む長方形の四隅と各辺のまん中で見積もった下限。"
-            "キャップは上へ向かって絞ってあり、角も丸いので、この角そのものは押せない：")
+            "キャップは上へ向かって絞ってあり、角も丸いので、この角そのものは押せない。頂点接触と全面接触の両方で、キー中央と外接矩形の転倒力が4 Nを超えるか確かめた。")
     rep.add()
     rows = []
-    for label, spot in (("各キーの中央", "centre"), ("平らな上面の縁", "top"), ("キャップを囲む長方形の角（下限）", "box")):
-        cells = []
-        for side in assembly.SIDES:
-            st = analysis.stability(p, side, spot=spot)
-            worst = min(st.tip_force, key=st.tip_force.get)
-            cells += [key_label(worst) if st.landing[worst] > 0 else "なし",
-                      f"{st.landing[worst]:.1f}" if st.landing[worst] > 0 else "内側", _force(st.tip_force[worst])]
-        rows.append([label] + cells)
-    rep.table(["押す位置", "左：いちばん倒れやすいキー", "左：支えの外に出る量（mm）", "左：倒れ始める力",
+    for support, contact in (*analysis.PAD_CONTACTS.items(), ("foot", "ゴム足なし（参考）")):
+        for label, spot in (("各キーの中央", "centre"), ("平らな上面の縁", "top"), ("キャップを囲む長方形の角", "box")):
+            cells = []
+            for side in assembly.SIDES:
+                st = analysis.stability(p, side, support, spot=spot)
+                worst = min(st.tip_force, key=st.tip_force.get)
+                force = st.tip_force[worst]
+                if support in analysis.PAD_CONTACTS and spot in ("centre", "box"):
+                    where = "キー外接矩形" if spot == "box" else "キー中央"
+                    rep.expect(force > 4.0, f"{side} {contact} {where}の転倒力が4 N以下（{force:.4f} N）")
+                cells += [key_label(worst) if st.landing[worst] > 0 else "なし",
+                          f"{st.landing[worst]:.1f}" if st.landing[worst] > 0 else "内側", _force(force)]
+            rows.append([contact, label] + cells)
+    rep.table(["ゴム足の接触", "押す位置", "左：いちばん倒れやすいキー", "左：支えの外に出る量（mm）", "左：倒れ始める力",
                "右：いちばん倒れやすいキー", "右：支えの外に出る量（mm）", "右：倒れ始める力"], rows)
-
-    rep.add("ゴム足の貼り方を変えたとき（いちばん倒れやすいキー。各キーの中央を押した場合）：")
-    rep.add()
-    rows = []
-    for label, support in ((f"平らなゴム足（直径 {p.pad_d:g}、厚み {p.pad_h:g} mm）を目印の位置に貼る", "pads"),
-                           ("同じ位置に、中心だけで机に触れるゴム足（半球形など）を貼る", "centres"),
-                           ("ゴム足を貼らず、台をじかに机に置く", "foot")):
-        cells = []
-        for side in assembly.SIDES:
-            st = analysis.stability(p, side, support)
-            worst = min(st.tip_force, key=st.tip_force.get)
-            cells += [f"{st.landing[worst]:.1f}" if st.landing[worst] > 0 else "内側", _force(st.tip_force[worst])]
-        rows.append([label] + cells)
-    rep.table(["支え", "左：支えの外に出る量（mm）", "左：倒れ始める力", "右：支えの外に出る量（mm）", "右：倒れ始める力"], rows)
 
     rep.add("傾斜台を黒ベースに載せただけ（固定しない）のとき。黒ベースとウエイトは机に残り、傾斜台から上（プレート、スイッチ、"
             "キーキャップ、カップ、球）だけが、傾斜台の底が黒ベースの上面に触れている範囲の縁を支点にして浮き始める。"
@@ -1803,7 +1793,7 @@ def tipping(rep: Report, p: Params) -> None:
     rep.add("左右とも固定前の重心が接触面の内側にあることを確認した。操作前に底のネジを締める。")
     rep.add()
 
-    rep.add("左手のキー面を押したときの転倒力。ゴム足は上と同じ。")
+    rep.add("左手のキー面を押したときの転倒力。ゴム足は頂点接触で計算した。")
     rep.add()
     rows = []
     seen = []
@@ -1813,7 +1803,7 @@ def tipping(rep: Report, p: Params) -> None:
         seen.append((t, sl))
         q = p.with_(tilt=t, slope=sl)
         lay = assembly.layout(q, "left")
-        st, top_edge, box = (analysis.stability(q, "left", spot=spot) for spot in analysis.SPOTS)
+        st, top_edge, box = (analysis.stability(q, "left", "centres", spot=spot) for spot in analysis.SPOTS)
         leans = shell.wall_leans(q, lay)
         bb = assembly.base_world(q, "left").bounding_box()
         top = max(shell.world_point(q, lay, (lay.u_in, v, q.top))[2] for v in (lay.v_front, lay.v_back))
@@ -1864,10 +1854,11 @@ def main() -> None:
     fixture_checks.inspect(rep, p, stl, files, load_manifold, args.plate14)
     from omnis_a import left_checks
     left_checks.inspect(rep, p, stl, files, load_manifold)
-    from omnis_a import dial_fit, joint_checks, rear_checks, satellite_checks
+    from omnis_a import dial_fit, joint_checks, pad_checks, rear_checks, satellite_checks
     for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, load_manifold)
+        pad_checks.inspect(rep, p, lay, h["foot"])
         joint_checks.inspect(rep, p, lay, h)
         joint_checks.boundaries(rep, p, lay, h)
         satellite_checks.inspect(rep, p, lay, h)
