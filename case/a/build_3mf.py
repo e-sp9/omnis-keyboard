@@ -1,7 +1,6 @@
 """Generate unsliced A1 mini projects, or round-trip the existing projects with --verify."""
 
 import argparse
-import copy
 import json
 import re
 import subprocess
@@ -9,6 +8,8 @@ import tempfile
 import uuid
 import zipfile
 from collections import Counter
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -22,8 +23,11 @@ MODEL = "3D/3dmodel.model"
 SETTINGS = "Metadata/project_settings.config"
 CONFIG = "Metadata/model_settings.config"
 PRODUCTION = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
+P_UUID = f"{{{PRODUCTION}}}UUID"
+P_PATH = f"{{{PRODUCTION}}}path"
 ET.register_namespace("p", PRODUCTION)
-ET.register_namespace("", "http://schemas.microsoft.com/3dmanufacturing/core/2015/02")
+CORE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+ET.register_namespace("", CORE)
 COLORS = {"silver": "#B7BCC1", "black": "#27282B", "copper": "#BD7549"}
 
 
@@ -88,7 +92,18 @@ def metadata(node):
     return {m.get("key"): m.get("value") for m in node.findall("metadata") if m.get("key")}
 
 
+def new_model():
+    root = ET.Element(f"{{{CORE}}}model", {
+        "unit": "millimeter", "xml:lang": "en-US", "requiredextensions": "p",
+        "xmlns:BambuStudio": "http://schemas.bambulab.com/package/2021",
+    })
+    ET.SubElement(root, "metadata", name="BambuStudio:3mfVersion").text = "1"
+    return root
+
+
 def xml(node):
+    for child in node.iter():
+        child.attrib = dict(sorted(child.attrib.items()))
     ET.indent(node)
     return ET.tostring(node, encoding="utf-8", xml_declaration=True)
 
@@ -122,58 +137,110 @@ def generate(work, target, name, items):
             "--load-filaments", work / "filament.json", "--orient", "0", "--arrange", "0",
             "--export-3mf", "raw.3mf", *(STL / f"{part}.stl" for part in names))
     with zipfile.ZipFile(work / "raw.3mf") as z:
-        entries = {k: z.read(k) for k in z.namelist() if not k.startswith("Metadata/")}
-        settings = json.loads(z.read(SETTINGS))
-        config = ET.fromstring(z.read(CONFIG))
-    entries["_rels/.rels"] = re.sub(rb'.*Target="/Metadata/[^>]+/>', b'', entries["_rels/.rels"])
-    entries["[Content_Types].xml"] = re.sub(rb'.*Extension="(?:png|gcode)"[^>]+/>', b'',
-                                             entries["[Content_Types].xml"])
+        entries = project_entries(z, name, items)
+    write_project(target / f"{name}.3mf", entries)
+
+
+def relationships(paths):
+    root = ET.Element("Relationships", xmlns="http://schemas.openxmlformats.org/package/2006/relationships")
+    for n, path in enumerate(paths, 1):
+        ET.SubElement(root, "Relationship", Target="/" + path, Id=f"rel-{n}",
+                      Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel")
+    return xml(root)
+
+
+def project_entries(raw, name, items):
+    """Use the CLI's mesh and preset data, never its resource order, IDs or UUIDs."""
+    names = list(dict.fromkeys(part for part, _, _ in items))
+    types = ET.Element("Types", xmlns="http://schemas.openxmlformats.org/package/2006/content-types")
+    ET.SubElement(types, "Default", Extension="rels",
+                  ContentType="application/vnd.openxmlformats-package.relationships+xml")
+    ET.SubElement(types, "Default", Extension="model", ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml")
+    entries = {"[Content_Types].xml": xml(types), "_rels/.rels": relationships([MODEL])}
+    settings = json.loads(raw.read(SETTINGS))
     values = walls(items)
     settings["different_settings_to_system"][0] = ";".join(k for k, v in values.items() if settings[k] != v)
     settings.update(values)
     settings["filament_colour"] = [COLORS[name.split("_")[1]]]
     entries[SETTINGS] = json.dumps(settings, sort_keys=True, indent=1).encode()
 
-    root = ET.fromstring(entries[MODEL])
-    root.set("xmlns:BambuStudio", "http://schemas.bambulab.com/package/2021")
-    for tag in root.findall("{*}metadata"):
-        if tag.get("name") not in ("Application", "BambuStudio:3mfVersion"):
-            root.remove(tag)
-    plate, = config.findall("plate")
-    for tag in list(plate):
-        if tag.tag == "model_instance" or tag.get("key", "").endswith("_file"):
-            plate.remove(tag)
-    build = root.find("{*}build")
-    templates = {tag.get("objectid"): tag for tag in build}
-    build[:] = []
-    objects = {}
-    for obj in config.findall("object"):
-        part = Path(metadata(obj)["name"]).stem
-        objects[part] = obj.get("id")
-        volume = obj.find("part")
-        volume.set("uuid", str(uuid.uuid5(uuid.NAMESPACE_URL, f"{name}/{part}")))
-        volume.find("metadata[@key='source_file']").set("value", f"{part}.stl")
-        for key, value in values.items():
-            obj.insert(2, ET.Element("metadata", key=key, value=value))
+    # Resolve all old references before assigning new IDs. Each input is a single-volume STL.
+    source = ET.fromstring(raw.read(MODEL))
+    objects = ET.fromstring(raw.read(CONFIG)).findall("object")
+    by_name = {Path(metadata(obj)["name"]).stem: obj for obj in objects}
+    require(len(objects) == len(names) and by_name.keys() == set(names), "Unexpected STL names")
+    components = {o.get("id"): o.find("{*}components/{*}component")
+                  for o in source.findall("{*}resources/{*}object")}
+    templates = {item.get("objectid"): item for item in source.findall("{*}build/{*}item")}
 
+    def uid(key):
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{name}/{key}"))
+
+    root = new_model()
+    application = source.find("{*}metadata[@name='Application']")
+    ET.SubElement(root, "metadata", name="Application").text = application.text
+    resources = ET.SubElement(root, "resources")
+    build = ET.SubElement(root, "build", {P_UUID: uid("build")})
+    config = ET.Element("config")
+    placements = {}
+    paths = []
+    for n, part in enumerate(names, 1):
+        obj = by_name[part]
+        old_id = obj.get("id")
+        component = components[old_id]
+        mesh_file = ET.fromstring(raw.read(component.get(P_PATH).lstrip("/")))
+        mesh, = mesh_file.findall("{*}resources/{*}object")
+        volume, = obj.findall("part")
+        require(mesh.get("id") == component.get("objectid") == volume.get("id"), f"Mesh link: {part}")
+
+        # Odd IDs are volumes, even IDs are their parents. The path and both ends
+        # of each link are derived from the same ordinal, including OPC relationships.
+        oid, vid = str(2 * n), str(2 * n - 1)
+        path = f"3D/Objects/object_{n}.model"
+        paths.append(path)
+        mesh_root = new_model()
+        mesh.attrib = {"id": vid, P_UUID: uid(f"mesh/{part}"), "type": "model"}
+        ET.SubElement(mesh_root, "resources").append(mesh)
+        ET.SubElement(mesh_root, "build")
+        entries[path] = xml(mesh_root)
+
+        parent = ET.SubElement(resources, "object", {"id": oid, P_UUID: uid(f"object/{part}"), "type": "model"})
+        transform = component.get("transform")
+        ET.SubElement(ET.SubElement(parent, "components"), "component",
+                      {P_PATH: "/" + path, "objectid": vid, P_UUID: uid(f"component/{part}"), "transform": transform})
+        cx, cy, _ = map(float, transform.split()[9:])
+        placements[part] = oid, cx, cy, templates[old_id].get("transform").split()[-1]
+
+        obj.set("id", oid)
+        volume.set("id", vid)
+        volume.set("uuid", uid(part))
+        volume.find("metadata[@key='source_file']").set("value", f"{part}.stl")
+        for key in ("source_object_id", "source_volume_id"):
+            volume.find(f"metadata[@key='{key}']").set("value", "0")
+        for key, value in values.items():
+            ET.SubElement(obj, "metadata", key=key, value=value)
+        for node in (obj, volume):
+            node[:] = sorted(node, key=lambda child: (child.tag != "metadata", child.get("key", "")))
+        config.append(obj)
+
+    entries["3D/_rels/3dmodel.model.rels"] = relationships(paths)
+    plate = ET.SubElement(config, "plate")
+    for key, value in (("plater_id", "1"), ("plater_name", ""), ("locked", "false"),
+                       ("filament_map_mode", "Auto For Flush")):
+        ET.SubElement(plate, "metadata", key=key, value=value)
     counts = Counter()
     for label, (part, x, y) in enumerate(items, 101):
-        oid = objects[part]
-        item = copy.copy(templates[oid])
-        item.attrib = item.attrib.copy()
-        item.set(f"{{{PRODUCTION}}}UUID", str(uuid.uuid5(uuid.NAMESPACE_URL, f"{name}/{label}")))
-        component = root.find(f".//{{*}}object[@id='{oid}']/{{*}}components/{{*}}component")
-        cx, cy, _ = map(float, component.get("transform").split()[9:])
-        z = item.get("transform").split()[-1]
-        item.set("transform", f"1 0 0 0 1 0 0 0 1 {x-cx:.7f} {y-cy:.7f} {z}")
-        build.append(item)
+        oid, cx, cy, z = placements[part]
+        ET.SubElement(build, "item", {"objectid": oid, P_UUID: uid(label), "printable": "1",
+                                     "transform": f"1 0 0 0 1 0 0 0 1 {x-cx:.7f} {y-cy:.7f} {z}"})
         instance = ET.SubElement(plate, "model_instance")
         for key, value in (("object_id", oid), ("instance_id", counts[part]), ("identify_id", label)):
             ET.SubElement(instance, "metadata", key=key, value=str(value))
         counts[part] += 1
+    ET.SubElement(config, "assemble")
     entries[MODEL] = xml(root)
     entries[CONFIG] = xml(config)
-    write_project(target / f"{name}.3mf", entries)
+    return entries
 
 
 def build(target):
@@ -302,13 +369,18 @@ def audit_parts(parts, files, p):
     holes = sum(values.get("inserts", 0) for _, values in parts)
     require(holes == 47, f"Insert count: {holes}")
     print(f"{holes} inserts, sparse and missing area 0.00000 mm²")
-    for name, values in parts:
-        if name == "plate_key":
-            results[files[name]] = values
-            plate_audit.audit(results, files, p.layer)
-        if name == "rear_switch_slider":
-            results[files[name]] = values
-            rear_roads.audit(results)
+    # Check every copy, then group identical reports (including any variation).
+    for name, audit, args in (("plate_key", plate_audit.audit, (files, p.layer)),
+                              ("rear_switch_slider", rear_roads.audit, ())):
+        reports = Counter()
+        for part, values in parts:
+            if part == name:
+                results[files[name]] = values
+                with redirect_stdout(StringIO()) as output:
+                    audit(results, *args)
+                reports[output.getvalue()] += 1
+        for report, count in reports.items():
+            print(f"{name} x {count}\n{report}", end="")
 
 
 def slice_project(path, work):
@@ -375,6 +447,7 @@ def negative_controls(path, items, original):
         entries[CONFIG] = xml(config)
         control = work / path.name
         write_project(control, entries)
+        print(f"Negative control: {path.stem}, {key}={default}", flush=True)
         with zipfile.ZipFile(slice_project(control, work)) as z:
             gcode = z.read("Metadata/plate_1.gcode").decode()
         check_header(gcode, {**expected, key: default})
@@ -395,7 +468,9 @@ def negative_controls(path, items, original):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
+    mode.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
     parser.add_argument("--dir", type=Path, default=PROJECTS, help="project directory")
     args = parser.parse_args()
     _, p, files = manifest.load_intact_set(STL, None, None)
@@ -403,6 +478,10 @@ def main():
     workdir.scratch().mkdir(parents=True, exist_ok=True)
     if args.verify:
         verify(args.dir.resolve(), p, files)
+    elif args.render_preview:
+        from omnis_a.bambu_preview import render
+
+        render(args.dir.resolve(), PLATES, HERE / "README.md", HERE / "preview/bambu_plates.png")
     else:
         build(args.dir.resolve())
 
