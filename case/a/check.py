@@ -224,7 +224,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         foot = assembly.foot_world(p, side)
         floor = foot.slice(min(0.8, (p.foot_h - p.weight_bay_d) / 2.0 + 0.2))
         holes = sum(1 for poly in geom.polygons(floor) if _signed_area(poly) < 0)
-        marks = foot.slice(p.pad_mark_depth / 2.0)
+        marks = foot.slice(p.pad_pocket_depth / 2.0)
         closed_area = floor.area()
         window = shell.cable_window(p, lay) ^ shell.body(p, lay)
         window ^= geom.box(-100, 120, -80, p.rear_origin[1], 0, 100)
@@ -234,7 +234,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         rep.expect(holes == len(p.base_screws), f"{side} の底面の通し穴数")
         rep.expect(abs((bb[3] - bb[0]) - p.cable_w) < 0.01 and abs((bb[5] - bb[2]) - p.cable_h) < 0.01,
                    f"{side} のケーブルの窓が設計値と違う")
-    rep.table(["側", "底の台の面積（mm²）", "底を貫く穴の数", "ゴム足の目印の溝の面積（mm²）",
+    rep.table(["側", "底の台の面積（mm²）", "底を貫く穴の数", "ゴム足のくぼみの面積（mm²）",
                "ケーブルの窓 幅 × 高さ（mm）", "底の板の上面から窓の下端まで（mm）"], rows)
     rep.add("別体黒フットの引っ込みと、傾斜台の底板の厚みは、STL を測った。段差は外側寄りの x = 5〜35 mm で、"
             "左手は手前の壁、右手は奥の壁で測る（右手の手前は角の凸包と、それに合わせて広げた黒ベースになる）。"
@@ -1712,9 +1712,9 @@ def tipping(rep: Report, p: Params) -> None:
         "載せただけのときの値は、この節の最後の表に書く。"
     )
     count = "、".join(f"{JP[side]} {len(shell.pad_centres(p, assembly.layout(p, side)))} 枚" for side in assembly.SIDES)
-    rep.add(f"支えは、黒ベースの底の目印（輪の溝）に貼った平らなゴム足（{count}、直径 {p.pad_d:g} mm、厚み {p.pad_h:g} mm）とした。"
+    rep.add(f"支えは、黒ベースの底のくぼみに貼った平らなゴム足（{count}、直径 {p.pad_d:g} mm、浮き {p.pad_lift:g} mm）とした。"
             "右手は、球のファセットに平行な黒ベースの辺の両端にも貼る。"
-            f"ゴム足の縁は台の縁から {p.pad_edge:g} mm 内側に来る。ゴム足の厚みのぶんケースが浮き、"
+            f"くぼみの縁は台の縁から少なくとも {p.pad_pocket_edge:g} mm 内側に来る。ゴム足の突出分だけケースが浮き、"
             "力の向きが机に届く点はそのぶん、キー面が高い側へずれる。")
     rep.add(f"左右の印刷部品は標準15%充填の個別スライス質量を使い、各部品の幾何重心に置いた。バッテリーは共通ゲージ、"
             f"スイッチは1個 {analysis.SWITCH_G} g として見積もった。")
@@ -1753,6 +1753,8 @@ def tipping(rep: Report, p: Params) -> None:
         cells = []
         for side in assembly.SIDES:
             st = analysis.stability(p, side, spot=spot)
+            if spot == "box":
+                rep.expect(min(st.tip_force.values()) > 4.0, f"{side} キー外接矩形の転倒力が4 N以下")
             worst = min(st.tip_force, key=st.tip_force.get)
             cells += [key_label(worst) if st.landing[worst] > 0 else "なし",
                       f"{st.landing[worst]:.1f}" if st.landing[worst] > 0 else "内側", _force(st.tip_force[worst])]
@@ -1763,7 +1765,7 @@ def tipping(rep: Report, p: Params) -> None:
     rep.add("ゴム足の貼り方を変えたとき（いちばん倒れやすいキー。各キーの中央を押した場合）：")
     rep.add()
     rows = []
-    for label, support in ((f"平らなゴム足（直径 {p.pad_d:g}、厚み {p.pad_h:g} mm）を目印の位置に貼る", "pads"),
+    for label, support in ((f"平らなゴム足（直径 {p.pad_d:g}、浮き {p.pad_lift:g} mm）をくぼみに貼る", "pads"),
                            ("同じ位置に、中心だけで机に触れるゴム足（半球形など）を貼る", "centres"),
                            ("ゴム足を貼らず、台をじかに机に置く", "foot")):
         cells = []
@@ -1864,10 +1866,11 @@ def main() -> None:
     fixture_checks.inspect(rep, p, stl, files, load_manifold, args.plate14)
     from omnis_a import left_checks
     left_checks.inspect(rep, p, stl, files, load_manifold)
-    from omnis_a import dial_fit, joint_checks, rear_checks, satellite_checks
+    from omnis_a import dial_fit, joint_checks, pad_checks, rear_checks, satellite_checks
     for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, load_manifold)
+        pad_checks.inspect(rep, p, lay, h["foot"])
         joint_checks.inspect(rep, p, lay, h)
         joint_checks.boundaries(rep, p, lay, h)
         satellite_checks.inspect(rep, p, lay, h)

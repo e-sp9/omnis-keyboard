@@ -14,7 +14,7 @@
   大胆にくびれさせた（全斜面 45° 以内・サポート不要）。
 - 底の黒ベース（foot）は厚さ 5.6 mm の薄型プレートとし、内側（親指側）へスマートに張り出して
   転倒防止の支点を確保。銀モノリス内部の底面側に市販 5 g 貼り付けバランスウエイト用の
-  上面開きポケットを 2 列設け、ブリッジゼロ・底面完全フラット（マイクロサクション対応）を実現。
+  上面開きポケットを設け、底面はゴム足を貼る部分を掘り下げる。
 """
 
 from __future__ import annotations
@@ -939,12 +939,8 @@ def _ball_lock_pillars(p: Params, lay: Layout) -> Manifold:
 
 
 def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
-    """ゴム足の中心。黒ベースの外形を囲む長方形の四隅に近い所に 1 枚ずつ。
-
-    右手は、手前内側の角が球のファセットに平行な辺になる。その辺の両端に 1 枚ずつ置き（片手 5 枚）、
-    球を押す力に対して、支えの縁がファセットの真下まで届くようにする。
-    """
-    reach = geom.grow(foot_outline(p, lay), -(p.pad_d / 2.0 + p.pad_edge))
+    """手前の斜辺の両端を支え、奥の追加の1点は背面の左右の下穴の間に置く。"""
+    reach = geom.grow(foot_outline(p, lay), -(p.pad_pocket_d / 2.0 + p.pad_pocket_edge))
     pts = geom.polygons(reach)[0]
     lo, hi = pts.min(axis=0), pts.max(axis=0)
     out = []
@@ -959,25 +955,20 @@ def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
             outward = -outward
         i = int((outward @ ahead).argmax())
         out[1:2] = [pts[i], pts[(i + 1) % len(pts)]]
-        if lay.side == "left":
-            back_edge = pts[np.isclose(pts[:, 1], hi[1])]
-            out.append(back_edge[np.argmin(back_edge[:, 0])])
+        out.append(np.array([41.0, hi[1]]))
     return out
 
 
-def pad_marks(p: Params, lay: Layout) -> Manifold:
-    keep = geom.grow(foot_outline(p, lay), -p.pad_edge)
-    r0 = p.pad_d / 2.0 + 0.2
-    marks = None
-    for c in pad_centres(p, lay):
-        ring = CrossSection.circle(r0 + p.pad_mark_w, 64) - CrossSection.circle(r0, 64)
-        ring = ring.translate((float(c[0]), float(c[1]))) ^ keep
-        marks = ring if marks is None else marks + ring
-    return geom.prism(marks, -1.0, p.pad_mark_depth)
+def pad_pockets(p: Params, lay: Layout) -> Manifold:
+    hole = CrossSection.circle(p.pad_pocket_d / 2.0, 96)
+    return geom.union_all([
+        geom.prism(hole.translate(c), -1.0, p.pad_pocket_depth)
+        for c in pad_centres(p, lay)
+    ])
 
 
 def foot(p: Params, lay: Layout) -> Manifold:
-    """薄型ウエイト内蔵黒ベース（印刷向きも同じ。底面完全フラット、上面にウエイト溝＋位置決めリブ＋右ボールロック支柱）。"""
+    """薄型ウエイト内蔵黒ベース（印刷向きも同じ。底面にゴム足用のくぼみ、上面にウエイト溝＋位置決めリブ＋右ボールロック支柱）。"""
     b = p.foot_bevel
     slab = None
     for outline in foot_pieces(p, lay):
@@ -1015,7 +1006,7 @@ def foot(p: Params, lay: Layout) -> Manifold:
         from . import fasteners, rear
         m = rear.foot(p, lay, fasteners.foot(p, lay, m))
         m = geom.weld(m)
-    m -= pad_marks(p, lay)
+    m -= pad_pockets(p, lay)
     return m
 
 

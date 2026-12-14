@@ -56,7 +56,8 @@ from dataclasses import dataclass, replace
 #   A-5.7.1-35deg  背面ベゼルを黒ベースと一体化。電源スライダーと背面試験片を追加。
 #   A-5.7.2-35deg  衛星基板、電池ラグの絶縁、配線経路を実基板に合わせた。
 #   A-5.7.3-35deg  銀ケースの窓上の斜面を基板受けにつなぎ、舌片受けの先端を0.10 mm短くした。
-MODEL = "A-5.7.3-35deg"
+#   A-5.7.4-35deg  黒ベースの底面にゴム足のくぼみを左右各6か所設けた。
+MODEL = "A-5.7.4-35deg"
 
 
 @dataclass(frozen=True)
@@ -136,7 +137,7 @@ class Params:
     seat_land: float = 0.4
     plug_gap: float = 0.20
 
-    # ---- 薄型ウエイト内蔵黒ベース（foot：市販 5g バランスウエイト＋マイクロサクション対応）--
+    # ---- 薄型ウエイト内蔵黒ベース（foot：市販 5g バランスウエイトとゴム足）--
     foot_h: float = 5.6         # 黒ベースの厚み（底床 1.4 mm + ウエイト溝 4.2 mm）
     foot_inset: float = 1.5     # 外側・手前・奥の水平引っ込み（銀ケース下端から）
     foot_step: float = 1.5
@@ -146,7 +147,7 @@ class Params:
     foot_lip_h: float = 1.4     # 銀モノリス底開口の内側へ嵌る面取り付き位置決めリブの高さ
     foot_lip_w: float = 1.4     # 位置決めリブの幅
     foot_lip_gap: float = 0.14  # 銀モノリス内壁との精密すき間（ガタつき防止）
-    # ウエイト収納ポケット（上面開き＝ブリッジ 0・底面完全フラット。市販 5g 幅 19mm×厚 3.8mm を2列×2〜3段重ね可）
+    # ウエイト収納ポケット（上面開き。市販 5g 幅 19mm×厚 3.8mm を2列×2〜3段重ね可）
     weight_bay_w: float = 20.4  # ポケット幅（19 mm ウエイトに余裕 +1.4 mm）
     weight_bay_l: float = 64.0  # ポケット長さ（5 g 刻み 5 連 = 58 mm が余裕で収まる）
     weight_bay_d: float = 4.2   # ポケット深さ（底板 1.4 mm 残し。上は中空なので 2〜3 段積み可能）
@@ -155,11 +156,12 @@ class Params:
     weight_w: float = 19.0      # ウエイト 1 個の幅
     weight_t: float = 3.8       # ウエイト 1 個の厚み（積むときの 1 段の高さ）
     weight_pitch: float = 11.6  # ウエイト 1 個の長さ（5 連で 58 mm）
-    pad_d: float = 8.0
-    pad_h: float = 0.8          # 極薄マイクロサクションシート／薄型ゴム足想定
-    pad_edge: float = 0.6
-    pad_mark_w: float = 0.8
-    pad_mark_depth: float = 0.4
+    # 3M SJ-5302。机とのすき間はゴム足の高さからくぼみの深さを引く。
+    pad_d: float = 7.9
+    pad_h: float = 2.2
+    pad_pocket_d: float = 8.6
+    pad_pocket_depth: float = 0.6
+    pad_pocket_edge: float = 2.6
     cable_w: float = 9.6
     cable_h: float = 4.0
     cable_sill: float = 1.7  # 旧版との互換用。長丸穴の高さは背面基板の座面から決まる。
@@ -464,6 +466,9 @@ class Params:
     def encoder_card_y(self) -> float:
         return self.dial_y + self.encoder_card_dy
 
+    @property
+    def pad_lift(self) -> float:
+        return self.pad_h - self.pad_pocket_depth
 
     @property
     def floor_top(self) -> float:

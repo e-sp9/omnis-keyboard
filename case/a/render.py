@@ -8,6 +8,7 @@
     front    真正面（平行投影）
     rear     背面の開口とプラグを挿した姿（--compare-stl で前版と比較）
     side     内側の真横（平行投影）
+    feet     左は黒ベースの底面、右はゴム足と底ネジを取り付けた状態
     layout   プレートを平らに置いて真上から
     parts    印刷する部品を、印刷する向きのまま並べた図
 
@@ -479,6 +480,30 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
     return im
 
 
+def feet(p, stl, spp):
+    """くぼみとざぐりを見比べる。右は貼り付け後のゴム足を色分けした。"""
+    from check import load_manifold
+    from manifold3d import Manifold
+    from omnis_a import fasteners
+
+    items = []
+    for side, dx in (("left", -113), ("right", 113)):
+        foot = load_manifold(stl / (side + "_foot.stl"))[1]
+        items.append((side, "caps", foot.rotate((180, 0, 0)).translate((dx, 0, 52))))
+        if side == "right":
+            lay = assembly.layout(p, side)
+            pads = geom.union_all(fasteners.shaft(p.pad_d, -p.pad_lift, p.pad_pocket_depth, c)
+                                  for c in shell.pad_centres(p, lay))
+            socket = Manifold.cylinder(1.2, .866, .866, 6)
+            bolts = geom.union_all(j.screw() - j.world(socket.translate((0, 0, j.grip + 1)))
+                                   for j in fasteners.joints(p, lay) if j.group == "底面")
+            # パーツは組立座標なので、右のSTLと同じ向きに鏡映してから裏返す。
+            for name, material, m in (("pads", "voice", pads), ("screws", "case", bolts)):
+                items.append((name, material, m.mirror((1, 0, 0)).rotate((180, 0, 0)).translate((dx, 0, 52))))
+    return shoot(items, (0, -124, 440), (0, 4.8, 52), (1720, 790), spp or 128,
+                 ortho_width=238, desk="bed", exposure=1.15)
+
+
 def io_meshes(p, stl, side, old=False):
     from check import load_manifold
 
@@ -647,7 +672,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
 
 
 MATERIALS["caps_flat"] = MATERIALS["caps"]      # 印刷用のキャップ（角のある形）は面で分けて描く
-VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "layout", "parts", "sections")
+VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "parts", "sections")
 
 
 def compare_previous(p, stl, files, earlier, spp):
@@ -748,6 +773,8 @@ def main() -> None:
             save(front(p, args.spp), "front.jpg")
         elif name == "side":
             save(side(p, args.spp), "side.jpg")
+        elif name == "feet":
+            save(feet(p, stl, args.spp), "feet.jpg")
         elif name == "layout":
             save(layout(p, args.spp), "layout.jpg")
         elif name == "sections":
