@@ -618,7 +618,7 @@ def _gentle_ceiling(v: np.ndarray, pl: Plane, inset: float, room: Manifold) -> P
 
 
 @lru_cache(maxsize=32)
-def _corner_pieces(p: Params, lay: Layout, inset: float) -> tuple[tuple[Plane, ...], ...]:
+def _corner_pieces(p: Params, lay: Layout, inset: float, *, mock_datum=False) -> tuple[tuple[Plane, ...], ...]:
     """角の空洞（inset = p.wall）を、凸な形に分けたものの面。
 
     凸包の外面を壁の厚みだけ内へ寄せて抜く。上のほうのゆるい外面（GENTLE より寝た面）の内側は、
@@ -659,12 +659,24 @@ def _corner_pieces(p: Params, lay: Layout, inset: float) -> tuple[tuple[Plane, .
               flank + [_cup_plane(rot_cup, origin, (-1.0, 0.0, 0.0), -(side - SLAB_GAP))],
               flank + [_cup_plane(rot_cup, origin, (1.0, 0.0, 0.0), -(side - SLAB_GAP))],
               flank + [_cup_plane(rot_cup, origin, (0.0, 0.0, -1.0), -(depth - SLAB_GAP))]] + over
+    if mock_datum:
+        return tuple(tuple(planes) for planes in pieces)
+    # Above the +Y gable the old ceiling met the cheek in mid-air.
+    # Split at the PCB support web. Grow the front half from this web,
+    # falling towards it by 0.06 mm/mm (44.95 degrees from vertical).
+    # The cup lane, outer shell and the rear half keep their old planes.
+    web_y = p.supports(lay.side)[2][1]
+    ramp = Plane.through((-1, 0.06, 1), (67, web_y, p.foot_h + 57 - extra))
+    front = base + [ramp if face.n[2] > 0.99 else c for face, c in gentle]
+    gable = pieces.pop()[-1]
+    pieces.append(front + [gable, Plane((0, 1, 0), web_y)])
+    pieces.append(flank + [gable, Plane((0, -1, 0), -web_y)])
     return tuple(tuple(planes) for planes in pieces)
 
 
-def corner_cavity(p: Params, lay: Layout) -> Manifold:
+def corner_cavity(p: Params, lay: Layout, *, mock_datum=False) -> Manifold:
     """角の空洞。下は黒ベースへ開いていて、カップはここを通ってファセットの窓へ差し込む。"""
-    return geom.union_all(geom.convex(planes) for planes in _corner_pieces(p, lay, p.wall))
+    return geom.union_all(geom.convex(planes) for planes in _corner_pieces(p, lay, p.wall, mock_datum=mock_datum))
 
 
 def ball_window(p: Params, lay: Layout) -> Manifold:
@@ -701,7 +713,7 @@ def _shell_limit(p: Params, lay: Layout, inset: float) -> Manifold:
     return geom.convex(planes + [Plane((0.0, 0.0, -1.0), -(p.foot_h - 2.0))])
 
 
-def cavity(p: Params, lay: Layout) -> Manifold:
+def cavity(p: Params, lay: Layout, *, mock_datum=False) -> Manifold:
     """銀モノリス内部の空洞。全外壁（くびれ面含む）から p.wall 内側に抜く。
 
     右手は傾斜台の空洞と角の空洞をつなぎ、凸包の外面から壁の厚みより近い所を除く
@@ -709,7 +721,7 @@ def cavity(p: Params, lay: Layout) -> Manifold:
     """
     m = _tent_cavity(p, lay)
     if lay.has_corner:
-        m = (m + corner_cavity(p, lay)) ^ _shell_limit(p, lay, p.wall)
+        m = (m + corner_cavity(p, lay, mock_datum=mock_datum)) ^ _shell_limit(p, lay, p.wall)
     return m
 
 
@@ -1022,10 +1034,10 @@ def monolith(p: Params, lay: Layout) -> Manifold:
     return body(p, lay)
 
 
-def base(p: Params, lay: Layout) -> Manifold:
+def base(p: Params, lay: Layout, *, mock_datum=False) -> Manifold:
     """銀モノリス傾斜台（z = foot_h から立ち上がる。下半分 38° くびれ付き、サポート不要）。"""
     m = monolith(p, lay)
-    m -= cavity(p, lay)
+    m -= cavity(p, lay, mock_datum=mock_datum)
     # 右手の凸包は合わせ目で切ってあるので、合わせ目から上を抜く箱は要らない（同じ面どうしの引き算になる）
     seat = seat_solid(p, lay)
     if lay.has_corner:
@@ -1035,7 +1047,7 @@ def base(p: Params, lay: Layout) -> Manifold:
         # 基板とピンの座標は fixtures 側で shell から求める。
         from . import fasteners, rear
         m -= ball_window(p, lay)
-        m = rear.base(p, lay, fasteners.base(p, lay, m))
+        m = rear.base(p, lay, fasteners.base(p, lay, m, mock_datum=mock_datum))
         m = geom.weld(m)
     return m
 

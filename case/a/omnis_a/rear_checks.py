@@ -128,13 +128,16 @@ def front_gap(base, foot=None):
 
 def oblique_gap(case, foot):
     # Include the solid floor behind the foot of both vertical seams.
-    crop = g.box(-19, 22, -1, 3, -7.9, 14)
-    wall = (case ^ crop) + (foot ^ crop)
     areas = []
-    for theta in np.arange(8) * (np.pi / 4):
-        x, z = np.tan(np.pi / 6) * np.array([np.cos(theta), np.sin(theta)])
-        shear = [[1, x, 0, -2.4 * x], [0, 1, 0, 0], [0, z, 1, -2.4 * z]]
-        areas.append(front_gap(wall.transform(shear)))
+    # Retain the shallow 30° test. At 45° the ray can leave the narrow
+    # crop before it reaches the inside of the inclined upper wall.
+    for angle, crop in ((30, g.box(-19, 22, -1, 3, -7.9, 14)),
+                        (45, g.box(-58, 65, -38, 3, -8, 52))):
+        wall = (case ^ crop) + (foot ^ crop)
+        for theta in np.arange(24) * (np.pi / 12):
+            x, z = np.tan(np.radians(angle)) * np.array([np.cos(theta), np.sin(theta)])
+            shear = [[1, x, 0, -2.4 * x], [0, 1, 0, 0], [0, z, 1, -2.4 * z]]
+            areas.append(front_gap(wall.transform(shear)))
     return max(areas)
 
 
@@ -383,7 +386,7 @@ def inspect(rep, p, lay, h, stl, files, read):
             stops.append(min(np.delete(dimensions(obstruction), axis)))
     rep.expect(min(stops) >= 0.5, f"抜け止め {min(stops):.3f}")
     rep.add(
-        f"- 目地 {min(seams):.3f}〜{max(seams):.3f} mm、正面と斜め30°の透過 {light:.3f}/{oblique:.3f} mm²。"
+        f"- 目地 {min(seams):.3f}〜{max(seams):.3f} mm、正面と斜め30°・45°各24方位の最大透過 {light:.3f}/{oblique:.3f} mm²。"
         f"基板端の余裕 {clearance:.3f} mm、シェル張り出し {reach:.3f} mm、プラグ挿入 6.65 mm、指まで {sep:.3f} mm。"
     )
     rep.add(

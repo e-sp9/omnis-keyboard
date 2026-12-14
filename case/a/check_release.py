@@ -1,4 +1,4 @@
-"""Verify the A-5.7.2 default release against a second build and A-5.7.1."""
+"""Verify the A-5.7.3 default release against a second build and A-5.7.2."""
 
 import argparse
 import hashlib
@@ -9,22 +9,8 @@ from pathlib import Path
 from omnis_a import manifest
 from omnis_a.params import DEFAULT
 
-BASE = "fb35e7713232fc06407aa41201d8a3b93079385b"
-CHANGED = {
-    "left_corner_module.stl",
-    "left_corner_pcb_mock.stl",
-    "left_encoder_mock.stl",
-    "left_encoder_retainer.stl",
-    "left_foot.stl",
-    "left_main_pcb_mock.stl",
-    "left_wheel.stl",
-    "right_aa_mock.stl",
-    "right_ball_pcb_mock.stl",
-    "right_foot.stl",
-    "right_main_pcb_mock.stl",
-    "right_sensor_mock.stl",
-}
-NEW = {"dial_fit_test.stl"}
+BASE = "e5e9e8a858eb1e60548c067caf5c0b77692d1f8d"
+CHANGED = {"left_base.stl", "right_base.stl"}
 HERE = Path(__file__).resolve().parent
 
 
@@ -33,7 +19,7 @@ def verify(folder, repeat):
         raise ValueError("別の出力先でビルドし直してください")
     _, p, files = manifest.load_intact_set(folder, None, None)
     expected = set(files.values())
-    if p != DEFAULT or len(expected) != 31 or not NEW <= expected:
+    if p != DEFAULT or len(expected) != 31 or not CHANGED <= expected:
         raise ValueError("既定値の31点が必要です")
     for path in (folder, repeat):
         if {file.name for file in path.glob("*.stl")} != expected:
@@ -51,7 +37,7 @@ def verify(folder, repeat):
         for name in git("ls-tree", "--full-tree", "--name-only", tree).decode().splitlines()
         if name.endswith(".stl")
     }
-    if old != expected - NEW:
+    if old != expected:
         raise ValueError("前版とファイル一覧が一致しません")
     differences = {
         name
@@ -60,11 +46,11 @@ def verify(folder, repeat):
     }
     if differences != CHANGED:
         raise ValueError(f"予定との差分 {sorted(differences ^ CHANGED)}")
-    same = json.loads((folder / manifest.NAME).read_text())["unchanged_sha256_from_A-5.7.1-35deg"]
+    same = json.loads((folder / manifest.NAME).read_text())["unchanged_sha256_from_A-5.7.2-35deg"]
     if same != {name: manifest.digest(folder / name) for name in old - differences}:
         raise ValueError("前版と共通のSHA-256が記録と一致しません")
     print(
-        f"31 STL + build.json 一致、前版から変更{len(differences)}点、追加{len(NEW)}点、SHA-256一致{len(same)}点。"
+        f"31 STL + build.json 一致、前版から変更{len(differences)}点、SHA-256一致{len(same)}点。"
         f"一式の指紋 {manifest.fingerprint(folder, files)}"
     )
 

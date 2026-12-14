@@ -11,7 +11,7 @@
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
 
-圧入穴のある部品と左エンコーダー押さえは壁ループ5本、左右のプレート、黒ベース、背面試験片はArachneで刷る。
+圧入穴のある部品と左エンコーダー押さえは壁ループ5本、左右のプレート、銀ケース、黒ベース、背面試験片はArachneで刷る。
 下穴から1.20 mmの帯に疎充填やノズル径以上の空白を検出した場合は不合格にする。
 スライスするだけで、プリンターには何も送らない。BambuStudio の設定フォルダは読むだけにし、
 CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き場の中に閉じ込める（--datadir）。
@@ -98,21 +98,39 @@ def resolve(kind: str, name: str) -> dict:
 
 
 BEZELS = ("left_foot", "right_foot", "rear_fit_test")
-ARACHNE = ("left_plate", "right_plate", *BEZELS)
+SILVER = ("left_base", "right_base")
+LEFT_MOCKS = ("left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_mock")
+ARACHNE = (*SILVER, "left_plate", "right_plate", *BEZELS)
 REINFORCED = ("_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")
 
 
-def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, classic_sill=False) -> dict:
+def reinforcement(name):
+    settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",
+                "wall_generator": "arachne" if name in ARACHNE else "classic"}
+    # Cover the two oblique inserts at Z=7.8 and 8.0 with solid infill.
+    if name == "left_base":
+        settings["top_shell_layers"] = "7"
+    # Avoid the two disconnected dots beside the USB roof, while keeping
+    # both outer skins of the sill within the 0.01 mm edge tolerance.
+    if name in BEZELS:
+        settings["xy_contour_compensation"] = "-0.009"
+    # The encoder mock on 08a otherwise has an isolated gap fill at Z=3.
+    if name in LEFT_MOCKS:
+        settings["filter_out_gap_fill"] = "1"
+    return settings
+
+
+def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, classic_control=False) -> dict:
     """STL を 1 個スライスして、時間と重さを読む。できなければ {"error": 理由} を返す。"""
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
     process = settings["process"]
-    if stl.stem.endswith(REINFORCED):
+    if stl.stem.endswith(REINFORCED) or stl.stem in LEFT_MOCKS:
         # Reinforce the entire load-bearing host. Never change user presets.
         preset = json.loads(process.read_text())
-        preset["wall_loops"] = "5"
-        if stl.stem in ARACHNE and not classic_sill:
-            preset["wall_generator"] = "arachne"
+        preset.update(reinforcement(stl.stem))
+        if classic_control:
+            preset["wall_generator"] = "classic"
         process = work / "insert-process.json"
         process.write_text(json.dumps(preset, ensure_ascii=False, indent=1))
     cmd = [str(APP), "--datadir", str(work / "datadir"),
@@ -133,12 +151,18 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
         with zipfile.ZipFile(out) as z:
             info = z.read("Metadata/slice_info.config").decode()
             from omnis_a import toolpaths
-            if classic_sill:
+            if classic_control:
                 from omnis_a import rear_roads
                 layers, _ = toolpaths._segments(z, {round(i * p.layer, 3) for i in range(1, 85)})
+                if stl.stem in SILVER:
+                    return {"floating_islands": rear_roads.classic_control(layers, stl.stem, p)}
                 host = rear_roads.bezel(layers, stl.stem, p, classic=True)
                 return {k: host[k] for k in ("sill_walls", "sill_width_mm", "return_left", "return_right")}
             lines = toolpaths.inspect(z, stl.stem, p, stl)
+            plate, = json.loads((work / "result.json").read_text())["sliced_plates"]
+            lines["warning_message"] = plate["warning_message"]
+            if not support_audit and lines["warning_message"]:
+                return {"error": lines["warning_message"], **lines}
             gcode = z.read("Metadata/plate_1.gcode").splitlines()
             lines["support_sections"] = sum(line.startswith(b"; FEATURE: Support") for line in gcode)
             lines["support_interface_sections"] = sum(
@@ -223,6 +247,8 @@ def verify_readme(report, readme, files, mark):
         setting = "壁ループ5" if name.endswith(REINFORCED) else "標準（既定）"
         if name in ARACHNE:
             setting += " ＋ Arachne"
+        if name in LEFT_MOCKS:
+            setting = "隙間充填の最小長さ1 mm"
         actual = [cell.strip() for cell in matches[0][3:6]]
         if actual != [setting, f"{hours:02d}:{mins:02d}:{secs:02d}", f"{part['grams']:.2f}"]:
             raise ValueError(f"READMEの設定、時間または重さが一致しません {file}")
@@ -288,15 +314,15 @@ def main() -> None:
     for name in todo:
         file = files[name]
         r = slice_stl(stl / file, work, settings, p, args.support_audit)
-        if name in BEZELS and not args.support_audit and "error" not in r:
+        if name in (*BEZELS, *SILVER) and not args.support_audit and "error" not in r:
             # Keep the Classic fallback check separate from the actual print estimates.
             fallback = work / "classic"
             fallback.mkdir(exist_ok=True)
-            sill = slice_stl(stl / file, fallback, settings, p, classic_sill=True)
+            sill = slice_stl(stl / file, fallback, settings, p, classic_control=True)
             if "error" in sill:
-                r["error"] = "Classic の下壁 " + sill["error"]
+                r["error"] = "Classic の対照試験 " + sill["error"]
             else:
-                r["classic_sill"] = sill
+                r["classic_control" if name in SILVER else "classic_sill"] = sill
         results[file] = r
         if "error" in r:
             failed.append(file)
@@ -312,7 +338,7 @@ def main() -> None:
     if not args.only and not failed and sum(r["inserts"] for r in bands) != 47:
         failed.append("圧入穴の検査数が本体30か所と試験片17か所の合計に一致しない")
     if bands:
-        print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレート、黒ベース、背面試験片はArachne。"
+        print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレート、銀ケース、黒ベース、背面試験片はArachne。"
               f"幅1.20 mmの帯に入る疎充填 {sum(r['sparse_mm2'] for r in bands):.5f} mm²、"
               f"ノズル径以上の空白の中心領域 {sum(r['missing_road_mm2'] for r in bands):.5f} mm²。")
     if not (failed or args.only):
@@ -359,7 +385,7 @@ def main() -> None:
                     "machine": MACHINE,
                     "process": PROCESS,
                     "filament": FILAMENT,
-                    "reinforcement": {"wall_loops": 5, "arachne": ARACHNE},
+                    "reinforcement": {"wall_loops": 5, "arachne": ARACHNE, "left_base_top_shell_layers": 7},
                     "model": MODEL,
                     "fingerprint": mark,
                     "parts": results,

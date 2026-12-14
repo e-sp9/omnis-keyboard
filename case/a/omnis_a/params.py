@@ -55,7 +55,8 @@ from dataclasses import dataclass, replace
 #   A-5.7.0-35deg  M2 インサートと位置決め穴で固定。基板上面を −2.20 mm に変更。
 #   A-5.7.1-35deg  背面ベゼルを黒ベースと一体化。電源スライダーと背面試験片を追加。
 #   A-5.7.2-35deg  衛星基板、電池ラグの絶縁、配線経路を実基板に合わせた。
-MODEL = "A-5.7.2-35deg"
+#   A-5.7.3-35deg  銀ケースの窓上の斜面を基板受けにつなぎ、舌片受けの先端を0.10 mm短くした。
+MODEL = "A-5.7.3-35deg"
 
 
 @dataclass(frozen=True)
