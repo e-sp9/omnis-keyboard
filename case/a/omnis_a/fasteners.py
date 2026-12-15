@@ -495,7 +495,7 @@ def foot(p, lay, m):
     )
     m -= g.prism(opening, p.foot_h, 65)
     # Break the locating rib only under the webs and the rear board seats.
-    skirt = shell.monolith(p, lay) - shell.cavity(p, lay)
+    skirt = shell.monolith(p, lay) - shell.cavity(p, lay, roof=False)
     rim = skirt ^ g.box(-5, 120, -60, 60, p.foot_h, p.foot_h + 1.7)
     m -= g.prism(g.grow(rim.project(), 0.11, True), p.foot_h, p.foot_h + 1.7)
     if lay.side == "left":

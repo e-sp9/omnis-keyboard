@@ -32,7 +32,7 @@ Omnis（オムニス）はこれ一台あれば何でもできる、自分にと
 
 ## 主な特徴
 
-「目指す姿」にはコンセプトの要件を、「現在の3Dモデル」には[A-5.7.5-35deg](case/a/README.md)の[設計値](case/a/omnis_a/params.py)を示します。
+「目指す姿」にはコンセプトの要件を、「現在の3Dモデル」には[A-5.7.6-35deg](case/a/README.md)の[設計値](case/a/omnis_a/params.py)を示します。
 
 | 項目 | 目指す姿 | 現在の3Dモデル |
 | --- | --- | --- |
@@ -51,11 +51,13 @@ Omnis（オムニス）はこれ一台あれば何でもできる、自分にと
 
 ## 現在の3Dモデル
 
-[BambuStudio用の3MFを選ぶ](#bambustudioで印刷する) ・ [全19枚の配置図](case/a/preview/bambu_plates.png) ・ [STLの一覧](#stl)
+[BambuStudio用の3MFを選ぶ](#bambustudioで印刷する) ・ [全21枚の配置図](case/a/preview/bambu_plates.png) ・ [STLの一覧](#stl)
 
-A案ケースの現行版は **A-5.7.5-35deg** です。既定下穴径3.0 mmのSTLは31種類で、一式の指紋は `8d49d594100a` です。左右とも角の向きは35°で、右手には直径55 mmの球、左手には水平ダイヤルと1.75uのクリックキー2個、14 mm角の音声入力キーがあります。
+A案ケースの現行版は **A-5.7.6-35deg** です。既定下穴径3.0 mmのSTLは33種類で、一式の指紋は `a30634a99207` です。左右とも角の向きは35°で、右手には直径55 mmの球、左手には水平ダイヤルと1.75uのクリックキー2個、14 mm角の音声入力キーがあります。
 
-A-5.7.4-35degから変わったのは左右の銀ケース（01a・01b）だけです。背面の細い支柱を造形中に支えるため、[切り取れる底板と開口部のサポート](case/a/preview/rear_trim.png)を追加しました。組み立てる前に両方とも取り除きます。前版の黒ベースを含む残り29種類はそのまま使えます。
+[銀ケースの角窓の上で壁が垂れる問題](https://github.com/e-sp9/omnis-keyboard/issues/42)に対し、左右とも縦リブの奥に垂直から約41°の斜面を設けました。A-5.7.5-35degの外形を保ち、黒ベースなど既存の29種類はそのまま使えます。
+
+本体を刷る前に、左ケースから切り出した2種類の試験片を同じPLAで試せます。[07f](case/a/3mf/07f_silver_roof_fit.3mf)では屋根のつなぎ目に隙間や垂れがないか、[07g](case/a/3mf/07g_silver_web_fit.3mf)ではくさび下面の垂れと縦リブ横の柱の外しやすさを調べます。各約25分です。07gで再現するのは柱の上端3.96 mmだけです。高さ59.44 mmの柱が揺れたり倒れたりしないかは、本体を刷るときに確認してください。実機での造形と取り外しは未確認です。
 
 [左右の黒ベース](case/a/preview/feet.jpg)（02c・02d）の底面には直径8.6 mm、深さ0.6 mmのくぼみが各6か所あります。3M バンポン `SJ-5302`（直径7.9 mm、高さ2.2 mm）などのドーム形の粘着ゴム足を計12個貼ります。
 
@@ -121,26 +123,33 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
   </tr>
   <tr>
     <td width="50%"><img src="case/a/preview/left_wiring_weights.png" alt="左手の想定した配線の経路とウエイト"></td>
-    <td width="50%"><img src="case/a/preview/parts.jpg" alt="A-5.7.5-35degのSTL全31種類"></td>
+    <td width="50%"><img src="case/a/preview/parts.jpg" alt="A-5.7.6-35degのSTL全33種類"></td>
   </tr>
   <tr>
     <td>左手の配線とウエイト、メイン基板の部品面。</td>
-    <td>仮基板と試験片を含む31種類を印刷する向きに並べた図。</td>
+    <td>仮基板と試験片を含む33種類を印刷する向きに並べた図。</td>
   </tr>
 </table>
 
 ### BambuStudioで印刷する
 
-[設定済みの3MF一式](case/a/3mf/)と[全19枚の配置図](case/a/preview/bambu_plates.png)を用意しました。まず[試し刷りの手順](case/a/README.md#変更箇所の試し刷り)に沿って下穴径とダイヤルのはまり具合を確かめてください。
+[設定済みの3MF一式](case/a/3mf/)と[全21枚の配置図](case/a/preview/bambu_plates.png)を用意しました。まず[試し刷りの手順](case/a/README.md#変更箇所の試し刷り)に沿って下穴径とダイヤルのはまり具合を確かめてください。
 
 必要な `.3mf` をダウンロードしてダブルクリックし、BambuStudioで「プロジェクトとして開く」を選びます。「準備」で手元のPLAの色とスロットを選び、スライスします。向き、個数、配置は保存済みです。壁ループ5やArachneを手で設定する必要はありません。形状だけを読み込むと設定が引き継がれません。
 
+プリセットを選び直すと設定が戻ることがあります。スライス前に、01a・01b・07f・07gはプリンター設定のZホップ（`z_hop`）が0.6 mmか、07gはフィラメント設定の最小層時間（`slow_down_layer_time`）が2秒かを確認してください。
+
 **銀ケースは[左の01a](case/a/3mf/01a_silver_left_base.3mf)と[右の01b](case/a/3mf/01b_silver_right_base.3mf)で刷ります。**
 
-1. サポートは `normal(manual)`（手動）のままにし、自動に切り替えないでください。プレビューでは、緑色のサポートが背面のUSB-Cと電源の開口付近で2つに分かれます。ベッドに接する部分は開口の前後に数mm張り出します。高さが10.0 mm以下で、ケース上部には1本もないことを確かめてから造形します。他の17ファイルはサポート無効のまま使います。
-2. 造形後は底板を残したまま、幅2.52 mmの中央支柱に指を添えます。電源側のサポートが支柱の右端（基板の＋X側、背面から見ると左端）を前後から挟んでいます。**引き抜く前に[図の赤い×の2か所](case/a/preview/rear_trim.png)で支柱脇のサポート線をニッパーで切るか折ってください。** 電源側とUSB-C側のサポートを片方ずつ外します。
-3. 図の▲の4か所で壁と支柱の側面に沿ってニッパーかカッターを入れ、下2層の底板2枚（厚さ0.40 mm）だけを切り取ります。底板を残すと黒ベースがはまりません。側面の切り残しを0.15 mm以下にし、下端にバリや薄皮がないことを確かめます。
-4. 左右の黒ベース（02c・02d）に仮にはめ、浮きがないことを確認します。
+積層ピッチは初層から高さ54 mmまでが0.20 mm、その上が0.12 mmです。外周ブリムのすき間は0.15 mm、疎充填はCross Hatch、サポートは `normal(manual)` のままにします。プレビューで背面のUSB-Cと電源の下に各1本、角窓の縦リブ横に1本のサポートがあることを確かめてください。リブ横の柱は高さ59.44 mmまでです。60 mmより上にはサポートが付きません。
+
+[取り外し図](case/a/preview/rear_trim.png)の順に作業します。背面では電源側のサポートが中央支柱の端を前後から挟んでいます。
+
+1. **冷めたら背面開口の両脇で幅8 mmのブリムをニッパーで切り、背面以外をはがします。** 背面のブリムはUSB-C側と電源側の両方でサポートの初層パッドと重なります。手順3まで引かないでください。
+2. **角窓の縦リブを支え、横の柱を真下へ抜きます。** 天井から下がるリブの先端を柱の上端2層がコの字に囲みます。横に倒したり、ひねったりせず、固ければ柱を小分けにします。
+3. 底板を残したまま幅2.52 mmの中央支柱に指を添え、**電源側のサポート線を先に2か所で切ります。** 図の赤い×は支柱のすぐ脇で、ケースの内側と外側に1か所ずつあります。両方をニッパーで切ってから、電源側とUSB-C側のサポートを片方ずつ外し、背面のブリムを取り除きます。
+4. 図の▲の4か所で壁と支柱の側面に沿ってニッパーかカッターを入れ、下2層の底板2枚（厚さ0.40 mm）だけを切り取ります。底板を残すと黒ベースがはまりません。側面の切り残しを0.15 mm以下にし、下端にバリや薄皮がないことを確かめます。
+5. 左右の黒ベース（02c・02d）に仮にはめ、浮きがないことを確認します。
 
 下穴径を変えるときは、[変更したSTLから3MFを作り直してください](case/a/README.md#下穴径を変えて銀ケースを刷る)。
 
@@ -149,17 +158,17 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 
 カップ（`right_ball_cup.stl`）はA-5.5.2-35degから変わっていません。どちらの場合も、カップが手元にないときや別の色で刷り直すときだけ **06c** を追加してください。
 
-04には段付きキーと電源スライダーの予備が各2個入っています。07a〜07eは試験片、08a・08bは仮組み用の模型です。
+04には段付きキーと電源スライダーの予備が各2個入っています。07a〜07gは試験片、08a・08bは仮組み用の模型です。
 
 1ファイルに造形プレート1枚を収めました。表はBambuStudio 02.09.02.65で、`Bambu Lab A1 mini 0.4 nozzle`（180 × 180 mm）、`0.20mm Standard @BBL A1M`、`Bambu PLA Basic @BBL A1M` を使った見積もりです。時間には準備も含みます。環境により時間は数秒、重さは0.01 g程度変わることがあります。プリンターを変えるときは機種とノズルに合うプリセットに切り替え、表の壁設定とベッド内の配置を確認してから再スライスしてください。
 
 <details>
-<summary>全19ファイルの部品、設定、時間、重さ</summary>
+<summary>全21ファイルの部品、設定、時間、重さ</summary>
 
 | ファイル | 収録部品と個数 | 壁ループ・壁ジェネレーター | 時間（時:分:秒） | 重さ（g） |
 | --- | --- | --- | ---: | ---: |
-| [01a_silver_left_base.3mf](case/a/3mf/01a_silver_left_base.3mf) | 左銀ケース×1（局所サポート付き） | 5・Arachne | 01:38:44 | 44.95 |
-| [01b_silver_right_base.3mf](case/a/3mf/01b_silver_right_base.3mf) | 右銀ケース×1（局所サポート付き） | 5・Arachne | 01:33:21 | 43.82 |
+| [01a_silver_left_base.3mf](case/a/3mf/01a_silver_left_base.3mf) | 左銀ケース×1（局所サポート付き） | 5・Arachne | 02:13:09 | 47.37 |
+| [01b_silver_right_base.3mf](case/a/3mf/01b_silver_right_base.3mf) | 右銀ケース×1（局所サポート付き） | 5・Arachne | 02:05:39 | 46.54 |
 | [02a_black_left_plate.3mf](case/a/3mf/02a_black_left_plate.3mf) | 左プレート×1 | 5・Arachne | 00:51:19 | 19.92 |
 | [02b_black_right_plate.3mf](case/a/3mf/02b_black_right_plate.3mf) | 右プレート×1 | 5・Arachne | 00:51:11 | 19.92 |
 | [02c_black_left_foot.3mf](case/a/3mf/02c_black_left_foot.3mf) | 左黒ベース×1 | 5・Arachne | 01:47:59 | 49.93 |
@@ -175,6 +184,8 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | [07c_black_dial_fit.3mf](case/a/3mf/07c_black_dial_fit.3mf) | ダイヤル試験片×1 | 2・Classic | 00:10:36 | 1.33 |
 | [07d_black_fit.3mf](case/a/3mf/07d_black_fit.3mf) | スイッチ穴の試験片×1 | 2・Classic | 00:16:34 | 3.63 |
 | [07e_black_cap_fit.3mf](case/a/3mf/07e_black_cap_fit.3mf) | キャップの柱の試験片×1 | 2・Classic | 00:34:31 | 13.62 |
+| [07f_silver_roof_fit.3mf](case/a/3mf/07f_silver_roof_fit.3mf) | 左銀ケースの屋根接合部×1 | 5・Arachne | 00:24:47 | 5.83 |
+| [07g_silver_web_fit.3mf](case/a/3mf/07g_silver_web_fit.3mf) | 左銀ケースのリブ横×1（局所サポート付き） | 5・Arachne | 00:23:55 | 3.99 |
 | [08a_black_left_mock.3mf](case/a/3mf/08a_black_left_mock.3mf) | 左の仮メイン基板、仮コーナー基板、仮エンコーダー各1 | 2・Classic | 00:49:47 | 15.57 |
 | [08b_black_right_mock.3mf](case/a/3mf/08b_black_right_mock.3mf) | 右の仮メイン基板、仮光学基板、センサー各1、背面基板と電池ボックス各2（左右共通） | 2・Classic | 01:10:16 | 28.55 |
 
@@ -182,9 +193,9 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 
 ### STL
 
-単体STLの見積もりはサポートを使わない場合の値です。銀ケースを刷るときは、開口のサポートを設定した[01a・01bの3MF](#bambustudioで印刷する)を使ってください。上の3MFの表ではこの2枚だけサポートの時間と重さを含めています。
+単体STLの見積もりはサポートを使わない場合の値です。銀ケースを刷るときは、背面とリブ横のサポートを設定した[01a・01bの3MF](#bambustudioで印刷する)を使ってください。上の表では01a・01b・07gの見積もりにサポートを含めています。
 
-各STLは印刷する向きで出力しています。必要数を個別に刷ると、試験片5種を含む74個で約24時間04分35秒、368.66 g（予備を除く）の見込みです。左右のプレート、銀ケース、黒ベース、左の操作モジュールとエンコーダー押さえ、圧入試験片と背面試験片の10種類は壁ループを5にします。左右の銀ケース、プレート、黒ベースと背面試験片の計7種類はArachne、ほかはClassicを使います。初層の線幅は全品とも標準の0.50 mmです。上面の層数や輪郭補正などは[部品別の設定](case/a/README.md#印刷する部品と見積もり)を確認してください。リンクを開くと、GitHubの画面で3Dモデルを回して見られます。
+各STLは印刷する向きで出力しています。必要数を個別に刷ると、試験片7種を含む76個で24時間43分28秒、378.95 g（予備を除く）の見込みです。左右のプレート、銀ケース、黒ベース、左の操作モジュールとエンコーダー押さえ、圧入・背面・角窓の試験片を合わせた12種類は壁ループを5にします。左右の銀ケース、プレート、黒ベースと背面試験片の計7種類はArachne、ほかはClassicを使います。初層の線幅は全品とも標準の0.50 mmです。上面の層数や輪郭補正などは[部品別の設定](case/a/README.md#印刷する部品と見積もり)を確認してください。リンクを開くと、GitHubの画面で3Dモデルを回して見られます。
 
 [背面の拡大図](case/a/preview/rear.jpg)でUSB-Cの開口と電源つまみの位置を確認できます。仮メイン基板の穴は左右それぞれ18キー分の72穴、M2ネジ用の4穴、位置決め用の2穴です。[段付きキーの頭部](case/a/preview/left_section_vertical.png)はプレート裏から0.20 mm引っ込みます。基板をプレート裏に密着させ、ネジ4本と内壁の受け3か所で基板を支えます。電池を交換するときは[線束をつないだままケースを48 mm開けます](case/a/preview/service.png)。[左メイン仮基板の断面図](case/a/preview/left_main_pcb_thumb.png)
 
@@ -197,7 +208,7 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | 左の押さえ | [left_corner_washer.stl](case/a/stl/left_corner_washer.stl)（左基板押さえ）、[left_corner_clamp.stl](case/a/stl/left_corner_clamp.stl)（窓枠用）を各2個 |
 | 左右共通 | [rear_switch_slider.stl](case/a/stl/rear_switch_slider.stl)（電源スライダー）は2個、予備を含めて4個を推奨。[rear_usb_pcb_mock.stl](case/a/stl/rear_usb_pcb_mock.stl)（背面基板）、[right_aa_mock.stl](case/a/stl/right_aa_mock.stl)（電池ボックスとラグ基板）を各2個、[plate_key.stl](case/a/stl/plate_key.stl)（段付きキー）を4個。紛失に備え、予備を含め6個ほどの印刷を推奨 |
 | キーキャップ | [keycap_1u.stl](case/a/stl/keycap_1u.stl)（文字・第2・第3親指キー、計34個）、[keycap_space.stl](case/a/stl/keycap_space.stl)（左手の角のクリックキー2個）、[keycap_enter.stl](case/a/stl/keycap_enter.stl)（1.25u、右Enter・左Spaceに各1個）、[keycap_voice.stl](case/a/stl/keycap_voice.stl)（左手の角の音声入力キー） |
-| 試刷り | [fit_test.stl](case/a/stl/fit_test.stl)（スイッチ穴の大きさを比べる板）、[cap_fit_test.stl](case/a/stl/cap_fit_test.stl)（キャップの柱の外径と十字穴の幅を比べる板）、[insert_fit_test.stl](case/a/stl/insert_fit_test.stl)（インサートの下穴径と深さを選ぶ板）、[rear_fit_test.stl](case/a/stl/rear_fit_test.stl)（背面の開口と電源操作を試す部品）、[dial_fit_test.stl](case/a/stl/dial_fit_test.stl)（ダイヤルを実軸に合わせる5穴の試験片） |
+| 試刷り | [fit_test.stl](case/a/stl/fit_test.stl)（スイッチ穴の大きさを比べる板）、[cap_fit_test.stl](case/a/stl/cap_fit_test.stl)（キャップの柱の外径と十字穴の幅を比べる板）、[insert_fit_test.stl](case/a/stl/insert_fit_test.stl)（インサートの下穴径と深さを選ぶ板）、[rear_fit_test.stl](case/a/stl/rear_fit_test.stl)（背面の開口と電源操作を試す部品）、[dial_fit_test.stl](case/a/stl/dial_fit_test.stl)（ダイヤルを実軸に合わせる5穴の試験片）、[屋根接合部](case/a/stl/roof_fit_test.stl)、[縦リブ横](case/a/stl/web_fit_test.stl) |
 
 ## 開発の現在地
 
@@ -210,6 +221,7 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | スイッチ穴 | `main` に反映 | `fit_test.stl` の試刷りで14.0 × 14.0 mmに決めた（[PR #7](https://github.com/e-sp9/omnis-keyboard/pull/7)） |
 | キャップの嵌合 | 確定（A-5.5.2-35deg） | 幅の広いキャップが回った件を受け、A-5.5.1で1.5uのくぼみを広げ、`cap_fit_test.stl` を加えた。その試し刷りをもとに、A-5.5.2でキーキャップ4種の柱の外径を5.20 mm、十字穴の幅を1.32 mmにした。この寸法で刷ったキャップのはまり具合を、2026-12-12に組んだモックで実物を確かめて確定した |
 | 黒ベースの底面 | A-5.7.4-35degで設計、実物は未確認 | [#38](https://github.com/e-sp9/omnis-keyboard/issues/38)でゴム足のくぼみを左右各6か所に変更。滑りにくさと接着状態を実物で確かめる |
+| 銀ケースの角窓 | A-5.7.6-35degで設計、実物は未確認 | 07f・07gで屋根の垂れとサポートの外しやすさを確かめる |
 | 銀ケースの背面 | A-5.7.5-35degで設計、実物は未確認 | [#40](https://github.com/e-sp9/omnis-keyboard/issues/40)の対策。開口の垂れ、支柱を傷めずに底板を外せるか、切除後のはまり具合を確かめる |
 | 背面 | A-5.7.1-35degで設計、実物は未確認 | [#27](https://github.com/e-sp9/omnis-keyboard/issues/27)で黒ベースにベゼルを設け、USB-Cと電源つまみの開口を縮小 |
 | ケースの締結と仮基板 | A-5.7.0-35degで設計、実物は未確認 | [#25](https://github.com/e-sp9/omnis-keyboard/issues/25)でインサートナットとネジによる締結に変更。仮基板でスイッチ、ケース、配線の位置とすき間を確認した |
@@ -238,7 +250,7 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | [case/a/](case/a/) | A案ケースの設計。形を作るPythonコード、STL、プレビュー画像、詳しい説明（[case/a/README.md](case/a/README.md)） |
 | [case/a/omnis_a/params.py](case/a/omnis_a/params.py) | A案ケースの各部の寸法と変更履歴 |
 | [case/a/stl/](case/a/stl/) | 印刷用のSTLと、作ったときの寸法の記録（`build.json`） |
-| [case/a/3mf/](case/a/3mf/) | BambuStudioで開ける未スライスのプロジェクト19件 |
+| [case/a/3mf/](case/a/3mf/) | BambuStudioで開ける未スライスのプロジェクト21件 |
 | [case/a/preview/](case/a/preview/) | レンダリング画像、断面図、内部の図。このREADMEの「現在の3Dモデル」の節の画像もここにある |
 | [pcb/](pcb/) | 回路図、基板レイアウト、部品表、製造用データ（`main` はまだ空。設計書の草案を [Draft PR #19](https://github.com/e-sp9/omnis-keyboard/pull/19) で検討中） |
 | [firmware/](firmware/) | 左右の通常用・検査用ファームウェアのソース、キーマップ、テスト、書き込みと検査の手順 |

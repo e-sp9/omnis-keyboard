@@ -74,13 +74,15 @@ def profile(layers, name, p, lay):
     sections = []
     for v in probes:
         corners = []
+        previous = 0
         for z, lines in sorted(layers.items()):
+            bottom, previous = previous, z
             if not 72 < z < 77:
                 continue
             # The last run is the outer wall. Transform the bottom of each
             # inward shelf bead to the plate frame, including the layer stair.
             for x in edge(lines, v, sign)[:-1]:
-                u, _, w = rot.T @ (np.array([x, v, z - p.layer + p.foot_h]) - origin)
+                u, _, w = rot.T @ (np.array([x, v, bottom + p.foot_h]) - origin)
                 if 77 < u < 80 and -0.7 < w < 0.7:
                     corners.append([float(u), float(w)])
         sections.append(corners)

@@ -674,9 +674,20 @@ def _corner_pieces(p: Params, lay: Layout, inset: float, *, mock_datum=False) ->
     return tuple(tuple(planes) for planes in pieces)
 
 
-def corner_cavity(p: Params, lay: Layout, *, mock_datum=False) -> Manifold:
+def corner_cavity(p: Params, lay: Layout, *, mock_datum=False, roof=True) -> Manifold:
     """角の空洞。下は黒ベースへ開いていて、カップはここを通ってファセットの窓へ差し込む。"""
-    return geom.union_all(geom.convex(planes) for planes in _corner_pieces(p, lay, p.wall, mock_datum=mock_datum))
+    cut = geom.union_all(geom.convex(planes) for planes in _corner_pieces(p, lay, p.wall, mock_datum=mock_datum))
+    if mock_datum or not roof:
+        return cut
+    # Limit both Boolean operations to the roof, clear of the lower skirt.
+    upper = Plane((0, 0, -1), -(p.foot_h + 55))
+    # Grow both shoulders behind the web at atan(0.87) from vertical.
+    for sign, y in ((1, 19.10), (-1, 41.78)):
+        stop = Plane.through((0, sign, -0.87), (68, y, p.foot_h + 56.5))
+        cut -= geom.convex([upper, stop, Plane((0, -1, 0), -18.39)])
+    # Keep the PCB and the removable corner module clear of the new slopes.
+    notch = Plane.through((1, 0, 0.95), (63.25, 35, p.foot_h + 69.65))
+    return cut + geom.convex([upper, notch, Plane((0, -1, 0), -23.5)])
 
 
 def ball_window(p: Params, lay: Layout) -> Manifold:
@@ -713,7 +724,7 @@ def _shell_limit(p: Params, lay: Layout, inset: float) -> Manifold:
     return geom.convex(planes + [Plane((0.0, 0.0, -1.0), -(p.foot_h - 2.0))])
 
 
-def cavity(p: Params, lay: Layout, *, mock_datum=False) -> Manifold:
+def cavity(p: Params, lay: Layout, *, mock_datum=False, roof=True) -> Manifold:
     """銀モノリス内部の空洞。全外壁（くびれ面含む）から p.wall 内側に抜く。
 
     右手は傾斜台の空洞と角の空洞をつなぎ、凸包の外面から壁の厚みより近い所を除く
@@ -721,13 +732,13 @@ def cavity(p: Params, lay: Layout, *, mock_datum=False) -> Manifold:
     """
     m = _tent_cavity(p, lay)
     if lay.has_corner:
-        m = (m + corner_cavity(p, lay, mock_datum=mock_datum)) ^ _shell_limit(p, lay, p.wall)
+        m = (m + corner_cavity(p, lay, mock_datum=mock_datum, roof=roof)) ^ _shell_limit(p, lay, p.wall)
     return m
 
 
 def base_cavity_outline(p: Params, lay: Layout) -> CrossSection:
     """銀モノリス底面（z = foot_h）での空洞開口輪郭（黒ベースの位置決めリブ基準）。"""
-    return cavity(p, lay).slice(p.foot_h + 0.05).simplify(geom.TINY)
+    return cavity(p, lay, roof=False).slice(p.foot_h + 0.05).simplify(geom.TINY)
 
 
 FOOT_CORNER = 2.2   # 黒ベースの角の C 面
@@ -863,7 +874,8 @@ def _foot_lip(p: Params, lay: Layout) -> Manifold:
     C 面を 0.2 mm（印刷の 1 層）ずつの段で作る。
     """
     z0, z1 = p.foot_h - 0.2, p.foot_h + p.foot_lip_h
-    cav = cavity(p, lay)
+    # Keep the old triangulation of the mating lip independent of the roof.
+    cav = cavity(p, lay, roof=False)
     open_cs = (cav.slice(p.foot_h + 0.05).simplify(geom.TINY) ^ cav.slice(z1)).simplify(geom.TINY)
     gap = p.right_lip_gap if lay.has_corner else p.foot_lip_gap
     outer = geom.grow(open_cs, -gap)

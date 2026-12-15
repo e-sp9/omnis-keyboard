@@ -108,6 +108,12 @@ def all_parts(p: Params) -> dict:
     out["left_corner_washer"] = fasteners.washer(p)
     out["right_aa_mock"] = fixtures.aa_print(p)
     out["right_sensor_mock"] = fixtures.package_print(p)
+    # Cut the printable (left-hand) part in STL coordinates, keeping its layer phase.
+    base = out["left_base"]
+    out["roof_fit_test"] = base.trim_by_plane((0, 0, 1), 69.16).translate((0, 0, -69.16))
+    web = base.trim_by_plane((0, 0, 1), 55.48).trim_by_plane((0, 0, -1), -70.08)
+    web = web.trim_by_plane((0, 1, 0), 1).trim_by_plane((1, 0, 0), 59).trim_by_plane((-1, 0, 0), -78)
+    out["web_fit_test"] = web.translate((0, 0, -55.48))
     return out
 
 

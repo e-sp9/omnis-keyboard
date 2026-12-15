@@ -61,14 +61,14 @@ def bed(archive, hue):
 def render(folder, plates, readme, output):
     # Reuse the table so a fresh slice's timing jitter cannot change the image.
     rows = readme.read_text().splitlines()
-    image = Image.new("RGB", (1320, 2020), "#edf1f5")
+    image = Image.new("RGB", (1320, 2400), "#edf1f5")
     draw = ImageDraw.Draw(image)
 
     def caption(x, y, text, size=20, color="#193344"):
         draw.text((x, y), text, font=ImageFont.load_default(size), fill=color, anchor="mm")
 
     caption(237, 39, f"OMNIS   /   {MODEL}", 27)
-    caption(930, 39, "A1 mini    /    180 x 180 mm    /    PLA Basic    /    0.20 mm", 24)
+    caption(930, 39, "A1 mini    /    180 x 180 mm    /    PLA Basic    /    0.20 + 0.12 mm", 24)
     for i, name in enumerate(plates):
         x, y = 30 + 320 * (i % 4), 94 + 384 * (i // 4)
         code, hue, label = name.split("_", 2)
@@ -87,12 +87,20 @@ def render(folder, plates, readme, output):
         caption(x+150, y+313, f"{label}    /    {walls}", 16, "#255469")
         caption(x+150, y+334, f"{count} {'pc' if count == 1 else 'pcs'}      {duration}      {weight} g", 16)
 
-    caption(1140, 1639, "Choose one set", 24)
-    caption(1140, 1690, "Reuse 35 caps + cup", 19)
-    caption(1140, 1720, "01a - 05   (9 files)", 19)
-    caption(1140, 1751, "Add 06c only for a new cup", 17, "#255469")
-    caption(1140, 1805, "All 39 caps + new cup", 19)
-    caption(1140, 1835, "01a - 04  +  06a - 06c", 19)
-    caption(1140, 1898, "07  /  Test pieces", 17)
-    caption(1140, 1932, "08  /  Mock parts", 17)
+    caption(500, 2040, "01   /   Silver cases", 23)
+    caption(500, 2100, "0.12 mm above 54 mm", 19)
+    caption(500, 2140, "8 mm outer brim", 19)
+    caption(500, 2180, "Rear + web supports", 19)
+    caption(820, 2040, "07f + 07g   /   Trials", 23)
+    caption(820, 2100, "Left roof and web", 19)
+    caption(820, 2140, "4 mm outer brim", 19)
+    caption(820, 2180, "Web support on 07g only", 19)
+    caption(1140, 2023, "Choose one set", 24)
+    caption(1140, 2074, "Reuse 35 caps + cup", 19)
+    caption(1140, 2104, "01a - 05   (9 files)", 19)
+    caption(1140, 2135, "Add 06c only for a new cup", 17, "#255469")
+    caption(1140, 2189, "All 39 caps + new cup", 19)
+    caption(1140, 2219, "01a - 04  +  06a - 06c", 19)
+    caption(1140, 2282, "07  /  Test pieces", 17)
+    caption(1140, 2316, "08  /  Mock parts", 17)
     image.save(output, optimize=True)

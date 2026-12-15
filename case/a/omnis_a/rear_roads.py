@@ -75,8 +75,11 @@ def floating_islands(lines, step, count=None):
 
     unsupported = []
     previous = lower = None
-    for k in range(1, (count or round(max(lines) / step)) + 1):
-        z = round(k * step, 3)
+    if step is None:
+        levels = sorted(lines)  # Variable profile already checked against the G-code.
+    else:
+        levels = [round(k * step, 3) for k in range(1, (count or round(max(lines) / step)) + 1)]
+    for z in levels:
         roads = [road for road in lines.get(z, ())
                  if road[3] not in ("Skirt", "Brim") and "support" not in road[3].lower()]
         require(roads, f"Z={z} に造形線がありません")
@@ -108,7 +111,7 @@ def floating_islands(lines, step, count=None):
 def adhesion(lines, step):
     unsupported = floating_islands(lines, step)
     require(not unsupported, f"孤立浮遊島 {unsupported[:5]}")
-    return {"floating_islands": len(unsupported), "adhesion_layers": round(max(lines) / step)}
+    return {"floating_islands": len(unsupported), "adhesion_layers": len(lines) if step is None else round(max(lines) / step)}
 
 
 def silver_ribs(lines, name, p):
