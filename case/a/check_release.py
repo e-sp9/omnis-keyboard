@@ -69,6 +69,10 @@ def verify_projects(repeat):
         check_project(path, items)
         if manifest.digest(path) != manifest.digest(repeat / path.name):
             raise ValueError(f"3MF build differs: {path.name}")
+        if not name.startswith(("01a_", "01b_")):
+            previous = subprocess.check_output(["git", "show", f"{BASE}:case/a/3mf/{path.name}"], cwd=HERE)
+            if manifest.digest(path) != hashlib.sha256(previous).hexdigest():
+                raise ValueError(f"3MF changed since A-5.7.4: {path.name}")
     print(f"{len(expected)} unsliced projects: identical SHA-256")
 
 

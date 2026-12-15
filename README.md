@@ -137,8 +137,12 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 
 **銀ケースは[左の01a](case/a/3mf/01a_silver_left_base.3mf)と[右の01b](case/a/3mf/01b_silver_right_base.3mf)で刷ります。**
 
-1. サポートは `normal(manual)`（手動）のままにします。自動に切り替えないでください。スライス後のプレビューで、緑色のサポートが背面のUSB-Cと電源の開口だけにあり、高さ10.0 mmを超えず、ケース上部に出ていないことを確認してから造形します。他の17ファイルはサポート無効のまま使います。
-2. 造形後は中央の幅2.52 mmの支柱に指かピンセットを添え、両方の開口からサポートを外します。[図の4か所](case/a/preview/rear_trim.png)をニッパーかカッターで切り、下2層の薄い底板2枚（厚さ0.40 mm）だけを取り除きます。底板を残すと黒ベースがはまりません。
+1. サポートは `normal(manual)`（手動）のままにし、自動に切り替えないでください。プレビューでは、緑色のサポートが背面のUSB-Cと電源の開口付近で2つに分かれます。ベッドに接する部分は開口の前後に数mm張り出します。高さが10.0 mm以下で、ケース上部には1本もないことを確かめてから造形します。他の17ファイルはサポート無効のまま使います。
+2. 造形後は底板を残したまま、幅2.52 mmの中央支柱に指を添え、両側のサポートを片方ずつ外します。
+3. [図の4か所](case/a/preview/rear_trim.png)で壁と支柱の側面に沿ってニッパーかカッターを入れ、下2層の底板2枚（厚さ0.40 mm）だけを切り取ります。底板を残すと黒ベースがはまりません。側面の切り残しを0.15 mm以下にし、下端にバリや薄皮がないことを確かめます。
+4. 左右の黒ベース（02c・02d）に仮にはめ、浮きがないことを確認します。
+
+下穴径を変えるときは、[変更したSTLから3MFを作り直してください](case/a/README.md#下穴径を変えて銀ケースを刷る)。
 
 - **A-5.5.2-35degのキャップ35個とトラックボールカップを流用する場合は、01a〜05の9ファイルだけ**を各1回刷ります。1uを32個、1.75uを2個、音声入力用を1個残し、05で親指用の4個を刷ります。
 - **キャップ39個を新しく刷る場合**は、01a〜04と06a・06bを各1回刷ります。05の4個は06aに含まれます。
@@ -154,8 +158,8 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 
 | ファイル | 収録部品と個数 | 壁ループ・壁ジェネレーター | 時間（時:分:秒） | 重さ（g） |
 | --- | --- | --- | ---: | ---: |
-| [01a_silver_left_base.3mf](case/a/3mf/01a_silver_left_base.3mf) | 左銀ケース×1（局所サポート付き） | 5・Arachne | 01:39:00 | 45.02 |
-| [01b_silver_right_base.3mf](case/a/3mf/01b_silver_right_base.3mf) | 右銀ケース×1（局所サポート付き） | 5・Arachne | 01:33:35 | 43.89 |
+| [01a_silver_left_base.3mf](case/a/3mf/01a_silver_left_base.3mf) | 左銀ケース×1（局所サポート付き） | 5・Arachne | 01:38:44 | 44.95 |
+| [01b_silver_right_base.3mf](case/a/3mf/01b_silver_right_base.3mf) | 右銀ケース×1（局所サポート付き） | 5・Arachne | 01:33:21 | 43.82 |
 | [02a_black_left_plate.3mf](case/a/3mf/02a_black_left_plate.3mf) | 左プレート×1 | 5・Arachne | 00:51:19 | 19.92 |
 | [02b_black_right_plate.3mf](case/a/3mf/02b_black_right_plate.3mf) | 右プレート×1 | 5・Arachne | 00:51:11 | 19.92 |
 | [02c_black_left_foot.3mf](case/a/3mf/02c_black_left_foot.3mf) | 左黒ベース×1 | 5・Arachne | 01:47:59 | 49.93 |
@@ -166,11 +170,11 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | [06a_black_caps.3mf](case/a/3mf/06a_black_caps.3mf) | 1u×34、1.75uと1.25u各2 | 2・Classic | 01:38:24 | 29.86 |
 | [06b_copper_voice.3mf](case/a/3mf/06b_copper_voice.3mf) | 音声入力キー×1 | 2・Classic | 00:09:36 | 0.51 |
 | [06c_black_ball_cup.3mf](case/a/3mf/06c_black_ball_cup.3mf) | 右の球のカップ×1 | 2・Classic | 00:34:46 | 9.82 |
-| [07a_black_insert_fit.3mf](case/a/3mf/07a_black_insert_fit.3mf) | 圧入試験片×1 | 5・Classic | 00:20:58 | 5.18 |
+| [07a_black_insert_fit.3mf](case/a/3mf/07a_black_insert_fit.3mf) | 圧入試験片×1 | 5・Classic | 00:20:59 | 5.18 |
 | [07b_black_rear_fit.3mf](case/a/3mf/07b_black_rear_fit.3mf) | 背面試験片×1 | 5・Arachne | 00:16:33 | 2.51 |
 | [07c_black_dial_fit.3mf](case/a/3mf/07c_black_dial_fit.3mf) | ダイヤル試験片×1 | 2・Classic | 00:10:36 | 1.33 |
 | [07d_black_fit.3mf](case/a/3mf/07d_black_fit.3mf) | スイッチ穴の試験片×1 | 2・Classic | 00:16:34 | 3.63 |
-| [07e_black_cap_fit.3mf](case/a/3mf/07e_black_cap_fit.3mf) | キャップの柱の試験片×1 | 2・Classic | 00:34:32 | 13.62 |
+| [07e_black_cap_fit.3mf](case/a/3mf/07e_black_cap_fit.3mf) | キャップの柱の試験片×1 | 2・Classic | 00:34:31 | 13.62 |
 | [08a_black_left_mock.3mf](case/a/3mf/08a_black_left_mock.3mf) | 左の仮メイン基板、仮コーナー基板、仮エンコーダー各1 | 2・Classic | 00:49:47 | 15.57 |
 | [08b_black_right_mock.3mf](case/a/3mf/08b_black_right_mock.3mf) | 右の仮メイン基板、仮光学基板、センサー各1、背面基板と電池ボックス各2（左右共通） | 2・Classic | 01:10:16 | 28.55 |
 

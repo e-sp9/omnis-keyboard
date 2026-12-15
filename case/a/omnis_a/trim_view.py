@@ -7,7 +7,7 @@ from .section_views import BG, INK, words
 
 
 def render():
-    image = Image.new("RGB", (1500, 1040), BG)
+    image = Image.new("RGB", (1500, 1140), BG)
     pen = ImageDraw.Draw(image)
     green, orange, metal = "#087660", "#d65318", "#a8b7c8"
     words(image, (58, 37), "銀ケースの背面　｜　造形後に取り外すもの", 39)
@@ -25,7 +25,7 @@ def render():
     usb, power = rear.OPENINGS
     a, b = usb[1], power[0]
     mid = (a + b) / 2
-    words(image, (60, 178), "1　中央の支柱を支え、緑のサポートを両側から外します", 30, green)
+    words(image, (60, 178), "1　底板を残したまま中央の支柱に指を添え、緑のサポートを片方ずつ外します", 30, green)
     rect(-9, 21, 248, 626, metal)
     for (lo, hi), roof, name, z in ((usb, 331, "USB-C", "8.80"), (power, 291, "電源", "10.00")):
         rect(lo, hi, roof, 626, "#ffffff")
@@ -59,5 +59,7 @@ def render():
                 pen.line((x(u), y, x(u), y + 7), INK, 4)
             label(u, 907, "▲", 19)
     label(mid, 769, "支柱", 23)
-    words(image, (750, 970), "▲ の 4 か所をニッパーやカッターで切ります。底板が残ると黒ベースがはまりません。", 25, INK, "mm")
+    words(image, (750, 966), "▲ の 4 か所で壁と支柱に沿って切ります。側面の切り残しは各 0.15 mm 以下にします。", 25, INK, "mm")
+    words(image, (750, 1008), "下端にサポートのバリや底板の薄皮が残っていないか、確かめてください。", 25, INK, "mm")
+    words(image, (60, 1060), "3　黒ベース（左 02c・右 02d）に仮にはめ、浮きがないことを確認します", 30)
     return image

@@ -25,6 +25,34 @@ def ink(lines, offset, window):
     return CrossSection(paths, FillRule.Positive)
 
 
+def divider_clearance(roads, offset):
+    """Find rings at each actual support Z and a common vertical cut between supports."""
+    from .toolpaths import _bead
+
+    # Probe inside the 2.52 mm divider, even where the USB opening narrows.
+    probe = g.rect(6.91, 0.725, 0.05, 0.05)
+    rings, intervals = [], []
+    for h, group in roads.items():
+        section = CrossSection([poly for a, b, w, _ in group
+                                for poly in _bead(a - offset, b - offset, w)], FillRule.Positive)
+        # Fill each exterior separately: a ring surrounds the probe even
+        # though there is no support ink on the divider itself.
+        if any((probe - CrossSection([loop], FillRule.Positive)).is_empty()
+               for loop in section.to_polygons()):
+            rings.append(h)
+        for piece in section.decompose():
+            lo, _, hi, _ = piece.bounds()
+            intervals.append((lo, hi))
+
+    # Project all layers onto X, including the first-layer expansion. A free
+    # interval across the divider rules out joins between different heights.
+    edge, gap = 4.85, 0.0
+    for lo, hi in sorted(intervals + [(8.17, 8.17)]):
+        gap = max(gap, min(lo, 8.17) - edge)
+        edge = max(edge, hi)
+    return rings, gap
+
+
 def limits(layers, rect):
     occupied = [(z, (layer ^ rect).bounds()) for z, layer in layers.items() if not (layer ^ rect).is_empty()]
     if not occupied:
