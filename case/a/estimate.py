@@ -153,7 +153,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
                 from omnis_a import rear_roads
                 layers, _ = toolpaths._segments(z, {round(i * p.layer, 3) for i in range(1, 85)})
                 if stl.stem in SILVER:
-                    return {"floating_islands": rear_roads.classic_control(layers, stl.stem, p)}
+                    return {"overlapping_passes": rear_roads.classic_control(layers, stl.stem, p)}
                 host = rear_roads.bezel(layers, stl.stem, p, classic=True)
                 return {k: host[k] for k in ("sill_walls", "sill_width_mm", "return_left", "return_right")}
             lines = toolpaths.inspect(z, stl.stem, p, stl)

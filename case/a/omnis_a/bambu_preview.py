@@ -14,6 +14,7 @@ PALETTE = {"silver": [155, 169, 182], "black": [48, 63, 76], "copper": [193, 108
 
 def top_faces(archive, component, hue):
     mesh = ET.fromstring(archive.read(component.get("{http://schemas.microsoft.com/3dmanufacturing/production/2015/06}path").lstrip("/")))
+    mesh = mesh.find(f".//{{*}}object[@id='{component.get('objectid')}']")
     vertices = np.array([[float(v.get(k)) for k in "xyz"] for v in mesh.findall(".//{*}vertex")])
     indices = [[int(t.get(k)) for k in ("v1", "v2", "v3")] for t in mesh.findall(".//{*}triangle")]
     triangles = vertices[indices]
@@ -45,7 +46,7 @@ def bed(archive, hue):
     model = ET.fromstring(archive.read("3D/3dmodel.model"))
     shapes = {}
     for obj in model.findall("{*}resources/{*}object"):
-        component, = obj.findall("{*}components/{*}component")
+        component = obj.find("{*}components/{*}component")
         shapes[obj.get("id")] = xy(component), list(top_faces(archive, component, hue))
     items = model.findall("{*}build/{*}item")
     for item in items:
@@ -82,7 +83,8 @@ def render(folder, plates, readme, output):
         draw.rectangle((x+15, y+24, x+285, y+294), outline="#becbd4")
         caption(x+150, y+3, code + "    " + label.replace("_", " ").title())
         walls = f"{settings['wall_loops']} walls    /    {settings['wall_generator'].title()}"
-        caption(x+150, y+313, f"{hue.title()}    /    {walls}", 16, "#255469")
+        label = "Local support" if settings["enable_support"] == "1" else hue.title()
+        caption(x+150, y+313, f"{label}    /    {walls}", 16, "#255469")
         caption(x+150, y+334, f"{count} {'pc' if count == 1 else 'pcs'}      {duration}      {weight} g", 16)
 
     caption(1140, 1639, "Choose one set", 24)

@@ -1,4 +1,4 @@
-"""Verify the A-5.7.4 default release against a second build and A-5.7.3."""
+"""Verify the A-5.7.5 default release against a second build and A-5.7.4."""
 
 import argparse
 import hashlib
@@ -9,8 +9,8 @@ from pathlib import Path
 from omnis_a import manifest
 from omnis_a.params import DEFAULT
 
-BASE = "42c3e66fce2673502b2587c7442e0d23c8e406db"
-CHANGED = {"left_foot.stl", "right_foot.stl"}
+BASE = "dda24ce8ee739c1bd0b6dd1f97c7e70620e48fbc"
+CHANGED = {"left_base.stl", "right_base.stl"}
 HERE = Path(__file__).resolve().parent
 
 
@@ -46,7 +46,7 @@ def verify(folder, repeat):
     }
     if differences != CHANGED:
         raise ValueError(f"予定との差分 {sorted(differences ^ CHANGED)}")
-    same = json.loads((folder / manifest.NAME).read_text())["unchanged_sha256_from_A-5.7.3-35deg"]
+    same = json.loads((folder / manifest.NAME).read_text())["unchanged_sha256_from_A-5.7.4-35deg"]
     if same != {name: manifest.digest(folder / name) for name in old - differences}:
         raise ValueError("前版と共通のSHA-256が記録と一致しません")
     print(

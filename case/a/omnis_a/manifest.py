@@ -104,7 +104,7 @@ def registered(folder: Path) -> list[str]:
     return sorted(_load(folder)["files"])
 
 
-# Fixed comparison set from 42c3e66f. A clean archive can build offline.
+# Fixed comparison set from dda24ce8. A clean archive can build offline.
 PREVIOUS = {
     "cap_fit_test.stl": "9cf5dc03ff68a8d50f966ce9ce2146cb1319fb8a74d11e08974cda40e49c35e3",
     "dial_fit_test.stl": "840c9687bd5ab8f01d74ec16229286e72098cede3d46222e27e58e2aea94ab39",
@@ -121,7 +121,7 @@ PREVIOUS = {
     "left_corner_washer.stl": "af1364f95984d1c4f8d6f061e4ab171560fd5fbf60cb39bb3cddd384dadb14fe",
     "left_encoder_mock.stl": "e9664931c60c3abae23a26b872f3eefaa9f1637b18d8e3e3efcaad98b7ccb9d2",
     "left_encoder_retainer.stl": "50b696e7fc85c32230d093e77acef0fa0be29ce73d073d8f4f971bc064270424",
-    "left_foot.stl": "18c0d55c2bbc52222008ad22e1690cc738408221dbd87169ddc540d2ba9c8ecd",
+    "left_foot.stl": "a0b6af70b4b4e8ac6ffdfbcc4bb0872efebe0ca785856e958ce5cb312f4d510c",
     "left_main_pcb_mock.stl": "cd20f158040fc94957680c87764dd079282acd59a0702c250bf9fb0af0a721a3",
     "left_plate.stl": "2c8bb365b405d4f2ca816e0f8d328f3960a423e592b0385e4bfb16e6b3b4ec9f",
     "left_wheel.stl": "df829a71e046406630d5a2e3eb0c9ed9b00cf1b31243d6131e0c0384f47d4015",
@@ -133,7 +133,7 @@ PREVIOUS = {
     "right_ball_cup.stl": "91d3e172edca395b6f508693313f74115c445a80fd99177e025d47a3927a79c0",
     "right_ball_pcb_mock.stl": "abe20fb167e3b27d97f40c9d6fd3a7ee6feab79a3078c69a5de5c796b12e7277",
     "right_base.stl": "79d27405910caf7f00df2efce6d6170e024040900ea6551267229e5568e7c73a",
-    "right_foot.stl": "d84cba02c7c4bd7f16ea938e1b1c196abf18cc0d875356fa3ea3650e96055ce4",
+    "right_foot.stl": "a79f16b1106659af313dd76900fbd486db28cb767eb638a44a808e85f1a50265",
     "right_main_pcb_mock.stl": "6b8a6629452b483126f0da0eb0a3e8e1a6246a8205df398f7038c1baa93fdb0f",
     "right_plate.stl": "b8b5a90f1825913120caacbfa982079125729f556e1802ff2ce674deee84d533",
     "right_sensor_mock.stl": "c5d4762c40c6145107738b24c724d681961597c3762dda231c9e2716bfaa01b7"
@@ -157,7 +157,7 @@ def record(folder: Path, written: dict[str, Params]) -> None:
     sets = {key: value for key, value in sorted(doc["sets"].items()) if key in used}
     same = {name: sha for name, sha in PREVIOUS.items() if files.get(name, {}).get("sha256") == sha}
     out = {"format": FORMAT, "sets": sets, "files": files,
-           "unchanged_sha256_from_A-5.7.3-35deg": same}
+           "unchanged_sha256_from_A-5.7.4-35deg": same}
     (folder / NAME).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
 
 
