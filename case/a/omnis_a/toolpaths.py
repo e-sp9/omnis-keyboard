@@ -515,8 +515,10 @@ def shelf_roads(shape,layers,p,lay):
     sign=1 if lay.side=="left" else -1
     count=0
     missed=[]
+    previous = 0
     for level,lines in sorted(layers.items()):
-        h=level-p.layer/2
+        h = (previous + level) / 2
+        previous = level
         if not top-34 < h+p.foot_h < top+1.0:
             continue
         def inner(y):
@@ -544,7 +546,7 @@ def shelf_roads(shape,layers,p,lay):
     return count,missed
 
 
-def inspect(archive, name, p, stl=None, *, roads=None):
+def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
     left = name.startswith("left_")
     lay = assembly.layout(p, "left" if left else "right")
     r, o = shell.ball_cup_frame(p, lay)
@@ -577,7 +579,7 @@ def inspect(archive, name, p, stl=None, *, roads=None):
         out["pad_bridge_ends"] = pad_checks.bridge_ends(layers, name, p)
         out["pad_interface_z"] = pad_checks.support_interfaces(layers, name, p)
     from . import rear_roads, satellite_roads
-    out.update(rear_roads.adhesion(layers, p.layer))
+    out.update(rear_roads.adhesion(layers, None if variable else p.layer))
     out.update(rear_roads.inspect(layers, name, p, feeds=feeds))
     out.update(satellite_roads.inspect(layers, name, p))
     if name == "plate_key" or name.endswith(("_base", "_plate")):

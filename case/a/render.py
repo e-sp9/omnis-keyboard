@@ -634,7 +634,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
         x, y = (col*312+26 if row else col*260), row*360
         material = (
             "base"
-            if "base" in name
+            if "base" in name or name in ("roof_fit_test", "web_fit_test")
             else "foot"
             if "foot" in name or name in ("rear_switch_slider", "rear_fit_test")
             else "main_pcb"
@@ -660,6 +660,8 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "dial_fit_test": "ダイヤル嵌合試験片",
             "insert_fit_test": "圧入試験片",
             "rear_switch_slider": "電源スライダー ×2",
+            "roof_fit_test": "角窓の屋根接合部",
+            "web_fit_test": "縦リブ横のくさび",
             "rear_fit_test": "背面試験片",
             "rear_usb_pcb_mock": "背面基板 ×2",
             "corner_washer": "基板押さえ ×2",

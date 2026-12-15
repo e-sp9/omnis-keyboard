@@ -1,0 +1,80 @@
+"""Synthetic counterexamples to the corner window G-code checks."""
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import zipfile
+
+import numpy as np
+
+import build_3mf as projects
+from omnis_a import roof_audit as roof, workdir
+
+
+def line(a, b, kind="Outer wall"):
+    return np.array(a, float), np.array(b, float), .4, kind
+
+
+class RoofAudit(unittest.TestCase):
+    def test_turn_requires_contact_on_both_segments(self):
+        corner = [line((0, 0), (1, 0)), line((1, 0), (1, 1))]
+        self.assertEqual(roof.bends(corner, [line((0, 0), (0, 1))]), 1)
+        self.assertEqual(roof.bends(corner, [line((0, .39), (2, .39))]), 0)
+
+    def test_crossing_not_shared_end(self):
+        sparse = [line((0, 0), (1, 1), "Sparse infill")]
+        self.assertEqual(roof.crossings(sparse + [line((1, 1), (2, 0), "Sparse infill")]), 0)
+        self.assertEqual(roof.crossings(sparse + [line((1, 0), (0, 1), "Sparse infill")]), 1)
+
+    def test_wedge_requires_interface_under_air(self):
+        wedge = line((68, 5), (68, 7))
+        layers = {58.44: [line((70, 5), (70, 7))], 58.56: [wedge]}
+        interface = [line(*wedge[:2], "Support interface")]
+        for z in (58.24, 58.12):
+            self.assertEqual(roof.walls(layers, {z: interface})["wedge_mm"], 2)
+        for support in ({}, {58.: interface}, {58.24: [line(*wedge[:2], "Support")]}):
+            with self.assertRaisesRegex(ValueError, "Missing wedge"):
+                roof.walls(layers, support)
+        layers[60.] = [line((68, 5), (68, 9))]
+        with self.assertRaisesRegex(ValueError, "Unsupported wall"):
+            roof.walls(layers, {58.24: interface})
+
+    def test_lost_brim_and_profile(self):
+        name = "01a_silver_left_base"
+        with zipfile.ZipFile(projects.PROJECTS / f"{name}.3mf") as archive:
+            entries = {key: archive.read(key) for key in archive.namelist()}
+        workdir.scratch().mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=workdir.scratch()) as folder:
+            path = Path(folder) / f"{name}.3mf"
+            settings = json.loads(entries[projects.SETTINGS])
+            settings["brim_type"] = "no_brim"
+            projects.write_project(path, entries | {projects.SETTINGS: json.dumps(settings).encode()})
+            with self.assertRaisesRegex(ValueError, "brim_type"):
+                projects.check_project(path, projects.PLATES[name])
+            del entries[projects.PROFILE]
+            projects.write_project(path, entries)
+            with self.assertRaisesRegex(ValueError, "Layer profile"):
+                projects.check_project(path, projects.PLATES[name])
+
+    def test_trial_cannot_move_or_change_speed(self):
+        wall = (*line((0, 0), (1, 0)), 20)
+        body = {70.08: [wall]}
+        for speed, dx in ((22, 0), (20, .1)):
+            other = (*line((dx, 0), (1 + dx, 0)), speed)
+            with self.assertRaisesRegex(ValueError, "Coupon wall match"):
+                roof.coupon_match(body, {.92: [other]}, 69.16, (70, 73.6), (-1, -1, 2, 1))
+
+    def test_staggered_z_and_rib_wrap(self):
+        body = {.2: [line((68, 5), (68, 6))], .4: [line((69, 5), (69, 6))]}
+        web = {.28: [line((69, 5), (69, 6), "Support")]}
+        with self.assertRaisesRegex(ValueError, "overlaps model"):
+            roof.clearance(body, web)
+        with self.assertRaisesRegex(ValueError, "wraps rib"):
+            roof.clearance(body, {.2: [line((71, 17), (71, 20), "Support")]})
+        with self.assertRaisesRegex(ValueError, "High support"):
+            roof.split({60.01: web[.28]})
+
+
+if __name__ == "__main__":
+    unittest.main()

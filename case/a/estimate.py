@@ -6,7 +6,7 @@
     .venv/bin/python estimate.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 スライスするのは、STL と同じ場所の build.json（build.py が書く記録）に登録された一式の部品
-（31 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
+（33 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
 別の版で作ってある、build.py が書いたあとで中身が変わっている、のどれかなら、そう知らせて
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
@@ -77,6 +77,7 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
 ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear_usb_pcb_mock", "left_corner_clamp", "left_corner_washer", "right_aa_mock", "right_sensor_mock")
 
 
+ORDER += ("roof_fit_test", "web_fit_test")
 ORDER += ("plate_key", "rear_switch_slider", "rear_fit_test")
 ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer", "dial_fit_test")
 
@@ -99,7 +100,7 @@ BEZELS = ("left_foot", "right_foot", "rear_fit_test")
 SILVER = ("left_base", "right_base")
 LEFT_MOCKS = ("left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_mock")
 ARACHNE = (*SILVER, "left_plate", "right_plate", *BEZELS)
-REINFORCED = ("_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")
+REINFORCED = ("roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")
 
 
 def reinforcement(name):
@@ -176,7 +177,13 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
                                  "集計できなかった", **lines}
             if support_audit and stl.stem.endswith("_plate") and lines["support_sections"] > 17:
                 return {"error": "プレートの支持区間が17を超えた", **lines}
-            if support_audit and not stl.stem.endswith(("_base", "_plate")) and lines["support_sections"]:
+            # The two cropped roofs deliberately contain unsupported overhangs.
+            # Count automatic supports separately from the manual 3MF projects.
+            coupon = {"roof_fit_test": (22, 3), "web_fit_test": (24, 5)}.get(stl.stem)
+            if support_audit and coupon:
+                if (lines["support_sections"], lines["support_interface_sections"]) != coupon:
+                    return {"error": "角窓試験片の自動サポート区間数が基準と異なる", **lines}
+            elif support_audit and not stl.stem.endswith(("_base", "_plate")) and lines["support_sections"]:
                 # 黒ベースは造形線の種類、高さ、位置、幅を toolpaths.inspect で照合済み。
                 if not (stl.stem in ("left_foot", "right_foot")
                         and lines["support_sections"] == lines["support_interface_sections"]
