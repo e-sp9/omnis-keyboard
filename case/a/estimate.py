@@ -246,17 +246,22 @@ def verify_readme(report, readme, files, mark):
         if len(matches) != 1:
             raise ValueError(f"READMEのファイル名またはリンクが一致しません {file}")
         part = report["parts"][file]
-        hours, rest = divmod(part["seconds"], 3600)
-        mins, secs = divmod(rest, 60)
         setting = "壁ループ5" if name.endswith(REINFORCED) else "標準（既定）"
         if name in ARACHNE:
             setting += " ＋ Arachne"
         if name in LEFT_MOCKS:
             setting = "隙間充填の最小長さ1 mm"
-        actual = [cell.strip() for cell in matches[0][3:6]]
-        if actual != [setting, f"{hours:02d}:{mins:02d}:{secs:02d}", f"{part['grams']:.2f}"]:
-            raise ValueError(f"READMEの設定、時間または重さが一致しません {file}")
-    print(f"READMEの{len(rows)}行が標準スライスと一致しました。指紋 {mark}")
+        preset, duration, grams = (cell.strip() for cell in matches[0][3:6])
+        if preset != setting or grams != f"{part['grams']:.2f}":
+            raise ValueError(f"READMEの設定または重さが一致しません {file}")
+        if not re.fullmatch(r"[0-9]{2}:[0-5][0-9]:[0-5][0-9]", duration):
+            raise ValueError(f"READMEの時間は時:分:秒で指定してください {file} {duration}")
+        hours, mins, secs = map(int, duration.split(":"))
+        # Repeated BambuStudio slices of the same STL can differ by 1–4 s.
+        delta = hours * 3600 + mins * 60 + secs - part["seconds"]
+        if abs(delta) > 5:
+            raise ValueError(f"READMEと標準スライスの時間差が5秒を超えています {file} {delta:+}秒")
+    print(f"READMEの{len(rows)}行で設定と重さが一致し、時間差は各5秒以内でした。指紋 {mark}")
 
 
 def main() -> None:

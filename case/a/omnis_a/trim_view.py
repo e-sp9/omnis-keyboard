@@ -7,11 +7,11 @@ from .section_views import BG, INK, words
 
 
 def render():
-    image = Image.new("RGB", (1500, 1140), BG)
+    image = Image.new("RGB", (1500, 1570), BG)
     pen = ImageDraw.Draw(image)
     green, orange, metal = "#087660", "#d65318", "#a8b7c8"
     words(image, (58, 37), "銀ケースの背面　｜　造形後に取り外すもの", 39)
-    words(image, (60, 106), "01a・01b 共通　　背面を外から見た模式図です。下の図では底板を上から見ています。", 24)
+    words(image, (60, 106), "01a・01b 共通　　背面を外から見ると、電源は左、USB-C は右です。下の 2 図は上から見た模式図です。", 24)
 
     def x(u):
         return round(750 + (6.09 - u) * 43)
@@ -25,7 +25,7 @@ def render():
     usb, power = rear.OPENINGS
     a, b = usb[1], power[0]
     mid = (a + b) / 2
-    words(image, (60, 178), "1　底板を残したまま中央の支柱に指を添え、緑のサポートを片方ずつ外します", 30, green)
+    words(image, (60, 178), "1　底板を残して支柱に指を添え、電源側のサポート線を先に切ります", 30, green)
     rect(-9, 21, 248, 626, metal)
     for (lo, hi), roof, name, z in ((usb, 331, "USB-C", "8.80"), (power, 291, "電源", "10.00")):
         rect(lo, hi, roof, 626, "#ffffff")
@@ -47,19 +47,38 @@ def render():
     label(mid, 492, "2.52", 24)
     label(mid, 522, "mm", 21)
 
-    words(image, (60, 672), "2　オレンジの底板 2 枚だけを切り取ります（下 2 層、厚さ 0.40 mm）", 30, orange)
+    # View from above, keeping the power opening on the left (+X).
+    # The two arms sit at different Y positions, clear of the metal-coloured rib.
+    pen.rounded_rectangle((60, 664, 1440, 1064), 20, fill="white", outline="#c6d1da", width=2)
+    words(image, (96, 685), "支柱を上から見た拡大図　｜　電源側のサポートが支柱の端を前後から挟みます", 26)
+    pen.line([(890, 788), (460, 788), (460, 934), (890, 934)], green, 24, joint="curve")
+    pen.rectangle((735, 828, 1060, 894), fill=metal)
+    words(image, (898, 860), "支柱を残す", 26, INK, "mm")
+    words(image, (268, 861), "電源側", 29, green, "mm")
+    words(image, (1220, 861), "USB-C 側", 26, INK, "mm")
+    words(image, (540, 746), "ケース内側", 21, INK, "mm")
+    words(image, (540, 978), "ケース外側", 21, INK, "mm")
+    cut = "#b62541"
+    for y in (788, 934):
+        for slope in (-1, 1):
+            pen.line((664, y - 18 * slope, 700, y + 18 * slope), "white", 12)
+        for slope in (-1, 1):
+            pen.line((664, y - 18 * slope, 700, y + 18 * slope), cut, 7)
+    words(image, (750, 1021), "赤い × の 2 か所をニッパーで切るか折ってから、左右のサポートを片方ずつ外します。", 25, cut, "mm")
+
+    words(image, (60, 1102), "2　オレンジの底板 2 枚だけを切り取ります（下 2 層、厚さ 0.40 mm）", 30, orange)
     for lo, hi in ((-9, usb[0]), (a, b), (power[1], 21)):
-        rect(lo, hi, 814, 842, metal)
+        rect(lo, hi, 1244, 1272, metal)
     for lo, hi in rear.OPENINGS:
-        rect(lo, hi, 814, 842, orange)
-        rect(lo + 0.2, hi - 0.2, 768, 888, orange)
-        label((lo + hi) / 2, 827, "切り取る", 28, "white")
+        rect(lo, hi, 1244, 1272, orange)
+        rect(lo + 0.2, hi - 0.2, 1198, 1318, orange)
+        label((lo + hi) / 2, 1257, "切り取る", 28, "white")
         for u in (lo, hi):
-            for y in range(787, 871, 12):
+            for y in range(1217, 1301, 12):
                 pen.line((x(u), y, x(u), y + 7), INK, 4)
-            label(u, 907, "▲", 19)
-    label(mid, 769, "支柱", 23)
-    words(image, (750, 966), "▲ の 4 か所で壁と支柱に沿って切ります。側面の切り残しは各 0.15 mm 以下にします。", 25, INK, "mm")
-    words(image, (750, 1008), "下端にサポートのバリや底板の薄皮が残っていないか、確かめてください。", 25, INK, "mm")
-    words(image, (60, 1060), "3　黒ベース（左 02c・右 02d）に仮にはめ、浮きがないことを確認します", 30)
+            label(u, 1337, "▲", 19)
+    label(mid, 1199, "支柱", 23)
+    words(image, (750, 1396), "▲ の 4 か所で壁と支柱に沿って切ります。側面の切り残しは各 0.15 mm 以下にします。", 25, INK, "mm")
+    words(image, (750, 1438), "下端にサポートのバリや底板の薄皮が残っていないか、確かめてください。", 25, INK, "mm")
+    words(image, (60, 1490), "3　黒ベース（左 02c・右 02d）に仮にはめ、浮きがないことを確認します", 30)
     return image
