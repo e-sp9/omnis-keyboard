@@ -57,7 +57,8 @@ from dataclasses import dataclass, replace
 #   A-5.7.2-35deg  衛星基板、電池ラグの絶縁、配線経路を実基板に合わせた。
 #   A-5.7.3-35deg  銀ケースの窓上の斜面を基板受けにつなぎ、舌片受けの先端を0.10 mm短くした。
 #   A-5.7.4-35deg  黒ベースの底面にゴム足のくぼみを左右各6か所設けた。
-MODEL = "A-5.7.4-35deg"
+#   A-5.7.5-35deg  銀ケース背面に造形後に切り取る底板を追加。
+MODEL = "A-5.7.5-35deg"
 
 
 @dataclass(frozen=True)

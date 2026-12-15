@@ -77,7 +77,46 @@ PLATES = {
 def walls(items):
     settings = estimate.reinforcement(items[0][0])
     require(all(estimate.reinforcement(name) == settings for name, _, _ in items), "Mixed presets")
+    if items[0][0] in estimate.SILVER:
+        settings.update(enable_support="1", support_type="normal(manual)", support_on_build_plate_only="0",
+                        raft_first_layer_expansion="0.5")
     return settings
+
+
+def enforcers(part, inset=1.):
+    if part not in estimate.SILVER:
+        return
+    from omnis_a.params import DEFAULT
+
+    x, y, _ = DEFAULT.rear_origin
+    # The reflection in rear_frame cancels the final right-hand STL reflection.
+    origin = x if part == "left_base" else -x
+    # Pull the inner faces back from the divider. Grid grows beyond both boxes.
+    yield "3", "USB", (origin - inset / 2, y + 0.725, 4.6), (10 - inset, 1.2, 9.2)
+    yield "4", "Power", (origin + 13 + inset / 2, y + 1.5, 5.2), (9.5 - inset, 1.4, 10.4)
+
+
+def add_enforcers(part, mesh_root, parent, obj, path, uid):
+    import trimesh
+
+    for vid, name, (x, y, z), size in enforcers(part):
+        box = trimesh.creation.box(size)
+        resource = ET.SubElement(mesh_root.find("resources"), "object",
+                                 {"id": vid, P_UUID: uid("mesh/" + name), "type": "model"})
+        mesh = ET.SubElement(resource, "mesh")
+        vertices = ET.SubElement(mesh, "vertices")
+        for point in box.vertices:
+            ET.SubElement(vertices, "vertex", dict(zip("xyz", map(str, point))))
+        triangles = ET.SubElement(mesh, "triangles")
+        for face in box.faces:
+            ET.SubElement(triangles, "triangle", dict(zip(("v1", "v2", "v3"), map(str, face))))
+        ET.SubElement(parent.find("components"), "component",
+                      {P_PATH: "/" + path, "objectid": vid, P_UUID: uid("component/" + name),
+                       "transform": f"1 0 0 0 1 0 0 0 1 {x} {y} {z}"})
+        volume = ET.SubElement(obj, "part", id=vid, subtype="support_enforcer", uuid=uid(name))
+        ET.SubElement(volume, "metadata", key="name", value=name)
+        ET.SubElement(volume, "metadata", key="matrix", value=f"1 0 0 {x} 0 1 0 {y} 0 0 1 {z} 0 0 0 1")
+        ET.SubElement(volume, "mesh_stat", face_count="12")
 
 
 def run_cli(work, *args):
@@ -127,12 +166,12 @@ def write_project(path, entries):
             out.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 
 
-def generate(work, target, name, items):
+def generate(work, target, name, items, stl):
     # Export each distinct STL once. Reuse its mesh for repeated build items.
     names = list(dict.fromkeys(part for part, _, _ in items))
     run_cli(work, "--load-settings", f"{work}/machine.json;{work}/process.json",
             "--load-filaments", work / "filament.json", "--orient", "0", "--arrange", "0",
-            "--export-3mf", "raw.3mf", *(STL / f"{part}.stl" for part in names))
+            "--export-3mf", "raw.3mf", *(stl / f"{part}.stl" for part in names))
     with zipfile.ZipFile(work / "raw.3mf") as z:
         entries = project_entries(z, name, items)
     write_project(target / f"{name}.3mf", entries)
@@ -199,7 +238,6 @@ def project_entries(raw, name, items):
         mesh.attrib = {"id": vid, P_UUID: uid(f"mesh/{part}"), "type": "model"}
         ET.SubElement(mesh_root, "resources").append(mesh)
         ET.SubElement(mesh_root, "build")
-        entries[path] = xml(mesh_root)
 
         parent = ET.SubElement(resources, "object", {"id": oid, P_UUID: uid(f"object/{part}"), "type": "model"})
         transform = component.get("transform")
@@ -218,6 +256,8 @@ def project_entries(raw, name, items):
             ET.SubElement(obj, "metadata", key=key, value=value)
         for node in (obj, volume):
             node[:] = sorted(node, key=lambda child: (child.tag != "metadata", child.get("key", "")))
+        add_enforcers(part, mesh_root, parent, obj, path, uid)
+        entries[path] = xml(mesh_root)
         config.append(obj)
 
     entries["3D/_rels/3dmodel.model.rels"] = relationships(paths)
@@ -240,7 +280,7 @@ def project_entries(raw, name, items):
     return entries
 
 
-def build(target):
+def build(target, stl):
     target.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=workdir.scratch()) as folder:
         work = Path(folder).resolve()
@@ -251,7 +291,7 @@ def build(target):
                 preset["enable_support"] = "0"
             (work / f"{kind}.json").write_text(json.dumps(preset))
         for name, items in PLATES.items():
-            generate(work, target, name, items)
+            generate(work, target, name, items, stl)
             print(name, len(items), flush=True)
 
 
@@ -268,7 +308,7 @@ def check_project(path, items):
     settings = json.loads(entries[SETTINGS])
     values = walls(items)
     for key, value in dict(values, printer_settings_id=estimate.MACHINE, print_settings_id=estimate.PROCESS,
-                           filament_settings_id=[estimate.FILAMENT], enable_support="0",
+                           filament_settings_id=[estimate.FILAMENT],
                            filament_colour=[COLORS[path.stem.split("_")[1]]]).items():
         require(settings[key] == value, key)
     different = settings["different_settings_to_system"][0].split(";")
@@ -276,6 +316,9 @@ def check_project(path, items):
         require((key in different) == (values[key] != default), f"Preset difference: {key}")
     if "top_shell_layers" in values:
         require("top_shell_layers" in different, "Missing solid top override")
+    require(settings["enable_support"] == values.get("enable_support", "0"), "Support mode")
+    if "support_type" in values:
+        require({"enable_support", "support_type", "raft_first_layer_expansion"} <= set(different), "Missing manual support overrides")
     config = ET.fromstring(entries[CONFIG])
     plate, = config.findall("plate")
     objects = {obj.get("id"): metadata(obj) for obj in config.findall("object")}
@@ -290,7 +333,25 @@ def check_project(path, items):
         meta = metadata(instance)
         require(meta["object_id"] == oid and int(meta["instance_id"]) == counts[oid], "Instance mismatch")
         counts[oid] += 1
-        component = root.find(f".//{{*}}object[@id='{oid}']/{{*}}components/{{*}}component")
+        component, *boxes = root.findall(f".//{{*}}object[@id='{oid}']/{{*}}components/{{*}}component")
+        body, *volumes = config.findall(f"object[@id='{oid}']/part")
+        require(body.get("id") == component.get("objectid"), "Missing body")
+        for box, volume, (vid, _, xyz, size) in zip(boxes, volumes, enforcers(part), strict=True):
+            import numpy as np
+
+            require(box.get("objectid") == volume.get("id") == vid and
+                    volume.get("subtype") == "support_enforcer", "Enforcer link")
+            model = ET.fromstring(entries[box.get(P_PATH).lstrip("/")])
+            mesh = model.find(f".//{{*}}object[@id='{vid}']/{{*}}mesh")
+            points = np.array([[float(v.get(k)) for k in "xyz"] for v in mesh.find("{*}vertices")])
+            require(len(points) == 8 and np.allclose(np.abs(points) * 2, size) and
+                    len(mesh.find("{*}triangles")) == 12, "Enforcer geometry")
+            matrix = np.fromstring(metadata(volume)["matrix"], sep=" ").reshape(4, 4)
+            expected = np.eye(4)
+            expected[:3, 3] = xyz
+            require(np.allclose(matrix, expected) and
+                    np.allclose(np.fromstring(box.get("transform"), sep=" "), expected[:3].T.flatten()),
+                    "Enforcer placement")
         transform = list(map(float, item.get("transform").split()))
         local = list(map(float, component.get("transform").split()))
         require(transform[:9] == local[:9] == [1, 0, 0, 0, 1, 0, 0, 0, 1] and
@@ -303,13 +364,58 @@ def check_project(path, items):
 
 def check_header(gcode, values):
     settings = dict(re.findall(r"^; (\w+) = (.*)$", gcode, re.M))
-    for key, value in dict(values, enable_support="0", initial_layer_line_width="0.5", nozzle_diameter="0.4", layer_height="0.2",
+    for key, value in dict({"enable_support": "0", **values}, initial_layer_line_width="0.5", nozzle_diameter="0.4", layer_height="0.2",
                            printable_area="0x0,180x0,180x180,0x180", print_settings_id=estimate.PROCESS,
                            printer_settings_id=estimate.MACHINE, filament_settings_id=estimate.FILAMENT).items():
         require(settings[key].strip('"') == value, f"G-code {key}: expected {value}, got {settings[key]}")
 
 
-def inspect_plate(z, items, offsets, p):
+def support_audit(roads, layers, part, p):
+    """Check actual interface ink beneath each bridge, in rear PCB coordinates."""
+    import numpy as np
+    from omnis_a import geom, rear_roads
+
+    high = [(a, b) for h, group in roads.items() if h > 10.2 for a, b, *_ in group]
+    length = sum(np.linalg.norm(a - b) for a, b in high)
+    require(not high, f"High support: {len(high)} segments, {length:.3f} mm")
+    if part not in estimate.SILVER:
+        require(not roads, "Unexpected support")
+        return {"support_segments": 0}
+    require(roads, "Missing local support")
+    x, y, _ = p.rear_origin
+    offset = np.array([x if part == "left_base" else -x, y])
+    points = np.array([road[:2] for group in roads.values() for road in group]) - offset
+    require(np.all(points >= [-10, -4]) and np.all(points <= [21.5, 7]), "Support outside rear openings")
+    rings, gap = rear_roads.divider_clearance(roads, offset)
+    require(not rings, f"Support encloses divider on {len(rings)} layers: {rings}")
+    require(gap >= 0.42, f"Joined supports at divider: clearance {gap:.3f} mm")
+    # Allow rounding within half a model layer. Never combine adjacent layers
+    # to pass a coverage check or relax the absolute 10.20 mm ceiling above.
+    require(abs(max(roads) - 10) < p.layer / 2, "Missing local support at power interface or extra layer")
+    coverage, widest = [], []
+    window = (*offset - [10, 4], *offset + [22, 7])
+    for h, cx, cy, span in ((8.8, 0, 0.725, 9.7), (10., 13, 1.319, 9.66), (10., 13, 1.692, 9.66)):
+        level = min(roads, key=lambda z: abs(z - h))
+        require(abs(level - h) < p.layer / 2, f"Missing local support at {h}")
+        interface = [(a, b, w, "ink") for a, b, w, kind in roads[level] if kind == "Support interface"]
+        below = rear_roads.ink(interface, offset, window)
+        bridge = rear_roads.ink(layers.get(round(h + 0.4, 2), ()), offset, window)
+        strip = geom.rect(cx, cy, span, 0.02)
+        require((strip - bridge).area() < 1e-5, f"Missing bridge above {h}")
+        gaps = [piece.bounds()[2] - piece.bounds()[0] for piece in (strip - below).decompose()
+                if not piece.is_empty()]
+        covered = (strip ^ below).area() / 0.02
+        # At least nine 0.42 mm passes, with no gap wider than three passes.
+        require(covered >= 3.78 and max(gaps, default=0) <= 1.26,
+                f"Missing local support at {h}: {covered}, {gaps}")
+        coverage.append(round(covered, 3))
+        widest.append(round(max(gaps, default=0), 3))
+    return dict(support_segments=sum(map(len, roads.values())), max_support_z=max(roads),
+                high_segments=len(high), high_mm=length, coverage_mm=coverage, max_gaps_mm=widest,
+                divider_ring_layers=len(rings), separation_mm=round(gap, 3))
+
+
+def inspect_plate(z, items, offsets, p, stl):
     from collections import defaultdict
     from itertools import combinations
 
@@ -318,10 +424,17 @@ def inspect_plate(z, items, offsets, p):
 
     plate, = ET.fromstring(z.read("Metadata/slice_info.config")).findall("plate")
     info = metadata(plate)
-    require(info["outside"] == info["support_used"] == "false", "Outside bed or support used")
+    silver = items[0][0] in estimate.SILVER
+    require(info["outside"] == "false" and info["support_used"] == str(silver).lower(), "Bed or support")
+    if silver:
+        obj, = ET.fromstring(z.read(CONFIG)).findall("object")
+        require(walls(items).items() <= metadata(obj).items(), "Lost object settings on re-export")
+        require([part.get("subtype") for part in obj.findall("part")] ==
+                ["normal_part", "support_enforcer", "support_enforcer"], "Lost support enforcers on re-export")
+    supports = defaultdict(list)
     gcode = z.read("Metadata/plate_1.gcode").decode()
     check_header(gcode, walls(items))
-    require("; FEATURE: Support" not in gcode, "Support sections")
+
     # BambuStudio assigns fresh labels to copies. Read them from the re-export.
     objects = {}
     for obj, (part, _, _), offset in zip(plate.findall("object"), items, offsets, strict=True):
@@ -331,12 +444,16 @@ def inspect_plate(z, items, offsets, p):
         objects[label] = (part, np.array(offset), defaultdict(list), defaultdict(list))
 
     def collect(label, level, a, b, width, feature, feed):
+        if "support" in feature.lower():
+            supports[level].append((a - offsets[0], b - offsets[0], width, feature))
+            return
         _, origin, layers, feeds = objects[label]
         layers[level].append((a - origin, b - origin, width, feature))
         feeds[level].append(feed)
 
     _, support = toolpaths._segments(z, (), collect=collect)
-    require(not support, "Support extrusion")
+    require(bool(support) == bool(supports), "Support count")
+    audit = support_audit(supports, next(iter(objects.values()))[2], items[0][0], p)
     boxes, results = [], []
     for part, origin, layers, feeds in objects.values():
         # A disjoint XY bounding box per copy is stricter than testing individual layers.
@@ -348,7 +465,7 @@ def inspect_plate(z, items, offsets, p):
         high = (points + radius).max(axis=(0, 1))
         require(np.all(low >= 5) and np.all(high <= 175), f"Bed margin: {part} {low}, {high}")
         boxes.append((low, high))
-        lines = toolpaths.inspect(z, part, p, STL / f"{part}.stl", roads=(layers, feeds))
+        lines = toolpaths.inspect(z, part, p, stl / f"{part}.stl", roads=(layers, feeds))
         require(not estimate.failed_roads(lines, part), f"Road audit: {part} {lines}")
         if part == "cap_fit_test":
             require(lines["cap_fit_layers"]["count"] and len(lines["cap_fit_posts"]) == 12 and
@@ -358,7 +475,7 @@ def inspect_plate(z, items, offsets, p):
         results.append((part, lines))
     for (a, b), (c, d) in combinations(boxes, 2):
         require(np.maximum(c - b, a - d).max() >= 3, f"Object spacing: {a}..{b}, {c}..{d}")
-    return results, dict(seconds=int(info["prediction"]), grams=float(info["weight"]),
+    return results, dict(**audit, seconds=int(info["prediction"]), grams=float(info["weight"]),
                          margin_mm=min(min(lo.min(), 180-hi.max()) for lo, hi in boxes))
 
 
@@ -392,7 +509,7 @@ def slice_project(path, work):
     return output
 
 
-def verify(folder, p, files):
+def verify(folder, p, files, stl):
     require({path.stem for path in folder.glob("*.3mf")} == PLATES.keys(), "Project list")
     parts, report = [], {}
     for name, items in PLATES.items():
@@ -401,7 +518,7 @@ def verify(folder, p, files):
         offsets = check_project(path, items)
         sliced = slice_project(path, workdir.scratch("roundtrip", name).resolve())
         with zipfile.ZipFile(sliced) as z:
-            results, report[name] = inspect_plate(z, items, offsets, p)
+            results, report[name] = inspect_plate(z, items, offsets, p, stl)
             negative_controls(path, items, offsets, p, z.read("Metadata/plate_1.gcode").decode())
         plate, = json.loads((sliced.parent / "result.json").read_text())["sliced_plates"]
         require(plate["warning_message"] == "", f"{name}: {plate['warning_message']}")
@@ -434,12 +551,82 @@ def wall_extrusion(gcode):
     return lengths
 
 
+def reject_control(z, key, items, offsets, p):
+    from collections import defaultdict
+    from omnis_a import assembly, insert_audit, rear_roads, toolpaths
+
+    plate, = ET.fromstring(z.read("Metadata/slice_info.config")).findall("plate")
+    objects = {int(obj.get("identify_id")): (part, offset, defaultdict(list))
+               for obj, (part, _, _), offset in zip(plate.findall("object"), items, offsets, strict=True)}
+    supports = defaultdict(list)
+
+    def collect(label, h, a, b, w, kind, feed):
+        if "support" in kind.lower():
+            supports[h].append((a - offsets[0], b - offsets[0], w, kind))
+        else:
+            _, origin, layers = objects[label]
+            layers[h].append((a - origin, b - origin, w, kind))
+
+    toolpaths._segments(z, (), collect=collect)
+    reasons = {"enable_support": "Missing local support", "support_type": "High support",
+               "wide_enforcers": "Support encloses divider", "raft_first_layer_expansion": "Joined supports"}
+    for name, _, layers in objects.values():
+        if key in reasons:
+            try:
+                support_audit(supports, layers, name, p)
+            except ValueError as error:
+                require(str(error).startswith(reasons[key]), str(error))
+                print(f"Rejected {key}: {error}")
+                return
+        elif key == "top_shell_layers":
+            bands = list(insert_audit.bands(p, assembly.layout(p, "left"), name))
+            result = insert_audit.inspect(bands, layers, p.layer)
+            if result["sparse_mm2"] or result["missing_road_mm2"]:
+                print(f"Rejected {key}: {result}")
+                return
+        elif islands := rear_roads.floating_islands(layers, p.layer):
+            print(f"Rejected {key}: {name} {islands[:3]}")
+            return
+    raise ValueError(f"Missed negative control: {key}")
+
+
+def widen_enforcers(entries, part):
+    """Reproduce the original two boxes, preserving all print settings."""
+    root = ET.fromstring(entries[MODEL])
+    config = ET.fromstring(entries[CONFIG])
+    for vid, _, (x, y, z), (width, _, _) in enforcers(part, inset=0):
+        component = root.find(f".//{{*}}component[@objectid='{vid}']")
+        component.set("transform", f"1 0 0 0 1 0 0 0 1 {x} {y} {z}")
+        matrix = config.find(f"object/part[@id='{vid}']/metadata[@key='matrix']")
+        matrix.set("value", f"1 0 0 {x} 0 1 0 {y} 0 0 1 {z} 0 0 0 1")
+        path = component.get(P_PATH).lstrip("/")
+        model = ET.fromstring(entries[path])
+        for vertex in model.findall(f".//{{*}}object[@id='{vid}']/{{*}}mesh/{{*}}vertices/{{*}}vertex"):
+            vertex.set("x", str(width / 2 if float(vertex.get("x")) > 0 else -width / 2))
+        entries[path] = xml(model)
+    entries[MODEL], entries[CONFIG] = xml(root), xml(config)
+
+
 def negative_controls(path, items, offsets, p, original):
     """Independently revert each nonstandard setting at both scopes and reslice."""
     expected = walls(items)
     positive = wall_extrusion(original)
-    for key, default in (("wall_loops", "2"), ("wall_generator", "classic")):
-        if expected[key] == default:
+    if items[0][0] in estimate.SILVER:
+        work = workdir.scratch("controls", path.stem, "wide_enforcers").resolve()
+        work.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path) as z:
+            entries = {k: z.read(k) for k in z.namelist()}
+        widen_enforcers(entries, items[0][0])
+        write_project(work / path.name, entries)
+        print(f"Negative control: {path.stem}, wide_enforcers", flush=True)
+        with zipfile.ZipFile(slice_project(work / path.name, work)) as z:
+            check_header(z.read("Metadata/plate_1.gcode").decode(), expected)
+            reject_control(z, "wide_enforcers", items, offsets, p)
+    defaults = dict(wall_loops="2", wall_generator="classic", top_shell_layers="5",
+                    xy_contour_compensation="0", filter_out_gap_fill="0", support_type="tree(auto)",
+                    enable_support="0", raft_first_layer_expansion="-1")
+    for key, default in defaults.items():
+        if expected.get(key, default) == default:
             continue
         work = workdir.scratch("controls", path.stem, key).resolve()
         work.mkdir(parents=True, exist_ok=True)
@@ -460,6 +647,10 @@ def negative_controls(path, items, offsets, p, original):
         with zipfile.ZipFile(slice_project(control, work)) as z:
             gcode = z.read("Metadata/plate_1.gcode").decode()
             name = items[0][0]
+            check_header(gcode, {**expected, key: default})
+            if key not in ("wall_loops", "wall_generator"):
+                reject_control(z, key, items, offsets, p)
+                continue
             if key == "wall_generator" and name in estimate.SILVER:
                 from omnis_a import rear_roads, toolpaths
 
@@ -474,8 +665,7 @@ def negative_controls(path, items, offsets, p, original):
 
                 toolpaths._segments(z, (), collect=collect)
                 count = rear_roads.classic_control(layers, name, p)
-                print(f"{name}: missing first layer and {count} floating islands at Z=0.4")
-        check_header(gcode, {**expected, key: default})
+                print(f"{name}: missing first layer and {count} overlapping passes at Z=0.4")
         try:
             check_header(gcode, expected)
         except ValueError as error:
@@ -497,18 +687,26 @@ def main():
     mode.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
     mode.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
     parser.add_argument("--dir", type=Path, default=PROJECTS, help="project directory")
+    parser.add_argument("--stl-dir", type=Path, default=STL, help="complete A-5.7.5 STL set with build.json")
     args = parser.parse_args()
-    _, p, files = manifest.load_intact_set(STL, None, None)
-    require(manifest.fingerprint(STL, files) == "7dd578f1174f", "Expected A-5.7.4 with 3.0 mm pilots")
+    stl = args.stl_dir.resolve()
+    _, p, files = manifest.load_intact_set(stl, None, None)
+    fingerprints = {2.8: "fa987067a8ea", 2.9: "bc460602ff41", 3.0: "8d49d594100a",
+                    3.1: "20905d02f20d", 3.2: "595c817c3fb3"}
+    require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
+            "Expected A-5.7.5 with 2.8 to 3.2 mm pilots")
+    if p.insert_hole_d != 3.0:
+        require(args.dir.resolve() != PROJECTS and not args.render_preview,
+                "Use a separate --dir for non-default pilots. The preview uses the 3.0 mm table.")
     workdir.scratch().mkdir(parents=True, exist_ok=True)
     if args.verify:
-        verify(args.dir.resolve(), p, files)
+        verify(args.dir.resolve(), p, files, stl)
     elif args.render_preview:
         from omnis_a.bambu_preview import render
 
         render(args.dir.resolve(), PLATES, HERE / "README.md", HERE / "preview/bambu_plates.png")
     else:
-        build(args.dir.resolve())
+        build(args.dir.resolve(), stl)
 
 
 if __name__ == "__main__":

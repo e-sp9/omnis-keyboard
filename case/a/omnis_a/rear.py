@@ -138,7 +138,35 @@ def notch(side):
     return cut
 
 
-def base(p, lay, m):
+OPENINGS = ((-5.65, 5.65), (8.17, 17.83))
+BED = -2.36
+TAB_HEIGHT = 0.40
+
+
+def bed_ties():
+    # A single extrusion across each 0.20 mm neck. The broad pads carry support.
+    tie = g.box(-9, 21, 0.51, 0.94, BED, BED + TAB_HEIGHT)
+    for a, b in OPENINGS:
+        tie += g.box(a + 0.2, b - 0.2, -1.1, 2.3, BED, BED + TAB_HEIGHT)
+    return tie
+
+
+def trimmed(solid, side, p):
+    """Cut only the two apertures in STL coordinates, on float32 mesh planes."""
+    import numpy as np
+
+    x, y, _ = p.rear_origin
+    if side == "right":
+        x = -x
+    for a, b in OPENINGS:
+        low, high, top = map(float, np.float32([x + a, x + b, TAB_HEIGHT]))
+        # The welded STL bed can lie ~0.0000001 mm below nominal zero.
+        # Start in air so no coplanar skin remains across the slider path.
+        solid -= g.box(low, high, y - 1.2, y + 2.4, -1e-5, top)
+    return solid
+
+
+def base(p, lay, m, *, for_print=False):
     frame = f.rear_frame(p, lay)
     top = g.box(-9, 21, 0.51, 0.94, 6.65, 7.7) - cap_clearance()
     if lay.side == "right":
@@ -149,6 +177,8 @@ def base(p, lay, m):
             [(x - 0.25, y - 0.30), (x + 0.30, y - 0.30), (x + 0.30, y + 0.25), (x, y + 0.25), (x - 0.25, y)]
         )
         top += g.prism(corner, -2.36, 6.9)
+    if for_print:
+        top += bed_ties()
     return (m - f.bezel_notch(p, lay)) + g.move(ribs() + top, *frame)
 
 

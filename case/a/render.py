@@ -7,6 +7,7 @@
     seat     座った目の高さから
     front    真正面（平行投影）
     rear     背面の開口とプラグを挿した姿（--compare-stl で前版と比較）
+    trim     銀ケース背面の底板とサポートの取り外し図
     side     内側の真横（平行投影）
     feet     左は黒ベースの底面、右はゴム足と底ネジを取り付けた状態
     layout   プレートを平らに置いて真上から
@@ -516,10 +517,11 @@ def feet(p, stl, spp):
 
 
 def io_meshes(p, stl, side, old=False):
-    from check import load_manifold
+    from check import assembly_reader, load_manifold
 
     def mesh(name):
-        return load_manifold(stl / (name + ".stl"))[1]
+        read = load_manifold if old else assembly_reader(p)
+        return read(stl / (name + ".stl"))[1]
 
     origin = np.array([50.0, 42.45, 7.8] if old else p.rear_origin)
     if side == "right":
@@ -683,7 +685,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
 
 
 MATERIALS["caps_flat"] = MATERIALS["caps"]      # 印刷用のキャップ（角のある形）は面で分けて描く
-VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "parts", "sections")
+VIEWS = ("hero", "left", "right", "seat", "front", "rear", "trim", "side", "feet", "layout", "parts", "sections")
 
 
 def compare_previous(p, stl, files, earlier, spp):
@@ -695,7 +697,8 @@ def compare_previous(p, stl, files, earlier, spp):
         return load_manifold(earlier / ("right_" + name + ".stl"))[1]
 
     lay = assembly.layout(p, "right")
-    h = fixture_checks.pose_parts(p, stl, files, load_manifold)
+    from check import assembly_reader
+    h = fixture_checks.pose_parts(p, stl, files, assembly_reader(p))
     pin = old("lock_pin").mirror((1, 0, 0))
     previous = dict(h)
     previous.update(base=old("base").mirror((1, 0, 0)).translate((0, 0, p.foot_h)),
@@ -780,6 +783,9 @@ def main() -> None:
             save(seat(p, args.spp), "seat.jpg")
         elif name == "rear":
             save(rear(p, stl, args.spp), "rear.jpg")
+        elif name == "trim":
+            from omnis_a import trim_view
+            save(trim_view.render(), "rear_trim.png")
         elif name == "front":
             save(front(p, args.spp), "front.jpg")
         elif name == "side":
@@ -789,9 +795,9 @@ def main() -> None:
         elif name == "layout":
             save(layout(p, args.spp), "layout.jpg")
         elif name == "sections":
-            from check import load_manifold
+            from check import assembly_reader
             from omnis_a import production_views
-            production_views.render(p, stl, _files, args.out, load_manifold)
+            production_views.render(p, stl, _files, args.out, assembly_reader(p))
         elif name == "parts":
             save(parts_sheet(p, args.spp), "parts.jpg")
 

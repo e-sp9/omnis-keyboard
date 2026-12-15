@@ -1028,8 +1028,8 @@ def monolith(p: Params, lay: Layout) -> Manifold:
     return body(p, lay)
 
 
-def base(p: Params, lay: Layout, *, mock_datum=False) -> Manifold:
-    """銀モノリス傾斜台（z = foot_h から立ち上がる。下半分 38° くびれ付き、サポート不要）。"""
+def base(p: Params, lay: Layout, *, mock_datum=False, for_print=False) -> Manifold:
+    """銀モノリス傾斜台（z = foot_h から立ち上がる。下半分 38° くびれ付き）。"""
     m = monolith(p, lay)
     m -= cavity(p, lay, mock_datum=mock_datum)
     # 右手の凸包は合わせ目で切ってあるので、合わせ目から上を抜く箱は要らない（同じ面どうしの引き算になる）
@@ -1041,13 +1041,13 @@ def base(p: Params, lay: Layout, *, mock_datum=False) -> Manifold:
         # 基板とピンの座標は fixtures 側で shell から求める。
         from . import fasteners, rear
         m -= ball_window(p, lay)
-        m = rear.base(p, lay, fasteners.base(p, lay, m, mock_datum=mock_datum))
+        m = rear.base(p, lay, fasteners.base(p, lay, m, mock_datum=mock_datum), for_print=for_print)
         m = geom.weld(m)
     return m
 
 
 def base_printable(p: Params, lay: Layout) -> Manifold:
-    m = base(p, lay).translate((0.0, 0.0, -p.foot_h))
+    m = base(p, lay, for_print=True).translate((0.0, 0.0, -p.foot_h))
     if lay.side == "right":
         m = m.mirror((1.0, 0.0, 0.0))
     return m

@@ -84,6 +84,57 @@ def load_manifold(path: Path) -> tuple[trimesh.Trimesh, Manifold]:
     return mesh, m
 
 
+def assembly_reader(p):
+    from omnis_a import rear
+
+    def read(path):
+        mesh, solid = load_manifold(path)
+        if path.stem in ("left_base", "right_base"):
+            solid = rear.trimmed(solid, path.stem.split("_")[0], p)
+            mesh = build.to_trimesh(solid)
+        return mesh, solid
+
+    return read
+
+
+def check_trim(rep, p, stl, files):
+    from omnis_a import fasteners, joint_checks
+
+    rep.add("## 銀ケース背面の底板を切り取る前と後")
+    for side in assembly.SIDES:
+        path = stl / files[side + "_base"]
+        raw = load_manifold(path)[1]
+        foot = load_manifold(stl / files[side + "_foot"])[1]
+        clean = assembly_reader(p)(path)[1]
+        lay = assembly.layout(p, side)
+        mounted = raw.mirror((1, 0, 0)) if side == "right" else raw
+        mounted = mounted.translate((0, 0, p.foot_h))
+        for joint in fasteners.joints(p, lay):
+            if joint.host != "base":
+                continue
+            host = joint.local(mounted)
+            _, radius = joint_checks.radial(host, -1.)
+            floor, depth = joint_checks.blind_end(host, p, joint)
+            wall = joint_checks.wall_thickness(host, p, joint)
+            rep.expect(abs(2 * radius - p.insert_hole_d) <= 0.012 and abs(depth - joint.depth) <= 0.04
+                       and floor >= 1.2 - 1e-4 and wall >= 1.249, f"{side} 切除前の下穴とボスの肉厚")
+        removed = (raw - clean).decompose()
+        spans = sorted(np.subtract(m.bounding_box()[3:], m.bounding_box()[:3]).tolist() for m in removed)
+        rep.expect(len(spans) == 2 and np.allclose(spans, [[9.66, 3.4, 0.4], [11.3, 3.4, 0.4]], atol=1e-5),
+                   f"{side} 底板の枚数と寸法 {spans}")
+        reference = shell.base(p, lay).translate((0, 0, -p.foot_h))
+        if side == "right":
+            reference = reference.mirror((1, 0, 0))
+        reference = Manifold(reference.to_mesh())  # same precision as an STL export
+        extra, lost = abs((clean - reference).volume()), abs((reference - clean).volume())
+        before, after = [abs((part.translate((0, 0, p.foot_h)) ^ foot).volume()) for part in (raw, clean)]
+        rep.add(f"- {side} 黒ベースとの干渉は切除前 {before:.3f} mm³、切除後 {after:.3f} mm³。"
+                f"底板のない設計に対して余分な体積 {extra:.3f} mm³、不足 {lost:.3f} mm³。")
+        rep.expect(25 < before < 26 and after < 0.0005, f"{side} 底板と黒ベースの干渉")
+        rep.expect(len(clean.decompose()) == 1 and max(extra, lost) < 0.0005,
+                   f"{side} 底板切除後の形状")
+
+
 def span(values) -> str:
     lo, hi = min(values), max(values)
     return f"{lo:.2f}" if hi - lo < 0.005 else f"{lo:.2f}〜{hi:.2f}"
@@ -243,7 +294,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rows = []
     for side in assembly.SIDES:
         lay = assembly.layout(p, side)
-        _mesh, base = load_manifold(stl / files[f"{side}_base"])
+        _mesh, base = assembly_reader(p)(stl / files[f"{side}_base"])
         _mesh_f, foot = load_manifold(stl / files[f"{side}_foot"])
         if side == "right":
             base, foot = base.mirror((1.0, 0.0, 0.0)), foot.mirror((1.0, 0.0, 0.0))
@@ -289,7 +340,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
     for side in assembly.SIDES:
         lay = assembly.layout(p, side)
         _mesh, plate = load_manifold(stl / files[f"{side}_plate"])
-        _mesh, base = load_manifold(stl / files[f"{side}_base"])
+        _mesh, base = assembly_reader(p)(stl / files[f"{side}_base"])
         if side == "right":
             plate, base = plate.mirror((1.0, 0.0, 0.0)), base.mirror((1.0, 0.0, 0.0))
         base = base.translate((0.0, 0.0, p.foot_h))
@@ -981,7 +1032,7 @@ BACK_CLEAR_DZ = (0.05, 0.5)  # 梁の上端の裏に肉がないかを見る高�
 def _right_world(stl: Path, files: dict, p: Params) -> tuple[Manifold, Manifold, Manifold]:
     """右手の傾斜台・黒フット・カップの STL を、組んだ位置（机の座標、反転する前）へ戻す。"""
     lay = assembly.layout(p, "right")
-    _m, base = load_manifold(stl / files["right_base"])
+    _m, base = assembly_reader(p)(stl / files["right_base"])
     _m, foot = load_manifold(stl / files["right_foot"])
     _m, cup = load_manifold(stl / files["right_ball_cup"])
     base = base.mirror((1.0, 0.0, 0.0)).translate((0.0, 0.0, p.foot_h))
@@ -1839,30 +1890,32 @@ def main() -> None:
             "estimate.py の出力と同じなら、同じ一式を見ている。")
     rep.add()
     meshes = shapes(rep, stl, files, p_plate, p)
+    check_trim(rep, p, stl, files)
+    read = assembly_reader(p)
     assembled(rep, p, stl, files)
     holes(rep, p, stl)
     from omnis_a import cap_checks
-    cap_checks.keycap_stems(rep, p, stl, files, load_manifold)
-    cap_checks.cap_fit(rep, p, stl, files, load_manifold)
+    cap_checks.keycap_stems(rep, p, stl, files, read)
+    cap_checks.cap_fit(rep, p, stl, files, read)
     mirror_symmetry(rep, p, stl)
     posture(rep, p, meshes)
     clearances(rep, p, stl, files)
-    cap_checks.wide_thumbs(rep, p, stl, files, load_manifold)
-    cap_checks.corner_clicks(rep, p, stl, files, load_manifold)
+    cap_checks.wide_thumbs(rep, p, stl, files, read)
+    cap_checks.corner_clicks(rep, p, stl, files, read)
     trackball(rep, p, stl, files)
     from omnis_a import fixture_checks
-    fixture_checks.inspect(rep, p, stl, files, load_manifold, args.plate14)
+    fixture_checks.inspect(rep, p, stl, files, read, args.plate14)
     from omnis_a import left_checks
-    left_checks.inspect(rep, p, stl, files, load_manifold)
+    left_checks.inspect(rep, p, stl, files, read)
     from omnis_a import dial_fit, joint_checks, pad_checks, rear_checks, satellite_checks
     for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
         lay = assembly.layout(p, side)
-        h = pose(p, stl, files, load_manifold)
+        h = pose(p, stl, files, read)
         pad_checks.inspect(rep, p, lay, h["foot"])
         joint_checks.inspect(rep, p, lay, h)
         joint_checks.boundaries(rep, p, lay, h)
         satellite_checks.inspect(rep, p, lay, h)
-        rear_checks.inspect(rep, p, lay, h, stl, files, load_manifold)
+        rear_checks.inspect(rep, p, lay, h, stl, files, read)
     if args.rear_gcode:
         from omnis_a import rear_roads, satellite_roads
 
