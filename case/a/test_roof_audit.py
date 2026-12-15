@@ -65,6 +65,46 @@ class RoofAudit(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Coupon wall match"):
                 roof.coupon_match(body, {.92: [other]}, 69.16, (70, 73.6), (-1, -1, 2, 1))
 
+    def test_roof_booleans_leave_lower_cavity_intact(self):
+        from omnis_a import assembly, shell
+        from omnis_a.params import DEFAULT
+
+        for side in ("left", "right"):
+            layout = assembly.layout(DEFAULT, side)
+            original = shell.cavity(DEFAULT, layout, roof=False)
+            updated = shell.cavity(DEFAULT, layout)
+            # Compare before the single-precision weld and STL triangulation.
+            for change in (original - updated, updated - original):
+                self.assertGreater(change.volume(), 1)
+                lower = change.trim_by_plane((0, 0, -1), -(DEFAULT.foot_h + 54))
+                self.assertLess(abs(lower.volume()), 1e-8)
+
+    def test_brim_contacts_only_the_rear_pads(self):
+        brim = [line((-10, 46), (22, 46), "Brim")]
+        body = [line((-6, 43), (18, 43))]
+        pads = [line((x, 45.62), (x + 1, 45.62), "Support") for x in (0, 12)]
+        origin = (0, 42.45, 0)
+        result = roof.brim_clearance(brim, body, pads, origin)
+        self.assertEqual(result["post"]["gap_mm"], 2.6)
+        self.assertGreater(result["power_pad"]["overlap_mm2"], 0)
+        for y in (45.572, 45.8):  # Former 0.028 mm gap, then actual overlap.
+            with self.assertRaisesRegex(ValueError, "Brim too close"):
+                roof.brim_clearance(brim, body + [line((6, y), (7, y))], pads, origin)
+        for y in (45., 46.):
+            with self.assertRaisesRegex(ValueError, "Unexpected brim joint"):
+                roof.brim_clearance(brim, body, pads[:1] + [line((10, y), (16, y))], origin)
+
+    def test_free_tip_needs_a_connected_path_around_the_end(self):
+        for sign in (1, -1):
+            rib = [line((68 * sign, 5), (68 * sign, 12))]
+            sides = [line((x * sign, 4), (x * sign, 9), "Support") for x in (67, 69)]
+            joined = sides + [line((67 * sign, 4), (69 * sign, 4), "Support")]
+            self.assertFalse(roof.wraps_tip(rib, sides))
+            self.assertFalse(roof.wraps_tip(rib, joined[2:]))
+            result = roof.clearance({.2: rib, .4: rib}, {.2: sides, .4: joined})
+            self.assertEqual(result["tip_wrap_z"], [.4])
+            self.assertEqual(result["rear_wrap_layers"], 0)
+
     def test_staggered_z_and_rib_wrap(self):
         body = {.2: [line((68, 5), (68, 6))], .4: [line((69, 5), (69, 6))]}
         web = {.28: [line((69, 5), (69, 6), "Support")]}

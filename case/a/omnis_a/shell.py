@@ -679,13 +679,15 @@ def corner_cavity(p: Params, lay: Layout, *, mock_datum=False, roof=True) -> Man
     cut = geom.union_all(geom.convex(planes) for planes in _corner_pieces(p, lay, p.wall, mock_datum=mock_datum))
     if mock_datum or not roof:
         return cut
+    # Limit both Boolean operations to the roof, clear of the lower skirt.
+    upper = Plane((0, 0, -1), -(p.foot_h + 55))
     # Grow both shoulders behind the web at atan(0.87) from vertical.
     for sign, y in ((1, 19.10), (-1, 41.78)):
         stop = Plane.through((0, sign, -0.87), (68, y, p.foot_h + 56.5))
-        cut -= geom.convex([stop, Plane((0, -1, 0), -18.39)])
+        cut -= geom.convex([upper, stop, Plane((0, -1, 0), -18.39)])
     # Keep the PCB and the removable corner module clear of the new slopes.
     notch = Plane.through((1, 0, 0.95), (63.25, 35, p.foot_h + 69.65))
-    return cut + geom.convex([notch, Plane((0, -1, 0), -23.5)])
+    return cut + geom.convex([upper, notch, Plane((0, -1, 0), -23.5)])
 
 
 def ball_window(p: Params, lay: Layout) -> Manifold:

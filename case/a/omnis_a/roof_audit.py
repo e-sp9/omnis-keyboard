@@ -90,10 +90,65 @@ def walls(layers, web):
     return dict(air_bends=turns, crossings=cross, unsupported_mm=air, wedge_mm=round(supported, 3))
 
 
+def ink(roads):
+    require(roads, "Missing extrusion")
+    lines, radii = geometry(roads)
+    return sh.union_all(sh.buffer(lines, radii, quad_segs=6))
+
+
+def brim_clearance(brim, body, pads, origin):
+    """Measure the actual first-layer footprint in STL coordinates."""
+    from .rear import OPENINGS
+
+    edge, model, support = map(ink, (brim, body, pads))
+    (a, b), (c, d) = OPENINGS
+    x, y, _ = origin
+
+    def section(lo, hi):
+        return sh.box(x + lo, y - 1.45, x + hi, y + 6)
+
+    # Clip whole beads, including paths running across the tab/post boundary.
+    parts = dict(body=model, usb=model & section(a, b), post=model & section(b, c),
+                 power=model & section(c, d))
+    # The free cut between the two pads passes through the USB-side post edge.
+    regions = dict(usb_pad=support & sh.box(x - 10, y - 4, x + b, y + 7),
+                   power_pad=support & sh.box(x + b, y - 4, x + 22, y + 7))
+    result = {}
+    for name, shape in (parts | regions).items():
+        require(not shape.is_empty, f"Missing first-layer {name}")
+        gap, overlap = edge.distance(shape), edge.intersection(shape).area
+        if name in parts:
+            require(gap >= .10 and not overlap, f"Brim too close to {name}: {gap:.4f} mm")
+        else:
+            # Both pads touch the rear brim. Keep these joints local and small.
+            limit = .06 if name == "usb_pad" else .45
+            require(0 < overlap <= limit, f"Unexpected brim joint at {name}: {overlap:.4f} mm²")
+        result[name] = dict(gap_mm=round(gap, 4), overlap_mm2=round(overlap, 4))
+    return result
+
+
+def wraps_tip(body, roads):
+    """A single connected support must pass in front and reach up both sides."""
+    rib = [r for r in body if all(66.5 < abs(x) < 70.5 and 3 < y < 18.5 for x, y in r[:2])]
+    if not rib:
+        return False
+    left, tip, right, _ = ink(rib).bounds
+    center = (left + right) / 2
+    front = sh.LineString([(center, 0), (center, tip)])
+    # Allow 0.1 mm at either side for variation in the printed rib edge.
+    for part in sh.get_parts(ink(roads)):
+        if part.intersects(front) and part.bounds[3] > tip:
+            if (part.intersects(sh.box(left - 5, tip, left - .1, 19.17)) and
+                    part.intersects(sh.box(right + .1, tip, right + 5, 19.17))):
+                return True
+    return False
+
+
 def clearance(layers, web):
     """Check all overlapping Z intervals, including asynchronous support layers."""
     prev = 0
     gap = np.inf
+    tips = []
     levels = sorted(layers)
     for z, roads in sorted(web.items()):
         lines, radii = geometry(roads)
@@ -106,6 +161,8 @@ def clearance(layers, web):
         body = [road for bottom, top in zip([0] + levels, levels)
                 if top > prev and bottom < z for road in layers[top]]
         require(body, f"Missing model near web at Z={z}")
+        if wraps_tip(body, roads):
+            tips.append(z)
         model, widths = geometry(body)
         # Only neighbours within 2 mm can set the local minimum of interest.
         i, j = sh.STRtree(model).query(lines, predicate="dwithin", distance=2 + radii + widths.max())
@@ -116,7 +173,7 @@ def clearance(layers, web):
         prev = z
     require(np.isfinite(gap), "No adjacent web support")
     return dict(web_layers=len(web), web_max_z=max(web), web_gap_mm=round(float(gap), 4),
-                web_overlap_mm2=0., wrapped_layers=0)
+                web_overlap_mm2=0., rear_wrap_layers=0, tip_wrap_layers=len(tips), tip_wrap_z=tips)
 
 
 def split(supports):
@@ -131,7 +188,7 @@ def split(supports):
     return web, rear
 
 
-def coupon_match(body, coupon, dz, z_range, window):
+def coupon_match(body, coupon, dz, z_range, window, minimum=.99):
     """Fraction of the full part's wall length reproduced in the cropped part."""
     from scipy.spatial import cKDTree
 
@@ -150,5 +207,5 @@ def coupon_match(body, coupon, dz, z_range, window):
                          and abs(roads[a][4] - other[b][4]) < 1 for a, b in zip(i[mask], j[idx])])
         total += length[mask].sum()
         matched += length[mask][same & (distance < .05)].sum()
-    require(total and matched / total >= .99, f"Coupon wall match: {matched}/{total} mm")
+    require(total and matched / total >= minimum, f"Coupon wall match: {matched}/{total} mm")
     return round(100 * matched / total, 3)

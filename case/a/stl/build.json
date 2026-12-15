@@ -781,7 +781,7 @@
   },
   "left_base.stl": {
    "set": "798ffad27b",
-   "sha256": "74569699811933aa4d6eaa7f8d77577524777e736083efb26024fdf05422809f"
+   "sha256": "75a3f54490f30defcc95976353230a848113cb1a39c3896ab1c21018355a2637"
   },
   "left_corner_clamp.stl": {
    "set": "798ffad27b",
@@ -853,7 +853,7 @@
   },
   "right_base.stl": {
    "set": "798ffad27b",
-   "sha256": "8f698b525bbee865ab91ffef52baebab57525fed4647d0ca23d8d671bfc84955"
+   "sha256": "a062126c872de5ad08133d92da09975ccb7201e683543270ccdda99829533d8c"
   },
   "right_foot.stl": {
    "set": "798ffad27b",
@@ -873,11 +873,11 @@
   },
   "roof_fit_test.stl": {
    "set": "798ffad27b",
-   "sha256": "20f310f3b22e4df90856caeff7cc32abbc55f80e77b8d72a01a3c7ea2bbb7a81"
+   "sha256": "d93a367e059209901aac1f96582d6298a20e2ffd02ad2c9222c9597a563d9980"
   },
   "web_fit_test.stl": {
    "set": "798ffad27b",
-   "sha256": "3b6bea7dff6b175df6cf0e6fe71342388b7ee00de3d3d6c823ec80bff4783bda"
+   "sha256": "612af2354c8cf8daa008b622cbf896a22c6cebaa375e3dfaa3acaa9ed132fc8f"
   }
  },
  "unchanged_sha256_from_A-5.7.5-35deg": {
