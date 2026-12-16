@@ -335,7 +335,7 @@ class Params:
     lug_setback: float = 0.45
     lug_wrap: float = 0.25
     lug_floor_relief: float = 0.40
-    lug_end_relief: float = 1.0
+    lug_end_relief: float = .80
     battery_wire_d: float = 1.70
     battery_radius: float = 2.65
     battery_free_length: float = 84.
@@ -384,7 +384,7 @@ class Params:
     tie_depth: float = 3.60
     aa_play: float = 0.38
     aa_tape: float = 0.20
-    aa_floor: float = 1.6
+    aa_floor: float = -5.4  # inverted holder mouth, in original case coordinates
     sensor_yaw_offset: float = 5.0
     usb_size: tuple[float, ...] = (8.94, 7.35, 3.26)
     sensor_wh: tuple[float, ...] = (30.10, 18.0)

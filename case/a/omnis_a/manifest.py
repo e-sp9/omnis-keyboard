@@ -27,7 +27,7 @@ PARTS = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
          "right_ball_cup", "left_wheel", "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice", "fit_test",
          "cap_fit_test")
 PARTS += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear_usb_pcb_mock", "left_corner_clamp", "left_corner_washer", "right_aa_mock", "right_sensor_mock")
-PARTS += ("roof_fit_test", "web_fit_test")
+PARTS += ("slide_door", "slide_coupon", "roof_fit_test", "web_fit_test")
 PARTS += ("plate_key", "rear_switch_slider", "rear_fit_test", "dial_fit_test")
 PARTS += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
 BASES = ("left_base", "right_base", "left_foot", "right_foot")

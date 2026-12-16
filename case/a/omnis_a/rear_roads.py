@@ -552,8 +552,9 @@ def archives(folder, p):
     for name in ("left_base", "right_base", "left_foot", "right_foot", "rear_fit_test", "rear_switch_slider"):
         feeds = {} if name.endswith("_base") else None
         with zipfile.ZipFile(folder / (name + ".3mf")) as archive:
-            layers, _ = _segments(archive, {round(i * p.layer, 3) for i in range(1, 85)}, feeds=feeds)
-        results[name + ".stl"] = inspect(layers, name, p, feeds=feeds)
+            layers, _ = _segments(archive, {round(i * p.layer, 3) for i in range(1, 150)}, feeds=feeds)
+        from .slide import datum
+        results[name + ".stl"] = inspect(datum(layers, name), name, p, feeds=feeds)
         if name == "left_base":
             base_lines, base_feeds = layers, feeds
         elif name == "rear_fit_test":

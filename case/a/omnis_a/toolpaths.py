@@ -607,6 +607,11 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
         out["pad_interface_z"] = pad_checks.support_interfaces(layers, name, p)
     from . import rear_roads, satellite_roads
     out.update(rear_roads.adhesion(layers, None if variable else p.layer))
+    if name in ("slide_coupon", "slide_door", "left_foot", "right_foot"):
+        from . import slide_checks
+        out.update(slide_checks.roads(layers, name, p))
+    from .slide import datum
+    layers = datum(layers, name)
     out.update(rear_roads.inspect(layers, name, p, feeds=feeds))
     out.update(satellite_roads.inspect(layers, name, p))
     if name == "plate_key" or name.endswith(("_base", "_plate")):

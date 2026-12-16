@@ -971,6 +971,7 @@ def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
         # 突起逃げ直下の床厚1.20 mmと底ネジざぐり周囲の壁厚2.50 mm以上を保ち、
         # 既定径の背面インサート下穴の真下も避けられる。
         out.append(np.array([41.0, hi[1]]))
+        out = [c + d for c,d in zip(out, [(-3,0),(3,-2),(3.6,-1.5),(3.6,0),(-3,0),(0,0)], strict=True)]
     return out
 
 
@@ -1021,8 +1022,8 @@ def foot(p: Params, lay: Layout) -> Manifold:
         from . import fasteners, rear
         m = rear.foot(p, lay, fasteners.foot(p, lay, m))
         m = geom.weld(m)
-    m -= pad_pockets(p, lay)
-    return m
+    from . import slide
+    return slide.base(p, lay, m)
 
 
 def cable_window(p: Params, lay: Layout) -> Manifold:

@@ -51,9 +51,9 @@ def bridge_ends(layers, name, p):
     return counts
 
 
-# Issue #38 の座標は小数第2位に丸めた値。生成時は輪郭から求めた中心を丸めない。
-CENTRES = ((7.52, -33.14), (72.33, -45.06), (100.49, -4.85),
-           (97.50, 36.45), (7.52, 28.88), (41.00, 36.45))
+# 案Sのゴム足の中心は小数第2位に丸めた値。生成時は輪郭から求めた中心を丸めない。
+CENTRES = ((4.52, -33.14), (75.33, -47.06), (104.09, -6.35),
+           (101.10, 36.45), (4.52, 28.88), (41.00, 36.45))
 EPS = 1e-4  # STLのfloat32変換と断面計算の丸め（mm）
 
 
@@ -81,9 +81,13 @@ def inspect(rep, p, lay, foot):
                            [7.9, 2.2, 8.6, .6], atol=EPS, rtol=0), f"{side} ゴム足の仕様")
     rep.expect(len(centres) == 6 and np.allclose(centres, CENTRES, atol=.00501, rtol=0),
                f"{side} ゴム足の配置")
-    # くぼみより上、電池室より下の水平断面には底ネジのざぐりだけがある。
+    # 底ネジと電池蓋を除き、底のくぼみだけを抜き出す。
+    from .slide import DROP
+    foot = foot.translate((0,0,DROP))
     slab = foot.slice(.9)
-    openings = slab - foot.slice(EPS)
+    from .slide import cutout
+    hatch = cutout(p).translate((*p.aa_xy,0))
+    openings = (slab - foot.slice(EPS)) - geom.grow(hatch.slice(EPS), .001)
     holes = [h for h in openings.decompose() if h.area() > EPS]
     rep.expect(len(holes) == 6, f"{side} ゴム足のくぼみが{len(holes)}か所")
     outline = max(slab.to_polygons(), key=lambda loop: abs(geom.section(loop).area()))
@@ -105,16 +109,17 @@ def inspect(rep, p, lay, foot):
         outer = min(sites, key=lambda site: site[0])
         allowed = rear_pad ^ fasteners.disc(outer[:2], p.insert_hole_d)
     rep.expect((overlap - allowed).area() < EPS, f"{side} ゴム足と背面下穴の平面投影")
-    penetration = (geom.prism(openings, 0, p.pad_pocket_depth) ^ pilots).volume()
+    penetration = (geom.prism(openings, -DROP, p.pad_pocket_depth-DROP) ^ pilots).volume()
     rep.expect(penetration < 1e-6, f"{side} ゴム足と背面下穴の干渉")
     battery = battery_floor(p)
     for label, mask in (("電池室", battery), ("ウエイト室", cells)):
         rep.expect((openings ^ mask).area() < EPS, f"{side} ゴム足と{label}の重なり")
-    # 下からの欠けも上からの掘り過ぎも、電池室の全面で検出する。
-    missing = geom.prism(battery, 0, 1.2 - EPS) - foot
-    rep.expect(missing.volume() < 1e-6, f"{side} 電池室の床厚が1.20 mm未満")
+    # 電池蓋の開口を除いた床で、下からの欠けと上からの掘り過ぎを検出する。
+    missing = geom.prism(battery, 0, 1.2 - EPS) - cutout(p).translate((*p.aa_xy,0)) - foot
+    rep.expect(missing.volume() < EPS, f"{side} 電池室の床厚が1.20 mm未満")
     pads = geom.union_all(fasteners.shaft(p.pad_d, -p.pad_lift, p.pad_pocket_depth, c)
                           for c in centres)
+    pads = pads.translate((0,0,-DROP))
     drivers = [j.driver() for j in fasteners.joints(p, lay) if j.group == "底面"]
     collision = sum((tool ^ pads).volume() for tool in drivers)
     rep.expect(len(drivers) == 3 and collision < 1e-6, f"{side} ゴム足とドライバーの干渉")
@@ -151,6 +156,8 @@ def inspect(rep, p, lay, foot):
         # 軸間距離だけではざぐりの局所的な広がりを検出できない。STLでも周囲の肉を調べる。
         ring = CrossSection.circle(4.3 + 2.50, 96).translate(c) - disk
         gap = (geom.prism(ring, 0, .6) - foot).volume()
+        rim_probe = CrossSection.circle(5.15,96).translate(c) - disk
+        rep.expect((geom.prism(rim_probe,0,.6) - foot).volume() < .001, f"{label} 蓋までの壁厚")
         rep.expect(wall >= 2.50 - EPS and gap < .001, f"{label} のざぐりとの壁厚 {wall:.4f}")
         hits = foot.ray_cast([*c, -1], [*c, p.foot_h])
         depth = hits[0].position[2] if hits else float("inf")

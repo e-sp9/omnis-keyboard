@@ -89,15 +89,16 @@ def support_polygon(p: Params, lay, support: str = "pads") -> tuple[np.ndarray, 
         if not polys:
             raise ValueError(f"{lay.side} の傾斜台の底が、黒ベースの上面に触れていません")
         return hull(np.concatenate(polys)), -p.foot_h
+    from .slide import DROP
     if support == "foot":
-        return hull(geom.polygons(shell.foot_outline(p, lay))[0]), 0.0
+        return hull(geom.polygons(geom.grow(shell.foot_outline(p, lay), 4., True))[0]), DROP
     centres = np.array(shell.pad_centres(p, lay))
     if support == "centres":
-        return hull(centres), p.pad_lift
+        return hull(centres), p.pad_lift + DROP
     if support != "pads":
         raise ValueError(support)
     ring = np.array([[math.cos(a), math.sin(a)] for a in np.linspace(0.0, 2.0 * math.pi, 48, endpoint=False)])
-    return hull(np.concatenate([c + p.pad_d / 2.0 * ring for c in centres])), p.pad_lift
+    return hull(np.concatenate([c + p.pad_d / 2.0 * ring for c in centres])), p.pad_lift + DROP
 
 
 @dataclass(frozen=True)
@@ -138,7 +139,14 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
             if side == "left":
                 grams, nominal = LEFT_PRINT_MASSES[LEFT_STL[name]]
                 density = grams / nominal
-            items.append((vol * density, c))
+            if name == "foot":
+                # S prototype, standalone A1 mini slices with concentric top.
+                from . import slide
+                items.append((84.24 if side == "left" else 87.96, c))
+                door_cg, _ = centroid(slide.lid())
+                items.append((2.86, door_cg + [*p.aa_xy, slide.REST - slide.DROP]))
+            else:
+                items.append((vol * density, c))
     from . import fasteners, rear
     if not loose:
         slider = geom.move(rear.slider().translate((p.switch_x, 0, 0)), *fasteners.rear_frame(p, lay))

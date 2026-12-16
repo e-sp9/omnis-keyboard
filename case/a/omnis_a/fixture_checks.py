@@ -4,6 +4,7 @@ from itertools import combinations
 from . import fasteners
 
 import numpy as np
+from . import slide
 
 from . import alignment, analysis, assembly, fixtures as f, geom, parts, shell
 
@@ -32,7 +33,7 @@ def pose_parts(p, stl, files, read):
         sensor_chip=f.package_world(p, solid("right_sensor_mock")),
     )
     h["keys"] = shell.to_world(p,lay,fasteners.keys_in_place(p,solid("plate_key")))
-    h["battery"] = solid("right_aa_mock").translate((*p.aa_xy, p.aa_floor))
+    h["battery"] = slide.mounted(p, solid("right_aa_mock"))
     h["rear_pcb"] = geom.move(solid("rear_usb_pcb_mock"), *fasteners.rear_frame(p, lay))
     # A real switch has one orientation. The legacy shell test separately checks
     # the union of all four possible pin orientations against the bare shell.

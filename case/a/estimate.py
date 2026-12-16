@@ -77,7 +77,7 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
 ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear_usb_pcb_mock", "left_corner_clamp", "left_corner_washer", "right_aa_mock", "right_sensor_mock")
 
 
-ORDER += ("roof_fit_test", "web_fit_test")
+ORDER += ("slide_door", "slide_coupon", "roof_fit_test", "web_fit_test")
 ORDER += ("plate_key", "rear_switch_slider", "rear_fit_test")
 ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer", "dial_fit_test")
 
@@ -107,6 +107,8 @@ def reinforcement(name):
     settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",
                 "wall_generator": "arachne" if name in ARACHNE else "classic"}
     # Cover the two oblique inserts at Z=7.8 and 8.0 with solid infill.
+    if name.endswith("_foot"):
+        settings["top_surface_pattern"] = "concentric"
     if name == "left_base":
         settings["top_shell_layers"] = "7"
     # Avoid the two disconnected dots beside the USB roof, while keeping
@@ -152,8 +154,9 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
             from omnis_a import toolpaths
             if classic_control:
                 from omnis_a import rear_roads
-                layers, _ = toolpaths._segments(z, {round(i * p.layer, 3) for i in range(1, 85)})
-                host = rear_roads.bezel(layers, stl.stem, p, classic=True)
+                layers, _ = toolpaths._segments(z, {round(i * p.layer, 3) for i in range(1, 150)})
+                from omnis_a.slide import datum
+                host = rear_roads.bezel(datum(layers, stl.stem), stl.stem, p, classic=True)
                 if stl.stem.endswith("_foot") and host["return_walls"] >= 3:
                     return {"error": "Classic でベゼルの外周不足を再現できません"}
                 return {k: host[k] for k in ("return_walls", "sill_walls", "sill_width_mm", "return_left", "return_right")
@@ -392,7 +395,7 @@ def main() -> None:
               f"{MACHINE}、{PROCESS}、{FILAMENT} で数えた {SUPPORT_AUDIT_BASE['basis']}。")
         if version != SUPPORT_AUDIT_BASE["slicer"]:
             print(f"注意：今の BambuStudio は {version} で、上限を数えた版と違う。区間の数え方が変わることがある。")
-    if not args.only:
+    if not args.only or args.json:
         out_json.parent.mkdir(parents=True, exist_ok=True)
         out_json.write_text(
             json.dumps(

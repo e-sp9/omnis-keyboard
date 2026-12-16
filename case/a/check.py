@@ -35,7 +35,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import build  # noqa: E402
-from omnis_a import analysis, assembly, geom, manifest, parts, plate as plate_mod, shell, workdir  # noqa: E402
+from omnis_a import analysis, assembly, geom, manifest, parts, plate as plate_mod, shell, slide, slide_checks, workdir  # noqa: E402
 from omnis_a.layout import Key  # noqa: E402
 from omnis_a.params import MODEL, Params  # noqa: E402
 
@@ -247,24 +247,24 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
                 full += half[extra]
         for label, m in (("ケースだけ", case), ("キーキャップと球まで", full)):
             bb = m.bounding_box()
-            rows.append([JP[side], label, f"{bb[3] - bb[0]:.1f}", f"{bb[4] - bb[1]:.1f}", f"{bb[5]:.1f}"])
+            rows.append([JP[side], label, f"{bb[3] - bb[0]:.1f}", f"{bb[4] - bb[1]:.1f}", f"{bb[5]-bb[2]:.1f}"])
     rep.table(["側", "範囲", "幅 X（mm）", "奥行き Y（mm）", "高さ Z（mm）"], rows)
-    rep.add(f"底は厚さ {p.floor_top:.1f} mm の板で閉じている。底の通し穴と背面のコネクタ開口を測った。")
+    rep.add("底ネジ3本と蓋の開口、背面のコネクタ開口を測った。")
     rep.add()
     rows = []
     for side in assembly.SIDES:
         lay = assembly.layout(p, side)
         foot = assembly.foot_world(p, side)
-        floor = foot.slice(min(0.8, (p.foot_h - p.weight_bay_d) / 2.0 + 0.2))
+        floor = foot.slice(.8 - slide.DROP)
         holes = sum(1 for poly in geom.polygons(floor) if _signed_area(poly) < 0)
-        marks = foot.slice(p.pad_pocket_depth / 2.0)
+        marks = foot.slice(p.pad_pocket_depth / 2.0 - slide.DROP)
         closed_area = floor.area()
         window = shell.cable_window(p, lay) ^ shell.body(p, lay)
         window ^= geom.box(-100, 120, -80, p.rear_origin[1], 0, 100)
         bb = window.bounding_box()
         rows.append([JP[side], f"{closed_area:.0f}", holes, f"{floor.area() - marks.area():.0f}",
                      f"{bb[3] - bb[0]:.1f} × {bb[5] - bb[2]:.1f}", f"{bb[2] - p.floor_top:.1f}"])
-        rep.expect(holes == len(p.base_screws), f"{side} の底面の通し穴数")
+        rep.expect(holes == len(p.base_screws) + 1, f"{side} の底面の通し穴数")
         rep.expect(abs((bb[3] - bb[0]) - p.cable_w) < 0.01 and abs((bb[5] - bb[2]) - p.cable_h) < 0.01,
                    f"{side} のケーブルの窓が設計値と違う")
     rep.table(["側", "底の台の面積（mm²）", "底を貫く穴の数", "ゴム足のくぼみの面積（mm²）",
@@ -1784,7 +1784,7 @@ def tipping(rep: Report, p: Params) -> None:
             rows.append([jp, KEY_JP[key.name], f"{st.landing[key.name]:.1f}" if st.landing[key.name] > 0 else "内側",
                          _force(st.tip_force[key.name])])
         notes.append(f"{jp}：重さの見積もり {st.mass:.0f} g、重心は外側の手前の角から {st.cg[0]:.1f} mm 内側、"
-                     f"{st.cg[1] - assembly.layout(p, side).v_front:.1f} mm 奥、底から {st.cg[2]:.1f} mm の高さ。")
+                     f"{st.cg[1] - assembly.layout(p, side).v_front:.1f} mm 奥、現行の底面基準で {st.cg[2]:.1f} mm の高さ。")
     rep.table(["側", "キー（列は小指側から数える）", "力の向きが支えの外に出る量（mm）",
                "倒れ始める力（各キーの中央を押した場合）"], rows)
     for note in notes:
@@ -1854,11 +1854,11 @@ def tipping(rep: Report, p: Params) -> None:
         lay = assembly.layout(q, "left")
         st, top_edge, box = (analysis.stability(q, "left", "centres", spot=spot) for spot in analysis.SPOTS)
         leans = shell.wall_leans(q, lay)
-        bb = assembly.base_world(q, "left").bounding_box()
+        bb = assembly.foot_world(q, "left").bounding_box()
         top = max(shell.world_point(q, lay, (lay.u_in, v, q.top))[2] for v in (lay.v_front, lay.v_back))
         rows.append([f"左右 {t:g}°、前後 {sl:g}°" + ("（この一式）" if (t, sl) == (p.tilt, p.slope) else ""),
                      f"{shell.steepest(q):.1f}°", f"{leans['cheek']:.0f}°", f"{leans['back']:.0f}°",
-                     f"{bb[3] - bb[0]:.0f} × {bb[4] - bb[1]:.0f}", f"{top:.0f}",
+                     f"{bb[3] - bb[0]:.0f} × {bb[4] - bb[1]:.0f}", f"{top - bb[2]:.0f}",
                      _force(min(st.tip_force.values())), _force(min(top_edge.tip_force.values())),
                      _force(min(box.tip_force.values()))])
     rep.table(["姿勢", "合わせた傾き", "内側の壁の寝かせ", "奥の壁の寝かせ", "足もとの幅 × 奥行き（mm）",
@@ -1910,6 +1910,7 @@ def main() -> None:
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, read)
         pad_checks.inspect(rep, p, lay, h["foot"])
+        slide_checks.inspect(rep, p, side, h, read(stl / files["slide_door"])[1], read(stl / files["slide_coupon"])[1])
         joint_checks.inspect(rep, p, lay, h)
         joint_checks.boundaries(rep, p, lay, h)
         satellite_checks.inspect(rep, p, lay, h)

@@ -4,6 +4,7 @@ from itertools import combinations
 from . import fasteners
 
 import numpy as np
+from . import slide
 from manifold3d import CrossSection, Manifold
 
 from . import alignment as al, analysis, assembly, fixture_checks as fc, fixtures as f
@@ -38,7 +39,7 @@ def pose(p, stl, files, read):
     h.update({k: corner(m) for k, m in fasteners.corner_keepers(
         p, solid("left_corner_washer"), solid("left_corner_clamp")).items()})
     h["rear_pcb"] = geom.move(solid("rear_usb_pcb_mock"), *fasteners.rear_frame(p, lay))
-    h["battery"] = solid("right_aa_mock").translate((*p.aa_xy, p.aa_floor))
+    h["battery"] = slide.mounted(p, solid("right_aa_mock"))
     for i, name in enumerate(("switch_pins", "switch_leg")):
         legs = parts.legs(p)[i]
         h[name] = shell.to_world(

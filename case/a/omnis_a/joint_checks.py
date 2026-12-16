@@ -136,17 +136,18 @@ def measure(p, j, h):
             or not 2.5 <= engagement <= p.insert_length or reserve < .85-1e-5):
         errors.append("ネジ長")
     if j.group == "底面":
+        from .slide import DROP
         # Determine the first bearing road on the stepped shoulder and
         # measure the bottom plane of the printed part, independent of Params.
         bearings = []
         for sign in (-1, 1):
             for x, y in ((sign*1.70, 0), (0, sign*1.70)):
-                hits = mate.ray_cast([x, y, 8], [x, y, .1])
+                hits = mate.ray_cast([x, y, p.foot_h+DROP+1], [x, y, .1])
                 if hits:
                     bearings.append(hits[0].position[2])
         if not bearings or mate.bounding_box()[5] - max(bearings) - 2 < .4 - 1e-4:
             errors.append("頭の沈み")
-        if abs((b.shaft(4.49, j.grip+.01, p.foot_h) ^ mate).volume()) >= EPS:
+        if abs((b.shaft(4.49, j.grip+.01, p.foot_h+DROP) ^ mate).volume()) >= EPS:
             errors.append("頭の径")
     return errors, (max(offsets), floor, wall, clash, engagement, reserve)
 
@@ -330,8 +331,10 @@ def boundaries(rep, p, lay, h):
     faulty("下穴の底に空洞", "残肉", "base", h["base"] - base.world(b.shaft(p.insert_hole_d+.1, z-.4, z)))
     notch = base.world(g.box(p.insert_hole_d/2 + 1.1, 4, -1, 1, -3, -.5))
     faulty("ボスの壁を 1.1 mm に切削", "ボス壁", "base", h["base"] - notch)
-    ring = base.world(b.shaft(p.m2_head_d+.1, base.grip, base.grip+.25)
-                      - b.shaft(p.m2_clear_d, 0, 10))
+    from .slide import DROP
+    plane = p.foot_h+DROP-2.25
+    ring = base.world(b.shaft(p.m2_head_d+.1, plane-.1, plane)
+                      - b.shaft(p.m2_clear_d, 0, plane+1))
     faulty("ネジ頭が 0.25 mm しか沈まない", "頭の沈み", "foot", h["foot"] + ring)
     for d, radius in ((25, 1.5), (95, 2.7)):
         block = base.world(b.shaft(.8, d, d+1, (radius, 0)))

@@ -4,6 +4,7 @@ from functools import lru_cache
 import math
 
 import numpy as np
+from . import slide
 from manifold3d import CrossSection, Manifold
 
 from . import fasteners, geom, parts, shell
@@ -423,7 +424,7 @@ def aa_print(p):
 
 
 def accessory_gauges(p, lay):
-    aa = aa_print(p).translate((*p.aa_xy, p.aa_floor))
+    aa = slide.mounted(p, aa_print(p))
     return aa, geom.move(fasteners.rear_board(p), *fasteners.rear_frame(p, lay))
 
 

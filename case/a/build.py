@@ -81,6 +81,8 @@ def all_parts(p: Params) -> dict:
     out = {}
     out.update(plate_parts(p))
     out.update(base_parts(p))
+    from omnis_a import slide
+    out.update(slide_door=slide.lid(), slide_coupon=slide.coupon(p))
     out["right_ball_cup"] = shell.ball_cup(p, assembly.layout(p, "right"))
     from omnis_a import left_corner
     left = assembly.layout(p, "left")

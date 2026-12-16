@@ -32,11 +32,11 @@ def fixed_ends(p, lay, lift, negative=False):
     cx, cy = p.aa_xy
     if negative:
         reach, height = p.minus_exit
-        contact = np.array([cx + p.minus_tab[0]/2 + p.minus_terminal_bond, cy - p.aa_size[1]/2 - reach, p.aa_floor + height])
+        contact = np.array([cx + p.minus_tab[0]/2 + p.minus_terminal_bond, cy - p.aa_size[1]/2 - reach, p.aa_floor + p.aa_height - height])
     else:
         dx, dy = p.lug_wire_xy
         contact = np.array([cx + (dx if lay.side == "left" else -dx), cy + p.aa_size[1]/2 + p.lug_setback + dy,
-                            p.aa_floor + p.aa_lug[2] + p.battery_wire_d/2])
+                            p.aa_floor + p.aa_height - p.aa_lug[2] - p.battery_wire_d/2 - .15])
     end = np.array([x, y, contact[2]])
     incoming = end - contact
     if np.linalg.norm(incoming) < r:
@@ -69,6 +69,10 @@ def lead(p, lay, lift, negative=False):
         # side of the short solder joint and has its own tangent.
         stem = fasteners.shaft(.60, -p.minus_terminal_bond, .25).rotate((0, 90, 0))
         wire += stem.translate(lug[0])
+    else:
+        # Bare end enters the inverted lug from below. Keep the insulated
+        # bend away from the PCB edge even on the shorter right-hand run.
+        wire += fasteners.shaft(.60, 0., p.battery_wire_d/2+.15).translate(lug[0])
     return wire, path, length, min(radius, p.battery_radius)
 
 
