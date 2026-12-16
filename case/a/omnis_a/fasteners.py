@@ -461,7 +461,7 @@ def strain_relief(p, lay, foot, negative=False):
         post -= g.prism(relief, -4., 4.).rotate((90, 0, 0))
     for z0, z1 in p.battery_clips:
         z = (z0+z1)/2
-        u = p.tie_eye
+        u = p.tie_eye if negative else p.tie_eye-.2
         eye = g.section([(u-.45,z-.48), (u+.45,z-.48), (u+.45,z+.12),
                          (u,z+.57), (u-.45,z+.12)])
         post -= g.prism(eye, -4., 4.).rotate((90, 0, 0))

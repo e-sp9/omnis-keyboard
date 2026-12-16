@@ -1766,7 +1766,7 @@ def tipping(rep: Report, p: Params) -> None:
             "無圧縮で頂点だけが机に触れる場合を下限、圧縮で貼付面と同じ直径まで接触が広がる場合を上限とした。"
             f"接触範囲の違いを比べるため、底面の浮きは両方とも{p.pad_lift:g} mmに固定した。"
             "実際の圧縮量や接触面積は未測定。各列と親指キーの表は頂点接触で計算した。")
-    rep.add(f"左右の印刷部品は標準15%充填の個別スライス質量を使い、各部品の幾何重心に置いた。バッテリーは共通ゲージ、"
+    rep.add(f"右の黒ベースは40%、ほかは15%充填の個別スライス質量を使い、各部品の幾何重心に置いた。バッテリーは共通ゲージ、"
             f"スイッチは1個 {analysis.SWITCH_G} g として見積もった。")
     rep.add()
     rows, notes = [], []
@@ -1910,7 +1910,8 @@ def main() -> None:
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, read)
         pad_checks.inspect(rep, p, lay, h["foot"])
-        slide_checks.inspect(rep, p, side, h, read(stl / files["slide_door"])[1], read(stl / files["slide_coupon"])[1])
+        door_parts = (read(stl / files["slide_" + name])[1] for name in ("door", "coupon", "sill", "keeper"))
+        slide_checks.inspect(rep, p, side, h, *door_parts)
         joint_checks.inspect(rep, p, lay, h)
         joint_checks.boundaries(rep, p, lay, h)
         satellite_checks.inspect(rep, p, lay, h)

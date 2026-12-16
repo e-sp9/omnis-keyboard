@@ -162,7 +162,8 @@ def battery_play(h, p=None):
     box = h["battery"]
     # Test the actual mesh at every height, including ribs above the wall
     # and simultaneous movement towards two walls. Keep the four stop readings.
-    foot = h["foot"]
+    from .slide import threshold
+    foot = h["foot"] + threshold(p)
     x0, _, z0, x1, _, z1 = box.bounding_box()
     _, y0, _, y1 = box.slice(z0 + 0.5).bounds()
     x = (x0+x1)/2-6.6

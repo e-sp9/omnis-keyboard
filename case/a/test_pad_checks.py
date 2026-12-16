@@ -75,8 +75,9 @@ class Pads(unittest.TestCase):
             self.assertEqual("背面下穴の平面投影" in errors, diameter == 3.0)
 
     def test_floor(self):
-        terminal = (P.aa_xy[0], P.aa_xy[1]+32.6)
-        for c, label in ((terminal, "電池室"), ((41, 10), "ウエイト室")):
+        # Engraved polarity mark and finger recesses are intentional voids.
+        terminal = (P.aa_xy[0] + 3.8, P.aa_xy[1] + 33.2)
+        for c, label in ((terminal, "電池室"), ((45, 10), "ウエイト室")):
             self.assertIn(label + "の重なり", self.inspect(self.foot - fasteners.shaft(2, -1, .6, c)))
         for h in (1.20, 1.19):
             errors = self.inspect(self.foot - fasteners.shaft(1, h, 10, terminal))

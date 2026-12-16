@@ -217,7 +217,8 @@ def insertion(rep, p, parts, positive, negative):
     from .interfaces import battery_play
 
     x, y = p.aa_xy
-    box, foot = parts["battery"], parts["foot"]
+    from .slide import threshold
+    box, foot = parts["battery"], parts["foot"] + threshold(p)
     holder = g.box(x-8.88, x+8.88, y-28.88, y+28.88, p.aa_floor, p.aa_floor+14.)
     assembly = holder + positive + negative
     play, envelope = battery_play(parts, p)
@@ -259,7 +260,7 @@ def insertion(rep, p, parts, positive, negative):
     # A shelf above the seated lug first infringes the clearance gauge,
     # then only the outer travel, then the centred path itself.
     for dx in (-.10, -.30, .10):
-        shelf = g.box(x0-.8, x0+dx, y0+1, y0+3, 9, 11)
+        shelf = g.box(x0-.8, x0+dx, y0+1, y0+3, p.aa_floor+12, p.aa_floor+14)
         detects(rep, volume(path, shelf) > EPS and
                 (volume(gauge, shelf) > EPS) == (dx > -.20) and
                 (volume(centre[1], shelf) > EPS) == (dx > 0),
@@ -298,7 +299,7 @@ def lug(rep, p, lay, parts):
     rep.expect(p.lug_tolerance >= .1 and p.lug_setback - wrap >= .09 and recess >= .30 and tip >= .79
                and fit < EPS and clearance > .04 and insulation >= 2.09, "被覆を含むラグ全周と電池箱の遊び")
     detects(rep, volume(swept.translate((0, 0, -recess)), foot) > EPS
-               and volume(swept.translate((0, .30, 0)), foot) > EPS, "ラグの床と先端の不足を検出")
+               and volume(swept.translate((0, .30, -recess+.1)), foot) > EPS, "ラグの床と先端の不足を検出")
     rep.add(f"- ラグは床を {recess:.3f} mm、端面を {tip:.3f} mm逃がした。"
             f"全周の被覆0.25 mm、縦横の遊び0.38 mm、公差 {p.lug_tolerance:.2f} mmを含め、"
             f"干渉 {fit:.3f} mm³、最小すき間 {clearance:.3f} mm、ウエイトまで {insulation:.3f} mm。")
@@ -380,7 +381,7 @@ def anchors(rep, p, lay, parts, negative, assembly):
     def held(body, sense, z0, z1):
         for level in (z0+.12, z1-.12):
             sec = body.slice(level)
-            for dx, dy, width, depth in ((2.74, 2.20, 1.20, 2.74), (.0, 2.35, .6, 2.42)):
+            for dx, dy, width, depth in ((2.55 if not negative else 2.74, 2.20, 1.20, 2.74), (.0, 2.35, .6, 2.42)):
                 probe = g.rect(x+dx*sign, y+sense*dy, width, depth)
                 if (probe-sec).area() > .0001:
                     return False
@@ -398,7 +399,7 @@ def anchors(rep, p, lay, parts, negative, assembly):
         gaps = [opened.min_gap(silver, 10.), lace.min_gap(assembly, 10.), lace.min_gap(rear, 80.)]
         hit = max(volume(opened,silver), volume(lace,assembly), volume(lace,rear), volume(lace,foot))
         z = (low+high)/2-.1
-        blocked = b.shaft(.5, z-.5, z+.5, (x+sign*p.tie_eye, y+2.))
+        blocked = b.shaft(.5, z-.5, z+.5, (x+sign*(p.tie_eye if negative else p.tie_eye-.2), y+2.))
         rep.expect(hit < EPS and fits(gaps)
                    and len(lace.decompose()) == 1, f"{name} 結び目とひも {z:g} mm {gaps} {hit:.6f}")
         detects(rep, volume(lace, foot+blocked) > EPS, f"{name} の結束穴を埋める {z:g} mm")

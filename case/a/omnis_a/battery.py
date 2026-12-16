@@ -12,7 +12,8 @@ def laces(p, lay, negative):
     x, y, sign = fasteners.battery_exit(p, lay, negative)
     sense = -1 if negative else 1
     u, v = -p.battery_wire_d/2-.26, p.tie_depth+.28
-    points = [(u, v), (p.tie_eye, v), (p.tie_eye, -v), (u, -v)]
+    eye = p.tie_eye if negative else p.tie_eye-.2
+    points = [(u, v), (eye, v), (eye, -v), (u, -v)]
     # Circumscribed prisms enclose the strands, including the bends.
     segments = []
     for a, b in zip(points, points[1:]+points[:1]):
@@ -35,15 +36,22 @@ def fixed_ends(p, lay, lift, negative=False):
         contact = np.array([cx + p.minus_tab[0]/2 + p.minus_terminal_bond, cy - p.aa_size[1]/2 - reach, p.aa_floor + p.aa_height - height])
     else:
         dx, dy = p.lug_wire_xy
-        contact = np.array([cx + (dx if lay.side == "left" else -dx), cy + p.aa_size[1]/2 + p.lug_setback + dy,
-                            p.aa_floor + p.aa_height - p.aa_lug[2] - p.battery_wire_d/2 - .15])
+        contact = np.array([cx + dx, cy + p.aa_size[1]/2 + p.lug_setback + dy,
+                            6.0])
     end = np.array([x, y, contact[2]])
     incoming = end - contact
     if np.linalg.norm(incoming) < r:
         raise ValueError("ラグから固定溝までの距離が曲げ半径より短い")
     arc = end + r * (np.sin(theta)-1) * incoming / np.linalg.norm(incoming)
     arc[:, 2] += r * (1-np.cos(theta[:, 0]))
-    lug = np.vstack([contact, arc, [x, y, p.battery_clips[-1][1]]])
+    if negative:
+        start = [contact]
+    else:
+        top = p.aa_floor+p.aa_height-p.aa_lug[2]
+        elbow = contact + r*(1-np.cos(theta))*incoming/np.linalg.norm(incoming)
+        elbow[:,2] += r*(1-np.sin(theta[:,0]))
+        start = np.vstack([contact+[0,0,top-.10-contact[2]],elbow])
+    lug = np.vstack([start, arc, [x, y, p.battery_clips[-1][1]]])
 
     # Solder tails fan out across the silk bonding stripe, clear of SK7.
     rot, centre = shell.frame(p, lay)
@@ -72,7 +80,7 @@ def lead(p, lay, lift, negative=False):
     else:
         # Bare end enters the inverted lug from below. Keep the insulated
         # bend away from the PCB edge even on the shorter right-hand run.
-        wire += fasteners.shaft(.60, 0., p.battery_wire_d/2+.15).translate(lug[0])
+        wire += fasteners.shaft(.60, 0., .10).translate(lug[0])
     return wire, path, length, min(radius, p.battery_radius)
 
 
@@ -84,20 +92,20 @@ POINTS = {
         (26.804256, 22.270923, 21.319742),
         (31.174078, 9.71906, 23.638075),
         (32.074235, -9.949921, 22.102766),
-        (29.566964, -16.908328, 21.793494),
-        (25.728982, -16.830676, 20.909095),
+        (29.566964, -16.845222, 21.793494),
+        (25.728982, -16.76757, 20.909095),
         (23.696076, -10.096794, 19.334143),
         (24.957896, -5.705072, 18.978067),
         (26.603628, -2.494307, 20.562237),
     ),
     ("left", 48): (
         (20.096425, 31.131851, 23.290377),
-        (31.361442, 28.477583, 29.449009),
-        (35.369341, 22.826791, 36.936647),
-        (34.96949, 11.955157, 47.94887),
-        (33.729452, 1.113804, 58.072755),
-        (31.879007, -3.141164, 63.266097),
-        (30.814304, -3.481489, 65.808925),
+        (31.339638, 28.477583, 29.449009),
+        (35.330051, 22.826791, 36.936647),
+        (34.920496, 11.955157, 47.94887),
+        (33.680458, 1.113804, 58.072755),
+        (31.839717, -3.141164, 63.266097),
+        (30.7925, -3.481489, 65.808925),
         (28.855974, -1.651306, 68.482772),
     ),
     ("right", 0): (
@@ -106,20 +114,20 @@ POINTS = {
         (26.826348, 22.232487, 20.956012),
         (31.175745, 9.722915, 23.661937),
         (32.080158, -9.949182, 22.095718),
-        (29.572621, -16.92042, 21.800133),
-        (25.721945, -16.842569, 20.907984),
+        (29.572621, -16.856637, 21.800133),
+        (25.721945, -16.778786, 20.907984),
         (23.687825, -10.095717, 19.332364),
         (24.956251, -5.703363, 18.972126),
         (26.607511, -2.49739, 20.562625),
     ),
     ("right", 48): (
         (20.096425, 31.131851, 23.290377),
-        (31.361442, 28.477583, 29.449009),
-        (35.369341, 22.826791, 36.936647),
-        (34.96949, 11.955157, 47.94887),
-        (33.729452, 1.113804, 58.072755),
-        (31.879007, -3.141164, 63.266097),
-        (30.814304, -3.481489, 65.808925),
+        (31.339638, 28.477583, 29.449009),
+        (35.330051, 22.826791, 36.936647),
+        (34.920496, 11.955157, 47.94887),
+        (33.680458, 1.113804, 58.072755),
+        (31.839717, -3.141164, 63.266097),
+        (30.7925, -3.481489, 65.808925),
         (28.855974, -1.651306, 68.482772),
     ),
 }

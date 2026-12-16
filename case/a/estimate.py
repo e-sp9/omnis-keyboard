@@ -77,7 +77,7 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
 ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear_usb_pcb_mock", "left_corner_clamp", "left_corner_washer", "right_aa_mock", "right_sensor_mock")
 
 
-ORDER += ("slide_door", "slide_coupon", "roof_fit_test", "web_fit_test")
+ORDER += ("slide_door", "slide_coupon", "slide_keeper", "slide_sill", "roof_fit_test", "web_fit_test")
 ORDER += ("plate_key", "rear_switch_slider", "rear_fit_test")
 ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer", "dial_fit_test")
 
@@ -109,6 +109,8 @@ def reinforcement(name):
     # Cover the two oblique inserts at Z=7.8 and 8.0 with solid infill.
     if name.endswith("_foot"):
         settings["top_surface_pattern"] = "concentric"
+        if name == "right_foot":
+            settings["sparse_infill_density"] = "40%"
     if name == "left_base":
         settings["top_shell_layers"] = "7"
     # Avoid the two disconnected dots beside the USB roof, while keeping
@@ -405,7 +407,7 @@ def main() -> None:
                     "machine": MACHINE,
                     "process": PROCESS,
                     "filament": FILAMENT,
-                    "reinforcement": {"wall_loops": 5, "arachne": ARACHNE, "left_base_top_shell_layers": 7},
+                    "reinforcement": {"wall_loops": 5, "arachne": ARACHNE, "left_base_top_shell_layers": 7, "right_foot_infill_pct": 40},
                     "model": MODEL,
                     "fingerprint": mark,
                     "parts": results,

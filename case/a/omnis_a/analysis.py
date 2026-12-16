@@ -91,7 +91,7 @@ def support_polygon(p: Params, lay, support: str = "pads") -> tuple[np.ndarray, 
         return hull(np.concatenate(polys)), -p.foot_h
     from .slide import DROP
     if support == "foot":
-        return hull(geom.polygons(geom.grow(shell.foot_outline(p, lay), 4., True))[0]), DROP
+        return hull(geom.polygons(shell.foot_outline(p, lay))[0]), DROP
     centres = np.array(shell.pad_centres(p, lay))
     if support == "centres":
         return hull(centres), p.pad_lift + DROP
@@ -142,9 +142,14 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
             if name == "foot":
                 # S prototype, standalone A1 mini slices with concentric top.
                 from . import slide
-                items.append((84.24 if side == "left" else 87.96, c))
+                items.append((slide.FOOT_GRAMS[side], c))
                 door_cg, _ = centroid(slide.lid())
-                items.append((2.86, door_cg + [*p.aa_xy, slide.REST - slide.DROP]))
+                items.append((2.58, door_cg + [*p.aa_xy, slide.REST - slide.DROP]))
+                for station in slide.PINS:
+                    centre, _ = centroid(slide.pin(p, station))
+                    items.append((.20, centre))
+                centre, _ = centroid(slide.threshold(p))
+                items.append((.26, centre))
             else:
                 items.append((vol * density, c))
     from . import fasteners, rear

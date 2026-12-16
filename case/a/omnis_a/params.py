@@ -370,9 +370,9 @@ class Params:
     battery_pads: tuple = ((14.70, 3.64), (18.90, 3.64))
     # BH-311-1D 負極端子は暫定包絡（幅、箱からの突出、床からの上端）。
     minus_tab: tuple = (5.0, 2.10, 10.0)
-    minus_exit: tuple = (1.35, 5.0)  # 端面からの距離、床からの高さ
+    minus_exit: tuple = (1.35, 9.0)  # 端面からの距離、床からの高さ
     minus_channel: tuple = (6.57, 5.10)  # 箱中心から+x、端面から手前
-    battery_channel_offset: float = 6.30
+    battery_channel_offset: float = 6.50
     battery_channel_forward: float = .56
     battery_channel_gap: float = .16
     battery_throat: float = 1.56
@@ -380,11 +380,11 @@ class Params:
     tie_eye: float = 1.30
     tie_edge: float = .82
     tie_reach: float = 4.10
-    tie_upper_reach: float = 3.38    # 正極の上段だけプレートねじ頭をよける
+    tie_upper_reach: float = 3.18    # 正極の上段だけプレートねじ頭をよける
     tie_depth: float = 3.60
     aa_play: float = 0.38
     aa_tape: float = 0.20
-    aa_floor: float = -5.4  # inverted holder mouth, in original case coordinates
+    aa_floor: float = .8  # inverted holder mouth, in original case coordinates
     sensor_yaw_offset: float = 5.0
     usb_size: tuple[float, ...] = (8.94, 7.35, 3.26)
     sensor_wh: tuple[float, ...] = (30.10, 18.0)

@@ -16,7 +16,7 @@ def require(test, label):
 
 def channel(lines, x, y, sign, top):
     """Section through the two jaws and the snap mouth, away from the tie eye."""
-    u = x + sign*2.72
+    u = x + sign*2.52
     walls = min(_walls(lines, (u, y), (u, y+dy), .08) for dy in (-3.85, 3.85))
     # Bambu’s only_one_wall_top draws one perimeter on either edge of
     # the last solid skin. Check filled thickness there independently.
@@ -25,7 +25,7 @@ def channel(lines, x, y, sign, top):
 
     if top:
         for sense in (-1, 1):
-            strip = g.rect(sign*2.72, sense*2.24, .10, 2.64)
+            strip = g.rect(sign*2.52, sense*2.24, .10, 2.64)
             require((strip ^ roads).area() >= .24, "固定リブの最上面")
 
     def throat(dx):
@@ -36,7 +36,7 @@ def channel(lines, x, y, sign, top):
         _, a, _, b = centre[0].bounds()
         return b-a
 
-    seat, mouth = throat(0), throat(2.72)
+    seat, mouth = throat(0), throat(2.52)
     require(1.90 < seat < 2.10 and 1.45 < mouth < 1.67, "電池線の保持幅")
     return walls, seat, mouth
 
@@ -124,7 +124,7 @@ def inspect(layers, name, p, rep=None):
         samples = []
         def eye(lines):
             roads = ink(lines, np.array([x,y]), (x-4, y-4, x+4, y+4))
-            centre = sign*p.tie_eye
+            centre = sign*(p.tie_eye if negative else p.tie_eye-.2)
             require((roads ^ g.rect(centre, 0, .50, 7.2)).area() < .001, "結束ひもの経路")
             for sense in (-1, 1):
                 for dx in (-.75, .75):
@@ -139,7 +139,7 @@ def inspect(layers, name, p, rep=None):
                 lines = layers[round(z, 3)]
                 top = abs(z-p.battery_clips[-1][1]) < .001
                 samples.append(channel(lines, x, y, sign, top))
-            u = x + sign*2.72
+            u = x + sign*2.52
             cut = [road for road in lines if not (
                 min(road[0][0], road[1][0])-.15 < u < max(road[0][0], road[1][0])+.15
                 and abs(road[0][1]-y) < 4)]

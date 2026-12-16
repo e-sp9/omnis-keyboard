@@ -52,8 +52,8 @@ def bridge_ends(layers, name, p):
 
 
 # 案Sのゴム足の中心は小数第2位に丸めた値。生成時は輪郭から求めた中心を丸めない。
-CENTRES = ((4.52, -33.14), (75.33, -47.06), (104.09, -6.35),
-           (101.10, 36.45), (4.52, 28.88), (41.00, 36.45))
+CENTRES = ((7.52, -33.14), (72.33, -45.06), (100.49, -4.85),
+           (97.50, 36.45), (7.52, 28.88), (41.00, 36.45))
 EPS = 1e-4  # STLのfloat32変換と断面計算の丸め（mm）
 
 
@@ -155,7 +155,7 @@ def inspect(rep, p, lay, foot):
         rep.expect(rim >= 2.60 - EPS, f"{label} の外周余白 {rim:.4f}")
         # 軸間距離だけではざぐりの局所的な広がりを検出できない。STLでも周囲の肉を調べる。
         ring = CrossSection.circle(4.3 + 2.50, 96).translate(c) - disk
-        gap = (geom.prism(ring, 0, .6) - foot).volume()
+        gap = (geom.prism(ring, 0, .6) - hatch - foot).volume()
         rim_probe = CrossSection.circle(5.15,96).translate(c) - disk
         rep.expect((geom.prism(rim_probe,0,.6) - foot).volume() < .001, f"{label} 蓋までの壁厚")
         rep.expect(wall >= 2.50 - EPS and gap < .001, f"{label} のざぐりとの壁厚 {wall:.4f}")
