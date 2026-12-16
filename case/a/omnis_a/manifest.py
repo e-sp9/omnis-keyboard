@@ -105,7 +105,7 @@ def registered(folder: Path) -> list[str]:
     return sorted(_load(folder)["files"])
 
 
-# Fixed comparison set from 86517d3d. A clean archive can build offline.
+# Fixed comparison set from 9ec50b41. A clean archive can build offline.
 PREVIOUS = {
     "cap_fit_test.stl": "9cf5dc03ff68a8d50f966ce9ce2146cb1319fb8a74d11e08974cda40e49c35e3",
     "dial_fit_test.stl": "840c9687bd5ab8f01d74ec16229286e72098cede3d46222e27e58e2aea94ab39",
@@ -115,7 +115,7 @@ PREVIOUS = {
     "keycap_enter.stl": "48f131be35fef3a7b52b6296d8c0ea8225931872bfb9877729db3294cf518110",
     "keycap_space.stl": "ee9a3175030faae20bc2773787df6b6b25116b3384e94d36a183d07f79c243d7",
     "keycap_voice.stl": "52f8a83adc1de93913fcba027731f75a1a5bea9a13dab8e78f45dda3f57518f7",
-    "left_base.stl": "fa75b41f6a859a896d7afa1de4b0df7b499ffda0a36b17c1121b7bdaf7bc3937",
+    "left_base.stl": "75a3f54490f30defcc95976353230a848113cb1a39c3896ab1c21018355a2637",
     "left_corner_clamp.stl": "50e6e6bedcf873156e10b41635d6c2e8424cb586d1a833607e53b4a9d6877938",
     "left_corner_module.stl": "806a0830dce05905d949dc0dfe642e7e16361a2c481de4f58f362addb1371a21",
     "left_corner_pcb_mock.stl": "25abac4532e7fe654d168df62bccef06f9b94d65591fbcbd0c8fcf099a7bd33e",
@@ -133,11 +133,13 @@ PREVIOUS = {
     "right_aa_mock.stl": "7e4665495cc5ab925597b1b2f7313c193ca6e320b9a969f2fb65d0984370693c",
     "right_ball_cup.stl": "91d3e172edca395b6f508693313f74115c445a80fd99177e025d47a3927a79c0",
     "right_ball_pcb_mock.stl": "abe20fb167e3b27d97f40c9d6fd3a7ee6feab79a3078c69a5de5c796b12e7277",
-    "right_base.stl": "4876a25219cb98ef3cfe06485f4884aa22061aa2de967cb8ccccf797def38028",
+    "right_base.stl": "a062126c872de5ad08133d92da09975ccb7201e683543270ccdda99829533d8c",
     "right_foot.stl": "a79f16b1106659af313dd76900fbd486db28cb767eb638a44a808e85f1a50265",
     "right_main_pcb_mock.stl": "6b8a6629452b483126f0da0eb0a3e8e1a6246a8205df398f7038c1baa93fdb0f",
     "right_plate.stl": "b8b5a90f1825913120caacbfa982079125729f556e1802ff2ce674deee84d533",
-    "right_sensor_mock.stl": "c5d4762c40c6145107738b24c724d681961597c3762dda231c9e2716bfaa01b7"
+    "right_sensor_mock.stl": "c5d4762c40c6145107738b24c724d681961597c3762dda231c9e2716bfaa01b7",
+    "roof_fit_test.stl": "d93a367e059209901aac1f96582d6298a20e2ffd02ad2c9222c9597a563d9980",
+    "web_fit_test.stl": "612af2354c8cf8daa008b622cbf896a22c6cebaa375e3dfaa3acaa9ed132fc8f"
 }
 
 
@@ -158,7 +160,7 @@ def record(folder: Path, written: dict[str, Params]) -> None:
     sets = {key: value for key, value in sorted(doc["sets"].items()) if key in used}
     same = {name: sha for name, sha in PREVIOUS.items() if files.get(name, {}).get("sha256") == sha}
     out = {"format": FORMAT, "sets": sets, "files": files,
-           "unchanged_sha256_from_A-5.7.5-35deg": same}
+           "unchanged_sha256_from_A-5.7.6-35deg": same}
     (folder / NAME).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
 
 

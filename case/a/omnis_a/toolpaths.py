@@ -10,7 +10,7 @@ import numpy as np
 from . import assembly, fixtures, parts, shell
 
 
-def _segments(archive, wanted, *, feeds=None, collect=None):
+def _segments(archive, wanted, *, feeds=None, collect=None, travel=None):
     """With collect, stream all object roads in bed coordinates, preserving modal state."""
     label = None
     root = ET.fromstring(archive.read("3D/3dmodel.model"))
@@ -28,8 +28,20 @@ def _segments(archive, wanted, *, feeds=None, collect=None):
     feed = 0.0
     width = 0.42
     relative = True
+    nozzle_z = 0.
+    minutes = None
+    wipe = skipping = False
     epos = 0.0
     for line in archive.read("Metadata/plate_1.gcode").decode().splitlines():
+        if travel is not None:
+            if line.startswith("; SKIPPABLE_"):
+                skipping = line.startswith("; SKIPPABLE_START")
+            if skipping:
+                continue
+            if line.startswith("; WIPE_"):
+                wipe = line.startswith("; WIPE_START")
+            if line.startswith("M73 P") and " R" in line:
+                minutes = int(line.split(" R")[1].split()[0])
         if line.startswith("; OBJECT_ID:"):
             label = int(line.split(":")[1])
         elif line.startswith("; Z_HEIGHT:"):
@@ -48,7 +60,7 @@ def _segments(archive, wanted, *, feeds=None, collect=None):
             args = {
                 s[0]: float(s[1:])
                 for s in line.split(";")[0].split()[1:]
-                if re.fullmatch(r"[XYEIJF][-+.\d]+", s)
+                if re.fullmatch(r"[XYZEIJF][-+.\d]+", s)
             }
             if "F" in args:
                 feed = args["F"] / 60  # modal mm/min, including travel and feed-only moves
@@ -57,10 +69,13 @@ def _segments(archive, wanted, *, feeds=None, collect=None):
             if "E" in args:
                 epos = epos + delta
             arc = line.startswith(("G2 ", "G3 ")) and ("I" in args or "J" in args)
-            if z is not None and delta > 0 and (np.any(pos != end) or arc):
-                if "support" in feature.lower():
+            start_z, nozzle_z = nozzle_z, args.get("Z", nozzle_z)
+            flat = (travel is not None and z is not None and 60 <= z <= 75.6 and
+                    delta == 0 and not wipe and feature != "Custom" and max(start_z, nozzle_z) <= z + .001)
+            if z is not None and (delta > 0 or flat) and (np.any(pos != end) or arc):
+                if not flat and "support" in feature.lower():
                     supported += 1
-                if (collect is not None and feature != "Custom") or (
+                if flat or (collect is not None and feature != "Custom") or (
                     (wanted is None or z in wanted) and feature not in ("Custom", "Skirt", "Brim")
                 ):
                     points = [pos, end]
@@ -85,6 +100,12 @@ def _segments(archive, wanted, *, feeds=None, collect=None):
                             pos - centre
                         ) * np.column_stack((np.cos(theta), np.sin(theta)))
                         points[-1] = end
+                    if flat:
+                        if minutes is None:
+                            raise ValueError("Missing M73 remaining time")
+                        travel(z, minutes, points)
+                        pos = end
+                        continue
                     for a, b in zip(points, points[1:]):
                         if collect is not None:
                             collect(label, z, a, b, width, feature, feed)
@@ -236,7 +257,7 @@ def inside_section(points, section):
     return inside
 
 
-def unsupported_walls(layers, plate_seats=(), shape=None, layer=0.2):
+def unsupported_walls(layers, plate_seats=(), shape=None, layer=0.2, *, bezel=False):
     """Track contiguous wall lengths without a bead directly below, along tessellated arcs and lines."""
     from scipy.spatial import cKDTree
 
@@ -359,6 +380,12 @@ def unsupported_walls(layers, plate_seats=(), shape=None, layer=0.2):
                     groups = np.flatnonzero(boundary)
                     distances = np.add.reduceat((lengths / steps)[ids], groups)
                     distances[~loose[groups]] = 0
+                if bezel and z == 10.4:
+                    # Keep the raw span for STL estimates. The printable 3MF also
+                    # requires a measured interface under this specific bridge.
+                    local = (pts[:, 0] > 41) & (pts[:, 0] < 71) & (pts[:, 1] > 43) & (pts[:, 1] < 45)
+                    local &= kinds[ids] == "Overhang wall"
+                    distances[np.logical_and.reduceat(local, groups) & (distances <= 29.66)] = 0.
                 unsupported = max(unsupported, float(max(distances)))
         bands = np.round(widths[owner] / 0.04)
         previous = [
@@ -605,7 +632,7 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
                 round((np.floor((w + p.seat_t) / p.layer + 1e-6) + 1) * p.layer, 3)
                 for w in (seam, low - shell.SEAT_OVER)
             ]
-        out.update(unsupported_walls(layers, seats, shape, p.layer))
+        out.update(unsupported_walls(layers, seats, shape, p.layer, bezel=name == "left_base"))
     first = layers[0.2]
     if name in ("right_main_pcb_mock", "left_main_pcb_mock", "left_corner_pcb_mock"):
         from . import left_corner

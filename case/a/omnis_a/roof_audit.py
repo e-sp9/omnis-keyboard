@@ -96,35 +96,46 @@ def ink(roads):
     return sh.union_all(sh.buffer(lines, radii, quad_segs=6))
 
 
-def brim_clearance(brim, body, pads, origin):
-    """Measure the actual first-layer footprint in STL coordinates."""
-    from .rear import OPENINGS
+def travel_audit(archive, offset, part, stl):
+    """Count XY moves over the small roof in the printed half's local coordinates."""
+    from functools import lru_cache
+    from check import load_manifold
+    from . import toolpaths
 
-    edge, model, support = map(ink, (brim, body, pads))
-    (a, b), (c, d) = OPENINGS
-    x, y, _ = origin
+    model = load_manifold(stl / f"{part}.stl")[1]
+    sign = 1 if part == "left_base" else -1
+    if sign < 0:
+        model = model.mirror((1, 0, 0))
 
-    def section(lo, hi):
-        return sh.box(x + lo, y - 1.45, x + hi, y + 6)
-
-    # Clip whole beads, including paths running across the tab/post boundary.
-    parts = dict(body=model, usb=model & section(a, b), post=model & section(b, c),
-                 power=model & section(c, d))
-    # The free cut between the two pads passes through the USB-side post edge.
-    regions = dict(usb_pad=support & sh.box(x - 10, y - 4, x + b, y + 7),
-                   power_pad=support & sh.box(x + b, y - 4, x + 22, y + 7))
-    result = {}
-    for name, shape in (parts | regions).items():
-        require(not shape.is_empty, f"Missing first-layer {name}")
-        gap, overlap = edge.distance(shape), edge.intersection(shape).area
-        if name in parts:
-            require(gap >= .10 and not overlap, f"Brim too close to {name}: {gap:.4f} mm")
+    @lru_cache(None)
+    def region(h):
+        # Before joining, take the forward island. After joining, clip to
+        # the original roof side of the diagonal through the free tip.
+        section = sh.symmetric_difference_all([sh.Polygon(p) for p in model.slice(h - .06).to_polygons()])
+        if h <= 73.44:
+            roof = min(sh.get_parts(section), key=lambda p: p.bounds[1])
         else:
-            # Both pads touch the rear brim. Keep these joints local and small.
-            limit = .06 if name == "usb_pad" else .45
-            require(0 < overlap <= limit, f"Unexpected brim joint at {name}: {overlap:.4f} mm²")
-        result[name] = dict(gap_mm=round(gap, 4), overlap_mm2=round(overlap, 4))
-    return result
+            roof = section & sh.Polygon([(40, -60), (90, -60), (90, -27), (60.4, -6.7), (40, -6.7)])
+        return roof.buffer(.2)
+
+    moves = []
+
+    def collect(h, minutes, points):
+        path = sh.LineString((np.asarray(points) - offset) * [sign, 1])
+        if path.intersects(region(h)):
+            moves.append((minutes, path.length))
+
+    toolpaths._segments(archive, (), travel=collect)
+    return travel_counts(moves)
+
+
+def travel_counts(moves):
+    return dict(flat_moves=len(moves), flat_3_to_9=sum(3 <= r <= 9 for r, _ in moves),
+                flat_1mm=sum(length >= 1 for _, length in moves))
+
+
+def check_travel(counts):
+    require(not counts["flat_3_to_9"] and not counts["flat_1mm"], f"Unsafe roof travel: {counts}")
 
 
 def wraps_tip(body, roads):
@@ -174,6 +185,63 @@ def clearance(layers, web):
     require(np.isfinite(gap), "No adjacent web support")
     return dict(web_layers=len(web), web_max_z=max(web), web_gap_mm=round(float(gap), 4),
                 web_overlap_mm2=0., rear_wrap_layers=0, tip_wrap_layers=len(tips), tip_wrap_z=tips)
+
+
+def partition_wing(supports):
+    """Extract only the new grid. Leave the old height bounds intact elsewhere."""
+    wing, rest = {}, {}
+    for h, roads in supports.items():
+        for road in roads:
+            local = all(59 <= abs(x) <= 73 and -29 <= y <= -7 for x, y in road[:2])
+            (wing if local else rest).setdefault(h, []).append(road)
+    return wing, rest
+
+
+def extraction_gap(layers, wing):
+    """Sweep every support bead straight down past all lower model layers."""
+    # Repeated grid strokes only need to be swept from their highest occurrence.
+    highest = {}
+    for z, roads in sorted(wing.items()):
+        for a, b, width, _ in roads:
+            highest[(*sorted((tuple(a), tuple(b))), width)] = z
+    lines, radii = geometry(list(highest))
+    heights = np.array(list(highest.values()))
+    tree = sh.STRtree(lines)
+    bottom, gap = 0., np.inf
+    for z, body in sorted(layers.items()):
+        if bottom >= heights.max():
+            break
+        model, widths = geometry(body)
+        i, j = tree.query(model, predicate="dwithin", distance=1 + widths + radii.max())
+        below = heights[j] > bottom
+        if below.any():
+            i, j = i[below], j[below]
+            gap = min(gap, (sh.distance(model[i], lines[j]) - widths[i] - radii[j]).min())
+        bottom = z
+    require(gap > 0, f"Blocked wing extraction: {gap:.4f} mm")
+    return round(float(gap), 4)
+
+
+def wing_clearance(layers, wing):
+    require(wing and min(wing) == .2 and max(wing) == 72.88, "Missing or high wing")
+    area = ink(wing[.2]).area
+    require(round(area, 2) == 256.30, f"Unexpected wing footprint: {area:.4f}")
+    require(any(z >= 72.5 and r[3] == "Support interface" for z, roads in wing.items()
+                for r in roads), "Wing interface too low")
+    levels = sorted(layers)
+    previous, gap = 0., np.inf
+    for z, roads in sorted(wing.items()):
+        body = [r for lo, hi in zip([0.] + levels, levels) if hi > previous and lo < z
+                for r in layers[hi]]
+        lines, radii = geometry(roads)
+        model, widths = geometry(body)
+        i, j = sh.STRtree(model).query(lines, predicate="dwithin", distance=2 + radii + widths.max())
+        if len(i):
+            gap = min(gap, (sh.distance(lines[i], model[j]) - radii[i] - widths[j]).min())
+        previous = z
+    require(.15 <= gap < np.inf, f"Wing clearance {gap:.4f} mm")
+    return dict(wing_area_mm2=round(area, 2), wing_layers=len(wing), wing_max_z=max(wing), wing_gap_mm=round(float(gap), 4),
+                wing_overlap_mm2=0., extraction_gap_mm=extraction_gap(layers, wing))
 
 
 def split(supports):

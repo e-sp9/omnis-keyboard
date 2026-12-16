@@ -1,4 +1,4 @@
-"""Verify the A-5.7.6 default release against a second build and A-5.7.5."""
+"""Verify the A-5.7.7 default release against a second build and A-5.7.6."""
 
 import argparse
 import hashlib
@@ -9,8 +9,8 @@ from pathlib import Path
 from omnis_a import manifest
 from omnis_a.params import DEFAULT
 
-BASE = "86517d3de8c097f9ce75e7b0c02a8a3377f44250"
-CHANGED = {"left_base.stl", "right_base.stl"}
+BASE = "9ec50b412e11d92837fcdcb76ff3da5151cf185b"
+CHANGED = {"left_base.stl", "right_base.stl", "left_foot.stl", "right_foot.stl"}
 HERE = Path(__file__).resolve().parent
 
 
@@ -37,7 +37,7 @@ def verify(folder, repeat):
         for name in git("ls-tree", "--full-tree", "--name-only", tree).decode().splitlines()
         if name.endswith(".stl")
     }
-    if old != expected - {"roof_fit_test.stl", "web_fit_test.stl"}:
+    if old != expected:
         raise ValueError("前版とファイル一覧が一致しません")
     differences = {
         name
@@ -46,7 +46,7 @@ def verify(folder, repeat):
     }
     if differences != CHANGED:
         raise ValueError(f"予定との差分 {sorted(differences ^ CHANGED)}")
-    same = json.loads((folder / manifest.NAME).read_text())["unchanged_sha256_from_A-5.7.5-35deg"]
+    same = json.loads((folder / manifest.NAME).read_text())["unchanged_sha256_from_A-5.7.6-35deg"]
     if same != {name: manifest.digest(folder / name) for name in old - differences}:
         raise ValueError("前版と共通のSHA-256が記録と一致しません")
     print(
@@ -62,9 +62,7 @@ def verify_projects(repeat):
         raise ValueError("Supply an independent 3MF build")
     expected = {f"{name}.3mf" for name in PLATES}
     old = subprocess.check_output(["git", "ls-tree", "--name-only", "--full-tree", f"{BASE}:case/a/3mf"], cwd=HERE)
-    if len(expected) != 21 or set(old.decode().splitlines()) != expected - {
-        "07f_silver_roof_fit.3mf", "07g_silver_web_fit.3mf"
-    }:
+    if len(expected) != 21 or set(old.decode().splitlines()) != expected:
         raise ValueError("Unexpected change in project list")
     for folder in (PROJECTS, repeat):
         if {file.name for file in folder.glob("*.3mf")} != expected:
@@ -74,10 +72,10 @@ def verify_projects(repeat):
         check_project(path, items)
         if manifest.digest(path) != manifest.digest(repeat / path.name):
             raise ValueError(f"3MF build differs: {path.name}")
-        if not name.startswith(("01a_", "01b_", "07f_", "07g_")):
+        if not name.startswith(("01a_", "01b_", "02c_", "02d_")):
             previous = subprocess.check_output(["git", "show", f"{BASE}:case/a/3mf/{path.name}"], cwd=HERE)
             if manifest.digest(path) != hashlib.sha256(previous).hexdigest():
-                raise ValueError(f"3MF changed since A-5.7.5: {path.name}")
+                raise ValueError(f"3MF changed since A-5.7.6: {path.name}")
     print(f"{len(expected)} unsliced projects: identical SHA-256")
 
 

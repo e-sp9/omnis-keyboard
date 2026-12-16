@@ -1040,7 +1040,7 @@ def monolith(p: Params, lay: Layout) -> Manifold:
     return body(p, lay)
 
 
-def base(p: Params, lay: Layout, *, mock_datum=False, for_print=False) -> Manifold:
+def base(p: Params, lay: Layout, *, mock_datum=False) -> Manifold:
     """銀モノリス傾斜台（z = foot_h から立ち上がる。下半分 38° くびれ付き）。"""
     m = monolith(p, lay)
     m -= cavity(p, lay, mock_datum=mock_datum)
@@ -1051,15 +1051,15 @@ def base(p: Params, lay: Layout, *, mock_datum=False, for_print=False) -> Manifo
     m -= to_world(p, lay, seat)
     if lay.has_corner:
         # 基板とピンの座標は fixtures 側で shell から求める。
-        from . import fasteners, rear
+        from . import fasteners
         m -= ball_window(p, lay)
-        m = rear.base(p, lay, fasteners.base(p, lay, m, mock_datum=mock_datum), for_print=for_print)
+        m = fasteners.base(p, lay, m, mock_datum=mock_datum) - fasteners.bezel_notch(p, lay)
         m = geom.weld(m)
     return m
 
 
 def base_printable(p: Params, lay: Layout) -> Manifold:
-    m = base(p, lay, for_print=True).translate((0.0, 0.0, -p.foot_h))
+    m = base(p, lay).translate((0.0, 0.0, -p.foot_h))
     if lay.side == "right":
         m = m.mirror((1.0, 0.0, 0.0))
     return m

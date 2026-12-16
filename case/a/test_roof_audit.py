@@ -48,6 +48,13 @@ class RoofAudit(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=workdir.scratch()) as folder:
             path = Path(folder) / f"{name}.3mf"
             settings = json.loads(entries[projects.SETTINGS])
+            for key, value in (("z_hop_types", ["Auto Lift"]), ("retraction_minimum_travel", ["1"]),
+                               ("z_hop", ["0.4"]), ("reduce_infill_retraction_mode", "Auto"),
+                               ("reduce_crossing_wall", "1")):
+                changed = json.dumps(settings | {key: value}).encode()
+                projects.write_project(path, entries | {projects.SETTINGS: changed})
+                with self.assertRaisesRegex(ValueError, key):
+                    projects.check_project(path, projects.PLATES[name])
             settings["brim_type"] = "no_brim"
             projects.write_project(path, entries | {projects.SETTINGS: json.dumps(settings).encode()})
             with self.assertRaisesRegex(ValueError, "brim_type"):
@@ -79,20 +86,65 @@ class RoofAudit(unittest.TestCase):
                 lower = change.trim_by_plane((0, 0, -1), -(DEFAULT.foot_h + 54))
                 self.assertLess(abs(lower.volume()), 1e-8)
 
-    def test_brim_contacts_only_the_rear_pads(self):
+    def test_brim_contacts_only_the_single_rear_pad(self):
         brim = [line((-10, 46), (22, 46), "Brim")]
         body = [line((-6, 43), (18, 43))]
-        pads = [line((x, 45.62), (x + 1, 45.62), "Support") for x in (0, 12)]
-        origin = (0, 42.45, 0)
-        result = roof.brim_clearance(brim, body, pads, origin)
-        self.assertEqual(result["post"]["gap_mm"], 2.6)
-        self.assertGreater(result["power_pad"]["overlap_mm2"], 0)
-        for y in (45.572, 45.8):  # Former 0.028 mm gap, then actual overlap.
+        pad = [line((1, 45.62), (3, 45.62), "Support")]
+        result = projects.check_brim(brim, {.2: body}, {.2: pad})
+        self.assertAlmostEqual(result["body_gap_mm"], 2.6)
+        self.assertGreater(result["pad_overlap_mm2"], 0)
+        for y in (45.572, 45.8):
             with self.assertRaisesRegex(ValueError, "Brim too close"):
-                roof.brim_clearance(brim, body + [line((6, y), (7, y))], pads, origin)
+                projects.check_brim(brim, {.2: body + [line((6, y), (7, y))]}, {.2: pad})
         for y in (45., 46.):
-            with self.assertRaisesRegex(ValueError, "Unexpected brim joint"):
-                roof.brim_clearance(brim, body, pads[:1] + [line((10, y), (16, y))], origin)
+            with self.assertRaisesRegex(ValueError, "Unexpected brim-to-support joint"):
+                projects.check_brim(brim, {.2: body}, {.2: [line((10, y), (16, y))]})
+
+    def test_downward_removal_blocked_only_by_lower_roads(self):
+        low, high = line((61, -10), (65, -10)), line((61, -12), (65, -12))
+        wing = {.2: [low], .6: [high]}
+        with self.assertRaisesRegex(ValueError, "Blocked wing extraction"):
+            roof.extraction_gap({.2: [high], .6: [low]}, wing)
+        lower = line((61, -11), (65, -11))
+        self.assertAlmostEqual(roof.extraction_gap({.2: [lower], .6: [low]}, wing), .6)
+
+    def test_flat_travel_bounds(self):
+        roof.check_travel(roof.travel_counts([(2, .99), (10, .4)]))
+        for move in ((3, .2), (9, .2), (2, 1.0)):
+            with self.assertRaisesRegex(ValueError, "Unsafe roof travel"):
+                roof.check_travel(roof.travel_counts([move]))
+
+    def test_travel_uses_actual_z_and_remaining_minutes(self):
+        from io import BytesIO
+        from omnis_a import toolpaths
+
+        moves = []
+        with zipfile.ZipFile(BytesIO(), "w") as archive:
+            archive.writestr("3D/3dmodel.model",
+                             '<model><build><item transform="1 0 0 0 1 0 0 0 1 0 0 0"/></build></model>')
+            archive.writestr("Metadata/plate_1.gcode", """; Z_HEIGHT: 72
+M73 P95 R6
+G1 Z72
+G1 X1 E1
+G1 X2
+G1 Z72.6
+G1 X3
+G1 Z72
+; WIPE_START
+G1 X4
+; WIPE_END
+M73 P99 R2
+G1 X5
+""")
+            toolpaths._segments(archive, (), travel=lambda h, m, xy: moves.append((m, xy[-1][0])))
+        self.assertEqual(moves, [(6, 2), (2, 5)])
+
+    def test_insert_totals_and_voids(self):
+        good = {"inserts": 47, "sparse_mm2": 0, "missing_road_mm2": 0}
+        projects.check_inserts([("part", good)])
+        for change in ({"inserts": 46}, {"missing_road_mm2": .001}, {"sparse_mm2": .001}):
+            with self.assertRaisesRegex(ValueError, "Insert"):
+                projects.check_inserts([("part", good | change)])
 
     def test_free_tip_needs_a_connected_path_around_the_end(self):
         for sign in (1, -1):

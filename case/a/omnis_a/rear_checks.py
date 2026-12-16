@@ -205,9 +205,12 @@ def inspect(rep, p, lay, h, stl, files, read):
     part = read(stl / files["rear_switch_slider"])[1].rotate((180, 0, 0)).translate((0, 0, 6.85))
     slide = part.translate((x, 0, 0))
     coupon = read(stl / files["rear_fit_test"])[1].translate((0, 0, -6.16))
-    region = g.box(-8.61, 20.71, 0.01, 2.5, -0.35, 9)
-    region += g.box(8.55, 17.45, -0.85, 2.5, -2.2, 9)
-    rep.expect(hit(foot - coupon, region) + hit(coupon - foot, region) < EPS, "試験片と本体の断面")
+    # The unchanged coupon gauges the face and bearings. The production
+    # rail alone has a 0.04 mm relief above the bearing surfaces.
+    common = g.box(-8.5, 20.6, 1.20, 2.5, -0.35, 9) + g.box(8.55, 17.45, -0.85, 2.5, -2.2, 6.39)
+    expected = coupon - g.box(8.4, 17.6, 0.25, 0.35, 5.85, 6.62)
+    rep.expect(hit(foot - expected, common) + hit(expected - foot, common) < EPS,
+               "試験片と本体の開口とガイド上端の逃げ")
 
     def face(m, point):
         return m.ray_cast(point, np.array(point) - [0, 3, 0])[0].position[1]
@@ -424,7 +427,7 @@ def inspect(rep, p, lay, h, stl, files, read):
                 hit(foot - g.box(14, 16, 0, 3, 3, 6.5), slide.translate((1.56, 0, 0))) < EPS,
             ),
             ("遮光板を短縮", shadows(slot, part - g.box(3, 6, -2, 1, 0, 8), x, 0) > EPS),
-            ("目地の裏を切削", front_gap(case - g.box(-9, -8, -2, 3, 0, 3), foot) > EPS),
+            ("目地の裏を切削", front_gap(case, foot - g.box(-9, -8, -2, 3, 0, 3)) > EPS),
             ("プラグを横にずらす", hit(plug.translate((1, 0, 0)), foot) > EPS),
             ("基板タブを延長", tab.translate((0, 0.1, 0)).min_gap(foot, 2) < 0.3),
             ("フォークを横にずらす", hit(slide.translate((0.2, 0, 0)), peg) > EPS),
