@@ -1,106 +1,103 @@
-"""Small counterexamples for the local-support audit, independent of the slicer."""
-
+"""Geometric counterexamples for the single supported bezel opening."""
 import unittest
-
 import numpy as np
-
 from build_3mf import support_audit
 from omnis_a.params import DEFAULT
+from omnis_a import roof_audit
 
 
-class LocalSupport(unittest.TestCase):
+class BezelTest(unittest.TestCase):
     def setUp(self):
-        origin = np.array(DEFAULT.rear_origin[:2])
+        self.offset = np.array(DEFAULT.rear_origin[:2])
 
-        def line(x, y, span, kind="Support interface"):
-            centre = origin + [x, y]
-            delta = np.array([span / 2, 0])
-            return centre - delta, centre + delta, 0.42, kind
+        def line(x, y, span, kind="Support interface", width=.6):
+            return (self.offset + [x - span / 2, y], self.offset + [x + span / 2, y], width, kind)
 
-        self.bridges = {9.2: [line(0, 0.725, 9.7, "Outer wall")],
-                        10.4: [line(13, y, 9.66, "Outer wall") for y in (1.319, 1.692)]}
-        self.support = {8.8: [line(0, 0.725, 9.7)], 10.: [line(13, 1.5, 9.66)]}
+        self.line = line
+        self.support = {.2: [line(6, 1.5, 24, "Support")], 10.: [line(6.05, 1.5, 26)]}
+        self.body = {10.2: [line(-10, 1.5, 1, "Outer wall")], .2: [line(-10, 1.5, 1, "Outer wall")], 10.4: [line(6.05, 1.5, 30, "Outer wall")]}
 
     def audit(self):
-        return support_audit(self.support, self.bridges, "left_base", DEFAULT)
+        return support_audit(self.support, self.body, "left_base", DEFAULT)
 
     def test_valid(self):
-        result = self.audit()
-        self.assertEqual(result["high_segments"], 0)
-        self.assertEqual(result["divider_ring_layers"], 0)
-        self.assertGreater(result["separation_mm"], 0.42)
+        self.assertEqual(self.audit()["max_support_z"], 10.)
 
-    def test_ring_around_divider(self):
-        origin = np.array(DEFAULT.rear_origin[:2])
-        points = origin + np.array([(5, -1), (9, -1), (9, 1.6), (5, 1.6), (5, -1)])
-        self.support[1.631] = [(a, b, 0.42, "Support") for a, b in zip(points, points[1:])]
-        with self.assertRaisesRegex(ValueError, "encloses divider on 1 layers"):
-            self.audit()
-        # Opening the loop still leaves a joint along one side.
-        self.support[1.631].pop()
-        with self.assertRaisesRegex(ValueError, "Joined supports"):
-            self.audit()
-
-    def test_first_layer_connection(self):
-        a, b, w, _ = self.support[8.8][0]
-        self.support[0.2] = [(a - [0, 2], b + [6, -2], w, "Support")]
-        with self.assertRaisesRegex(ValueError, "Joined supports"):
-            self.audit()
-
-    def test_interface_rounding(self):
-        self.support[8.799] = self.support.pop(8.8)
-        self.support[9.999] = self.support.pop(10.)
-        self.assertEqual(self.audit()["max_support_z"], 9.999)
-
-    def test_missing_interface_layer(self):
-        self.support[8.525] = self.support.pop(8.8)
+    def test_missing(self):
+        self.support.clear()
         with self.assertRaisesRegex(ValueError, "Missing local support"):
             self.audit()
 
-    def test_interface_gap(self):
-        a, b, w, kind = self.support[8.8][0]
-        self.support[8.8] = [(a, b - [2, 0], w, kind)]
+    def test_missing_bottom(self):
+        del self.support[.2]
+        with self.assertRaisesRegex(ValueError, "Missing bezel"):
+            self.audit()
+
+    def test_lost_end(self):
+        self.support[10.] = [self.line(6, 1.5, 20)]
         with self.assertRaisesRegex(ValueError, "Missing local support"):
             self.audit()
 
-    def test_interface_coverage(self):
-        # Evenly spaced, so only total coverage is limiting.
-        origin = np.array(DEFAULT.rear_origin[:2])
-        for width in (0.40, 0.35):
-            self.support[8.8] = [(origin + [x, 0], origin + [x, 1.5], width, "Support interface")
-                                 for x in np.linspace(-4.5, 4.5, 10)]
-            if width == 0.40:
-                self.assertAlmostEqual(self.audit()["coverage_mm"][0], 4.0)
-            else:
-                with self.assertRaisesRegex(ValueError, "Missing local support"):
-                    self.audit()
-
-    def test_stray_above_ceiling(self):
-        self.support[10.201] = self.support[8.8]
-        with self.assertRaisesRegex(ValueError, "High support"):
-            self.audit()
-
-    def test_missing_usb_only(self):
-        del self.support[8.8]
+    def test_center_gap(self):
+        self.support[10.] = [self.line(x, 1.5, 11) for x in (-1.5, 13.5)]
         with self.assertRaisesRegex(ValueError, "Missing local support"):
             self.audit()
 
-    def test_wrong_interface(self):
-        self.support[10.] = self.support[8.8]
-        with self.assertRaisesRegex(ValueError, "Missing local support"):
-            self.audit()
-
-    def test_missing_power_road(self):
-        self.bridges[10.4].pop()
+    def test_missing_wall(self):
+        self.body[10.4] = [self.line(6, 1.5, 24, "Outer wall")]
         with self.assertRaisesRegex(ValueError, "Missing bridge"):
             self.audit()
 
-    def test_outside_rear(self):
-        a, b, w, kind = self.support[8.8][0]
-        self.support[1.] = [(a + 30, b + 30, w, kind)]
-        with self.assertRaisesRegex(ValueError, "outside rear"):
-            self.audit()
-
-    def test_non_silver(self):
+    def test_unexpected(self):
         with self.assertRaisesRegex(ValueError, "Unexpected support"):
             support_audit(self.support, {}, "left_foot", DEFAULT)
+
+    def test_above_roof(self):
+        self.support[10.3] = self.support[10.]
+        with self.assertRaisesRegex(ValueError, "High support"):
+            self.audit()
+
+    def test_displaced(self):
+        self.support[.2] = [self.line(23, 1, 2)]
+        with self.assertRaisesRegex(ValueError, "outside"):
+            self.audit()
+
+    def test_collision(self):
+        self.body[.2].append(self.line(2, 1.5, 2, "Outer wall"))
+        with self.assertRaisesRegex(ValueError, "touches"):
+            self.audit()
+
+    def test_wrong_kind(self):
+        self.support[10.] = [self.line(6, 1.5, 26, "Support")]
+        with self.assertRaisesRegex(ValueError, "Missing local support"):
+            self.audit()
+
+    def test_wing_bounds(self):
+        wing = (np.array([61, -18]), np.array([70, -13]), .42, "Support")
+        local, other = roof_audit.partition_wing({72.88: [wing], **self.support})
+        self.assertEqual(set(other), {.2, 10.})
+        self.assertEqual(set(local), {72.88})
+        with self.assertRaisesRegex(ValueError, "Missing or high wing"):
+            roof_audit.wing_clearance({}, {**local, .2: [wing], 73.6: [wing]})
+
+    def test_split_pad(self):
+        self.support[.2] = [self.line(x, 1.5, 10, "Support") for x in (-1, 13)]
+        with self.assertRaisesRegex(ValueError, "Split bezel pad"):
+            self.audit()
+
+    def test_extra_window_material(self):
+        from omnis_a import rear_roads
+
+        for h in (.2, .4, 7.8):
+            layers = {round(i * .2, 3): [] for i in range(1, 52)}
+            layers[h].append(self.line(6, 1, .43, "Outer wall"))
+            with self.assertRaisesRegex(ValueError, "一体窓に余分"):
+                rear_roads.single_window(layers, "left_base", DEFAULT)
+
+    def test_wing_missing_or_misplaced(self):
+        road = (np.array([61., -18]), np.array([70., -13]), .42, "Support")
+        for wing in ({}, {.2: [road], 72.88: [road], 73.72: [road]}):
+            with self.assertRaisesRegex(ValueError, "Missing or high wing"):
+                roof_audit.wing_clearance({}, wing)
+        with self.assertRaisesRegex(ValueError, "Unexpected wing footprint"):
+            roof_audit.wing_clearance({}, {.2: [road], 72.88: [road]})

@@ -25,34 +25,6 @@ def ink(lines, offset, window):
     return CrossSection(paths, FillRule.Positive)
 
 
-def divider_clearance(roads, offset):
-    """Find rings at each actual support Z and a common vertical cut between supports."""
-    from .toolpaths import _bead
-
-    # Probe inside the 2.52 mm divider, even where the USB opening narrows.
-    probe = g.rect(6.91, 0.725, 0.05, 0.05)
-    rings, intervals = [], []
-    for h, group in roads.items():
-        section = CrossSection([poly for a, b, w, _ in group
-                                for poly in _bead(a - offset, b - offset, w)], FillRule.Positive)
-        # Fill each exterior separately: a ring surrounds the probe even
-        # though there is no support ink on the divider itself.
-        if any((probe - CrossSection([loop], FillRule.Positive)).is_empty()
-               for loop in section.to_polygons()):
-            rings.append(h)
-        for piece in section.decompose():
-            lo, _, hi, _ = piece.bounds()
-            intervals.append((lo, hi))
-
-    # Project all layers onto X, including the first-layer expansion. A free
-    # interval across the divider rules out joins between different heights.
-    edge, gap = 4.85, 0.0
-    for lo, hi in sorted(intervals + [(8.17, 8.17)]):
-        gap = max(gap, min(lo, 8.17) - edge)
-        edge = max(edge, hi)
-    return rings, gap
-
-
 def limits(layers, rect):
     occupied = [(z, (layer ^ rect).bounds()) for z, layer in layers.items() if not (layer ^ rect).is_empty()]
     if not occupied:
@@ -114,66 +86,17 @@ def adhesion(lines, step):
     return {"floating_islands": len(unsupported), "adhesion_layers": len(lines) if step is None else round(max(lines) / step)}
 
 
-def silver_ribs(lines, name, p):
-    """Check the three single beads until the USB roof joins the divider."""
-    x, y, z = p.rear_origin
-    x = -x if name == "right_base" else x
-    end = round((z - p.foot_h + 6.65) / p.layer)
-    ratios, gaps = [], []
-    contact = None
-    for h in (0.2, 0.4):
-        footprint = ink(lines[h], np.array([x, y]), (x - 9, y - 2, x + 21, y + 3))
-        patch = footprint ^ g.rect(6.05, 0.6, 29.66, 3.4)
-        connected = any(piece.bounds()[0] < -8.6 and piece.bounds()[2] > 20.7 and piece.area() > 72
-                        for piece in patch.decompose())
-        require(connected, f"{name} Z={h} 底板のつなぎが途切れています")
-        require(patch.area() >= 72, f"{name} Z={h} 底板の面積 {patch.area()}")
-        if h == 0.2:
-            contact = patch.area()
-    for k in range(3, end + 1):
-        h = round(k * p.layer, 3)
-        # The USB opening narrows above the board tab. Leave 0.22 at
-        # free ends for rounded tips and stop at the shell junctions.
-        edge = 5.65 if h - p.layer / 2 < z - p.foot_h + 2.2 else 4.85
-        for lo, hi in ((edge + 0.22, 7.95), (-8.6, -edge - 0.22), (18.05, 20.7)):
-            label = f"{name} Z={h} X={lo:.2f}〜{hi:.2f}"
-            intervals = []
-            for a, b, width, kind in lines.get(h, ()):
-                if "support" in kind.lower() or min(a[0], b[0]) >= x + hi or max(a[0], b[0]) <= x + lo:
-                    continue
-                if min(a[1], b[1]) > y + 1.12 + width / 2 or max(a[1], b[1]) < y + 0.33 - width / 2:
-                    continue
-                require(kind in ("Outer wall", "Overhang wall") and abs(a[1] - b[1]) < 0.001,
-                        f"{label} 外周以外の線")
-                gap = min(min(a[1], b[1]) - y - 0.33, y + 1.12 - max(a[1], b[1])) - width / 2
-                require(gap > 0 and abs(width - 0.43) < 0.001 and abs(a[1] - y - 0.725) < 0.001,
-                        f"{label} 溝の余裕 {gap:.4f} mm、線幅 {width:.4f} mm")
-                gaps.append(gap)
-                intervals.append((max(lo, min(a[0], b[0]) - x), min(hi, max(a[0], b[0]) - x), width))
-            # Collinear beads. Count butt joints once, even if the slicer
-            # splits a continuous path into many short overhang segments.
-            cursor, area = lo, 0
-            for start, stop, width in sorted(intervals):
-                require(abs(start - cursor) < 0.001, f"{label} 単線の途切れまたは重複")
-                area += (stop - start) * width
-                cursor = stop
-            require(abs(hi - cursor) < 0.001, f"{label} 単線の欠落")
-            ratios.append(area / ((hi - lo) * 0.43))
-    require(max(ratios) <= 1.25, "銀ケースの二重押出")
-    return {"tab_contact_mm2": contact, "rib_layers": end - 2, "rib_ratio": max(ratios), "rib_gap_mm": min(gaps)}
-
-
-def classic_control(lines, name, p):
-    """Classic drops the first-layer neck, then prints two overlapping beads."""
+def single_window(lines, name, p):
+    """The open window has no divider, bed tabs or free edge returns."""
     x, y, _ = p.rear_origin
-    x = -x if name == "right_base" else x
-    window = (x + 6, y, x + 7.8, y + 1.4)
-    missing = ink(lines[0.2], np.array([x, y]), window) ^ g.rect(6.91, 0.725, 1.8, 0.1)
-    require(missing.is_empty(), f"{name} Classic の初層欠落を検出できません")
-    passes = sum(min(a[0], b[0]) < x + 6.91 < max(a[0], b[0]) and abs(a[1] - y - 0.725) < 0.05
-                 for a, b, _, kind in lines[0.4] if kind == "Outer wall")
-    require(passes >= 2, f"{name} Classic の二重押出を検出できません")
-    return int(passes)
+    if name == "right_base":
+        x = -x
+    for i in range(1, 52):
+        h = round(i * p.layer, 3)
+        layer = ink(lines[h], np.array([x, y]), (x - 9, y - .2, x + 21, y + 2.5))
+        require((layer ^ g.rect(6.05, 1.2, 28.8, 2.2)).area() < 1e-5,
+                f"一体窓に余分な造形線 Z={h}")
+    return {"open_layers": 51}
 
 
 def slider(lines, step):
@@ -315,8 +238,8 @@ def bezel(lines, name, p, *, classic=False):
         return bottom, top
 
     floor, roof = edges(0, 5.4)
-    # Check the entire straight wall and the two thinner returns behind
-    # the silver ribs. Count only wall roads, never the gap infill.
+    # Count only wall roads. Record the Classic control separately from Arachne.
+    return_walls = []
     counts, widths, ratios = [], [], []
     totals = {-1: np.zeros(2), 1: np.zeros(2)}
     # Require continuous coverage of both outer skins over the full width.
@@ -324,7 +247,16 @@ def bezel(lines, name, p, *, classic=False):
     sill = g.rect(0, 0.81, 9.6, 0.40) + g.rect(0, 1.39, 9.6, 0.40)
     returns = g.rect(-6.4, 1.36, 3, 0.08) + g.rect(6.4, 1.36, 3, 0.08)
     for k, layer in layers.items():
-        if -0.3 < k < 5.3:
+        if name != "rear_fit_test" and 2.4 <= k < 5.3:
+            # Solid returns now carry multiple wall paths around the socket.
+            for u in (-6, 6, 7, 19):
+                widths_at_u = [w for a, b, w, kind in lines[round(k + z, 3)]
+                               if "wall" in kind.lower() and min(a[0], b[0]) <= x + u < max(a[0], b[0])
+                               and 0 < a[1] - y + (b[1] - a[1]) * (x + u - a[0]) / (b[0] - a[0]) < 2.41]
+                return_walls.append(len(widths_at_u))
+                if not classic:
+                    require(len(widths_at_u) >= 3 and sum(widths_at_u) >= 1.2, f"ベゼル壁不足 X={u} Z={k}")
+        if name == "rear_fit_test" and -0.3 < k < 5.3:
             require((returns - layer).area() < 1e-5, f"リブ裏の壁が欠損 Z={k}")
         if 0.9 < k < 5.3:
             for sign in (-1, 1):
@@ -404,6 +336,7 @@ def bezel(lines, name, p, *, classic=False):
         "ramp": [(round(k - p.layer, 4), round(box[1], 4)) for k, box in roof_lines],
         **({"web_walls": counterbore_walls(lines, name, p)} if name.endswith("_foot") else {}),
         "band_top": band_top,
+        **({"return_walls": min(return_walls)} if return_walls else {}),
         "return_peak": max(ratios),
         "return_left": means[0],
         "return_right": means[1],
@@ -427,7 +360,7 @@ def bezel(lines, name, p, *, classic=False):
 
 def inspect(lines, name, p, *, feeds=None):
     if name.endswith("_base"):
-        result = bridge(lines, feeds, name, p) | silver_ribs(lines, name, p)
+        result = bridge(lines, feeds, name, p) | single_window(lines, name, p)
     elif name == "rear_switch_slider":
         result = slider(lines, p.layer)
     elif name in ("left_foot", "right_foot", "rear_fit_test"):
@@ -484,7 +417,7 @@ def guide(name, host, moving):
         host["guide_front"] - moving["skirt_front"] + gaps["back"],
         host["guide_height"] - (6.85 - moving["skirt_bottom"]),
     )
-    require(tilted["tilted_push"] >= 1.05, f"{name} 傾き時の有効押し込み {tilted}")
+    require(tilted["tilted_push"] >= (1.068 if name.endswith("_foot.stl") else 1.05), f"{name} 傾き時の有効押し込み {tilted}")
     gaps.update(tilted)
     return {k: round(float(v), 4) for k, v in gaps.items()}
 
@@ -515,7 +448,7 @@ def audit(results):
         print(
             f"{name} ヨー {gaps['yaw_deg']:.3f}°、ロール {gaps['roll_deg']:.3f}°、"
             f"同時に傾けた押し込み下限 {gaps['tilted_push']:.4f} mm、"
-            f"リブ裏の面積比 左右 {host['return_left']:.4f}/{host['return_right']:.4f}、薄壁最大 {host['return_peak']:.4f}"
+            f"開口横の面積比 左右 {host['return_left']:.4f}/{host['return_right']:.4f}、最大 {host['return_peak']:.4f}"
         )
         print(
             f"{name} 下壁 {host['sill_walls']:.0f}本 {host['sill_width_mm']:.3f} mm、"

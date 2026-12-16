@@ -102,11 +102,15 @@ def walls(items):
         settings.update(enable_support="1", support_type="normal(manual)", support_on_build_plate_only="0",
                         raft_first_layer_expansion="0.5", raft_first_layer_density="100%",
                         support_base_pattern="rectilinear-grid")
+    if part in estimate.SILVER:
+        settings.update(reduce_infill_retraction_mode="Disabled")
     return settings
 
 
 def machine_settings(part):
     settings = {"z_hop": "0.6"} if part in VARIABLE else {}
+    if part in estimate.SILVER:
+        settings.update(z_hop_types="Normal Lift", retraction_minimum_travel="0")
     if part == "web_fit_test":
         settings["slow_down_layer_time"] = "2"
     return settings
@@ -122,10 +126,11 @@ def enforcers(part, inset=1.):
     x, y, _ = DEFAULT.rear_origin
     # The reflection in rear_frame cancels the final right-hand STL reflection.
     origin = x if part == "left_base" else -x
-    # Pull the inner faces back from the divider. Grid grows beyond both boxes.
-    yield "3", "USB", (origin - inset / 2, y + 0.725, 4.6), (10 - inset, 1.2, 9.2)
-    yield "4", "Power", (origin + 13 + inset / 2, y + 1.5, 5.2), (9.5 - inset, 1.4, 10.4)
-    yield "5", "Web", (69 if part == "left_base" else -69, 11.1, 56), (4, 12, 8)
+    yield "3", "Bezel", (origin + 6.05, y + 1.50, 5.2), (24.0 - inset, 0.60, 10.4)
+    # A second tower changes the last asynchronous grid layer. Keep Web at Z=59.44.
+    sign = 1 if part == "left_base" else -1
+    yield "5", "Web", (69 * sign, 11.1, 55.8), (4, 12, 8)
+    yield "6", "Wing", (65 * sign, -17, 68), (10, 18, 10.8)
 
 
 def add_enforcers(part, mesh_root, parent, obj, path, uid):
@@ -235,7 +240,10 @@ def project_entries(raw, name, items):
         entries[PROFILE] = profile(part)
         for key, value in machine_settings(part).items():
             settings[key] = [value]
-            settings["different_settings_to_system"][2 if key == "z_hop" else 1] = key
+        for slot, keys in ((1, ["slow_down_layer_time"]), (2, ["z_hop", "z_hop_types", "retraction_minimum_travel"])):
+            overrides = [k for k in keys if k in machine_settings(part)]
+            if overrides:
+                settings["different_settings_to_system"][slot] = ";".join(overrides)
     for key, value in values.items():
         settings[key] = [value] if isinstance(settings[key], list) else value
     settings["filament_colour"] = [COLORS[name.split("_")[1]]]
@@ -353,9 +361,11 @@ def check_project(path, items):
                            filament_colour=[COLORS[path.stem.split("_")[1]]]).items():
         require(settings[key] == ([value] if key in values and isinstance(settings[key], list) else value), key)
     part = items[0][0]
+    if part in estimate.SILVER:
+        require(settings["reduce_crossing_wall"] == "0", "reduce_crossing_wall")
     require(entries.get(PROFILE) == (profile(part) if part in VARIABLE else None), "Layer profile")
     for key, value in machine_settings(part).items():
-        require(settings[key] == [value] and settings["different_settings_to_system"][2 if key == "z_hop" else 1] == key, key)
+        require(settings[key] == [value] and key in settings["different_settings_to_system"][1 if key == "slow_down_layer_time" else 2].split(";"), key)
     different = settings["different_settings_to_system"][0].split(";")
     for key, default in (("wall_generator", "classic"), ("wall_loops", "2")):
         require((key in different) == (values[key] != default), f"Preset difference: {key}")
@@ -433,15 +443,23 @@ def support_audit(roads, layers, part, p):
     offset = np.array([x if part == "left_base" else -x, y])
     points = np.array([road[:2] for group in roads.values() for road in group]) - offset
     require(np.all(points >= [-10, -4]) and np.all(points <= [21.5, 7]), "Support outside rear openings")
-    rings, gap = rear_roads.divider_clearance(roads, offset)
-    require(not rings, f"Support encloses divider on {len(rings)} layers: {rings}")
-    require(gap >= 0.42, f"Joined supports at divider: clearance {gap:.3f} mm")
-    # Allow rounding within half a model layer. Never combine adjacent layers
-    # to pass a coverage check or relax the absolute 10.20 mm ceiling above.
-    require(abs(max(roads) - 10) < p.layer / 2, "Missing local support at power interface or extra layer")
+    require(min(roads) == .2 and max(roads) == 10, "Missing bezel support")
+    from omnis_a import roof_audit
+    pad = roof_audit.ink(roads[.2])
+    require(pad.area < 210, "Oversized bezel pad")
+    require(pad.geom_type == "Polygon", "Split bezel pad")
+    previous, gap = 0., np.inf
+    levels = sorted(layers)
+    for z, group in sorted(roads.items()):
+        body = [road for lo, hi in zip([0] + levels, levels) if lo < z and hi > previous
+                for road in layers[hi] if max(road[0][1], road[1][1]) > y - 6]
+        if body:
+            gap = min(gap, roof_audit.ink(body).distance(roof_audit.ink(group)))
+        previous = z
+    require(.15 <= gap < np.inf, f"Bezel support touches shell: {gap:.4f}")
     coverage, widest = [], []
     window = (*offset - [10, 4], *offset + [22, 7])
-    for h, cx, cy, span in ((8.8, 0, 0.725, 9.7), (10., 13, 1.319, 9.66), (10., 13, 1.692, 9.66)):
+    for h, cx, cy, span in ((10., 6.05, 1.32, 29.66), (10., 6.05, 1.68, 29.66)):
         level = min(roads, key=lambda z: abs(z - h))
         require(abs(level - h) < p.layer / 2, f"Missing local support at {h}")
         interface = [(a, b, w, "ink") for a, b, w, kind in roads[level] if kind == "Support interface"]
@@ -452,22 +470,24 @@ def support_audit(roads, layers, part, p):
         gaps = [piece.bounds()[2] - piece.bounds()[0] for piece in (strip - below).decompose()
                 if not piece.is_empty()]
         covered = (strip ^ below).area() / 0.02
-        # At least nine 0.42 mm passes, with no gap wider than three passes.
-        require(covered >= 3.78 and max(gaps, default=0) <= 1.26,
+        # Check across the entire width, including both short end spans.
+        require(covered >= 12 and max(gaps, default=0) <= 2.5,
                 f"Missing local support at {h}: {covered}, {gaps}")
         coverage.append(round(covered, 3))
         widest.append(round(max(gaps, default=0), 3))
     return dict(support_segments=sum(map(len, roads.values())), max_support_z=max(roads),
                 high_segments=len(high), high_mm=length, coverage_mm=coverage, max_gaps_mm=widest,
-                divider_ring_layers=len(rings), separation_mm=round(gap, 3))
+                bezel_gap_mm=round(gap, 4))
 
 
-def check_brim(brim, layers, rear, part, p):
+def check_brim(brim, layers, rear):
     from omnis_a import roof_audit
 
-    x, y, z = p.rear_origin
-    origin = (x if part == "left_base" else -x, y, z)
-    return roof_audit.brim_clearance(brim, layers[.2], rear[.2], origin)
+    edge, body, pad = map(roof_audit.ink, (brim, layers[.2], rear[.2]))
+    gap, overlap = edge.distance(body), edge.intersection(pad).area
+    require(gap >= .10, f"Brim too close to body: {gap:.4f} mm")
+    require(0 < overlap <= .75, f"Unexpected brim-to-support joint: {overlap:.4f} mm²")
+    return dict(body_gap_mm=gap, pad_overlap_mm2=overlap)
 
 
 def inspect_plate(z, items, offsets, p, stl):
@@ -496,7 +516,10 @@ def inspect_plate(z, items, offsets, p, stl):
                 ["normal_part"] + ["support_enforcer"] * len(boxes), "Lost support enforcers on re-export")
     supports = defaultdict(list)
     gcode = z.read("Metadata/plate_1.gcode").decode()
-    check_header(gcode, walls(items) | machine_settings(host))
+    expected = walls(items) | machine_settings(host)
+    if silver:
+        expected["reduce_crossing_wall"] = "0"
+    check_header(gcode, expected)
     brim = []
 
     # BambuStudio assigns fresh labels to copies. Read them from the re-export.
@@ -530,20 +553,29 @@ def inspect_plate(z, items, offsets, p, stl):
         require(brim, "Missing outer brim")
         edge = np.array([r[:2] for r in brim])
         require(edge.min() >= 5.25 and edge.max() <= 174.75, "Brim too close to bed edge")
-    web, rear = roof_audit.split(supports)
+    high = sum(len(group) for h, group in supports.items() if h > 73.6)
+    require(not high, f"High support above 73.6 mm: {high}")
+    wing, rest = roof_audit.partition_wing(supports)
+    require(bool(wing) == silver, "Missing or unexpected wing")
+    web, rear = roof_audit.split(rest)
     audit = support_audit(rear, layers, host, p)
     if silver or host == "web_fit_test":
         require(web and min(web) == .2 and max(web) <= (59.44 if silver else 3.96), "Missing or high web")
         audit.update(roof_audit.clearance(layers, web))
         audit["support_segments"] += sum(map(len, web.values()))
         if silver:
+            audit["above_73_6"] = high
+            audit.update(roof_audit.wing_clearance(layers, wing))
+            counts = roof_audit.travel_audit(z, offsets[0], host, stl)
+            roof_audit.check_travel(counts)
+            audit.update(counts)
+            audit["support_segments"] += sum(map(len, wing.values()))
             local = [(a - offsets[0], b - offsets[0], w, kind) for a, b, w, kind in brim]
-            audit["first_layer"] = check_brim(local, layers, rear, host, p)
+            audit["first_layer"] = check_brim(local, layers, rear)
             require(audit["tip_wrap_z"] == [59.2, 59.44], f"Changed rib tip: {audit['tip_wrap_z']}")
             audit.update(roof_audit.walls(layers, web))
             audit["rear_max_z"] = audit["max_support_z"]
             audit["max_support_z"] = max(supports)
-            require(audit["separation_mm"] >= 1.50, "Rear divider clearance below 1.50 mm")
     else:
         require(not web, "Unexpected web")
     audit["brim_segments"] = len(brim)
@@ -572,14 +604,25 @@ def inspect_plate(z, items, offsets, p, stl):
                          margin_mm=min(min(lo.min(), 180-hi.max()) for lo, hi in boxes))
 
 
+def check_inserts(parts):
+    bands = [values for _, values in parts if values.get("inserts")]
+    holes = sum(row["inserts"] for row in bands)
+    require(holes == 47, f"Insert count: {holes}")
+    for key in ("sparse_mm2", "missing_road_mm2"):
+        area = sum(row[key] for row in bands)
+        require(area == 0, f"Insert {key}: {area:.5f}")
+        print(f"{holes} inserts, {key}: {area:.5f} mm²")
+
+
 def audit_parts(parts, files, p):
     from omnis_a import plate_audit, rear_roads
 
     results = {files[name]: values for name, values in parts}
     require(set(results) == set(files.values()), "Incomplete STL set")
-    holes = sum(values.get("inserts", 0) for _, values in parts)
-    require(holes == 47, f"Insert count: {holes}")
-    print(f"{holes} inserts, sparse and missing area 0.00000 mm²")
+    for name, values in parts:
+        if name in ("left_foot", "right_foot"):
+            require(abs(values["guide_front"] - .319) < .002, f"Wrong guide edge: {name}")
+    check_inserts(parts)
     # Check every copy, then group identical reports (including any variation).
     for name, audit, args in (("plate_key", plate_audit.audit, (files, p.layer)),
                               ("rear_switch_slider", rear_roads.audit, ())):
@@ -611,7 +654,7 @@ def verify_plate(args):
     sliced = slice_project(path, workdir.scratch("roundtrip", name).resolve())
     with zipfile.ZipFile(sliced) as z:
         results, summary = inspect_plate(z, items, offsets, p, stl)
-        negative_controls(path, items, offsets, p, z.read("Metadata/plate_1.gcode").decode())
+        negative_controls(path, items, offsets, p, z.read("Metadata/plate_1.gcode").decode(), stl)
     plate, = json.loads((sliced.parent / "result.json").read_text())["sliced_plates"]
     require(plate["warning_message"] == "", f"{name}: {plate['warning_message']}")
     summary["warning_message"] = plate["warning_message"]
@@ -711,12 +754,12 @@ def reject_control(z, key, items, offsets, p):
 
     toolpaths._segments(z, (), collect=collect)
     reasons = {"enable_support": "Missing local support", "support_type": "High support",
-               "wide_enforcers": "Support encloses divider", "raft_first_layer_expansion": "Joined supports"}
+               "short_bezel": "Missing local support", "raft_first_layer_expansion": "Oversized bezel pad"}
     for name, _, layers in objects.values():
         if key in reasons:
             try:
                 from omnis_a import roof_audit
-                _, rear = roof_audit.split(supports)
+                _, rear = roof_audit.split(roof_audit.partition_wing(supports)[1])
                 support_audit(rear, layers, name, p)
             except ValueError as error:
                 require(str(error).startswith(reasons[key]), str(error))
@@ -728,6 +771,13 @@ def reject_control(z, key, items, offsets, p):
             if result["sparse_mm2"] or result["missing_road_mm2"]:
                 print(f"Rejected {key}: {result}")
                 return
+        elif key == "xy_contour_compensation" and name.endswith("_foot"):
+            # The thicker returns print without islands even with compensation off.
+            # Measure the actual guide edge, where the -0.009 mm correction applies.
+            front = rear_roads.bezel(layers, name, p)["guide_front"]
+            require(abs(front - .310) < .002, f"Unexpected uncorrected guide: {front}")
+            print(f"Rejected {key}: guide edge {front:.4f} instead of 0.319 mm")
+            return
         elif islands := rear_roads.floating_islands(layers, p.layer):
             print(f"Rejected {key}: {name} {islands[:3]}")
             return
@@ -752,29 +802,38 @@ def resize_enforcers(entries, boxes):
     entries[MODEL], entries[CONFIG] = xml(root), xml(config)
 
 
-def roof_controls(path, offsets, part, p):
+def roof_controls(path, offsets, part, stl):
     """Reslice one change at a time. Require a physical toolpath symptom."""
     from collections import defaultdict
     from omnis_a import roof_audit, toolpaths
 
-    for key in ("profile", "sparse_infill_pattern", "brim_type", "brim_object_gap", "short_web", "web"):
+    for key in ("travel_reset", "wing", "profile", "sparse_infill_pattern", "brim_type", "brim_object_gap", "short_web", "web"):
         with zipfile.ZipFile(path) as z:
             entries = {k: z.read(k) for k in z.namelist()}
         if key == "profile":
             del entries[PROFILE]
+        elif key == "travel_reset":
+            settings = json.loads(entries[SETTINGS])
+            settings.update(z_hop_types=["Auto Lift"], z_hop=["0.4"], retraction_minimum_travel=["1"],
+                            reduce_infill_retraction_mode="Auto")
+            overrides = settings["different_settings_to_system"]
+            overrides[0] = overrides[0].replace(";reduce_infill_retraction_mode", "")
+            overrides[2] = ""
+            entries[SETTINGS] = json.dumps(settings).encode()
         elif key == "short_web":
             # Move just the free edge from Y=5.1 to 6.7, keeping Y=17.1 fixed.
             x = 69 if part == "left_base" else -69
-            resize_enforcers(entries, [("5", "Web", (x, 11.9, 56), (4, 10.4, 8))])
-        elif key == "web":
+            resize_enforcers(entries, [("5", "Web", (x, 11.9, 55.8), (4, 10.4, 8))])
+        elif key in ("web", "wing"):
+            volume = "5" if key == "web" else "6"
             for file, parent, selector in (
-                (MODEL, ".//{*}components", "{*}component[@objectid='5']"),
-                ("3D/Objects/object_1.model", "{*}resources", "{*}object[@id='5']"),
-                (CONFIG, "object", "part[@id='5']"),
+                (MODEL, ".//{*}components", "{*}component[@objectid='VOLUME']"),
+                ("3D/Objects/object_1.model", "{*}resources", "{*}object[@id='VOLUME']"),
+                (CONFIG, "object", "part[@id='VOLUME']"),
             ):
                 root = ET.fromstring(entries[file])
                 node = root.find(parent)
-                node.remove(node.find(selector))
+                node.remove(node.find(selector.replace("VOLUME", volume)))
                 entries[file] = xml(root)
         else:
             value = {"sparse_infill_pattern": "grid", "brim_type": "no_brim", "brim_object_gap": "0.05"}[key]
@@ -797,9 +856,16 @@ def roof_controls(path, offsets, part, p):
                 group[z].append((a - offsets[0], b - offsets[0], width, kind))
 
         with zipfile.ZipFile(slice_project(work / path.name, work)) as sliced:
+            if key == "travel_reset":
+                counts = roof_audit.travel_audit(sliced, offsets[0], part, stl)
+                require(counts["flat_3_to_9"] and counts["flat_1mm"], f"Missed reset: {counts}")
+                print(f"Rejected {path.stem} {key}: {counts}", flush=True)
+                continue
             toolpaths._segments(sliced, (), collect=collect)
         require(layers, "Empty control")
-        if key == "profile":
+        if key == "wing":
+            count = int(not roof_audit.partition_wing(supports)[0])
+        elif key == "profile":
             levels = sorted(layers)
             count = sum(roof_audit.bends(layers[z], layers[prev])
                         for prev, z in zip(levels, levels[1:]) if z >= 45)
@@ -808,7 +874,7 @@ def roof_controls(path, offsets, part, p):
         elif key == "brim_type":
             count = int(not brim)
         elif key == "short_web":
-            web, _ = roof_audit.split(supports)
+            web, _ = roof_audit.split(roof_audit.partition_wing(supports)[1])
             tips = roof_audit.clearance(layers, web)["tip_wrap_z"]
             require(max(web) >= 59 and not tips, f"Shortened web still wraps tip: {tips}")
             try:
@@ -819,38 +885,38 @@ def roof_controls(path, offsets, part, p):
                 continue
             count = 0
         elif key == "brim_object_gap":
-            _, rear = roof_audit.split(supports)
+            _, rear = roof_audit.split(roof_audit.partition_wing(supports)[1])
             try:
-                check_brim(brim, layers, rear, part, p)
+                check_brim(brim, layers, rear)
             except ValueError as error:
                 require(str(error).startswith("Brim too close"), str(error))
                 print(f"Rejected {path.stem} {key}: {error}", flush=True)
                 continue
             count = 0
         else:
-            count = int(not supports and any(58.56 <= z <= 59.04 for z in layers))
+            count = int(not roof_audit.partition_wing(supports)[1] and any(58.56 <= z <= 59.04 for z in layers))
         require(count, f"Missed roof control: {key}")
         print(f"Rejected {path.stem} {key}: {count}", flush=True)
 
 
-def negative_controls(path, items, offsets, p, original):
+def negative_controls(path, items, offsets, p, original, stl):
     """Independently revert each nonstandard setting at both scopes and reslice."""
     if items[0][0] in COUPONS:
         return
     expected = walls(items)
     positive = wall_extrusion(original)
     if items[0][0] in estimate.SILVER:
-        roof_controls(path, offsets, items[0][0], p)
-        work = workdir.scratch("controls", path.stem, "wide_enforcers").resolve()
+        roof_controls(path, offsets, items[0][0], stl)
+        work = workdir.scratch("controls", path.stem, "short_bezel").resolve()
         work.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(path) as z:
             entries = {k: z.read(k) for k in z.namelist()}
-        resize_enforcers(entries, enforcers(items[0][0], inset=0))
+        resize_enforcers(entries, enforcers(items[0][0], inset=14))
         write_project(work / path.name, entries)
-        print(f"Negative control: {path.stem}, wide_enforcers", flush=True)
+        print(f"Negative control: {path.stem}, short_bezel", flush=True)
         with zipfile.ZipFile(slice_project(work / path.name, work)) as z:
             check_header(z.read("Metadata/plate_1.gcode").decode(), expected)
-            reject_control(z, "wide_enforcers", items, offsets, p)
+            reject_control(z, "short_bezel", items, offsets, p)
     defaults = dict(wall_loops="2", wall_generator="classic", top_shell_layers="5",
                     xy_contour_compensation="0", filter_out_gap_fill="0", support_type="tree(auto)",
                     enable_support="0", raft_first_layer_expansion="-1")
@@ -880,21 +946,6 @@ def negative_controls(path, items, offsets, p, original):
             if key not in ("wall_loops", "wall_generator"):
                 reject_control(z, key, items, offsets, p)
                 continue
-            if key == "wall_generator" and name in estimate.SILVER:
-                from omnis_a import rear_roads, toolpaths
-
-                # The re-export recentres the STL in a component. Keep the
-                # original build translation, as in inspect_plate.
-                layers = {0.2: [], 0.4: []}
-                origin, = offsets
-
-                def collect(label, level, a, b, width, feature, feed):
-                    if level in layers:
-                        layers[level].append((a - origin, b - origin, width, feature))
-
-                toolpaths._segments(z, (), collect=collect)
-                count = rear_roads.classic_control(layers, name, p)
-                print(f"{name}: missing first layer and {count} overlapping passes at Z=0.4")
         try:
             check_header(gcode, expected)
         except ValueError as error:
@@ -916,14 +967,14 @@ def main():
     mode.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
     mode.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
     parser.add_argument("--dir", type=Path, default=PROJECTS, help="project directory")
-    parser.add_argument("--stl-dir", type=Path, default=STL, help="complete A-5.7.6 STL set with build.json")
+    parser.add_argument("--stl-dir", type=Path, default=STL, help="complete A-5.7.7 STL set with build.json")
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "87a125b36afb", 2.9: "0ab2a462d4e5", 3.0: "a30634a99207",
-                    3.1: "038c3e781beb", 3.2: "7bf6f4ba5799"}
+    fingerprints = {2.8: "7931ba854c24", 2.9: "130c68446091", 3.0: "db1e075843dc",
+                    3.1: "edfeae598a86", 3.2: "a9033146d137"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
-            "Expected A-5.7.6 with 2.8 to 3.2 mm pilots")
+            "Expected A-5.7.7 with 2.8 to 3.2 mm pilots")
     if p.insert_hole_d != 3.0:
         require(args.dir.resolve() != PROJECTS and not args.render_preview,
                 "Use a separate --dir for non-default pilots. The preview uses the 3.0 mm table.")

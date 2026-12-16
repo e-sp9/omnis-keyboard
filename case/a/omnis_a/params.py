@@ -59,7 +59,8 @@ from dataclasses import dataclass, replace
 #   A-5.7.4-35deg  黒ベースの底面にゴム足のくぼみを左右各6か所設けた。
 #   A-5.7.5-35deg  銀ケース背面に造形後に切り取る底板を追加。
 #   A-5.7.6-35deg  角窓の内側に斜面を追加。接合部とリブ横の試験片を追加。
-MODEL = "A-5.7.6-35deg"
+#   A-5.7.7-35deg  小さい屋根の下にも柱を追加し、移動前にノズルを上げる。背面の遮光段を黒ベースへ移す。
+MODEL = "A-5.7.7-35deg"
 
 
 @dataclass(frozen=True)

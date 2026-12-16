@@ -153,10 +153,11 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
             if classic_control:
                 from omnis_a import rear_roads
                 layers, _ = toolpaths._segments(z, {round(i * p.layer, 3) for i in range(1, 85)})
-                if stl.stem in SILVER:
-                    return {"overlapping_passes": rear_roads.classic_control(layers, stl.stem, p)}
                 host = rear_roads.bezel(layers, stl.stem, p, classic=True)
-                return {k: host[k] for k in ("sill_walls", "sill_width_mm", "return_left", "return_right")}
+                if stl.stem.endswith("_foot") and host["return_walls"] >= 3:
+                    return {"error": "Classic でベゼルの外周不足を再現できません"}
+                return {k: host[k] for k in ("return_walls", "sill_walls", "sill_width_mm", "return_left", "return_right")
+                        if k in host}
             lines = toolpaths.inspect(z, stl.stem, p, stl)
             plate, = json.loads((work / "result.json").read_text())["sliced_plates"]
             lines["warning_message"] = plate["warning_message"]
@@ -330,7 +331,7 @@ def main() -> None:
     for name in todo:
         file = files[name]
         r = slice_stl(stl / file, work, settings, p, args.support_audit)
-        if name in (*BEZELS, *SILVER) and not args.support_audit and "error" not in r:
+        if name in BEZELS and not args.support_audit and "error" not in r:
             # Keep the Classic fallback check separate from the actual print estimates.
             fallback = work / "classic"
             fallback.mkdir(exist_ok=True)
@@ -338,7 +339,7 @@ def main() -> None:
             if "error" in sill:
                 r["error"] = "Classic の対照試験 " + sill["error"]
             else:
-                r["classic_control" if name in SILVER else "classic_sill"] = sill
+                r["classic_sill"] = sill
         results[file] = r
         if "error" in r:
             failed.append(file)
