@@ -30,7 +30,9 @@ def bands(p, lay, name):
             rot, off = shell.ball_cup_frame(p, lay)
         else:
             rot = np.eye(3)
-            off = np.array([0.0, 0.0, p.foot_h if j.host == "base" else 0.0])
+            # 黒ベースは、底へ足した foot_extra の分だけ、印刷の座標が机の座標より高い。
+            lift = {"base": p.foot_h, "foot": -p.foot_extra}.get(j.host, 0.0)
+            off = np.array([0.0, 0.0, lift])
         mat = np.diag([-1 if lay.side == "right" else 1, 1, 1]) @ rot.T
         void = fasteners.pilot(p, j.depth)
         if j.group == "ファセット":

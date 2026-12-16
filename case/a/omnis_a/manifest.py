@@ -30,6 +30,7 @@ PARTS += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear
 PARTS += ("roof_fit_test", "web_fit_test")
 PARTS += ("plate_key", "rear_switch_slider", "rear_fit_test", "dial_fit_test")
 PARTS += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
+PARTS += ("left_battery_door", "right_battery_door", "battery_strap", "door_fit_test")
 BASES = ("left_base", "right_base", "left_foot", "right_foot")
 
 

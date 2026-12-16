@@ -25,7 +25,7 @@ def pose_parts(p, stl, files, read):
     h.update(
         plate=shell.to_world(p, lay, solid("right_plate").mirror((1, 0, 0)).translate((0, 0, -p.seat_t))),
         base=solid("right_base").mirror((1, 0, 0)).translate((0, 0, p.foot_h)),
-        foot=solid("right_foot").mirror((1, 0, 0)),
+        foot=shell.foot_from_print(p, solid("right_foot"), "right"),
         ball_cup=geom.move(solid("right_ball_cup"), r, o),
         main_pcb=f.main_world(p, lay, solid("right_main_pcb_mock")),
         ball_pcb=f.sensor_world(p, solid("right_ball_pcb_mock")),

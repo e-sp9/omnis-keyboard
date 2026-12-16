@@ -371,6 +371,8 @@ def accessories(rep, p, lay, h):
         )
         inner = geom.rect(x, y, bay[1] - bay[0], bay[3] - bay[2])
         ring = geom.grow(inner, 0.85) - geom.grow(inner, 0.04)
+        from . import door
+        ring -= door.strap_slot(p)  # 電池箱の押さえ板の腕を通す窓（2.7 × 1.5 mm）
         missing = max(
             (ring - h["foot"].slice(z + n * p.weight_t * frac)).area() for frac in (0.1, 0.3, 0.5, 0.605)
         )

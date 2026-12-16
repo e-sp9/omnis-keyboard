@@ -114,6 +114,11 @@ def all_parts(p: Params) -> dict:
     web = base.trim_by_plane((0, 0, 1), 55.48).trim_by_plane((0, 0, -1), -70.08)
     web = web.trim_by_plane((0, 1, 0), 1).trim_by_plane((1, 0, 0), 59).trim_by_plane((-1, 0, 0), -78)
     out["web_fit_test"] = web.translate((0, 0, -55.48))
+    from omnis_a import door
+    out["left_battery_door"] = door.door_print(p, "left")
+    out["right_battery_door"] = door.door_print(p, "right")
+    out["battery_strap"] = door.strap(p)
+    out["door_fit_test"] = door.coupon(p, out["left_foot"])
     return out
 
 

@@ -24,12 +24,12 @@ FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 RIGHT_FILL = {
     "plate": 0.8495711,
     "base": 0.8793138,
-    "foot": 0.6569467,
+    "foot": 0.6372996,
     "ball_cup": 0.6859185,
     "main_pcb": 0.9817748,
     "ball_pcb": 1.0740753,
     "rear_pcb": 0.9181720,
-    "battery": 0.3541564,
+    "battery": 0.3547956,
     "sensor_chip": 0.9326461
 }
 
@@ -89,15 +89,16 @@ def support_polygon(p: Params, lay, support: str = "pads") -> tuple[np.ndarray, 
         if not polys:
             raise ValueError(f"{lay.side} の傾斜台の底が、黒ベースの上面に触れていません")
         return hull(np.concatenate(polys)), -p.foot_h
+    # 机の座標の z = 0 は、底を足す前の底面。新しい底面はそこから foot_extra だけ下にある。
     if support == "foot":
-        return hull(geom.polygons(shell.foot_outline(p, lay))[0]), 0.0
+        return hull(geom.polygons(shell.foot_outline(p, lay))[0]), p.foot_extra
     centres = np.array(shell.pad_centres(p, lay))
     if support == "centres":
-        return hull(centres), p.pad_lift
+        return hull(centres), p.pad_lift + p.foot_extra
     if support != "pads":
         raise ValueError(support)
     ring = np.array([[math.cos(a), math.sin(a)] for a in np.linspace(0.0, 2.0 * math.pi, 48, endpoint=False)])
-    return hull(np.concatenate([c + p.pad_d / 2.0 * ring for c in centres])), p.pad_lift
+    return hull(np.concatenate([c + p.pad_d / 2.0 * ring for c in centres])), p.pad_lift + p.foot_extra
 
 
 @dataclass(frozen=True)
@@ -139,8 +140,12 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                 grams, nominal = LEFT_PRINT_MASSES[LEFT_STL[name]]
                 density = grams / nominal
             items.append((vol * density, c))
-    from . import fasteners, rear
+    from . import door, fasteners, rear
     if not loose:
+        # 電池蓋と押さえ板。どちらも外周 2 本と上下の面でほぼ詰まる厚みなので、中実の PLA として数える。
+        for part in (door.door(p), door.strap_world(p)):
+            c, vol = centroid(part)
+            items.append((vol * PLA, c))
         slider = geom.move(rear.slider().translate((p.switch_x, 0, 0)), *fasteners.rear_frame(p, lay))
         c, vol = centroid(slider)
         grams, nominal = LEFT_PRINT_MASSES["rear_switch_slider"]

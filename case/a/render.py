@@ -240,7 +240,8 @@ def pair(p: Params, gap: float, yaw: float = 0.0, look: bool = True) -> list[tup
         pivot = front[front[:, 0].argmax()]                 # 台の、内側の手前の角
         turn = geom.rot_z(-yaw)
         for group, m in half.items():
-            m = geom.move(m.translate((-pivot[0], -pivot[1], 0.0)), turn, np.array([-gap / 2.0, pivot[1], 0.0]))
+            # 黒ベースは底へ foot_extra だけ足してある。新しい底面を机に載せる。
+            m = geom.move(m.translate((-pivot[0], -pivot[1], p.foot_extra)), turn, np.array([-gap / 2.0, pivot[1], 0.0]))
             if side == "right":
                 m = m.mirror((1.0, 0.0, 0.0))
             out.append((f"{side}_{group}", GROUP_MATERIAL[group], m))
@@ -527,7 +528,7 @@ def io_meshes(p, stl, side, old=False):
         origin[0] *= -1
     stage = {
         "base": mesh(side + "_base").translate([0, 0, p.foot_h] - origin),
-        "foot": mesh(side + "_foot").translate(-origin),
+        "foot": mesh(side + "_foot").translate(-origin - [0, 0, p.foot_extra]),
         "rear_pcb": mesh("rear_usb_pcb_mock"),
     }
     if not old:
@@ -668,6 +669,9 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "encoder_mock": "仮エンコーダー",
             "encoder_retainer": "エンコーダー押さえ",
             "aa_mock": "電池ボックス ×2",
+            "battery_door": "電池蓋",
+            "battery_strap": "電池箱の押さえ板 ×2",
+            "door_fit_test": "電池蓋の試験片",
             "sensor_mock": "センサー外形",
             "fit_test": "スイッチ試験片",
             "cap_fit_test": "キャップ嵌合試験片",

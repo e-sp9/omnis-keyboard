@@ -191,16 +191,19 @@ def bridge(lines, feeds, name, p):
     raise ValueError("銀ケースの橋がありません")
 
 
-def counterbore_walls(lines, name, p):
+def counterbore_walls(lines, name, p, classic=False):
     from .toolpaths import _walls
 
     sign = 1 if name == "left_foot" else -1
     # Probe both the curved finger recess and the straight edge of the lug pocket.
     # A perimeter seam can straddle the ray. Include the rounded end caps
     # well inside their 0.21 mm radius and merge hits on the same perimeter.
+    # The floor of the lug relief is now level with the rim of the inverted holder.
+    # The Classic control prints that one top-surface layer with a single wall.
+    heights = [z for z in (1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6) if not (classic and abs(z - p.aa_floor) < 1e-6)]
     walls = min(
         _walls(lines[z], (sign * 28.5, 38.5), (sign * x, y), end_radius=0.08)
-        for z in (1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6)
+        for z in heights
         for x, y in ((24.43, p.aa_xy[1] + 34.2), (28.5, p.aa_xy[1] + 34.5))
     )
     require(walls >= 2, "底ねじ横の外周不足")
@@ -334,7 +337,7 @@ def bezel(lines, name, p, *, classic=False):
     roof_lines = limits({k: v for k, v in layers.items() if 5.24 < k < 6.5}, g.rect(p.switch_x, 1, 4, 2))
     return {
         "ramp": [(round(k - p.layer, 4), round(box[1], 4)) for k, box in roof_lines],
-        **({"web_walls": counterbore_walls(lines, name, p)} if name.endswith("_foot") else {}),
+        **({"web_walls": counterbore_walls(lines, name, p, classic)} if name.endswith("_foot") else {}),
         "band_top": band_top,
         **({"return_walls": min(return_walls)} if return_walls else {}),
         "return_peak": max(ratios),

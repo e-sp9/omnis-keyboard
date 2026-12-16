@@ -385,6 +385,24 @@ class Params:
     aa_play: float = 0.38
     aa_tape: float = 0.20
     aa_floor: float = 1.6
+    # ---- 底面の電池蓋（Issue #46、案L：片端の固定爪と反対端の弾性ラッチ）-----------------
+    # 黒ベースの底を foot_extra だけ下へ足し、その厚みに蓋を収める。上の形状は座標も形も変えない
+    # （この版の机の座標は「足す前の底面」が z = 0、新しい底面は z = -foot_extra）。
+    # BH-311-1D は開口を下にして同じ位置に置く。aa_floor は箱の開口面（下端）の高さになる。
+    foot_extra: float = 1.0      # 蓋の皮 0.8 mm と、最大径の電池とのすき間 0.2 mm
+    aa_axis: float = 8.35        # 電池の軸の高さ。箱の底の外面から（COMF 図面 3111A-1099 の端面図の読み取り値）
+    aa_cell_d: tuple = (13.5, 14.5)   # IEC 60086 LR6／HR6 の直径の最小と最大
+    aa_cell_l: tuple = (49.2, 50.5)   # 同じく長さ
+    terminal_lift: float = 0.40  # ラグ基板と負極端子の下端。箱の開口面から（被覆と公差 0.35 mm を床の上に取る）
+    door_t: float = 1.60         # 蓋の縁の厚み
+    door_skin: float = 0.80      # 電池の真下に残す蓋の厚み
+    door_gap: float = 0.35       # 蓋と開口の水平すき間。XY が各 0.15 mm 太っても 0.05 mm 残り、蓋を回して外せる
+    door_margin: float = 0.25    # 開口の縁から蓋の外形まで。縁の 45° の面 0.6 mm から水平すき間を引いた値（受けに平らな天井を残さない）
+    latch_t: float = 1.20        # ラッチの梁の根元の幅（たわむ向きの厚み）
+    latch_tip: float = 0.80      # 梁の先の幅。先へ向かって細くして、根元のひずみを下げる
+    latch_h: float = 5.40        # 梁の高さ（蓋を引く力は、この向きの曲げで受ける）。溝の天井に 0.8 mm を残す
+    latch_nose: float = 0.60     # 爪の掛かり
+    strap: tuple = (2.80, 1.00)  # 電池箱の浮きを止める L 字の板の幅と厚み
     sensor_yaw_offset: float = 5.0
     usb_size: tuple[float, ...] = (8.94, 7.35, 3.26)
     sensor_wh: tuple[float, ...] = (30.10, 18.0)

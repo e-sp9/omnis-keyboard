@@ -24,7 +24,7 @@ def pose(p, stl, files, read):
     h.update(
         plate=shell.to_world(p, lay, solid("left_plate").translate((0, 0, -p.seat_t))),
         base=solid("left_base").translate((0, 0, p.foot_h)),
-        foot=solid("left_foot"),
+        foot=shell.foot_from_print(p, solid("left_foot"), "left"),
         main_pcb=f.main_world(p, lay, solid("left_main_pcb_mock")),
         corner_module=corner(solid("left_corner_module")),
         corner_pcb=corner(
@@ -828,7 +828,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
     rep.expect(
         np.allclose(ext.ravel(), rhs.bounding_box(), atol=0.0001), "左右のケース外寸"
     )
-    right_foot = read(stl / files["right_foot"])[1].mirror((1, 0, 0))
+    right_foot = shell.foot_from_print(p, read(stl / files["right_foot"])[1], "right")
     for z in np.arange(0.1, p.foot_h, p.layer):
         # Both rear panels have the same handedness in printer coordinates.
         l, r = h["foot"].slice(z), right_foot.slice(z)
@@ -875,6 +875,8 @@ def mechanics(rep, p, lay, h, stl, files, read):
         a, b, d, e = col.bay
         slot = geom.rect(x, y, b - a, e - d)
         ring = geom.grow(slot, p.weight_wall - 0.01) - geom.grow(slot, 0.01)
+        from . import door
+        ring -= door.strap_slot(p)  # 電池箱の押さえ板の腕を通す窓（2.7 × 1.5 mm）
         height = count * p.weight_t
         missing = max(
             (ring - h["foot"].slice(z_floor + height * fraction)).area()

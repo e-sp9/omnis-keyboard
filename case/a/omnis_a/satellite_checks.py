@@ -268,10 +268,11 @@ def insertion(rep, p, parts, positive, negative):
             f"水平すき間は本体 {margins[0]:.3f} mm、正極 {margins[1]:.3f} mm、負極 {margins[2]:.3f} mm。")
     rep.add(f"- 条件B　縦横の遊び各±0.380 mmの全域で35 mm垂直移動。干渉 {hit:.3f} mm³。")
     plus = g.box(x-4.38,x+4.38,y+28.5+p.lug_setback-.38,y+28.5+p.lug_setback+6.73,
-                 p.aa_floor,p.aa_floor+1.6)
+                 p.aa_floor,p.aa_floor+1.6+p.terminal_lift)
     tab = b.negative_tab(p).translate((x,y,p.aa_floor)).minkowski_sum(g.box(-.38,.38,-.38,.38,-1e-5,1e-5))
     silver = [obj.min_gap(parts["base"], 20) for obj in (holder, plus, tab, negative)]
-    rep.expect(np.all(np.array(silver) >= [2.71, 2.58, 1.06, .71]), "電池各部から銀ケースまでの距離")
+    # The lug board now sits terminal_lift above the rim of the inverted holder.
+    rep.expect(np.all(np.array(silver) >= [2.71, 2.22, 1.06, .71]), "電池各部から銀ケースまでの距離")
     rep.add(f"- 遊び込みの銀ケース離隔は箱本体 {silver[0]:.4f} mm、正極基板 {silver[1]:.3f} mm、"
             f"負極端子 {silver[2]:.3f} mm、負極の被覆と公差込み {silver[3]:.3f} mm。")
     return assembly
@@ -285,18 +286,19 @@ def lug(rep, p, lay, parts):
     # Bound translations in BOTH axes at once. The box and lug move together.
     wrap = .25 + p.lug_tolerance
     play = .38 + wrap
-    swept = g.box(x-4-play, x+4+play, start-play, end+play,
-                  p.aa_floor-wrap, p.aa_floor+1.6+wrap+1.7)
+    board = p.aa_floor + p.terminal_lift
+    swept = g.box(x-4-play, x+4+play, start-play, end+play, board-wrap, board+1.6+wrap+1.7)
     insulation = swept.min_gap(parts["weights"], 50)
     clearance = swept.min_gap(foot, 3)
-    floor = foot.ray_cast([x, start+2, p.aa_floor], [x, start+2, 0])
-    recess = p.aa_floor - floor[0].position[2] if floor else 0
-    forward = foot.ray_cast([x-3, end, 2], [x-3, end+3, 2])
+    floor = foot.ray_cast([x, start+2, board], [x, start+2, 0])
+    recess = board - floor[0].position[2] if floor else 0
+    forward = foot.ray_cast([x-3, end, board+.4], [x-3, end+3, board+.4])
     tip = forward[0].position[1] - end if forward else 0
     fit = volume(swept, foot)
     rep.expect(p.lug_tolerance >= .1 and p.lug_setback - wrap >= .09 and recess >= .30 and tip >= .85
                and fit < EPS and clearance > .04 and insulation >= 2.09, "被覆を含むラグ全周と電池箱の遊び")
-    detects(rep, volume(swept.translate((0, 0, -.06)), foot) > EPS
+    low = board - wrap - p.aa_floor + .01
+    detects(rep, volume(swept.translate((0, 0, -low)), foot) > EPS
                and volume(swept.translate((0, .30, 0)), foot) > EPS, "ラグの床と先端の不足を検出")
     rep.add(f"- ラグは床を {recess:.3f} mm、端面を {tip:.3f} mm逃がした。"
             f"全周の被覆0.25 mm、縦横の遊び0.38 mm、公差 {p.lug_tolerance:.2f} mmを含め、"
@@ -307,13 +309,15 @@ def lug(rep, p, lay, parts):
     # on the positive side. Include the entire lower void under the terminal.
     w, reach, height = p.minus_tab
     minus = g.box(x-w/2-play, x+w/2+play, front-reach-play, front+play,
-                  p.aa_floor-wrap, p.aa_floor+height+wrap)
+                  board-wrap, p.aa_floor+height+wrap)
     web = min(front-reach-.90 - (p.base_screws[0][1]+p.m2_head_d/2),
               front-reach-play - (p.base_screws[0][1]+p.m2_head_d/2))
     # Inspect the two physical walls as well as the nominal design.
     for z in np.arange(1.3, 2.61, .1):
         hits = foot.ray_cast([24., -36.6, z], [24., front, z])
-        web = min(web, hits[1].position[1]-hits[0].position[1] if len(hits) >= 2 else 0.)
+        # Below the terminal relief the wall is solid up to the holder.
+        far = hits[1].position[1] if len(hits) >= 2 else front
+        web = min(web, far-hits[0].position[1] if hits else 0.)
     spare = minus.min_gap(foot, 4)
     isolation = minus.min_gap(parts["weights"], 60)
     label = "負極ラグの被覆、底ねじの残肉と絶縁"

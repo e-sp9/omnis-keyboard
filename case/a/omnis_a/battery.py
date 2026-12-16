@@ -36,7 +36,7 @@ def fixed_ends(p, lay, lift, negative=False):
     else:
         dx, dy = p.lug_wire_xy
         contact = np.array([cx + (dx if lay.side == "left" else -dx), cy + p.aa_size[1]/2 + p.lug_setback + dy,
-                            p.aa_floor + p.aa_lug[2] + p.battery_wire_d/2])
+                            p.aa_floor + p.terminal_lift + p.aa_lug[2] + p.battery_wire_d/2])
     end = np.array([x, y, contact[2]])
     incoming = end - contact
     if np.linalg.norm(incoming) < r:
