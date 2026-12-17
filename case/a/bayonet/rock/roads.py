@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 import numpy as np
 from manifold3d import CrossSection as C
-
 from omnis_a import analysis as an
 from omnis_a import pad_checks, rear_roads
 from omnis_a import toolpaths as roads
@@ -54,7 +53,7 @@ def measures(name, paths):
         c = np.array([X * s, Y])
         info["leaf"] = [
             min(
-                roads._walls(paths[z], c + [s * x, i * 32.1], c + [s * x, i * 33.8])
+                roads._walls(paths[z], c + [s * x, i * 32.6], c + [s * x, i * 34.2])
                 for z in np.arange(2, 25, 2) / 10
             )
             for x in [7, 12, 17]
@@ -70,7 +69,7 @@ def measures(name, paths):
                         c + v * (ri + LEG + d - 0.12),
                         c + v * (ro - LEG - d + 0.12),
                     )
-                    for z in np.arange(2, 15, 2) / 10
+                    for z in np.arange(2, 13, 2) / 10
                 )
             )
     return info
@@ -112,6 +111,10 @@ def stability(side, records):
     )
     mass = total - old_mass
     moment = cg * total - oc * old_mass
+    from .model import WEIGHTS
+
+    for before, after in zip(P.cells(side), WEIGHTS.cells(side)):
+        moment[0] += (after[0] - before[0]) * before[3] * P.weight_unit_g
     dummy = assembly.half(P, side, knurl=False)["battery"]
     base, vol = an.centroid(dummy)
     gauge = vol * (

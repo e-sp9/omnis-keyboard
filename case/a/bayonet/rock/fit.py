@@ -7,19 +7,57 @@ from .audit import fixed, volume, write
 from .hands import opened
 
 
-def screw(st, fr, tr):
+def screw(side, st, fr, tr):
+    base = m.assembly.half(m.P, side, knurl=False)["base"].translate((0, 0, m.ADD))
     rows = []
     for x, y in m.P.base_screws:
         z = m.ADD + m.P.m2_head_depth
         bore = m.drum(x, y, 1, z - 0.02, m.ADD + m.P.foot_h)
         head = m.drum(x, y, 2, z - 2, z)
         diag = m.drum(x, y, 2, z - 2, z + 0.02)
+        area = m.drum(x, y, 8, 0, 1).slice(0.5)
+        contacts = []
+        for lower, upper, h in [
+            (fr, st, m.PLANE),
+            (st, tr, m.ADD),
+            (tr, base, m.ADD + m.P.foot_h),
+        ]:
+            contacts.append(area ^ lower.slice(h - 0.001) ^ upper.slice(h + 0.001))
+        seats = fr.slice(z + 0.001) ^ m.drum(x, y, 1.9, 0, 1).slice(0.5)
+        eccentric = [
+            (fr.slice(z + 0.001) ^ m.drum(x + shift, y, 1.9, 0, 1).slice(0.5)).area()
+            for shift in [0.1, 0.2, 0.3]
+        ]
         rows.append(
             {
                 "x": x,
+                "stack_mm2": [c.area() for c in contacts],
+                "projected_mm2": (contacts[0] ^ contacts[1] ^ contacts[2]).area(),
+                "eccentric38": eccentric,
+                "seat38_mm2": seats.area(),
+                # M2 minimum bearing diameter from JIS B 1176:2014.
+                "dw348": [[r, np.pi * max(0, 1.74**2 - r**2)] for r in (1.69, 1.79)],
+                # Flat part of a rounded 3.80 head and a rounded seat.
+                # Radius 1.79 + 0.01 radial print allowance at the bore.
+                "flat_contact_mm2": [
+                    [
+                        dx,
+                        r,
+                        (
+                            m.drum(x + dx, y, 1.80, 0, 1) - m.drum(x, y, r, 0, 1)
+                        ).volume(),
+                    ]
+                    for dx in (0, 0.15)
+                    for r in (1.69, 1.79, 1.80, 1.82, 1.83)
+                ],
+                "post_end_clearance": m.socket_radius(side, y)
+                - (m.socket_radius(side, y) - 1.25) / 2.6
+                - 2.25,
+                "engagement": 6 - (m.ADD + m.P.foot_h - z),
                 "y": y,
                 "shaft": [volume(o, bore) for o in (st, fr, tr)],
                 "head": volume(head, fr),
+                "head38": volume(m.drum(x, y, 1.9, z - 2, z + 0.02), fr) / 0.02,
                 "seat_area": volume(diag, fr) / 0.02,
                 "head_depth": z + m.LIP - 2,
             }
@@ -57,7 +95,7 @@ def fit(side):
             raised = opened(17, 2.35).translate((x, d, 0))
             extended.append([x, d, volume(raised, mount), volume(raised, m.sling())])
     return {
-        "screw": screw(st, fr, tr),
+        "screw": screw(side, st, fr, tr),
         "route": route,
         "anchor": bandtest,
         "clip": extended,

@@ -4,7 +4,6 @@ import json
 from functools import lru_cache
 
 import numpy as np
-
 from check import load_manifold
 
 from ..audit import volume
@@ -26,10 +25,11 @@ def fixed(side):
     def get(part, z):
         return m.mirror(solid(side + "_" + part), side).translate((0, 0, z))
 
+    frame, carrier = get("frame", -m.LIP), get("carrier", m.ADD)
     return (
         get("stator", m.PLANE),
-        get("frame", -m.LIP),
-        get("carrier", m.ADD),
+        frame,
+        carrier,
         solid("cap").translate((0, 0, m.H)),
         solid("retainer").rotate((180, 0, 0)).translate((0, 0, m.ADD + m.BACK + 1.4)),
     )
@@ -37,6 +37,10 @@ def fixed(side):
 
 def pose(obj, t, d=0, a=0):
     v = np.array([m.PIVOT, 0, m.PLANE])
+    if a:
+        # The loaded shoe is an arc. Follow the point farthest along X,
+        # including the change in contact as the disk turns under the finger.
+        v[0] *= np.cos(np.deg2rad(max(0, 11 - abs(t - m.STOP))))
     return m.rotate(obj, t).translate(-v).rotate((0, -a, 0)).translate(v + [0, 0, d])
 
 
@@ -59,14 +63,16 @@ def flex(t, sign):
 
 
 def slot():
-    return m.both(m.B(-5.1, m.ROOT, 30, 34, 2.3, 5))
+    return m.both(m.B(-5.1, m.ROOT, 30, 35, 2.3, 5.1))
 
 
 def path():
     return (
         [(t, 0, 0) for t in np.linspace(0, m.STOP, 161)]
-        + [(m.STOP, 0, a) for a in np.linspace(0.1, m.TILT, 130)]
-        + [(m.STOP, -d, m.TILT) for d in np.linspace(0.1, 12, 120)]
+        + [(m.STOP, 0, a) for a in np.linspace(0.1, m.UNLOCK, 45)]
+        + [(t, 0, m.UNLOCK) for t in np.linspace(16.1, m.RELEASE, 120)]
+        + [(m.RELEASE, m.lever(a), a) for a in np.linspace(m.UNLOCK, m.TILT, 101)[1:]]
+        + [(m.RELEASE, d, m.TILT) for d in np.linspace(m.LIFT - 0.1, -12, 100)]
     )
 
 
@@ -94,6 +100,9 @@ def track(side, trial=False):
     # Static geometry is reversible. Independently sample the return between
     # frames so that contact between two of the forward poses can be detected.
     reverse = (rows[:-1, :3] + rows[1:, :3])[::-1] / 2
+    for r in reverse:
+        if m.UNLOCK < r[2] < m.TILT:
+            r[1] = m.lever(r[2])
     back = np.array([[*r, *hits(*r)] for r in reverse])
     out = {
         "count": [len(rows), len(back)],
@@ -130,8 +139,8 @@ def track(side, trial=False):
                             (0, 0, 0),
                             (8, 0, 0),
                             (16, 0, 0),
-                            (16, 0, 13),
-                            (16, -2, 13),
+                            (16, 0, m.UNLOCK),
+                            (m.RELEASE, -2, 13),
                         ]
                     ],
                 ]
@@ -162,7 +171,7 @@ def track(side, trial=False):
     ]:
         o = m.place(cap, side, t)
         land = o.slice(4.201) ^ keep.slice(3.799)
-        shoe = o.slice(2.399) ^ keep.slice(2.401)
+        shoe = o.slice(2.599) ^ keep.slice(2.601)
         areas.append(
             [
                 t,
@@ -177,7 +186,7 @@ def track(side, trial=False):
         for t in [10.01, 11.2, 11.43, 11.44, 11.45, 11.79, 11.8, 11.81, 12, 14, 16]
     ]
     out["rock_early"] = [
-        [float(t), *[max(hits(t, 0, a)) for a in [1, 4, 8, 13]]]
+        [float(t), *[max(hits(t, 0, a)) for a in [1, 3, 4.5, 6]]]
         for t in np.arange(8, 16.01, 0.25)
     ]
     out["bent"] = []

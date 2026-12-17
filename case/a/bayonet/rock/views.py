@@ -7,13 +7,15 @@ import render as r
 
 from ..flat.views import grid, pads, setup
 from .audit import flex, pose, slot, solid
-from .hands import opened, pickup, tab, thumb
+from .hands import opened, pickup, pinch, thumb
 from .model import (
     ADD,
-    AY,
+    LIFT,
     LIP,
+    RELEASE,
     STOP,
     TILT,
+    UNLOCK,
     B,
     M,
     P,
@@ -23,6 +25,8 @@ from .model import (
     box,
     cell,
     disk,
+    drum,
+    g,
     lugs,
     mirror,
     np,
@@ -52,6 +56,13 @@ def parts(side, b):
             tabs=lugs(),
             pull=sling(),
         )
+    z = P.m2_head_depth + (ADD if b else 0)
+    # Head diameter 3.8 and height 2.0. The socket depicts a 1.5 mm key.
+    h["screws"] = g.union_all(
+        (drum(x, y, 1, z - 0.1, z + 6) + drum(x, y, 1.9, z - 2, z))
+        - M.cylinder(1.2, 0.866, 0.866, 6).translate((x, y, z - 2.1))
+        for x, y in P.base_screws
+    )
     h["rubber"] = pads(side).translate((0, 0, -LIP if b else 0))
     return h
 
@@ -66,9 +77,11 @@ def scene(
     remove=False,
     tilt=0,
     hand=False,
+    single="left",
 ):
     colors = dict(
         r.GROUP_MATERIAL,
+        screws="case",
         foot="coal",
         frame="coal",
         station="coal",
@@ -82,7 +95,7 @@ def scene(
         cap="coal",
     )
     out = []
-    for side in assembly.SIDES if both else ["left"]:
+    for side in assembly.SIDES if both else [single]:
         h = dict(parts(side, b))
         if b and not remove:
             h["cap"] = place(pose(disk(), t, d, tilt), side)
@@ -103,8 +116,11 @@ def scene(
                         [mid, M.sphere(6.8, 48).translate(end)]
                     )
 
-                f = digit(thumb(6, 26, 0, t, tilt), 1)
-                f += digit(pickup()[0] if tilt else thumb(6, 26, 180, t, 0), -1)
+                f = digit(thumb(6, 24, 0, t, tilt), 1)
+                if not tilt:
+                    f += digit(thumb(6, 24, 180, t, 0), -1)
+                elif tilt == TILT and hand != "press":
+                    f += digit(pickup(phi=-8)[0], -1)
                 h["finger"] = place(f, side)
                 colors["finger"] = "amber"
 
@@ -144,7 +160,7 @@ def shoot(items, v, target, width, size, grazing=False):
 def section(t, a):
     clip = B(-36, 36, -35, 0.02, -15, 23)
     frame = (ring("left") + stator("left") + tray("left")).translate((-X, -Y, 0))
-    cover = pose(disk(), t, 0, a)
+    cover = pose(disk(), t, LIFT if a == TILT else 0, a)
     pack = (box() + cell() + sling()).translate((-X, -Y, 0))
     return shoot(
         [
@@ -191,7 +207,11 @@ def run(what):
         )
     if what == "section":
         return grid(
-            [section(t, d) for t, d in [(0, 0), (8, 0), (STOP, 0), (STOP, TILT)]], 2
+            [
+                section(t, d)
+                for t, d in [(0, 0), (STOP, 0), (STOP, UNLOCK), (RELEASE, TILT)]
+            ],
+            2,
         )
     if what == "grazing":
         return grid(
@@ -217,7 +237,41 @@ def run(what):
             (1280, 1350),
             True,
         )
-    if what in ("motion", "touch"):
+    if what in ("touch", "touch-right"):
+        side = "left" if what == "touch" else "right"
+        k = 1 if side == "left" else -1
+        steps = [
+            (0, 0, True),
+            (STOP, 0, True),
+            (STOP, UNLOCK, "press"),
+            (RELEASE, UNLOCK, "press"),
+            (RELEASE, TILT, "press"),
+            (RELEASE, TILT, True),
+        ]
+        return grid(
+            [
+                shoot(
+                    scene(
+                        True,
+                        True,
+                        False,
+                        t,
+                        LIFT if a == TILT else 0,
+                        tilt=a,
+                        hand=hand,
+                        single=side,
+                    ),
+                    (-0.23 * k, -1, 0.81),
+                    (-15 * k, 0, 100),
+                    99,
+                    (720, 537),
+                    True,
+                )
+                for t, a, hand in steps
+            ],
+            2,
+        )
+    if what == "motion":
         return grid(
             [
                 shoot(
@@ -229,7 +283,6 @@ def run(what):
                         d,
                         remove=remove,
                         tilt=angle,
-                        hand=what == "touch" and not remove,
                     ),
                     (-0.48, -1, 0.51),
                     (-13, 0, 100),
@@ -240,15 +293,40 @@ def run(what):
                 for t, d, angle, remove in [
                     (0, 0, 0, False),
                     (STOP, 0, 0, False),
-                    (STOP, 0, TILT, False),
+                    (RELEASE, LIFT, TILT, False),
                     (STOP, 0, 0, True),
                 ]
             ],
             2,
         )
+    if what == "leads":
+        from .leads import terminals, wires
+        from .service import metal
+
+        shots = []
+        for side in assembly.SIDES:
+            items = [
+                ("carrier", "coal", tray(side)),
+                ("plate", "foot", retainer()),
+                ("hardware", "tin", box() + terminals()),
+                ("positive", "amber", wires(side)[0]),
+                ("negative", "light", wires(side)[1]),
+            ]
+            items += [(f"mass{i}", "tin", q) for i, q in enumerate(metal(side))]
+            shots.append(
+                shoot(
+                    [(name, material, mirror(o, side)) for name, material, o in items],
+                    (-0.32 if side == "left" else 0.32, -0.22, 1),
+                    (34 if side == "left" else -34, 0, 22),
+                    89,
+                    (780, 780),
+                    True,
+                )
+            )
+        return grid(shots, 2)
     if what == "exchange":
         images = []
-        for d, a, f in [(0, 0, False), (0, 0, True), (1, 50, False), (6, 80, False)]:
+        for d, a, f in [(0, 0, False), (0, 0, True), (2, 0, False), (5, 0, False)]:
             parts = [
                 ("arm", "coal", stator("left") + tray("left") + ring("left")),
                 ("back", "tin", retainer()),
@@ -257,7 +335,7 @@ def run(what):
                 ("AA", "tin", cell().translate((0, 0, -d))),
             ]
             if f:
-                parts.append(("finger", "light", tab()))
+                parts.append(("finger", "light", pinch(step=0)[0]))
             images.append(
                 shoot(
                     [
@@ -274,12 +352,13 @@ def run(what):
         return grid(images, 2)
     if what == "tab":
         images = []
-        for x, z in [(7.98, -4), (7.98, 5.58026), (8.65, 5.58026)]:
+        for phase in (0, 0.42, 1.0):
+            fingers, strip, _, _ = pinch(step=phase)
             objs = [
-                ("base", "coal", stator("left") + tray("left") + ring("left")),
-                ("tab", "amber", sling()),
-                ("AA", "tin", cell() + box()),
-                ("finger", "light", tab(5, x, z)),
+                ("body", "coal", stator("left") + tray("left") + ring("left")),
+                ("film", "amber", strip),
+                ("AA", "tin", box() + cell()),
+                ("grip", "light", fingers),
             ]
             images.append(
                 shoot(
@@ -287,20 +366,42 @@ def run(what):
                         (
                             k,
                             c,
-                            (o ^ B(-5, 38, AY, 22, -12, 24))
+                            (o ^ B(0, 19, -37, 36, -25, 24))
                             .rotate((180, 0, 0))
                             .translate((0, 0, 35)),
                         )
                         for k, c, o in objs
                     ],
-                    (0, 1, 0.03),
-                    (16, 1, 30),
-                    39,
-                    (640, 540),
+                    (1, -0.03, 0.08),
+                    (18, 1.35, 34),
+                    55,
+                    (650, 470),
                     True,
                 )
             )
         return grid(images, 3)
+    if what == "gate":
+        from .model import PLANE
+
+        frame = stator("left").translate((-X, -Y, 0))
+        images = []
+        for t, a, d in [(0, 0, 0), (16, 0, 0), (16, UNLOCK, 0), (RELEASE, UNLOCK, 0)]:
+            cap = pose(disk(), t, d, a)
+            region = B(5, 23, -17, 19, PLANE + 0.02, 6.5)
+            images.append(
+                shoot(
+                    [
+                        ("track", "tin", frame ^ region),
+                        ("cap", "amber", cap ^ region ^ M.cylinder(8, 23.0, 23.0, 128)),
+                    ],
+                    (0.15, -0.1, 1),
+                    (14, 0, 4),
+                    42,
+                    (620, 670),
+                    True,
+                )
+            )
+        return grid(images, 2)
     if what == "trial":
         return shoot(
             [("sample", "coal", solid("roundtrip").translate((0, 0, 2)))],
@@ -376,10 +477,18 @@ def run(what):
         return grid(
             [
                 shoot(
-                    scene(True, True, False, STOP if t else 0, 0, tilt=t, hand=hand),
+                    scene(
+                        True,
+                        True,
+                        False,
+                        RELEASE if t else 0,
+                        LIFT if t else 0,
+                        tilt=t,
+                        hand=hand,
+                    ),
                     (-0.05, -1, 0.14),
-                    (-14, 0, 100),
-                    90,
+                    (-15, 0, 100),
+                    108,
                     (850, 380),
                     True,
                 )

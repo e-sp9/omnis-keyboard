@@ -3,7 +3,6 @@
 from itertools import product
 
 import numpy as np
-
 from omnis_a import analysis, battery
 
 from . import model as m
@@ -20,7 +19,7 @@ def housing(side, w, l, h):
 
 def metal(side):
     lay = m.assembly.layout(P, side)
-    bays = m.shell.weight_bays(P, lay)
+    bays = m.shell.weight_bays(m.WEIGHTS, lay)
     return [
         analysis.weight_box(P, b, 1, ADD + 1.4, ADD + 1.4 + q[3] * P.weight_t)
         for b, q in zip(bays, P.cells(side))
@@ -80,6 +79,7 @@ def sweep(side):
         "band": [],
         "service": [],
         "insert": [],
+        "follow": [],
     }
     for block in metal(side):
         result["weights"].append(
@@ -153,9 +153,8 @@ def sweep(side):
         result["spread"].append(
             [g, volume(cropped, opened(17, g)), volume(m.cell(), opened(17, g))]
         )
-    for d, a in [(0, i) for i in range(0, 91, 10)] + [
-        (i / 4, 90) for i in range(1, 31)
-    ]:
+    # A relaxed horizontal free end, as a control for the two-leg draw.
+    for d, a in [(i / 4, 0) for i in range(31)]:
         strap = m.sling(d, a)
         cell = m.cell().translate((0, 0, -d))
         result["band"].append(
@@ -192,6 +191,13 @@ def sweep(side):
     for a in np.arange(0, 16.21, 0.2):
         o = m.cell().translate(-pivot).rotate((-float(a), 0, 0)).translate(pivot)
         result["insert"].append([float(a), volume(o, cropped), volume(o, opened())])
+        # Pivot around a point on the negative face, not a fixed centre
+        # of the negative terminal. Compare against the bare holder clips.
+        shift = 5 * np.sin(np.deg2rad(a))
+        test = o.translate((0, shift, 0))
+        result["follow"].append(
+            [float(a), shift, volume(test, cropped), volume(test, opened())]
+        )
     return result
 
 

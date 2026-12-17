@@ -64,8 +64,8 @@ def supports(t):
     from .audit import fixed, slot
 
     seat, _, _, cap, _ = fixed("left")
-    ledges = seat.slice(2.401) - m.place(slot(), "left").slice(2.401)
-    patches = ledges ^ m.place(cap, "left", float(t)).slice(2.399)
+    ledges = seat.slice(2.601) - m.place(slot(), "left").slice(2.601)
+    patches = ledges ^ m.place(cap, "left", float(t)).slice(2.599)
     pairs = [
         Polygon(p.to_polygons()[0]) for p in patches.decompose() if p.area() > 0.25
     ]

@@ -12,7 +12,7 @@ from omnis_a import analysis, workdir
 
 from . import model as m
 
-OUT = workdir.scratch("B10")
+OUT = workdir.scratch("B11")
 STL = OUT / "stl"
 GCODE = OUT / "slice"
 
@@ -35,7 +35,7 @@ def models():
 
 
 def coupon():
-    window = m.B(16, 29, -7, 13, 0, 6)
+    window = m.B(14, 29, -7, 11, 0, 6)
     seat = window - m.rotate(m.channel(0), -m.TRACKS[0][0])
     shoe = (
         m.arch(*m.TRACKS[0][1:3]) + m.drum(0, 0, m.R - m.SEAM, m.H, m.SKIN)
@@ -46,7 +46,7 @@ def coupon():
 
 
 def trial():
-    clip = m.B(0.4, 72, -40.3, 42, -m.LIP, m.ADD)
+    clip = m.B(0.4, 72, -43, 43, -m.LIP, m.ADD)
     rim = (m.ring("left") ^ clip).translate((-76, 0, m.LIP))
     seat = (m.stator("left") ^ clip).translate((0, 0, -m.PLANE))
     return rim + seat + m.disk().translate((-22, 79, -m.H))
@@ -117,7 +117,7 @@ def slices():
         )
         profile["sparse_infill_density"] = "15%"
         if n.endswith("stator"):
-            profile["wall_loops"] = "3"
+            profile["wall_loops"] = "2"
         config["process"].write_text(json.dumps(profile))
         result = estimate.slice_stl(STL / (n + ".stl"), GCODE, config, m.P)
         if "error" in result and (GCODE / (n + ".3mf")).exists():

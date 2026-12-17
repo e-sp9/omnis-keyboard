@@ -3,7 +3,6 @@
 import zipfile
 
 import numpy as np
-
 from omnis_a.toolpaths import _segments
 
 from . import model as m

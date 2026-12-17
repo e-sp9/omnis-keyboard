@@ -5,7 +5,6 @@ from hashlib import sha256
 from xml.etree import ElementTree as ET
 
 import numpy as np
-
 from build_3mf import slice_project
 
 from .audit import solid, write

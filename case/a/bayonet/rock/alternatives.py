@@ -7,15 +7,13 @@ import numpy as np
 from . import model as m
 from .audit import fixed, pose, volume, write
 from .contact import press, profile, spring
-from .hands import tab
+from .hands import pinch
 from .produce import OUT
 
 
 def proposal(side):
     st, _, _, cap, _ = fixed(side)
-    route = m.M.batch_hull([tab(5, 7.98, -8), tab(5, 7.98)]) + m.M.batch_hull(
-        [tab(5, 7.98), tab()]
-    )
+    route = pinch()[0]
     result = []
     for x in [12, 13, 14]:
         for axis in [40, 42, 43]:
@@ -35,7 +33,7 @@ def proposal(side):
     actual = []
     for a in [0, 4, 8, 12, 16]:
         skin = m.place(pose(cap, a), side)
-        area = skin.slice(2.399) ^ st.slice(2.401)
+        area = skin.slice(2.599) ^ st.slice(2.601)
         patches = [q for q in area.decompose() if q.area() > 0.25]
         f, rad = press(a, 48)
         actual.append([a, rad, max(f) / min(p.area() for p in patches), area.area()])

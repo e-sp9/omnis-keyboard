@@ -3,7 +3,6 @@
 from math import cos, radians, sin
 
 import numpy as np
-
 from omnis_a.toolpaths import inside_section
 
 from .audit import fixed, write
@@ -55,11 +54,12 @@ def screen(side, order, pitch, E=2680, h=SKIN - H, gap=0, lost=-1):
     flip = 1 if side == "left" else -1
     # Retain the full width of the printed rocking stop only. Exclude
     # isolated ear footprints when integrating the reinforcing rib.
-    from .model import arc, rotate
+    from .model import HALF, arc, rotate
 
-    web = rotate(arc(23, 30.2, -16, 16, 1.9, 2.95), -8)
+    web = rotate(arc(27.7, 31.6, -11, 11, 1.9, 3.0), -8)
     reinforced = inside_section(xy * [1, flip], web.slice(2.90))
-    local = h + 0.95 * reinforced
+    rim = arc(26.7, 32, 46, 135, 1.9, 2.3) + arc(26.7, 32, -149, -87, 1.9, 2.3)
+    local = h + reinforced + 0.30 * inside_section(xy * [1, flip], rim.slice(2.2))
     D = D * (local / h) ** 3
     K = pitch**2 * (
         (X2.T * D) @ X2
@@ -73,18 +73,22 @@ def screen(side, order, pitch, E=2680, h=SKIN - H, gap=0, lost=-1):
 
     radii = np.array([(a + b) / 2 for _, a, b, _ in TRACKS])
     widths = np.array([b - a - 2 * (LEG + c) for _, a, b, c in TRACKS])
-    arm = np.deg2rad([5.5, 5.5, 4.2, 5.5, 5.5]) * radii
+    arm = np.deg2rad([6.7, 6.7, 4.2, 6.7, 6.7, 6.7]) * radii
+    span = np.minimum(2.30, radii * radians(2 * HALF - 0.72))
     bosses = basis(np.array([radial(a, r) for (a, *_), r in zip(TRACKS, radii)]))
     stops = inside_section(xy + [X, Y], seat.slice(PLANE + 0.01))
-    skid = inside_section(xy * [1, flip], cap.slice(2.39))
-    stops &= ~inside_section(xy * [1, flip], cap.slice(2.41))
+    skid = inside_section(xy * [1, flip], cap.slice(2.59))
+    stops &= ~inside_section(xy * [1, flip], cap.slice(2.61))
     C0 = np.vstack((-bosses, B0[stops]))
-    limits = np.r_[np.full(len(TRACKS), 0.4 + gap), np.where(skid[stops], 0, 0.4) + gap]
-    kk = stiffness(E, widths, 1.4 - gap * 0.4, arm)
+    limits = np.r_[
+        np.full(len(TRACKS), 0.4 + gap),
+        np.where(skid[stops], 0, PLANE - SKIN - local[stops] + h) + gap,
+    ]
+    kk = stiffness(E, widths, 1.2 - gap * 0.4, arm)
     if lost >= 0:
         kk[lost] = 0
     k = np.r_[kk, np.full(stops.sum(), 150 * pitch**2)]
-    G = np.full(len(xy), -1 * 0.00545 * 9.81 / len(xy))
+    G = np.full(len(xy), -1 * 0.00560 * 9.81 / len(xy))
 
     def solve(name, force):
         f = force @ B0
@@ -128,7 +132,7 @@ def screen(side, order, pitch, E=2680, h=SKIN - H, gap=0, lost=-1):
         # Closed storage. Evaluate displacement along the actual folded handle and AA strip.
         packed = xy + [X, Y]
         ab = np.abs(packed[:, 1] - AY)
-        tape = (ab < 15.75) & (packed[:, 0] > 13.0) & (packed[:, 0] < 23.55)
+        tape = (ab < 17.25) & (packed[:, 0] > 15.25) & (packed[:, 0] < 23.55)
         cylinder = (ab < 25) & (abs(packed[:, 0] - AX) < 7.25)
         return {
             "band_gap": 3.065 - 2.0 - max(disp[tape]),
@@ -145,12 +149,12 @@ def screen(side, order, pitch, E=2680, h=SKIN - H, gap=0, lost=-1):
             "max_in": max(disp),
             "max_at_tab": max(disp[mask]),
             "at_shoulders": (bosses @ u).tolist(),
-            "reactions": contact[:5].tolist(),
-            "pressure": (contact[:5] / (widths * radii * radians(7.68))).tolist(),
+            "reactions": contact[: len(TRACKS)].tolist(),
+            "pressure": (contact[: len(TRACKS)] / (widths * span)).tolist(),
             "root_stress": max(
-                contact[:5] * 6 * arm / (widths * (1.4 - gap * 0.4) ** 2)
+                contact[: len(TRACKS)] * 6 * arm / (widths * (1.2 - gap * 0.4) ** 2)
             ),
-            "leg_Z": max(contact[:5] / (LEG * (radii - 2) * radians(7.68))),
+            "leg_Z": max(contact[: len(TRACKS)] / (LEG * span)),
             "strain": max(stress) / E,
             "face_stress": max(stress),
         }
@@ -171,6 +175,9 @@ def screen(side, order, pitch, E=2680, h=SKIN - H, gap=0, lost=-1):
                 solve(key + str(a), G + push(a, 30, n) + push(a + 180, 30, other))
             )
     return {
+        "angle_sweep": [
+            [q["case"], q["desk"], q["band_gap"], q["aa_gap"]] for q in out[4:]
+        ],
         "out10": next(r for r in out if r["case"] == "out10"),
         "mesh": [order, pitch, E, h, gap, lost],
         "max_residual": max(q["residual"] for q in out),
@@ -203,7 +210,7 @@ if __name__ == "__main__":
             (6, 1.5),
             (8, 1),
             (8, 1, 1345, 1.0, 0.25),
-            (8, 1, 2000, 1.2, 0, 4),
+            *((8, 1, 2000, 1.2, 0, k) for k in range(len(TRACKS))),
         ]:
             q = screen(side, *args)
             data[side].append(q)

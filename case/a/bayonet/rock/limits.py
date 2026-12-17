@@ -1,28 +1,28 @@
 """Finite open-well probe search, tolerance budgets and sensitivity of retention."""
 
-from math import acos, asin, degrees, sqrt
+from math import asin, degrees, pi
 
 import numpy as np
 import shapely as sh
 
-from omnis_a import battery
-
+from . import leads
 from . import model as m
 from .audit import fixed, volume, write
 from .service import metal
 
 
 def windows():
-    release = m.EXIT - 0.36
+    # A bridge on each of the two long rails stays engaged.
+    release = 24 - m.HALF + min(m.HALF - 0.36, degrees(2.30 / (16.8 + 22.6)))
     ri = min(r + m.LEG + c for _, r, _, c in m.TRACKS)
     records = []
     for change in [0, 0.30, 0.35]:
-        for e in [0, 0.1, 0.2, 0.44, 0.75]:
+        for e in [0, 0.1, 0.2, 0.3, 0.44, m.SEAM]:
 
             def delta(r, error=change + e):
                 return degrees(asin(error / r))
 
-            a, b, c = delta(ri), delta(m.TRACKS[1][1]), delta(m.PIN)
+            a, b, c = delta(ri), delta(m.TRACKS[3][1]), delta(m.PIN)
             records.append(
                 {
                     "change": change,
@@ -32,7 +32,7 @@ def windows():
                     "crest_max": m.STOP / 2 + c,
                     "stop_min": m.STOP - b,
                     "after_crest": release - a - m.STOP / 2 - c,
-                    "exit_window": m.STOP - b - release - a,
+                    "margin_to_flat_loss": release - a - m.STOP - b,
                     "radial": min(q[-1] for q in m.TRACKS) - change - e,
                     "seam": m.SEAM - change - e,
                 }
@@ -103,12 +103,11 @@ def rays(goal, block, levels):
 def probe(side):
     st, fr, tr, _, plate = fixed(side)
     case = st + fr + tr + plate
-    layout = m.assembly.layout(m.P, side)
-    wires = m.g.union_all(battery.lead(m.P, layout, 0, neg)[0] for neg in [True, False])
+    wires = m.g.union_all(leads.wires(side))
     h = m.assembly.half(m.P, side, knurl=False)
     goals = {
-        "lugs": m.lugs(),
-        "leads": wires.translate((0, 0, m.ADD)),
+        "lugs": m.lugs() + leads.terminals(),
+        "leads": wires,
         "weight": m.g.union_all(metal(side)),
     }
     for k in ["switch_pins", "sockets", "main_pcb"]:
@@ -135,10 +134,7 @@ def probe(side):
 if __name__ == "__main__":
     r = {
         "windows": windows(),
-        "head_area": [
-            [q, 2 * (q * q * acos(1.70 / q) - 1.70 * sqrt(q * q - 1.70**2))]
-            for q in [1.9, 2, 2.1]
-        ],
+        "head_area": [[q, pi * (q * q - 1.69**2)] for q in [1.9, 2, 2.1]],
     }
     for side in m.assembly.SIDES:
         r[side] = probe(side)
