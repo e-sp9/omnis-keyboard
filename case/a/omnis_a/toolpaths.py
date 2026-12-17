@@ -606,7 +606,7 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
     out = {"support_lines": support}
     if name.endswith("_foot") and roads is None:
         from . import pad_checks
-        out["pad_bridge_ends"] = pad_checks.bridge_ends(layers, name, p, movable_first=rocker)
+        out["pad_bridge_ends"] = pad_checks.bridge_ends(layers, name, p)
         out["pad_interface_z"] = pad_checks.support_interfaces(layers, name, p)
     from . import rear_roads, satellite_roads
     out.update(rear_roads.adhesion(layers, None if variable else p.layer))

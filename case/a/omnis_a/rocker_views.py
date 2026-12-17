@@ -8,6 +8,7 @@ from . import fasteners as f
 from . import geom as g
 from . import rocker as r
 from .params import DEFAULT as p
+from .rocker_checks import lift_path
 
 
 def render(engine, folder, output, spp):
@@ -20,17 +21,16 @@ def render(engine, folder, output, spp):
         print(name, flush=True)
 
     def items(side, old=False, angle=0, lift=0, press=None):
-        travel = r.KEY if (press if press is not None else (0 < angle < 88)) else 0.0
+        travel = (
+            r.KEY if (press if press is not None else (0 < angle < 12)) else (r.SEAT if angle == 0 else 0.0)
+        )
         pose = list(r.extraction())[lift]
         lay = assembly.layout(p, side)
         foot = assembly.foot_world(p, side) if old else kit["turn_" + side + "_foot"]
         if side == "right" and not old:
             foot = foot.mirror((1, 0, 0))
         dome = Manifold.sphere(1, 80).trim_by_plane((0, 0, -1), 0).scale((p.pad_d / 2, p.pad_d / 2, p.pad_h))
-        pads = g.union_all(
-            dome.translate((*c, p.pad_pocket_depth + (travel if not i else 0)))
-            for i, c in enumerate(shell.pad_centres(p, lay))
-        )
+        pads = g.union_all(dome.translate((*c, p.pad_pocket_depth)) for c in shell.pad_centres(p, lay))
         socket = Manifold.cylinder(1.2, 0.866, 0.866, 6)
         screws = g.union_all(
             j.screw() - j.world(socket.translate((0, 0, j.grip + 1)))
@@ -41,18 +41,16 @@ def render(engine, folder, output, spp):
         yield "screws", "case", screws if old else screws.translate(r.UP)
         yield "feet", "pad", pads
         if not old:
-            yield "guard", "foot", r.guard()
+            yield "guide", "caps", r.guide()
             yield "film", "wheel", r.draw_cell(r.ribbon(), pose)
             lid = kit["turn_lid"] if side == "left" else kit["turn_right_lid"].mirror((1, 0, 0))
             yield "door", "caps", r.spin(lid, angle)
             yield "rod", "foot", r.pin()
-            yield "seal", "foot", r.pin_seal()
+            yield "mask", "wheel", r.keeper()
             yield "release", "caps", r.lock(travel)
-            yield "liner", "foot", r.liner().translate((0, 0, travel))
+            yield "lift", "wheel", r.eject(lift_path(angle) if angle < 16 else 5.4)
             yield "coil", "case", r.spring(travel)
-            yield "springseat", "foot", r.spring_plate()
-            yield "mounts", "foot", r.mounts()
-            yield "shim", "foot", r.shims()
+            yield "bond", "foot", r.bedding()
             yield "holder", "foot", r.holder()
             yield "cell", "case", r.draw_cell(r.cell(), pose)
             band = r.cylinder(r.X, r.Y + 18, r.TOP - 8.05, 10, 7.28)
@@ -92,12 +90,12 @@ def render(engine, folder, output, spp):
     save(engine.stack(pair(True), pair(False)), "bottom")
     contact = Image.new("RGB", (1506, 2018), "white")
     for i, (angle, lift) in enumerate(
-        [(0, 0), (14, 0), (50, 0), (90, 0), (90, 25), (90, 50), (90, 93), (90, 150)]
+        [(0, 0), (14, 0), (50, 0), (96, 0), (96, 25), (96, 50), (96, 93), (96, 150)]
     ):
         stage = list(invert("left", items("left", angle=angle, lift=lift), (-22, 0, 60)))
         pic = shoot(
             stage,
-            (192, -145, 490),
+            (-209, -148, 474),
             (0, -2, 65),
             (750, 500),
             spp,
@@ -109,11 +107,11 @@ def render(engine, folder, output, spp):
         contact.paste(pic, ((i % 2) * 756, (i // 2) * 506))
     save(contact, "motion")
     for name, cam, aim, w, size, angle in [
-        ("detail", (-126, -260, 298), (0, -1, 61), 72, (1040, 900), 0),
+        ("detail", (-176, -200, 287), (0, -1, 61), 72, (1040, 900), 0),
         ("section", (0, -300, 62), (0, 0, 50), 54, (1100, 590), 0),
-        ("open_section", (0, -300, 78), (0, 0, 62), 59, (1000, 850), 90),
+        ("open_section", (0, -300, 69), (0, 0, 68), 66, (1000, 964), 96),
     ]:
-        stage = list(invert("left", items("left", angle=angle), (-21, 0, 60), "section" in name))
+        stage = list(invert("left", items("left", angle=angle), (-20, 0, 60), "section" in name))
         if "section" in name:
             stage.append(("screen", "bed", g.box(-100, 100, 20, 22, 0, 200)))
         save(
@@ -124,52 +122,45 @@ def render(engine, folder, output, spp):
         )
 
     cross = []
-    for a, pressed in [(0, False), (0, True), (24, True)]:
+    for a, pressed in [(0, False), (0, True), (11, True)]:
         detail = []
         for k, mat, m in items("left", angle=a, press=pressed):
-            part = m ^ g.box(3, 23, -21.5, -20, -9, 13)
+            part = m ^ g.box(-2, 18, -10, -8, -9, 13)
+            if k == "door":
+                mat = "case"
             if not part.is_empty():
                 detail.append(
                     (
                         k,
                         "voice" if k == "release" else mat,
-                        part.rotate((180, 0, 0)).translate((-12, -21, 14)),
+                        part.rotate((180, 0, 0)).translate((-9, -9, 14)),
                     )
                 )
+        detail.append(("screen", "bed", g.box(-100, 100, 20, 21, 0, 99)))
         cross.append(
             shoot(
-                detail, (0, -200, 12), (0, 0, 10), (840, 595), spp, ortho_width=24, desk="bed", exposure=1.5
+                detail, (0, -200, 12), (0, 0, 11), (840, 635), spp, ortho_width=24, desk="bed", exposure=1.5
             )
         )
     save(engine.stack(cross[0], engine.stack(cross[1], cross[2])), "lock_section")
     # Lay out each real part at the same scale, showing the inner face of
     # the panel and the end cheek on the trial section.
     detail = [
-        ("frame", "caps", kit["turn_fit"].translate((-103, 0, 0))),
-        ("lever", "caps", kit["turn_lid"].translate((-84, 0, 0))),
-        ("pivot", "case", r.pin().translate((-55, 0, 0))),
-        ("release", "caps", r.lock().translate((-33, 38, 0))),
-        ("coil", "case", r.spring().translate((-41, 13, 0))),
-        ("cover", "foot", r.spring_plate().translate((-32, 20, -11.20))),
-        ("guard", "caps", r.guard().rotate((0, 180, 0)).translate((-1, 0, 12))),
-        ("box", "foot", r.holder().rotate((0, 180, 0)).translate((38, 0, r.TOP))),
-        ("cell", "case", r.cell().translate((14, 0, 0))),
-        ("tape", "wheel", r.ribbon().translate((34, 0, 0))),
-        ("lining", "case", r.liner().translate((-41, 18, -5.26))),
-        ("seal", "caps", r.pin_seal().translate((-41, -47, -1.48))),
-        ("shims", "caps", r.shims().translate((56, 0, -4.22))),
-        (
-            "ties",
-            "caps",
-            g.union_all(
-                r.band(y).translate((-r.X, -y, 0)).rotate((90, 0, 0)).translate((57, dy, 0.60))
-                for y, dy in zip(r.BANDS, (35, -9), strict=True)
-            ),
-        ),
+        ("frame", "caps", kit["turn_fit"].translate((-108, 0, 0))),
+        ("lever", "caps", kit["turn_lid"].translate((-59, 0, 0))),
+        ("pivot", "case", r.pin().translate((-50, 0, 0))),
+        ("release", "caps", r.lock().translate((-5, 13, -1.94))),
+        ("coil", "case", r.spring().translate((-8, -15, -3.1))),
+        ("eject", "case", r.eject().translate((-9.8, -7, -1.6))),
+        ("mask", "wheel", r.keeper().translate((1, 0, -1.94))),
+        ("guide", "caps", r.guide_print(r.guide()).translate((17, 0, 0))),
+        ("box", "foot", r.holder().rotate((0, 180, 0)).translate((72, 0, r.TOP))),
+        ("cell", "case", r.cell().translate((39, 0, -4))),
+        ("tape", "wheel", r.ribbon().translate((58, 0, -4))),
     ]
     save(
         shoot(
-            detail, (70, -175, 480), (-9, 0, 4), (1380, 910), spp, ortho_width=212, desk="bed", exposure=1.38
+            detail, (70, -175, 480), (-9, 0, 4), (1380, 910), spp, ortho_width=237, desk="bed", exposure=1.38
         ),
         "exploded",
     )

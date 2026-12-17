@@ -1,43 +1,41 @@
 {
   "model": {
-    "model": "A-5.7.7-46R6",
-    "lift": 6.0,
+    "model": "A-5.7.7-46R7",
+    "lift": 5.4,
     "holder": [
       25.0,
       -1.26,
-      19.45
+      18.85
     ],
     "pivot": [
-      11.6,
-      2.6
+      35.48,
+      1.89
     ],
     "edges": [
-      4.1,
-      35.8
+      0.617124438,
+      37.42
     ],
     "ends": [
-      -29.75,
-      26.5
+      -30.12,
+      26.98
     ],
-    "pin": 2.2,
-    "bore": 2.24,
-    "seam": 0.41,
-    "skin": 2.0,
-    "pad_travel": 1.9,
-    "shoe": [
-      7.51712442,
-      -33.14489333
-    ]
+    "pin": 1.4,
+    "bore": 1.9,
+    "seam": 0.4,
+    "skin": 1.6,
+    "travel": 2.08
   },
   "base": "A-5.7.7-35deg",
   "files": {
-    "turn_left_foot": "35cfd04b48f610a77675d9ad7fffe3a24eb19b54151abeead94211bce25a53a5",
-    "turn_right_foot": "6d79655276df68e7871c5e1318362a508483515fe5c0164222b5321b0b48a154",
-    "turn_lid": "8f75c1d4ef84d5c439e20bb6d246e45c6ffc82272cd1da6d67246a4ef5d63104",
-    "turn_right_lid": "22ee6f2bb54f383b39df0381db4d4b8ba3611985a9944a3eac356a91e5ccc8a3",
-    "turn_lock": "80b0137927c0d5295f79ac016d3e3d909b1ba120a7e1c4a38ce90bc2a82d4ea4",
-    "turn_right_lock": "cd2aad4717633f552b9aa3efe8aff330f5563444d439ea4f020588d818675d53",
-    "turn_fit": "3c8f718dbe737e96ce641611e87efe1d442fa3b698299a3d6c368b09e0380716"
+    "turn_guide": "0d55e68ad54ae595f82cd5e4c901b84b3c01993a4121dcb55bbe1047fb3bd96f",
+    "turn_right_guide": "4ce8466276ca92ffa0a14b45fcb9e13ad9ba1560ecdb3804fee7bc3e0e67293a",
+    "turn_left_foot": "8c84db8685f2d8dc06774c7b299c1d620c39eea228bcb64d2e92edb9ef70e2a7",
+    "turn_right_foot": "ddb37c0d96ca7363dc5505014807f85f2b60683ba4b84d10dd296916a62fba04",
+    "turn_lid": "de32e6c13b755b9afa4a84b59475f9831f3bb0f5f4ac7826f59b97f7d8603543",
+    "turn_right_lid": "936bfbbb31497330be00eb760559b68faf6c4dd5501fa1ccfa8472285ce0a149",
+    "turn_lock": "034eee50f1b6f7183a05c263e9948e181d879a5f9ef35947983e5389594bf22e",
+    "turn_right_lock": "076d701e72a5242bf82af93ad10e792dcfc6a5a4ff2c88d1b3de7c743b0ef7a9",
+    "turn_fit": "3a99979816e73d7fa7b7fd9468b603938827fb5be2c3ea6d054d54991b4d75f3"
   },
-  "fingerprint": "5b6deada61ce"
+  "fingerprint": "e20dcaf5cfc9"
 }

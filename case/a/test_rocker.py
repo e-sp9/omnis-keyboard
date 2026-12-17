@@ -28,6 +28,15 @@ class TestR5Failures(unittest.TestCase):
             self.assertLess(old["brake"][0]["edge_14deg_N"], 5)
             self.assertLess(old["brake"][1]["finger_14deg_N"], 5)
 
+    def test_r6_sticking_and_probe(self):
+        old = json.loads((ROOT / "r6.json").read_text())
+        self.assertEqual(old["fingerprint"], "5b6deada61ce")
+        for side in assembly.SIDES:
+            self.assertIn(side + "_oblique", old["failed"])
+            self.assertIn(side + "_unfitted", old["failed"])
+            self.assertTrue(old[side]["probe_path"][-1])
+            self.assertGreater(old[side]["raw_gate_interference"], 0.86)
+
 
 class TestRocker(unittest.TestCase):
     @classmethod
@@ -47,95 +56,106 @@ class TestRocker(unittest.TestCase):
     def test_axis_and_stops(self):
         for side in assembly.SIDES:
             foot = r.foot(p, side)
-            self.assertLess(abs((foot ^ r.pin()).volume()), 1e-5)
-            self.assertGreater((foot ^ r.pin().translate((0.4, 0, 0))).volume(), 1)
-            for a in (0, 5, 10, 30, 45, 60, 90):
+            released = foot + r.guide() + r.lock(r.KEY)
+            for a in (0, 5, 10, 30, 45, 60, 90, 96):
                 lid = r.spin(self.door, a)
-                self.assertLess(abs((foot ^ lid).volume()), 1e-5)
-                self.assertLess(abs((r.guard() ^ lid).volume()), 1e-5)
-            released = foot + r.lock(r.KEY) + r.liner().translate((0, 0, r.KEY))
-            self.assertTrue(94 < check.contact(released, self.door) < 96)
-            self.assertLess(check.contact(foot, self.door, closing=True), 1.0)
-            self.assertGreater((released ^ r.spin(self.door, 98)).volume(), 0.01)
-            self.assertGreater((foot ^ r.spin(self.door, -2)).volume(), 0.01)
+                self.assertLess(abs((released ^ lid).volume()), 1e-5)
+            self.assertTrue(101 < check.contact(released, self.door) < 104)
+            self.assertLess(check.contact(released, self.door, closing=True), 0.01)
+            self.assertGreater((released ^ r.spin(self.door, 106)).volume(), 0.01)
+            self.assertGreater((released ^ r.spin(self.door, -2)).volume(), 0.01)
+            self.assertGreater((foot ^ r.pin().translate((0.4, 0, 0))).volume(), 1)
+            for pin in r.pin().decompose():
+                direction = 1 if pin.bounding_box()[1] < 0 else -1
+                for d in (0, 0.5, 4, 8, 12, 17):
+                    moved = pin.translate((0, d * direction, 0))
+                    self.assertLess(abs((moved ^ (foot + self.door)).volume()), 1e-5)
+                self.assertGreater((pin.translate((0, -direction, 0)) ^ foot).volume(), 0.1)
 
     def test_closed_probe_and_damage(self):
         hole = g.box(20, 23, -2, 2, -1, 5)
         foot = self.kit["turn_left_foot"]
         self.assertLess(check.probe(foot, self.door, 0.1), 1e-6)
         self.assertGreater(check.probe(foot, self.door - hole), 1.0)
+        parts = (r.guide(), r.lock(r.SEAT), r.keeper())
+        self.assertFalse(check.oblique(foot, self.door, parts))
+        self.assertTrue(check.oblique(foot, self.door - hole, parts))
 
-        self.assertFalse(check.oblique(foot, self.door))
-        self.assertTrue(check.oblique(foot, self.door - hole))
+    def test_oversize_button_slot_opens_path_to_springs(self):
+        key = check.wear(r.lock(), 0.5).translate((check.cam_position(0.5, 0.2, -0.2) + 0.2, 0, -0.2))
+        oversized = (
+            r.guide()
+            - g.box(-1, 14.10, -15.51, 13.51, 9.89, 10.12)
+            - g.box(1.98, 7.78, -17.22, 15.22, 9.89, 10.12)
+        )
+        self.assertTrue(check.oblique(self.kit["turn_left_foot"], self.door, (oversized, key, r.keeper())))
 
-    def test_foot_interlock(self):
-        key = r.lock() + r.liner()
-        self.assertLess(abs((self.door ^ key).volume()), 1e-5)
-        self.assertGreater((r.spin(self.door, 22) ^ key.translate((0.57, 0, 0.2))).volume(), 1.0)
-        for a in range(91):
-            self.assertLess(abs((r.spin(self.door, a) ^ key.translate((0, 0, r.KEY))).volume()), 1e-5)
-        self.assertGreater(min(row["force_N"] for row in audit.spring()["loads"]), 5.0)
-        self.assertGreater((key.translate((-0.2, 0, 0)) ^ self.door).volume(), 0.8)
-        foot = self.kit["turn_left_foot"]
-        for wear, unsafe in ((0, False), (0.2, False), (0.5, True)):
-            a = check.locking_angle(self.door, key.translate((0.07 + wear, 0, 0)))
-            self.assertEqual(check.oblique(foot, r.spin(self.door, a)), unsafe)
+    def test_return_and_wear(self):
+        trials = check.cam_test(self.door, r.lock())
+        self.assertEqual(len(trials), 12)
+        for trial in trials:
+            self.assertGreater(trial["bearing"], 0.34)
+            self.assertGreater(trial["blocked"], 0.04)
+            self.assertLess(trial["impact"], 1e-5)
+            self.assertTrue(0.07 < trial["seat"] < r.KEY - 0.2)
+        self.assertLess(check.cam_position(0.7, 0.2, -0.2), 0)
+        self.assertGreater((self.door ^ r.lock()).volume(), 1)
+        self.assertGreater(audit.forces()["margin_N"], 0)
+        self.assertLess(audit.forces()["margin_N"], 1.0)
+        self.assertTrue(all(q["solid_gap_mm"] > 0 for q in audit.spring()["loads"]))
 
-    def test_finger_contact_at_14_degrees(self):
-        finger = check.finger(self.kit["turn_left_foot"], 8)
-        self.assertTrue(1.5 < finger["lever_mm"] < 1.8)
-        self.assertGreater(finger["pad_gap"], 0.2)
+    def test_lift_window(self):
+        mass = json.loads((ROOT / "slice.json").read_text())["parts"]["turn_lid"]["grams"]
+        rows = {q["angle"]: q for q in audit.pickup(mass)["poses"]}
+        self.assertGreater(rows[8]["return_intersection_mm3"], 0.8)
+        for a in (9, 10, 11):
+            self.assertLess(rows[a]["return_intersection_mm3"], 1e-5)
+            self.assertGreater(rows[a]["remaining_moment_Nmm"], 0.7)
+        self.assertLess(rows[12]["remaining_moment_Nmm"], 0)
+
+    def test_shallow_finger_access(self):
+        self.assertGreater(check.finger(6)["compression"], 1.3)
+        self.assertLess(check.finger(10)["reach"], check.finger(6)["reach"])
 
     def test_centre_load(self):
         gaps = {row["lift_mm"]: row["gap_mm"] for row in audit.stack()}
-        self.assertLess(gaps[5.6], 0)
-        self.assertTrue(0 < gaps[5.8] < 0.2)
-        self.assertGreater(gaps[r.D], 0.3)
+        self.assertLess(gaps[5.2], 0)
+        self.assertTrue(0 < gaps[r.D] < 0.05)
         self.assertGreater(audit.centre_load(10)["travel_mm"], audit.centre_load(48)["travel_mm"])
 
     def test_datum_contacts(self):
-        fixtures = r.shims().decompose() + r.mounts().decompose()
-        self.assertEqual(len(fixtures), 14)
+        fixtures = r.datum_x().decompose() + r.datum_yz().decompose()
+        self.assertEqual(len(fixtures), 7)
         for part in fixtures:
+            self.assertLess(part.min_gap(r.holder(), 1), 1e-4)
+            self.assertLess(abs((part ^ r.holder()).volume()), 1e-5)
+        for pad in r.bedding().decompose():
             for target in (r.holder(), self.kit["turn_left_foot"]):
-                self.assertLess(part.min_gap(target, 1), 1e-4)
-                self.assertLess(abs((part ^ target).volume()), 1e-5)
+                self.assertLess(pad.min_gap(target, 1), 1e-4)
+                self.assertLess(abs((pad ^ target).volume()), 1e-5)
 
-    def test_original_rejection_limits_on_new_kit(self):
+    def test_actual_model_and_deliberate_failures(self):
         results = json.loads((ROOT / "check.json").read_text())
+        self.assertEqual(results["failed"], [])
         for side in assembly.SIDES:
             row = results[side]
-            for name in (
-                "shifted_case_hit",
-                "shifted_crown_hit",
-                "shifted_sweep_hit",
-                "thicker_floor_hit",
-                "combined_sweep_hit",
-                "spring_hit",
-                "socket_hit",
-            ):
-                value = row[name]
-                self.assertLess(value[0] if isinstance(value, list) else value, 1e-5)
+            for name, value in row.items():
+                if name.endswith("_hit") or name == "sweep":
+                    self.assertLess(value[0] if isinstance(value, list) else value, 1e-5, name)
             self.assertGreaterEqual(row["worst_antenna"], 6.524)
             self.assertGreater(min(row["tip"].values()), 4)
             self.assertGreater(row["centre_margin"], 0)
             self.assertGreaterEqual(row["desk"], 1.60)
-            self.assertIn(side + "_unfitted", results["failed"])
-            self.assertIn(side + "_oblique", results["failed"])
+            self.assertFalse(any(row["probe_path"]))
+            self.assertTrue(row["stuck_probe"])
+            self.assertGreater(row["forced_05_mm3"], 1)
+            self.assertGreater(row["too_early"], 15)
 
-    def test_widening_the_unfitted_gap_alone_is_unsafe(self):
-        # Offset .18 to just take the tight side of the .20 print stack,
-        # then check the opposite print extreme plus runout on a new part.
-        key = (r.lock() + r.liner()).translate((0.18, 0, 0))
-        self.assertLess(abs((key.translate((-0.20, 0, 0)) ^ self.door).volume()), 1e-5)
-        angle = check.locking_angle(self.door, key.translate((0.27, 0, 0)))
-        self.assertGreater(angle, 7.5)
-        self.assertTrue(check.oblique(self.kit["turn_left_foot"], r.spin(self.door, angle)))
-
-    def test_longer_tooth_hits_the_shifted_box(self):
-        tooth = g.box(10, 11.85, -23.7, -18.6, 2, 9.2)
-        gauge = check.envelope()["box"].minkowski_sum(g.box(-0.57, 0.57, -0.57, 0.57, -0.60, 0.60))
-        self.assertGreater((r.spin(tooth, 68) ^ gauge).volume(), 18)
+    def test_lighter_fill(self):
+        data = json.loads((ROOT / "slice.json").read_text())
+        grams = {k: row["grams"] for k, row in data["parts"].items()}
+        grams["turn_right_foot"] = 78.31
+        self.assertLess(check.tipping("right", r.foot(p, "right"), self.door, grams)["centres_box"], 4.0)
 
     def test_insulated_exits(self):
         for side in assembly.SIDES:
@@ -145,7 +165,6 @@ class TestRocker(unittest.TestCase):
                 self.assertEqual(len(wire.decompose()), 1)
                 self.assertLess(wire.min_gap(r.holder(), 1), 1e-5)
                 self.assertGreater(wire.min_gap(check.antenna(lay), 20), 6.524)
-        self.assertLess(r.pin_seal().min_gap(r.pin(), 1), 1e-5)
 
     def test_antenna_rejects_misplacement(self):
         for side in assembly.SIDES:
@@ -158,7 +177,7 @@ class TestRocker(unittest.TestCase):
         self.assertLess((r.cell() ^ r.holder()).volume(), 1e-5)
         self.assertLess((r.ribbon() ^ r.holder()).volume(), 1e-5)
         for side in assembly.SIDES:
-            fixed = r.foot(p, side) + r.spin(self.door, 90)
+            fixed = r.foot(p, side) + r.spin(self.door, r.OPEN)
             poses = list(r.extraction())
             self.assertEqual(len(poses), 151)
             self.assertEqual(tuple(poses[25]), (0.9, 0, 0))

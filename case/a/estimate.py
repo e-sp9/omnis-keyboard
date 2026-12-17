@@ -108,7 +108,7 @@ def reinforcement(name):
         if name.endswith("_foot"):
             original = reinforcement(name.removeprefix("turn_"))
             if name == "turn_right_foot":
-                original["bottom_shell_layers"] = "30"
+                original["bottom_shell_layers"] = "18"
             return original
         return {"wall_loops": "5", "wall_generator": "arachne", "bottom_shell_layers": "10"}
     settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",

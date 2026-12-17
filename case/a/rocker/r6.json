@@ -1,0 +1,54 @@
+{
+  "commit": "399e190",
+  "fingerprint": "5b6deada61ce",
+  "failed": [
+    "left_oblique",
+    "left_unfitted",
+    "right_oblique",
+    "right_unfitted"
+  ],
+  "left": {
+    "probe_path": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ],
+    "raw_gate_interference": 0.8629217182156941,
+    "lip_mm": [
+      0.6051435569835221,
+      1.27648261222224,
+      1.9475595896943316,
+      3.9548489875787
+    ],
+    "latch_angles": [
+      1.434814453125,
+      3.0322265625,
+      4.63623046875,
+      9.4910888671875
+    ]
+  },
+  "right": {
+    "probe_path": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ],
+    "raw_gate_interference": 0.8629217182156941,
+    "lip_mm": [
+      0.6051435569835221,
+      1.27648261222224,
+      1.9475595896943316,
+      3.9548489875787
+    ],
+    "latch_angles": [
+      1.434814453125,
+      3.0322265625,
+      4.63623046875,
+      9.4910888671875
+    ]
+  }
+}
