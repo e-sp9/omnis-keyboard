@@ -59,10 +59,11 @@ def render(p, stl, reference, shoot, spp, save):
                                for j in fasteners.joints(p, lay) if j.group == "底面")
         host = (raw.mirror((1, 0, 0)) if side == "right" else raw).translate((0, 0, -dz))
         items = [("host", "panel", host), ("pads", "rubber", pads), ("screws", "case", bolts)]
+        if section is None:
+            items += interior(side)
         if not old:
-            if section is None and (remove or angle):
-                items += interior(side)
-            items += [("box", "foot", door.holder(p)), ("strap", "wheel", door.strap_world(p))]
+            items += [("box", "foot", door.holder(p)), ("strap", "wheel", door.strap_world(p)),
+                      ("return","rubber",door.buffer(p,angle,drop if not remove else 4))]
             if not empty:
                 cell = door.cell(p, 14.5, 50.5, p.door_ribbon)
                 tail = door.ribbon(p)
@@ -97,22 +98,24 @@ def render(p, stl, reference, shoot, spp, save):
         bottom.append((label, photo(pair, (0, 4, 65), (0, -18, 500), 239, (1800, 800), True)))
     save(sheet(bottom, 1), "bottom.jpg")
     save(sheet(macro, 2), "grazing.jpg")
-    steps = [("閉位置", {}), ("ゴム足に近い縁を押す　6°", dict(angle=6)),
-             ("反対の縁が浮く　15°", dict(angle=p.door_tilt)),
-             ("傾けたまま持ち上げる", dict(angle=p.door_tilt,drop=8)),
-             ("帯をつまんで負極へ寄せる", dict(remove=True,cell_pose=(.6,0,0))),
-             ("正極を起こす", dict(remove=True,cell_pose=(-.07,12,0))),
-             ("帯と一緒に引き上げる", dict(remove=True,cell_pose=(-.55,12,10))),
+    steps = [("閉位置", {}), ("ゴム足に近い縁を押す　3°", dict(angle=3)),
+             ("歯が段を越える　7°", dict(angle=7)),
+             ("反対の縁が浮く　14°", dict(angle=p.door_tilt)),
+             ("浮いた縁の側へ斜めに引き上げる", dict(angle=p.door_tilt,drop=2)),
+             ("蓋を外す", dict(angle=p.door_tilt,drop=8)),
+             ("二本の帯をつなぐ中央の縁をつまむ", dict(remove=True,cell_pose=(0,0,0))),
+             ("負極へ少し寄せ、水平に持ち上げる", dict(remove=True,cell_pose=(.25,0,5))),
+             ("両端をそろえたまま抜く", dict(remove=True,cell_pose=(.25,0,20))),
              ("電池を抜いたところ", dict(remove=True,empty=True))]
     frames = [(label, photo(scene("left", **state), (22, 1, 65), (108, -65, 90), 76, (790, 615)))
               for label, state in steps]
     save(sheet(frames, 2), "opening.jpg")
     cut = []
-    for y, part in ((f.dogs[0],"歯と受け"),(f.cy,"中央の板ばね"),(f.y1-.38,"前後の支点")):
-        for deg in (0,p.door_tilt):
+    for y, part in ((f.dogs[0],"歯と段"),(f.cy,"戻し材"),(f.y1-.38,"前後の支点")):
+        for deg in (0,3,p.door_tilt):
             cut.append((f"{part}　{deg:g}°", photo(scene("left",section=y,angle=deg),
-                        (20,0,58.4),(0,-200,3),51,(920,520))))
-    save(sheet(cut, 2), "section.jpg")
+                        (20,0,59.2),(0,-200,3),39,(804,440))))
+    save(sheet(cut, 3), "section.jpg")
     exploded = scene("left", angle=p.door_tilt, drop=15)
     separated = [(n, mat, m.translate((0, 0, 20)) if n in ("leftaa", "leftribbon") else
                   m.translate((-21, 0, -80)).rotate((0, -100, 0)).translate((18, 0, 107)) if n == "leftdoor" else m) for n, mat, m in exploded]
@@ -134,7 +137,8 @@ def render(p, stl, reference, shoot, spp, save):
                 if hand=="right":
                     foot = foot.mirror((1,0,0))
                 dome = Manifold.sphere(1,64).trim_by_plane((0,0,-1),0).scale((p.pad_d/2,p.pad_d/2,p.pad_h))
-                parts["foot"] = foot + geom.union_all(dome.translate((*c,p.pad_pocket_depth))
+                parts["foot"] = foot
+                parts["domes"] = geom.union_all(dome.translate((*c,p.pad_pocket_depth))
                                                       for c in shell.pad_centres(p, lay))
             group = [(hand+n,GROUP_MATERIAL[n],m.translate((0,0,p.pad_lift+dz))) for n,m in parts.items()]
             for n,mat,m in group:

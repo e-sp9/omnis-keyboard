@@ -779,8 +779,8 @@ def reject_control(z, key, items, offsets, p):
             edges = [a[0] for a, b, w, k in layers[0.4]
                      if k == "Outer wall" and min(a[1], b[1]) < 0 < max(a[1], b[1])]
             span = max(edges) - min(edges)
-            require(abs(span - 34.76) < .002, f"Unexpected uncorrected coupon: {span}")
-            print(f"Rejected {key}: outer paths {span:.4f} instead of 34.742 mm")
+            require(abs(span - 30.76) < .002, f"Unexpected uncorrected coupon: {span}")
+            print(f"Rejected {key}: outer paths {span:.4f} instead of 30.742 mm")
             return
         elif key == "xy_contour_compensation" and name.endswith("_foot"):
             # The thicker returns print without islands even with compensation off.
@@ -928,7 +928,7 @@ def negative_controls(path, items, offsets, p, original, stl):
         with zipfile.ZipFile(slice_project(work / path.name, work)) as z:
             check_header(z.read("Metadata/plate_1.gcode").decode(), expected)
             reject_control(z, "short_bezel", items, offsets, p)
-    defaults = dict(wall_loops="2", wall_generator="classic", top_shell_layers="5",
+    defaults = dict(wall_loops="2", wall_generator="classic", top_shell_layers="5", bottom_shell_layers="3",
                     xy_contour_compensation="0", filter_out_gap_fill="0", support_type="tree(auto)",
                     enable_support="0", raft_first_layer_expansion="-1")
     for key, default in defaults.items():
@@ -954,6 +954,20 @@ def negative_controls(path, items, offsets, p, original, stl):
             gcode = z.read("Metadata/plate_1.gcode").decode()
             name = items[0][0]
             check_header(gcode, {**expected, key: default})
+            if key in ("top_shell_layers", "bottom_shell_layers") and name in ("battery_door", "door_fit_test"):
+                # No inserts in either coupon. Require detection of the reverted
+                # preset in the actual sliced header, even on an already solid part.
+                try:
+                    check_header(gcode, expected)
+                except ValueError as error:
+                    require(key in str(error),str(error))
+                else:
+                    raise ValueError(f"Missed shell change: {key}")
+                def density(text):
+                    return tuple(text.count("; FEATURE: "+kind+"\n") for kind in
+                                 ("Internal solid infill","Sparse infill","Bridge"))
+                print(f"Rejected {key}={default}, solid/sparse/bridge {density(original)} -> {density(gcode)}")
+                continue
             if key not in ("wall_loops", "wall_generator"):
                 reject_control(z, key, items, offsets, p)
                 continue
@@ -984,7 +998,7 @@ def main():
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
     if args.rocker:
-        require(manifest.fingerprint(stl, files) == "7c55d91a8a1d", "Expected #46 rocker prototype")
+        require(manifest.fingerprint(stl, files) == "698b5ceb4fbc", "Expected #46 rocker prototype")
         require(args.dir.resolve() != PROJECTS and not args.render_preview, "Use a separate --dir")
         target = args.dir.resolve()
         keys = [k for k in PLATES if k.startswith(("07h_", "07i_"))]

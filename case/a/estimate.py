@@ -103,14 +103,17 @@ LEFT_MOCKS = ("left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_mock")
 # 電池蓋の試験片は黒ベースから切り出した形なので、黒ベースと同じ条件で刷る（支点と受けの線数を本番に合わせる）。
 DOOR_COUPON = "door_fit_test"
 ARACHNE = (*SILVER, "left_plate", "right_plate", *BEZELS, DOOR_COUPON)
-REINFORCED = ("roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test", DOOR_COUPON)
+REINFORCED = ("roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test", "battery_door", "battery_strap", DOOR_COUPON)
 
 
 def reinforcement(name):
     settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",
                 "wall_generator": "arachne" if name in ARACHNE else "classic"}
-    if name == "right_foot":
-        settings["sparse_infill_density"] = "30%"
+    if name.endswith("_foot"):
+        settings["sparse_infill_density"] = "16%" if name=="right_foot" else "22%"
+        settings.update(top_shell_layers="12",bottom_shell_layers="12")
+    if name in ("battery_door", "battery_strap", DOOR_COUPON):
+        settings.update(top_shell_layers="12",bottom_shell_layers="12")
     # Cover the two oblique inserts at Z=7.8 and 8.0 with solid infill.
     if name == "left_base":
         settings["top_shell_layers"] = "7"

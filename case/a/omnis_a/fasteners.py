@@ -483,8 +483,8 @@ def foot(p, lay, m):
     m -= g.prism(g.rect(x, y, w + 2 * p.aa_play, length + 2 * p.aa_play), z, p.foot_h + 3)
     root = y + length / 2 + p.lug_setback
     end = root + p.aa_lug[1]
-    half = p.aa_lug[0] / 2 + p.aa_play + p.lug_wrap + p.lug_tolerance + .25
-    m -= g.box(x - half, x + half, root - .98, end + p.lug_end_relief, z-p.aa_terminal_well, p.foot_h + 3)
+    half = p.aa_lug[0] / 2 + p.aa_play + p.lug_wrap + p.lug_tolerance + .65
+    m -= g.box(x - half, x + half, root - 1.46, end + p.lug_end_relief, z-p.aa_terminal_well, p.foot_h + 3)
     # Keep two perimeters between the finger recess and the rear counterbore.
     m -= shaft(5, z, p.foot_h + 3, (x - 0.30, y + length / 2 + 5.70))
     m -= g.prism(g.rect(x + 3, y + length / 2 + 5, 7, 2.6), z + 1.6, p.foot_h + 3)
@@ -514,8 +514,8 @@ def foot(p, lay, m):
     x, y = p.aa_xy
     tab_w, reach, _ = p.minus_tab
     front = y - length/2
-    m -= g.box(x-tab_w/2-.98, x+tab_w/2+.98, front-reach-.90, front+.95, z-p.aa_terminal_well, 10)
-    m -= g.box(x+1, x+7.5, front-5.2, front+.1, z+3.6, 10)
+    m -= g.box(x-tab_w/2-1.42, x+tab_w/2+1.42, front-reach-1.365, front+1.43, z-p.aa_terminal_well, 10)
+    m -= g.box(x+1, x+7.5, front-5.62, front+.1, z+3.6, 10)
     m = strain_relief(p, lay, m)
     m = strain_relief(p, lay, m, True)
     from . import door

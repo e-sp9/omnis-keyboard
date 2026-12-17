@@ -222,12 +222,12 @@ def insertion(rep, p, parts, positive, negative):
     assembly = holder + positive + negative
     play, envelope = battery_play(parts, p)
     seated = max(volume(assembly, foot), volume(envelope, foot))
-    rep.expect(np.allclose(play, .42, atol=.00001) and seated < EPS,
-               "電池箱の四辺と両端子の全高で遊び0.420 mm")
-    rep.add(f"- 印刷壁だけで前後左右に各0.420 mm移動。全高での干渉 {seated:.3f} mm³。")
+    rep.expect(np.allclose(play, [.42]*4+[.66]*2, atol=.00001) and seated < EPS,
+               "電池箱の幅に0.42、長手に0.66 mmの遊び")
+    rep.add(f"- 印刷壁で幅0.42、長手0.66 mmの遊び。全高での干渉 {seated:.3f} mm³。")
     for dx, dy in ((1,0),(-1,0),(0,1),(0,-1)):
-        detects(rep, volume(box.translate((dx*.43,dy*.43,0)), foot) > EPS,
-                f"電池箱を({dx}, {dy})方向へ0.43 mm移動")
+        detects(rep, volume(box.translate((dx*.43,dy*.67,0)), foot) > EPS,
+                f"電池箱を({dx}, {dy})方向へ遊びより0.01 mm多く移動")
     rib = g.box(x+5.5, x+7, y-29.3, y-28.8, 8, 10)
     detects(rep, volume(envelope, foot+rib) > EPS, "負極リブを前壁より0.08 mm出す")
 
@@ -299,7 +299,7 @@ def lug(rep, p, lay, parts):
                and fit < EPS and clearance > .04 and insulation >= 2.09, "被覆を含むラグ全周と電池箱の遊び")
     low = board - wrap - p.aa_floor + p.aa_terminal_well + .01
     detects(rep, volume(swept.translate((0, 0, -low)), foot) > EPS
-               and volume(swept.translate((0, .30, 0)), foot) > EPS, "ラグの床と先端の不足を検出")
+               and volume(swept.translate((0, tip-play+.05, 0)), foot) > EPS, "ラグの床と先端の不足を検出")
     rep.add(f"- ラグは床を {recess:.3f} mm、端面を {tip:.3f} mm逃がした。"
             f"全周の被覆0.25 mm、縦横の遊び0.42 mm、公差 {p.lug_tolerance:.2f} mmを含め、"
             f"干渉 {fit:.3f} mm³、最小すき間 {clearance:.3f} mm、ウエイトまで {insulation:.3f} mm。")
@@ -310,7 +310,7 @@ def lug(rep, p, lay, parts):
     w, reach, height = p.minus_tab
     minus = g.box(x-w/2-play, x+w/2+play, front-reach-play, front+play,
                   board-wrap, p.aa_floor+height+wrap)
-    web = min(front-reach-.90 - (p.base_screws[0][1]+p.m2_head_d/2),
+    web = min(front-reach-1.365 - (p.base_screws[0][1]+p.m2_head_d/2),
               front-reach-play - (p.base_screws[0][1]+p.m2_head_d/2))
     # Inspect the two physical walls as well as the nominal design.
     for z in np.arange(1.3, 2.61, .1):
@@ -322,7 +322,7 @@ def lug(rep, p, lay, parts):
     isolation = minus.min_gap(parts["weights"], 60)
     label = "負極ラグの被覆、底ねじの残肉と絶縁"
     rep.expect(volume(minus, foot) < EPS and spare > .04 and web >= 1.20 and isolation >= 2.09, label)
-    detects(rep, volume(minus.translate((0, -.30, 0)), foot) > EPS, "負極の先端を0.30 mm延ばす")
+    detects(rep, volume(minus.translate((0, -1.365+play-.05, 0)), foot) > EPS, "負極の先端を逃げより0.05 mm長くする")
     rep.add(f"- 負極の端子包絡から黒ベースまで {spare:.3f} mm、ウエイトまで {isolation:.3f} mm、"
             f"前側底ねじの最小残肉 {web:.3f} mm、干渉 {volume(minus, foot):.3f} mm³。")
 

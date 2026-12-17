@@ -141,7 +141,7 @@ def measure(p, j, h):
         bearings = []
         for sign in (-1, 1):
             for x, y in ((sign*1.70, 0), (0, sign*1.70)):
-                hits = mate.ray_cast([x, y, 8], [x, y, .1])
+                hits = mate.ray_cast([x, y, mate.bounding_box()[5]+1.], [x, y, .1])
                 if hits:
                     bearings.append(hits[0].position[2])
         if not bearings or mate.bounding_box()[5] - max(bearings) - 2 < .4 - 1e-4:

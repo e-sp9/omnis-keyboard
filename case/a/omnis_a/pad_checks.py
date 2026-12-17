@@ -63,13 +63,13 @@ def battery_floor(p):
     w, length = p.aa_size
     root = y + length / 2 + p.lug_setback
     end = root + p.aa_lug[1] + p.lug_end_relief
-    half = p.aa_lug[0] / 2 + p.aa_play + p.lug_wrap + p.lug_tolerance + .25
+    half = p.aa_lug[0] / 2 + p.aa_play + p.lug_wrap + p.lug_tolerance + .65
     tab_w, reach, _ = p.minus_tab
     front = y - length / 2
     return (
-        geom.rect(x, y, w + 2*p.aa_play, length + 2*p.aa_play)
-        + geom.rect(x, (root - .98 + end)/2, 2*half, end - root + .98)
-        + geom.rect(x, front + (.95 - reach - .90)/2, tab_w + 1.96, reach + 1.85)
+        geom.rect(x, y, w + 2*p.aa_play, length + 2*p.aa_end_play)
+        + geom.rect(x, (root - 1.46 + end)/2, 2*half, end - root + 1.46)
+        + geom.rect(x, front + (1.43 - reach - 1.365)/2, tab_w + 2.84, reach + 2.795)
     )
 
 
@@ -118,7 +118,7 @@ def inspect(rep, p, lay, foot):
     for label, mask in (("電池室", battery), ("ウエイト室", cells), ("電池蓋", lid)):
         rep.expect((openings ^ mask).area() < EPS, f"{side} ゴム足と{label}の重なり")
     # 電池の真下は蓋に置き換えた。両極のラグと端子は蓋の外にあり、その下の床は底面まで詰まっている。
-    terminals = battery - geom.rect(p.aa_xy[0], p.aa_xy[1], p.aa_size[0] + 2*(p.aa_play + EPS), p.aa_size[1] + 2*(p.aa_play + EPS))
+    terminals = battery - geom.rect(p.aa_xy[0], p.aa_xy[1], p.aa_size[0] + 2*(p.aa_play + EPS), p.aa_size[1] + 2*(p.aa_end_play + EPS))
     terminals -= lid
     rep.expect(p.aa_floor + p.foot_extra - p.aa_terminal_well >= 3.4, f"{side} 端子の下の床が3.4 mm未満")
     missing = geom.prism(terminals, EPS, p.aa_floor + p.foot_extra - p.aa_terminal_well - EPS) - foot

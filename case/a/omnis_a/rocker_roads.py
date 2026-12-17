@@ -21,6 +21,7 @@ def ends(layers, name, p):
         across = np.array([-axis[1],axis[0]])
         stations = [.1,length/2,length-.24]
         counts = [[] for u in stations]
+        transverse, voids, failed = [], [], []
         holes, nose, lip = [], [], []
         # Include the last 0.24 mm of the bearing, where the nozzle returns.
         # Trim the two rounded corners but do not count an isolated tip as support.
@@ -34,32 +35,57 @@ def ends(layers, name, p):
                 middle = origin+u*axis
                 a,b = middle-(width/2+.15)*across,middle+(width/2+.15)*across
                 bucket.append(toolpaths._walls(paths,a,b,.08))
+            # Across the ends of a U-turn the ray along the local width misses
+            # both roads. Cross the other axis as well, within the part.
+            crossing=toolpaths._walls(paths,origin-.01*axis,origin+(length+.01)*axis,.08)
+            transverse.append(crossing)
             block = rear_roads.ink(paths,origin,bounds)
             holes.append((target-block).area())
             # Test the extreme 0.24 mm beyond the last transverse section.
             load = geom.rect(*(axis*(length-.14)),*(abs(axis)*.20+abs(across)*2*half))
             lip.append((load-block).area())
+            # Is there a continuous material path across the entire load zone?
+            # Keep raw gap areas, even when the path has two or more walls.
+            band=block ^ geom.rect(*(axis*(length/2)),*(abs(axis)*length+abs(across)*.8))
+            links=0
+            for component in band.decompose():
+                box=component.bounds()
+                ends=sorted(np.dot(q,axis) for q in (box[:2],box[2:]))
+                if ends[0]<=.04 and ends[1]>=length-.04:
+                    links+=1
+            voids.append(links)
+            if not links or (crossing<2 and min(c[-1] for c in counts)<2 and (load-block).area()>1e-5):
+                failed.append(float(h))
             strip = geom.rect(*(axis*(length-.1)),*(abs(axis)*.6+abs(across)*.5))
             reach = (strip ^ block).bounds()
             nose.append(float(max(np.dot(v,axis) for v in (reach[:2],reach[2:]))))
         out[tag] = dict(layers=len(zs), stations_mm=stations, centre_min=[min(v) for v in counts],
+                        across_min=min(transverse), paths_min=min(voids), broken=failed,
                         length_mm=length, tip_ink_mm=min(nose), missing_mm2=max(holes), nose_gap_mm2=max(lip))
     if name == "battery_door":
+        for i,(y,sign) in enumerate(((f.y0,-1),(f.y1,1))):
+            trace("lip"+str(i),(f.cx,y-sign*.94),(0,sign),3.,.94+door.END_LIP,[1.4,1.6])
         for i,y in enumerate(f.dogs):
-            trace("dog"+str(i),(door.DOG[1],y),(-1,0),p.door_dog_width,
-                  door.DOG[1]-door.DOG[0],np.arange(8.,8.81,.2))
-        t,w,h = p.door_leaf
-        support = [toolpaths._walls(layers[round(z,3)],(door.CAM_X-.2,f.cy),(door.CAM_X+t+.2,f.cy),.08)
-                   for z in np.arange(door.STRIP_TOP+.2,h+.01,.2)]
-        out["spring"] = dict(layers=len(support),centre_min=[min(support)])
+            # Walk the sloped load path up the two 45° faces to the flat crown.
+            for sign in (-1,1):
+                for j,dy in enumerate((2.8,1.65,.95,.55,0.)):
+                    z=round(np.ceil((door.DOG[3]-max(0,min(dy,2.)-.16)+.29)/.2)*.2,1)
+                    top=round(min(10.6,z+.40),1)
+                    if not dy and sign==1:
+                        continue
+                    root=door.DOG[0]+(.14 if dy>=2 else 0.)
+                    trace(f"arch{i}_{sign}_{j}",(root,y+sign*dy),(1,0),.92,
+                          door.DOG[1]-root,np.arange(z,top+.01,.2))
     elif name.endswith("_foot") or name=="door_fit_test":
         a,b,length,_ = door.PIVOT
         x = side*(f.xh+(b-a)/2)
         for i,(y,sign) in enumerate(((f.y0-f.gap,1),(f.y1+f.gap,-1))):
-            trace("bearing"+str(i),(x,y),(0,sign),a+b,length,np.arange(2.8,3.81,.2))
+            trace("bearing"+str(i),(x,y),(0,sign),a+b,length,np.arange(3.8,4.61,.2))
         for i,y in enumerate(f.dogs):
-            trace("catch"+str(i),(side*f.wall,y),(side,0),p.door_dog_width+1.2,
-                  door.LEDGE_X-f.wall,np.arange(5.8,6.41,.2))
+            trace("catch"+str(i),(side*f.wall,y),(side,0),3.,
+                  door.LEDGE_X-f.wall,np.arange(8.4,8.81,.2))
+            trace("step"+str(i),(side*door.GATE_X,y),(side,0),1.55,
+                  door.LEDGE_X-door.GATE_X,np.arange(9.,10.01,.2))
     return out
 
 
@@ -70,7 +96,7 @@ def bridges(layers,p, step=.05):
     span = longest = 0.
     issue = []
     for z,paths in layers.items():
-        spans = [(i,a,b,w) for i,(a,b,w,k) in enumerate(paths) if k=="Bridge" and np.linalg.norm(a-b)>=.8]
+        spans = [(i,a,b,w) for i,(a,b,w,k) in enumerate(paths) if k=="Bridge" and np.linalg.norm(a-b)>0]
         if not spans:
             continue
         last = layers[round(z-p.layer,3)]
@@ -97,6 +123,13 @@ def bridges(layers,p, step=.05):
             total += 1
             for i in (0,-1):
                 if free[i]:
+                    # Resolve borderline cases with the true distance to the
+                    # segment and its own extrusion width, without width bins.
+                    v=b-a
+                    t=np.clip(((ps[i]-a)*v).sum(axis=1)/np.maximum((v*v).sum(axis=1),1e-18),0,1)
+                    distance=np.linalg.norm(ps[i]-a-t[:,None]*v,axis=1)
+                    if np.min(distance-(w+width)/2)<=0.:
+                        continue
                     endpoints += 1
                     adjacent = index-1 if i==0 else index+1
                     # An intermediate turn of a continuous bead is not a start or stop.
@@ -109,23 +142,100 @@ def bridges(layers,p, step=.05):
                 unsupported_ends=endpoints,unbacked_run_ends=disconnected,examples=issue[:12],step=step)
 
 
+def wall_bridges(layers, p=DEFAULT):
+    """Check both anchors of every overhanging perimeter in the full part.
+
+    Keep the order of extrusion. A road over a gap is a bridge only when
+    the same continuous bead rests on the previous layer at *both* ends.
+    """
+    from scipy.spatial import cKDTree
+    total=bad=0
+    longest=0.
+    examples=[]
+    for z,paths in sorted(layers.items()):
+        if z<=p.layer:
+            continue
+        sub=[]
+        for i,(a,b,w,k) in enumerate(paths):
+            if k not in ("Outer wall","Overhang wall","Inner wall"):
+                continue
+            sub.append(i)
+        if not sub:
+            continue
+        a,b,w,_=zip(*[paths[i] for i in sub])
+        a,b,w=np.array(a),np.array(b),np.array(w)
+        v=b-a
+        length=np.linalg.norm(v,axis=1)
+        cuts=np.maximum(1,np.ceil(length/.055).astype(int))
+        ids=np.repeat(np.arange(len(a)),cuts)
+        pt=a[ids]+v[ids]*((np.arange(len(ids))-np.repeat(cuts.cumsum()-cuts,cuts)+.5)/cuts[ids])[:,None]
+        below=layers[round(z-p.layer,3)]
+        aa,bb,ww,_=zip(*below)
+        aa,bb,ww=np.array(aa),np.array(bb),np.array(ww)
+        ab=bb-aa
+        n=np.ceil(np.linalg.norm(ab,axis=1)/.15).astype(int)+1
+        j=np.repeat(np.arange(len(n)),n)
+        cloud=aa[j]+ab[j]*((np.arange(len(j))-np.repeat(n.cumsum()-n,n))/np.maximum(1,n[j]-1))[:,None]
+        ds,ix=cKDTree(cloud).query(pt)
+        free=ds>(w[ids]+ww[j[ix]])/2
+        # Exact distance avoids a false gap near a turn or a change of width.
+        for i in np.flatnonzero(free):
+            d=pt[i]-aa
+            t=np.clip((d*ab).sum(axis=1)/np.maximum((ab*ab).sum(axis=1),1e-12),0,1)
+            free[i]=min(np.linalg.norm(d-t[:,None]*ab,axis=1)-(ww+w[ids[i]])/2)>1e-7
+        if not free.any():continue
+        first=np.r_[True,(np.diff(sub)!=1)|(np.linalg.norm(a[1:]-b[:-1],axis=1)>.01)]
+        runs=first.cumsum()[ids]
+        for run in np.unique(runs[free]):
+            ii=np.flatnonzero(runs==run)
+            edge=np.diff(np.r_[False,free[ii],False].astype(int))
+            for start,stop in zip(np.flatnonzero(edge==1),np.flatnonzero(edge==-1)):
+                span=ii[start:stop]
+                dist=float((length/cuts)[ids[span]].sum())
+                backed=start>0 and stop<len(ii)
+                total+=1
+                bad+=int(not backed)
+                longest=max(longest,dist)
+                examples.append((round(dist,4),z,pt[span[0]].round(3).tolist(),
+                                 pt[span[-1]].round(3).tolist(),bool(backed)))
+    return dict(spans=total,unanchored=bad,longest_mm=longest,
+                largest=sorted(examples,reverse=True)[:8],failed=[v for v in examples if not v[-1]][:8])
+
+
+def perimeter(layers,name,shape):
+    """Keep all roads as possible support but restrict wall measurements to the battery bay."""
+    def inside(a,b):
+        x,y=np.minimum(a,b)
+        u,v=np.maximum(a,b)
+        if name=="right_foot":
+            x,u=-u,-x
+        return u>=8 and x<=34.8 and v>=-36 and y<=36
+    if name.endswith("_foot"):
+        layers={z:[(a,b,w,k if inside(a,b) else "other") for a,b,w,k in lines] for z,lines in layers.items()}
+    return toolpaths.unsupported_walls(layers,shape=shape)
+
+
 def inspect(folder, name, p=DEFAULT):
     with zipfile.ZipFile(folder/(name+".3mf")) as archive:
         layers, support=toolpaths._segments(archive,None)
+        shape=toolpaths.archive_shape(archive)
     first = rear_roads.ink(layers[p.layer],np.zeros(2),(-120,-65,120,65))
     return dict(name=name,contact_mm2=first.area(),patches=len(first.decompose()),
                 support=support,layers=len(layers),sections=ends(layers,name,p),
-                bridge=bridges(layers,p),**rear_roads.adhesion(layers,p.layer))
+                bridge=bridges(layers,p),walls=perimeter(layers,name,shape),
+                wall_spans=wall_bridges(layers,p),**rear_roads.adhesion(layers,p.layer))
 
 
 def problems(record):
     failures=[]
     if record["patches"]!=1 or record["support"] or not record["contact_mm2"] or record["floating_islands"]:
         failures.append("contact")
-    if record["bridge"]["unsupported_ends"]:
+    if record["wall_spans"]["unanchored"] or record["walls"]["floating_vertical_void_mm"]:
+        failures.append("wall")
+    if record["bridge"]["unbacked_run_ends"]:
         failures.append("bridge")
     for key,detail in record["sections"].items():
-        if min(detail["centre_min"])<2 or detail.get("nose_gap_mm2",0.)>1e-5:
+        if detail["broken"]:
             failures.append(key)
     return failures
 

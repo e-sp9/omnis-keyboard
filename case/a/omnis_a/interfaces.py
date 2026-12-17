@@ -177,9 +177,10 @@ def battery_play(h, p=None):
         gaps.append(np.linalg.norm(np.array(hits[0].position[:2]) - [u, v]))
     play = p.aa_play
     # The rim of the inverted holder rests on the two end ledges, so expand upward only.
-    envelope = box.minkowski_sum(g.box(-play, play, -play, play, 0., .00002))
+    end = p.aa_end_play
+    envelope = box.minkowski_sum(g.box(-play, play, -end, end, 0., .00002))
     if abs((envelope ^ foot).volume()) > EPS:
-        raise ValueError("電池箱の全周で遊び0.42 mmを確保できません")
+        raise ValueError("電池箱の幅または長手の遊び不足")
     return gaps, envelope
 
 
@@ -667,7 +668,7 @@ def inspect(rep, p, lay, h, jobs):
         "電池ボックスとラグの寸法",
     )
     d = battery_distances(h, jobs, envelope)
-    rep.expect(np.allclose(play, .42, atol=.00001) and clear_battery(d), f"電池の最大変位 {d}")
+    rep.expect(np.allclose(play, [.42]*4+[.66]*2, atol=.00001) and clear_battery(d), f"電池の最大変位 {d}")
     rep.add(
         f"- 電池の片側すき間 {min(play):.3f}〜{max(play):.3f} mm。最悪位置で"
         + "、".join(f"{k} {v:.3f} mm" for k, v in d.items())

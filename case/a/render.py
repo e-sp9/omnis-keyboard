@@ -108,7 +108,7 @@ GROUP_MATERIAL = {
     "ball": "ball", "wheel": "wheel", "axle": "wheel", "switch_upper": "switch",
     "switch_lower": "switch", "switch_pins": "switch", "switch_leg": "switch", "stems": "switch",
 }
-GROUP_MATERIAL.update(slider="caps", main_pcb="voice", ball_pcb="voice", rear_pcb="voice", sockets="switch", battery="wheel", sensor_chip="switch")
+GROUP_MATERIAL.update(domes="rubber",slider="caps", main_pcb="voice", ball_pcb="voice", rear_pcb="voice", sockets="switch", battery="wheel", sensor_chip="switch")
 GROUP_MATERIAL.update(
     corner_module="caps",
     corner_pcb="voice",
@@ -229,7 +229,8 @@ def populated(p, side, **kw):
     from omnis_a import door
     h = assembly.half(p, side, **kw)
     dome = Manifold.sphere(1, 64).trim_by_plane((0, 0, -1), 0).scale((p.pad_d/2, p.pad_d/2, p.pad_h))
-    h["foot"] += door.door(p) + geom.union_all(dome.translate((*c, p.pad_pocket_depth - p.foot_extra))
+    h["foot"] += door.door(p)
+    h["domes"] = geom.union_all(dome.translate((*c, p.pad_pocket_depth - p.foot_extra))
                                                for c in shell.pad_centres(p, assembly.layout(p, side)))
     frame = fasteners.rear_frame(p, assembly.layout(p, side))
     h["slider"] = geom.move(rear.slider().translate((p.switch_x, 0, 0)), *frame)
@@ -413,7 +414,7 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
     from omnis_a.section_views import font as jp_font
 
     _dimension(draw, px(lo[1], -7), px(hi[1], -7), f"{hi[1] - lo[1]:.2f} mm", jp_font(20))
-    footer = "底面からM2ネジで固定。側面にネジ頭やピンは出ません。"
+    footer = "黒ベースは底からM2ねじで固定。電池蓋は縁を押して外します。"
     _dimension(draw, px(lo[1] - 7, 0), px(lo[1] - 7, hi_all[2]), f"{hi_all[2]:.1f} mm", font)
     _dimension(draw, px(hi[1] + 7, 0), px(hi[1] + 7, hi[2]), f"{hi[2]:.1f} mm", font, side="right")
     framed = Image.new("RGB", (img.width, img.height + 53), (243, 242, 240))

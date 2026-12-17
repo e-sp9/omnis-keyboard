@@ -141,7 +141,7 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                 density = grams / nominal
             # Conservative lower masses from the individual prototype slices.
             if name == "foot":
-                density = (58.5 if side == "left" else 71.0) / vol
+                density = (78.0 if side == "left" else 82.0) / vol
             items.append((vol * density, c))
     from . import door, fasteners, rear
     if not loose:

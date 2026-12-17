@@ -742,26 +742,27 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
                 y = face[0].position[1]
                 counts.append(_walls(layers[round(z, 3)], (x, y-.08), (x, y+1.20), end_radius=.08))
         out["encoder_crossbar_perimeters"] = min(counts)
+    # Optical and cup drawings use desk heights, not the first layer of the extended sole.
     if name == "right_foot":
         rot, orig = fixtures.optical_frame(p)
-        world = lambda x, y: ((orig + rot @ np.array([x, y, 20])) * [-1, 1, 1])[:2]
+        optical_xy = lambda x, y: ((orig + rot @ np.array([x, y, 20])) * [-1, 1, 1])[:2]
         y = fixtures.board_plane(p) + 4.4
         w = p.sensor_wh[0] / 2 - 2.0
         out["stand_perimeters"] = min(
-            _walls(layers[20.0], world(s * w, y + 0.1), world(s * w, y - 1.2))
+            _walls(world[20.0], optical_xy(s * w, y + 0.1), optical_xy(s * w, y - 1.2))
             for s in (-1, 1)
         )
         counts = []
         for cx, cy in fixtures.stop_centres(p):
             n = np.array([cx, cy]) / math.hypot(cx, cy)
             front = np.array([cx, cy]) - p.rib_radius * n
-            q = world(*front)
-            inward = world(*(front + n)) - q
+            q = optical_xy(*front)
+            inward = optical_xy(*(front + n)) - q
             for z in band[1:]:
-                counts.append(_walls(layers[z], q - 0.1 * inward, q + 1.15 * inward))
+                counts.append(_walls(world[z], q - 0.1 * inward, q + 1.15 * inward))
         out["rib_band_perimeters"] = min(counts)
         air, sampled, overlap, starts, floating = wall_foundations(
-            layers, height, rot, orig, p
+            world, height, rot, orig, p
         )
         out.update(
             unsupported_rib_roads=air,
@@ -780,7 +781,7 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
             dx, dy = edges[i]
             inward = np.array([-dy, dx]) / np.linalg.norm(edges[i])
             mid = poly[i] + edges[i] / 2
-            counts.append(_walls(layers[20.0], mid - 0.1 * inward, mid + 1.05 * inward))
+            counts.append(_walls(world[20.0], mid - 0.1 * inward, mid + 1.05 * inward))
         out["cup_tower_perimeters"] = min(counts)
     if name == "left_corner_module":
         from . import left_corner
@@ -796,7 +797,7 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
             dx, dy = edges[idx]
             normal = np.array([-dy, dx]) / np.linalg.norm(edges[idx])
             mid = poly[idx] + edges[idx] / 2
-            counts.append(_walls(layers[20.0], mid - 0.1 * normal, mid + 1.05 * normal))
+            counts.append(_walls(world[20.0], mid - 0.1 * normal, mid + 1.05 * normal))
         out["cup_tower_perimeters"] = min(counts)
         counts = []
         for poly in (
@@ -807,7 +808,7 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
             mid = poly[i] + edges[i] / 2
             normal = np.array([-edges[i, 1], edges[i, 0]]) / np.linalg.norm(edges[i])
             counts.append(
-                _walls(layers[14.0], mid - 0.12 * normal, mid + 1.15 * normal)
+                _walls(world[14.0], mid - 0.12 * normal, mid + 1.15 * normal)
             )
         out["lower_tower_perimeters"] = min(counts)
     if name == "cap_fit_test":
