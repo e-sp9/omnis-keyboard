@@ -24,12 +24,12 @@ from .rocker import TOP, X, Y
 
 
 def envelope():
-    # Outside dimensions +/-0.50 (total), jig error +/-0.13 per axis.
+    # COMF 3211W-0320: overall length +/-1, width and height +/-0.50, jig error +/-0.13 per axis.
     # The upper face is registered: +/-0.10 Z, all height error toward lid.
     return {
-        "box": g.box(X - 8.88, X + 8.88, Y - 28.88, Y + 28.88, TOP - 14.6, TOP + 0.1),
-        "plus": g.box(X - 4.73, X + 4.73, Y + 28.22, Y + 36.03, TOP - 2.05, TOP + 0.45),
-        "minus": g.box(X - 3.23, X + 3.23, Y - 31.33, Y - 27.77, TOP - 10.45, TOP + 0.45),
+        "box": g.box(X - 8.88, X + 8.88, Y - 29.13, Y + 29.13, TOP - 14.6, TOP + 0.1),
+        "plus": g.box(X - 4.73, X + 4.73, Y + 27.97, Y + 36.28, TOP - 2.05, TOP + 0.45),
+        "minus": g.box(X - 3.23, X + 3.23, Y - 31.58, Y - 27.52, TOP - 10.45, TOP + 0.45),
     }
 
 
@@ -156,16 +156,16 @@ def metrics(side, kit, grams):
     def part(k):
         return kit["turn_" + k] if side == "left" else kit["turn_right_" + k].mirror((1, 0, 0))
 
-    key = r.lock_print(part("lock"))
+    key = part("lock").translate((0, 0, r.LOCK_LOW))
     guide = r.guide_print(part("guide"))
-    film = r.keeper()
+    pins = r.cross_pin()
     released = key.translate((r.KEY, 0, 0))
     out["actuator_hit"] = max(
         (abs((key.translate((h, 0, 0)) ^ ob).volume()), k, h)
         for h in np.linspace(r.SEAT, r.KEY, 27)
         for k, ob in [
             ("guide", guide),
-            ("retainer", film),
+            ("cross", pins),
             ("foot", foot),
             ("door", lid),
             ("open", r.spin(lid, r.OPEN)),
@@ -177,11 +177,16 @@ def metrics(side, kit, grams):
             ("key", key.translate((r.SEAT, 0, 0))),
             ("released", released),
             ("spring", r.spring()),
-            ("eject", r.eject()),
             ("guide", guide),
-            ("retainer", film),
+            ("cross", pins),
         ]
         for k, v in body.items()
+    )
+    out["tie_hit"] = max(
+        (abs((tie ^ obj).volume()), k, height)
+        for height in (TOP - 0.5, TOP, TOP + 0.5)
+        for tie in [r.cords(height)]
+        for k, obj in dict(body, door=lid, guide=guide).items()
     )
     out["mount_hit"] = max(
         (abs((r.bedding() ^ v).volume()), k) for k, v in dict(body, holder=r.holder(), door=lid).items()
@@ -192,9 +197,9 @@ def metrics(side, kit, grams):
     out["seated_box_hit"] = abs((r.holder() ^ (foot + guide + r.bedding())).volume())
     # Challenge even offsets that pass through the physical stops. Keep
     # those signed contacts in a separate number, never trim the swept lid.
-    free = foot - g.weld(r.datum_yz())
-    clear = guide - g.weld(r.datum_x())
-    body.update(key=released, spring=r.spring(), barrier=clear, retainer=film)
+    free = foot - g.weld(r.datum_yz() + r.datum_x())
+    clear = guide
+    body.update(key=released, spring=r.spring(), barrier=clear, cross=pins)
     body["foot"] = free
     gauges = envelope()
     out["forced_past_stop_mm3"] = abs((gauges["box"] ^ (guide + foot)).volume())
@@ -230,14 +235,14 @@ def metrics(side, kit, grams):
             k: v.min_gap(antenna(lay), 30)
             for k, v in [
                 ("spring", r.spring()),
-                ("eject", r.eject(5.4)),
+                ("cross", r.cross_pin()),
             ]
         }
     )
     out["rear_gap"] = gauges["box"].min_gap(body["rear_pcb"], 4.0)
     out["wire_separation"] = body["wire_plus"].min_gap(body["wire_minus"], 5.0)
     # BB of the complete vertical translation, not just the end positions.
-    stroke = g.box(X - 7.7, X + 7.7, Y - 25.63, Y + 25.63, -36, TOP - 0.7)
+    stroke = g.box(X - 7.7, X + 7.7, Y - 25.88, Y + 25.88, -36, TOP - 0.7)
     opened = r.spin(lid, r.OPEN)
     out["cell_hit"] = max(
         (abs((stroke ^ obj).volume()), k) for k, obj in dict(body, door=opened).items() if k != "box"
@@ -248,7 +253,7 @@ def metrics(side, kit, grams):
     )
     # Closed AA crown and pull film can shift with the holder in XY/Z.
     crown = r.cylinder(X, Y, TOP - 8.05, 50.5, 7.32)
-    crown = crown.minkowski_sum(g.box(-0.38, 0.38, -0.38, 0.38, -0.1, 0.1))
+    crown = crown.minkowski_sum(g.box(-0.38, 0.38, -0.63, 0.63, -0.1, 0.1))
     out["antenna"]["cell"] = crown.min_gap(antenna(lay), 30.0)
     out["seat_contact_deg"] = contact(foot + guide, lid, closing=True)
     out["cell_contact_deg"] = contact(crown, lid, closing=True)
@@ -272,7 +277,7 @@ def metrics(side, kit, grams):
                 "wire_minus",
                 "key",
                 "lands",
-                "retainer",
+                "cross",
             )
         ]
         + [crown],
@@ -288,7 +293,7 @@ def metrics(side, kit, grams):
         "combined_z": abs((lid.translate((0, 0, 0.2)) ^ crown).volume()),
         "combined_xz": abs((foot ^ lid.translate((0.2, 0, 0.2))).volume()),
     }
-    out["probe_open_area"] = [probe(foot, lid, x) for x in [0, 0.1]]
+    out["probe_open_area"] = [probe(foot, lid, x) for x in [0, 0.15]]
     out["tip"] = tipping(side, foot, lid, grams)
     # Separate challenge: +/-0.50 placement of the complete holder rather
     # than +/-0.50 on each overall dimension. Keep the size variations too.
@@ -309,7 +314,7 @@ def metrics(side, kit, grams):
             dy,
             dz,
         )
-        for dx, dy, dz in product((-0.5, 0.5), repeat=3)
+        for dx, dy, dz in product((-0.5, 0.5), (-1.0, 1.0), (-0.5, 0.5))
         for name, ob in [
             ("frame", foot),
             ("guide", guide),
@@ -327,11 +332,11 @@ def metrics(side, kit, grams):
     out["shifted_crown_hit"] = abs((crown.minkowski_sum(shift) ^ lid).volume())
     # Worst contours on both facing surfaces. Inflate the fixed entities
     # once in world coordinates instead of testing only eight corner shifts.
-    tol = g.box(-0.20, 0.20, -0.20, 0.20, -0.20, 0.20)
+    tol = g.box(-0.30, 0.30, -0.30, 0.30, -0.20, 0.20)
     region = g.box(-2, 43, -32, 32, -39, 12)
     wide_foot = (foot ^ region).minkowski_sum(tol)
     wide_guard = g.union_all(
-        a.minkowski_sum(tol) for a in (guide - g.weld(r.stops()), released, film, r.bedding(), r.spring())
+        a.minkowski_sum(tol) for a in (guide - g.weld(r.stops()), released, pins, r.bedding(), r.spring())
     )
     wide_fixed = {**body}
     wide_fixed.update(foot=free, barrier=clear)
@@ -344,7 +349,7 @@ def metrics(side, kit, grams):
         if not (n == "plus" and k == "wire_plus" or n == "minus" and k == "wire_minus")
     )
     out["print_fixed_hit"] = max(
-        (abs((a.minkowski_sum(g.box(-0.1, 0.1, -0.1, 0.1, -0.1, 0.1)) ^ v).volume()), n, k)
+        (abs((a.minkowski_sum(g.box(-0.15, 0.15, -0.15, 0.15, -0.1, 0.1)) ^ v).volume()), n, k)
         for n, a in shifted.items()
         for k, v in [("foot", free), ("base", body["base"]), ("barrier", clear)]
     )
@@ -358,7 +363,7 @@ def metrics(side, kit, grams):
     out["print_cell_hit"] = abs((stroke ^ aperture).volume())
     out["shifted_cell_hit"] = abs((stroke.minkowski_sum(shift) ^ aperture).volume())
     # Fixed box vs as-printed wall, plus tolerance of the folded barrier.
-    print_error = g.box(-0.1, 0.1, -0.1, 0.1, -0.1, 0.1)
+    print_error = g.box(-0.15, 0.15, -0.15, 0.15, -0.1, 0.1)
     out["print_mount"] = {
         k: abs((gauges["box"].minkowski_sum(print_error) ^ obj).volume())
         for k, obj in (("foot", free), ("guard", clear))
@@ -368,7 +373,7 @@ def metrics(side, kit, grams):
     out["offset_hit"] = max(
         (abs((r.spin(lid, a).translate((dx, dy, dz)) ^ foot).volume()), a, dx, dy, dz)
         for a in (0.0, 5.0, 10.0, 15.0, 20.0, 30.0, 45.0, 60.0, 75.0, 85.0, 90.0)
-        for dx, dy, dz in product((-0.2, 0.2), repeat=3)
+        for dx, dy, dz in product((-0.3, 0.3), (-0.3, 0.3), (-0.2, 0.2))
     )
     out["thicker_floor_hit"] = abs((lid ^ crown.translate((0, 0, -0.5))).volume())
     out.update(motion(foot, lid, key, wide_foot, wide_guard))
@@ -385,17 +390,35 @@ def metrics(side, kit, grams):
     out["lock_fit"] = [
         key.translate((r.SEAT, 0, 0)).min_gap(lid, 1.0),
         released.min_gap(lid, 1.0),
-        film.min_gap(key, 1.0),
+        pins.min_gap(key, 1.0),
     ]
-    from .rocker_audit import stack
+    from .rocker_plate import analyse
 
-    out["centre_margin"] = next(row["gap_mm"] for row in stack() if row["lift_mm"] == r.D)
+    plate = analyse(0.5)["cases"]
+    out["centre_margin"] = plate["centre"]["margin_mm"]
+    out["corner_margin"] = min(q["margin_mm"] for q in plate.values())
+    out["peak_ear_N"] = max(abs(x) for q in plate.values() for x in q["eye_N"])
+    out["pin_entry_hit"] = max(
+        abs((moved ^ ob).volume())
+        for pin, stroke in [(r.pin(), 11), (pins, 8.5)]
+        for bit in pin.decompose()
+        for delta in np.linspace(0, stroke, 17)
+        for moved in [bit.translate((0, (1 if bit.bounding_box()[1] < 0 else -1) * delta, 0))]
+        for ob in [foot, lid, guide, key, r.spring()]
+    )
     out["desk"] = p.pad_lift + min(foot.bounding_box()[2], lid.bounding_box()[2])
     return out
 
 
 def locking_angle(lid, key):
-    lo, hi = 0.0, 5.0
+    # The corner can pass completely beyond a worn tooth before 6°.
+    # Find the first contact interval instead of bisecting the full arc.
+    lo, hi = 0.0, 12.0
+    for angle in np.arange(0.125, 12.01, 0.125):
+        if abs((r.spin(lid, angle) ^ key).volume()) > 1.0e-6:
+            hi = angle
+            break
+        lo = angle
     for _ in range(15):
         a = (lo + hi) / 2
         if (r.spin(lid, a) ^ key).volume() > 1e-6:
@@ -410,15 +433,15 @@ def oblique(foot, lid, extras=()):
     # probes. Check the entire throat up to the box, including its ends.
     domain = g.box(-3, 43, -38, 37, -5, 10.68)
     crop = g.box(-4, 44, -39, 38, -6, 11.68)
-    sphere = Manifold.sphere(0.4, 16)
+    sphere = Manifold.sphere(0.35, 20)
     for obj in (foot, lid, *extras):
         part = obj ^ crop
         if not part.is_empty():
             domain -= part.minkowski_sum(sphere)
     target = (
-        g.box(15.75, 34.25, -30.51, 28, 2.70, 10.68)
+        g.box(15.75, 34.25, Y - 29.5, Y + 29.5, 2.70, 10.68)
         + r.pin()
-        + r.eject()
+        + r.cross_pin()
         + r.spring(r.KEY)
         + g.box(6, 13, -14, 13, 5, 10.68)
         # Include the passages at both terminals, in front of the solder.
@@ -429,67 +452,62 @@ def oblique(foot, lid, extras=()):
 
 
 def finger(radius):
-    # Rigid circular arc on a side face with the shoulder of the door
-    # above, and the case and the fixed cover below.
-    span = (9.90 - 4.12 - 0.2) / 2
+    # Chord bounded by the door return and the lower jamb, with 0.10
+    # adverse vertical error at each boundary.
+    span = (9.88 - 3.20 - 0.20) / 2
     reach = radius - np.sqrt(radius**2 - span**2)
-    return {"radius_mm": radius, "reach": reach, "compression": max(0, r.KEY - reach)}
+    return {"radius_mm": radius, "reach": reach, "compression": max(0.0, r.KEY - reach)}
 
 
 def wear(key, loss):
-    # Conservative simultaneous wear through the nose and the bearing face.
-    if not loss:
-        return key
     for y in r.LUGS:
-        x = r.NOSE
-        z = r.TIP - r.RAIL - loss
-        cutter = r.rail(
-            g.section(
-                [(x - 0.1, z - 0.1 * r.SLOPE), (9.10, z + (9.10 - x) * r.SLOPE), (9.10, 6.40), (x - 0.1, 6.4)]
-            ),
-            y - 2.4,
-            y + 2.4,
-        )
-        key -= cutter + g.box(7, x + loss, y - 2.4, y + 2.4, 2.1, 5.84)
+        # Remove both the leading and loaded faces, leaving the root.
+        key -= g.box(7, r.NOSE + loss, y - 2.4, y + 2.4, 1.60, r.TIP + 0.1)
+        key -= g.box(7, 9.19, y - 2.4, y + 2.4, r.TIP - loss, 4.15)
     return key
 
 
-def cam_position(loss, dx, dz):
-    # Solve for first contact on return, not a fixed button position.
-    return r.SEAT - dx + (dz - loss) / r.SLOPE
-
-
-def cam_test(lid, key):
+def latch_cases(lid, key):
     trials = []
-    for loss in (0, 0.2, 0.5):
-        shoe = wear(key, loss)
-        for dx, dz in product((-0.2, 0.2), repeat=2):
-            seat = cam_position(loss, dx, dz)
-            up = shoe.translate((dx, 0, dz))
-            collision = max(
-                abs((lid ^ up.translate((h, 0, 0))).volume()) for h in np.linspace(seat, r.KEY - 0.2, 18)
-            )
-            lock = abs((r.spin(lid, 0.25) ^ up.translate((seat, 0, 0))).volume())
-            overlap = r.EDGE - r.NOSE - loss - seat - dx
+    for loss in (0.0, 0.2, 0.5):
+        button = wear(key, loss) if loss else key
+        for dx, dz in product((-0.3, 0.3), (-0.2, 0.2)):
+            shifted = button.translate((dx, 0, dz))
+            seat = abs((lid ^ shifted).volume())
+            angle = locking_angle(lid, shifted)
             trials.append(
                 {
                     "loss": loss,
-                    "x": dx,
-                    "z": dz,
-                    "seat": seat,
-                    "impact": collision,
-                    "bearing": overlap,
-                    "blocked": lock,
+                    "dx": dx,
+                    "dz": dz,
+                    "angle_deg": angle,
+                    "clearance": 4.39 - r.TIP + loss - dz,
+                    "edge_lift": (r.AX - r.SIDE) * np.sin(np.radians(angle)),
+                    "overlap": r.EDGE - r.NOSE - loss - dx,
+                    "collision_mm3": seat,
                 }
             )
     return trials
 
 
-def lift_path(angle):
-    # Least lift within the circular footprint of the ejection spring.
-    a = np.radians(angle)
-    distance = r.AX - r.EJECT[0] - 2.15
-    return min(5.40, distance * np.tan(a) + (r.AZ - r.ROCKER.skin) * (1.0 / np.cos(a) - 1.0))
+def press_curve(lid, key):
+    # Minimum plunger depression for passage of the two eyes during
+    # closure. Compute the slope from independent rigid positions.
+    rows = []
+    for a in np.arange(0, 12.01, 0.25):
+        moved = r.spin(lid, a)
+        lo, hi = 0.0, r.KEY
+        if (moved ^ key).volume() < 1e-6:
+            hi = 0.0
+        else:
+            for _ in range(13):
+                t = 0.5 * (lo + hi)
+                if (moved ^ key.translate((t, 0, 0))).volume() > 1e-6:
+                    lo = t
+                else:
+                    hi = t
+        rows.append((float(a), hi))
+    return rows
 
 
 def motion(foot, lid, key, wide_foot, wide_guard):
@@ -498,58 +516,47 @@ def motion(foot, lid, key, wide_foot, wide_guard):
     out = {}
     film = r.cylinder(X, Y, TOP - 8.05, 50.5, 7.32)
     opened = r.spin(lid, r.OPEN)
-    error = g.box(-0.75, 0.75, -0.75, 0.75, -1, 0.5)
-    wall = (wide_foot + wide_guard + opened.minkowski_sum(g.box(-0.2, 0.2, -0.2, 0.2, -0.2, 0.2))) ^ g.box(
-        14, 36, -34, 31, -39, 14
-    )
-    sweep_wall = wall.minkowski_sum(g.box(-0.75, 0.75, -0.75, 0.75, -0.5, 1))
+    error = g.box(-0.75, 0.75, -1.0, 1.0, -1, 0.5)
+    wall = (
+        wide_foot + wide_guard + opened.minkowski_sum(g.box(-0.30, 0.30, -0.30, 0.30, -0.2, 0.2))
+    ) ^ g.box(14, 36, -34, 31, -39, 14)
+    sweep_wall = wall.minkowski_sum(g.box(-0.75, 0.75, -1.0, 1.0, -0.5, 1))
     poses = list(r.extraction())
     rotated = [r.draw_cell(film, pose) for pose in poses]
     out["spring_hit"] = max((abs((v ^ sweep_wall).volume()), i) for i, v in enumerate(rotated))
     out["socket_hit"] = max((abs((v ^ r.holder()).volume()), i) for i, v in enumerate(rotated))
     out["free_finger_hit"] = abs((g.box(17, 33, Y - 12, Y + 12, -32, 0) ^ wall).volume())
-    out["cam"] = cam_test(lid, key)
-    out["raw_gate_interference"] = max(row["impact"] for row in out["cam"])
-    out["lock_worn_overlap"] = min(row["blocked"] for row in out["cam"])
-    out["min_bearing"] = min(row["bearing"] for row in out["cam"])
-    out["seat_range"] = [min(t["seat"] for t in out["cam"]), max(t["seat"] for t in out["cam"])]
-    seated = key.translate((r.SEAT, 0, 0))
-    jam = wear(key, 0.5).translate((r.SEAT + 0.2, 0, -0.2))
-    sag = locking_angle(lid, jam)
-    out["stuck_angle"] = sag
-    # Deliberate fault: lost spring return after half a mm of wear.
-    out["stuck_probe"] = oblique(foot, r.spin(lid, sag), (r.guide(), jam, r.keeper()))
-    out["probe_path"] = [
-        oblique(foot, lid, (r.guide(), k, r.keeper()))
-        for k in (
-            seated,
-            wear(key, 0.5).translate((cam_position(0.5, 0.2, -0.2) + 0.2, 0, -0.2)),
-            wear(key, 0.5).translate((cam_position(0.5, 0.2, -0.2) + 0.2, -0.2, -0.2)),
-            wear(key, 0.5).translate((cam_position(0.5, 0.2, -0.2) + 0.2, 0.2, -0.2)),
-            key.translate((cam_position(0, -0.2, 0.2) - 0.2, 0, 0.2)),
-        )
+    out["cam"] = latch_cases(lid, key)
+    out["raw_gate_interference"] = max(t["collision_mm3"] for t in out["cam"])
+    out["min_bearing"] = min(t["overlap"] for t in out["cam"])
+    out["max_angle"] = max(t["angle_deg"] for t in out["cam"])
+    out["closure"] = press_curve(lid, key)
+    out["jammed_lift"] = locking_angle(lid, key.translate((r.KEY, 0, 0)))
+    worn = wear(key, 0.5).translate((0.30, 0, -0.2))
+    out["probe_path"] = [oblique(foot, lid, (r.guide(), m)) for m in (key, worn)]
+    out["gap_probe"] = [
+        oblique(foot, r.spin(lid, a), (r.guide(), m))
+        for a, m in [
+            (locking_angle(lid, key), key),
+            (out["max_angle"], worn),
+            (5, key.translate((r.KEY, 0, 0))),
+        ]
     ]
     out["fingers"] = [finger(rad) for rad in (6, 8, 10)]
     out["loaded_gap"] = lid.min_gap(film.minkowski_sum(error), 2)
     out["too_early"] = max(
-        abs((v ^ r.spin(lid, 90).minkowski_sum(g.box(-0.95, 0.95, -0.95, 0.95, -0.70, 1.2))).volume())
+        abs((v ^ r.spin(lid, 90).minkowski_sum(g.box(-1.05, 1.05, -1.30, 1.30, -0.70, 1.2))).volume())
         for v in rotated[::5]
     )
-    short_travel = key.translate((r.KEY - 0.2, 0, 0)).minkowski_sum(g.box(-0.2, 0.2, -0.2, 0.2, -0.2, 0.2))
+    short_travel = key.translate((r.KEY - 0.3, 0, 0)).minkowski_sum(
+        g.box(-0.30, 0.30, -0.30, 0.30, -0.2, 0.2)
+    )
     out["short_travel_hit"] = max(
         abs((r.spin(lid, a) ^ short_travel).volume()) for a in np.arange(0, 16, 0.25)
     )
     out["early_lock_hit"] = max(abs((r.spin(lid, a) ^ key).volume()) for a in range(12, 97))
-    out["ejection_hit"] = max(
-        abs((r.spin(lid, a) ^ r.eject(lift_path(a))).volume()) for a in np.arange(0, 16, 0.25)
-    )
-    out["eject_clearance"] = min(r.spin(lid, a).min_gap(r.eject(5.4), 3.0) for a in range(16, 97))
     out["spring_guide_hit"] = max(
-        abs((r.spring(h) ^ obj).volume()) for h in (0, r.KEY) for obj in (r.guide(), r.keeper(), lid)
-    )
-    out["eject_guide_hit"] = max(
-        abs((r.eject(5.4) ^ obj).volume())
-        for obj in (r.guide(), r.keeper(), key, key.translate((r.KEY, 0, 0)))
+        abs((r.spring(h) ^ obj).volume()) for h in (0, r.KEY) for obj in (r.guide(), r.cross_pin(), lid)
     )
     out["return_stroke_hit"] = max(abs((r.lock(h) ^ r.spring(h)).volume()) for h in np.linspace(0, r.KEY, 27))
     return out
@@ -578,9 +585,9 @@ def inspect(folder, audit, report):
             desk=row["desk"] >= 1.60,
             tip=min(row["tip"].values()) > 4,
             probe=max(row["probe_open_area"]) < 1e-5,
-            locked=row["lock_worn_overlap"] > 0
-            and row["min_bearing"] > 0
-            and 0 < row["seat_range"][0] < row["seat_range"][1] < r.KEY - 0.2,
+            locked=row["min_bearing"] > 0 and row["max_angle"] < 5,
+            corner=row["corner_margin"] > 0,
+            backlash=not any(row["gap_probe"]),
             worst_antenna=row["worst_antenna"] >= 6.524,
             centre=row["centre_margin"] > 0,
             oblique=not any(row["probe_path"]),

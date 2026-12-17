@@ -504,17 +504,17 @@ DEFAULT = Params()
 @dataclass(frozen=True)
 class Rocker:
     """Optional replacement kit for the unmodified A-5.7.7 assembly."""
-    model: str = "A-5.7.7-46R7"
-    lift: float = 5.4
-    holder: tuple = (25., -1.26, 18.85)
-    pivot: tuple = (35.48, 1.89)
-    edges: tuple = (0.617124438, 37.42)
+    model: str = "A-5.7.7-46R8"
+    lift: float = 5.2
+    holder: tuple = (25., -1.52, 18.57)
+    pivot: tuple = (35.49, 1.79)
+    edges: tuple = (0.617124438, 37.55)
     ends: tuple = (-30.12, 26.98)
-    pin: float = 1.4
-    bore: float = 1.90
+    pin: float = 1.0
+    bore: float = 1.46
     seam: float = .40
-    skin: float = 1.6
-    travel: float = 2.08
+    skin: float = 1.4
+    travel: float = 1.95
 
 
 ROCKER = Rocker()

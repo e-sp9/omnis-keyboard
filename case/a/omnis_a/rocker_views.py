@@ -8,7 +8,6 @@ from . import fasteners as f
 from . import geom as g
 from . import rocker as r
 from .params import DEFAULT as p
-from .rocker_checks import lift_path
 
 
 def render(engine, folder, output, spp):
@@ -39,17 +38,17 @@ def render(engine, folder, output, spp):
         )
         yield "foot", "caps", foot
         yield "screws", "case", screws if old else screws.translate(r.UP)
-        yield "feet", "pad", pads
+        yield "feet", "wheel", pads
         if not old:
             yield "guide", "caps", r.guide()
             yield "film", "wheel", r.draw_cell(r.ribbon(), pose)
             lid = kit["turn_lid"] if side == "left" else kit["turn_right_lid"].mirror((1, 0, 0))
             yield "door", "caps", r.spin(lid, angle)
             yield "rod", "foot", r.pin()
-            yield "mask", "wheel", r.keeper()
+            yield "pins", "foot", r.cross_pin()
             yield "release", "caps", r.lock(travel)
-            yield "lift", "wheel", r.eject(lift_path(angle) if angle < 16 else 5.4)
             yield "coil", "case", r.spring(travel)
+            yield "cords", "wheel", r.cords()
             yield "bond", "foot", r.bedding()
             yield "holder", "foot", r.holder()
             yield "cell", "case", r.draw_cell(r.cell(), pose)
@@ -90,7 +89,7 @@ def render(engine, folder, output, spp):
     save(engine.stack(pair(True), pair(False)), "bottom")
     contact = Image.new("RGB", (1506, 2018), "white")
     for i, (angle, lift) in enumerate(
-        [(0, 0), (14, 0), (50, 0), (96, 0), (96, 25), (96, 50), (96, 93), (96, 150)]
+        [(0, 0), (4, 0), (34, 0), (98, 0), (98, 25), (98, 50), (98, 93), (98, 150)]
     ):
         stage = list(invert("left", items("left", angle=angle, lift=lift), (-22, 0, 60)))
         pic = shoot(
@@ -109,7 +108,7 @@ def render(engine, folder, output, spp):
     for name, cam, aim, w, size, angle in [
         ("detail", (-176, -200, 287), (0, -1, 61), 72, (1040, 900), 0),
         ("section", (0, -300, 62), (0, 0, 50), 54, (1100, 590), 0),
-        ("open_section", (0, -300, 69), (0, 0, 68), 66, (1000, 964), 96),
+        ("open_section", (0, -300, 69), (0, 0, 68), 66, (1000, 964), 98),
     ]:
         stage = list(invert("left", items("left", angle=angle), (-20, 0, 60), "section" in name))
         if "section" in name:
@@ -122,10 +121,10 @@ def render(engine, folder, output, spp):
         )
 
     cross = []
-    for a, pressed in [(0, False), (0, True), (11, True)]:
+    for a, pressed in [(0, False), (0, True), (6, True)]:
         detail = []
         for k, mat, m in items("left", angle=a, press=pressed):
-            part = m ^ g.box(-2, 18, -10, -8, -9, 13)
+            part = m ^ g.box(-2, 18, -12, -10, -9, 13)
             if k == "door":
                 mat = "case"
             if not part.is_empty():
@@ -149,10 +148,9 @@ def render(engine, folder, output, spp):
         ("frame", "caps", kit["turn_fit"].translate((-108, 0, 0))),
         ("lever", "caps", kit["turn_lid"].translate((-59, 0, 0))),
         ("pivot", "case", r.pin().translate((-50, 0, 0))),
-        ("release", "caps", r.lock().translate((-5, 13, -1.94))),
-        ("coil", "case", r.spring().translate((-8, -15, -3.1))),
-        ("eject", "case", r.eject().translate((-9.8, -7, -1.6))),
-        ("mask", "wheel", r.keeper().translate((1, 0, -1.94))),
+        ("release", "caps", r.lock().translate((-5, 11, -r.LOCK_LOW))),
+        ("coil", "case", r.spring().translate((-8, -16, -3.2))),
+        ("cross", "case", r.cross_pin().translate((5, 0, -5.45))),
         ("guide", "caps", r.guide_print(r.guide()).translate((17, 0, 0))),
         ("box", "foot", r.holder().rotate((0, 180, 0)).translate((72, 0, r.TOP))),
         ("cell", "case", r.cell().translate((39, 0, -4))),
@@ -186,4 +184,9 @@ def render(engine, folder, output, spp):
                     stage.append((side + k, mat, m.translate((dx, 0, p.pad_lift))))
             return shoot(stage, cam, aim, size, spp, ortho_width=width)
 
-        save(engine.stack(scene(True), scene(False)), name)
+        before, after = scene(True), scene(False)
+        # Same lens and common table height. No auto-crop or resize.
+        pair_view = Image.new("RGB", (before.width * 2 + 6, before.height), "white")
+        pair_view.paste(before, (0, 0))
+        pair_view.paste(after, (before.width + 6, 0))
+        save(pair_view, name)

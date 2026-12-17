@@ -27,18 +27,21 @@ D = ROCKER.lift
 UP = (0, 0, D)
 KEY = ROCKER.travel
 SIDE, INNER = ROCKER.edges
-LUGS = (-9.0, 7.0)
-EJECT = (9.65, -18.92)
-LOCK_TOP = 9.76
-RAIL = 0.29
-SLOPE = 1.24
-TIP = 3.72
-NOSE = 7.32
-EDGE = 8.76
-# Installed against the keeper, the inclined face seats on the loop.
-SEAT = EDGE - NOSE - (4.18 - TIP + RAIL) / SLOPE
+LUGS = (-11.1, 7.9)
+# Z increases away from the print bed. The ledges normal to Z carry the load.
+LOCK_LOW = 1.78
+LOCK_TOP = 9.46
+TIP = 4.10
+NOSE = 7.45
+EDGE = 8.75
+SEAT = 0.0
+CY = -1.6
+JX, JZ = 5.90, 5.95
+SPRING_WALL = 14.42
+SZ = 6.1
+SPRING_SEAT = 2.98
 CLOSED = 0.0
-OPEN = 96.0
+OPEN = 98.0
 
 
 def profile():
@@ -53,7 +56,9 @@ def rail(section, lo, hi):
 
 def bore():
     r = ROCKER.bore / 2
-    cut = g.CrossSection.circle(r, 64) + g.section([(-0.8 * r, 0.64 * r), (0.8 * r, 0.64 * r), (0, 1.44 * r)])
+    cut = g.CrossSection.circle(r, 64) + g.section(
+        [(-0.8 * r, 0.64 * r), (0.8 * r, 0.64 * r), (0, 1.225 * r)]
+    )
     return rail(cut.translate((AX, AZ)), -46, 45)
 
 
@@ -61,83 +66,112 @@ def pin():
     # Feed two short pins from the open battery chamber, towards the
     # blind outer ends. There is no installation hole on a side wall.
     profile = g.CrossSection.circle(ROCKER.pin / 2, 64).translate((AX, AZ))
-    return rail(profile, FRONT - 3.95, FRONT + 7.1) + rail(profile, BACK - 7.1, BACK + 3.95)
+    return rail(profile, FRONT - 2.90, FRONT + 7.1) + rail(profile, BACK - 7.1, BACK + 2.90)
 
 
 def door():
     panel = g.prism(profile(), 0, ROCKER.skin)
-    barrel = g.CrossSection.circle(1.860, 80).translate((AX, AZ)) + g.rect(AX, 1.0, 3.50, 2.0)
+    barrel = g.CrossSection.circle(1.76, 80).translate((AX, AZ)) + g.rect(AX, 1.0, 3.50, 2.0)
     for lo, hi in [(FRONT + 1.50, FRONT + 7.0), (BACK - 6.90, BACK - 1.50)]:
         panel += rail(barrel, lo, hi)
     for y in LUGS:
-        loop = g.box(7.04, 8.76, y - 4.5, y + 4.5, 1.3, 6.06)
-        panel += loop - g.box(6, 11, y - 2.76, y + 2.76, 1.96, 4.18)
-    # The inner curtain remains behind the fixed shoulder even if the
-    # latch wears, and adds a longitudinal stiffener behind the catches.
-    for lo, hi in [(-21.75, -4.2), (2.20, 18.99)]:
-        panel += g.box(12.75, 13.75, lo, hi, 1.4, 5.1)
-    # A return at the side overlaps the head of the key, even with
-    # backlash on the two hooks. The outside face follows the slab.
-    panel += g.box(SIDE, 1.82, -23.37, 19.08, 1.26, 4.12)
-    return g.weld(panel - bore())
+        # On closing, the oblique back of the eye retracts the plunger.
+        loop = rail(
+            g.section([(6.76, 1.24), (EDGE, 1.24), (EDGE, 5.42), (7.46, 7.06), (6.76, 7.06)]),
+            y - 4.05,
+            y + 4.05,
+        )
+        panel += loop - g.box(6, 11, y - 2.68, y + 2.68, ROCKER.skin, 4.39)
+    # Longitudinal beams beside the cell and a return behind the opening.
+    for a, b in ((-26.88, -6.4), (3.2, 23.05)):
+        panel += g.box(12.88, 14.10, a, b, 1.32, 5.10)
+    panel += g.box(16.34, 18.70, -27.6, 24.5, 1.26, 3.34)
+    panel += g.box(18.25, 20.18, -27.6, 24.5, 1.26, 2.34)
+    panel += g.box(31.30, 33.46, -27.6, 24.5, 1.34, 3.34)
+    panel += g.box(29.82, 31.75, -27.6, 24.5, 1.30, 2.34)
+    panel += g.box(SIDE, 1.70, -23.51, -17.17, 1.28, 3.70)
+    panel += g.box(SIDE, 1.70, 13.97, 19.25, 1.28, 3.70)
+    panel += g.box(SIDE, 1.70, -17.62, 14.42, 1.20, 3.20)
+    lead = rail(g.section([(INNER - 0.14, 0), (INNER + 0.20, 0), (INNER + 0.20, 0.34)]), FRONT - 1, BACK + 1)
+    return g.weld(panel - bore() - lead)
+
+
+def cross_pin():
+    rod = g.CrossSection.circle(0.5, 48).translate((JX, JZ))
+    return rail(rod, -23.57, -15.57) + rail(rod, 12.37, 20.37)
+
+
+def cross_bore():
+    radius = ROCKER.bore / 2
+    cut = g.CrossSection.circle(radius, 48) + g.section([(-0.56, 0.46), (0.56, 0.46), (0, 0.96)])
+    section = cut.translate((JX, JZ))
+    return rail(section, -23.96, -14.8) + rail(section, 11.6, 20.76)
 
 
 def lock(travel=0):
-    # The button moves only across the thickness of the wall. Two inclined
-    # ramps seat the door as the return spring extends.
-    part = g.box(SIDE, 2.22, -15.20, 13.20, 2.19, LOCK_TOP)
-    for low, high in [(-16.9, -14.3), (12.3, 14.9)]:
-        part += g.box(1.98, 5.70, low, high, 2.57, LOCK_TOP)
+    # Print on the broad contact face at LOCK_LOW. Under the two bridges
+    # both the shoe and the outer wall have contact with the build plate.
+    face = g.section(
+        [
+            (2.08, LOCK_LOW),
+            (SPRING_SEAT, LOCK_LOW),
+            (SPRING_SEAT, LOCK_TOP),
+            (SIDE + 0.44, LOCK_TOP),
+            (SIDE, LOCK_TOP - 0.44),
+            (SIDE, 4.9),
+            (2.08, 3.43),
+        ]
+    )
+    part = rail(face, -16.80, 13.60)
+    for low, high in [(-18.92, -15.72), (12.52, 15.72)]:
+        part += g.box(2.12, 7.80, low, high, LOCK_LOW, LOCK_TOP)
+    part -= g.box(JX - KEY - 0.86, JX + 0.86, -21, 18, JZ - 0.72, JZ + 0.72)
     for y in LUGS:
-        part += g.box(1.82, 10.13, y - 2.32, y + 2.32, 6.64, LOCK_TOP)
-        part += g.box(9.10, 10.13, y - 2.32, y + 2.32, 3.5, 7.00)
-        ramp = g.section([(NOSE, 2.64), (9.38, 2.64), (9.38, TIP + (9.38 - NOSE) * SLOPE), (NOSE, TIP)])
-        part += rail(ramp, y - 2.32, y + 2.32)
-    part += g.box(2.02, 3.32, -15.2, 13.2, 2.19, 9.76)
-    part -= g.box(-1, 2.18, -20, 20, 0, 4.77)
-    return g.weld(part).translate((travel, 0, -RAIL))
+        part += g.box(1.85, 10.18, y - 2.24, y + 2.24, 7.99, LOCK_TOP)
+        part += g.box(9.19, 10.18, y - 2.24, y + 2.24, LOCK_LOW, 8.30)
+        part += g.box(NOSE, 9.63, y - 2.24, y + 2.24, LOCK_LOW, TIP)
+    # The two short walls overlap the mouth of the stationary spring tube.
+    for lo, hi in ((-7.52, -6.40), (3.20, 4.32)):
+        part += g.box(2.08, 3.98, lo, hi, LOCK_LOW, LOCK_TOP)
+    return g.weld(part).translate((travel, 0, 0))
 
 
 def lock_print(obj):
-    return obj.rotate((180, 0, 0)).translate((0, 0, LOCK_TOP - RAIL))
+    return obj.translate((0, 0, -LOCK_LOW))
 
 
 def spring(travel=0):
-    return fasteners.shaft(5.4, 3.32 + travel, 14.10).rotate((0, 90, 0)).translate((0, -1, 5.8))
-
-
-def eject(lift=0):
-    return fasteners.shaft(4.3, ROCKER.skin - lift, 10.12, EJECT)
+    # Samini 12-0632. Envelope of the outside diameter.
+    return fasteners.shaft(6.0, SPRING_SEAT + travel, SPRING_WALL).rotate((0, 90, 0)).translate((0, CY, SZ))
 
 
 def stops():
-    # Two fixed pads determine the closed plane independently of wear.
-    return g.box(2.55, 5.1, -22.9, -20.05, 1.6, 2.41) + g.box(2.55, 5.1, 17.65, 18.92, 1.6, 2.41)
+    return (
+        g.box(14.57, 15.38, -19.8, 16.6, 1.40, 2.66)
+        + g.box(2.58, 11.34, -20.6, -19.32, 1.40, 2.64)
+        + g.box(2.58, 11.34, 16.12, 17.4, 1.40, 2.64)
+    )
+
+
+def tunnel():
+    # The guide captures the spring on all four sides.
+    return g.box(5.13, 15.38, CY - 4.44, CY + 4.44, 1.78, 10.45) - g.box(
+        4, SPRING_WALL, CY - 3.5, CY + 3.5, SZ - 3.42, SZ + 3.42
+    )
 
 
 def guide():
-    body = g.box(SIDE, 15.16, -23.46, 19.23, 1.94, 10.80)
-    body -= g.box(-1, 14.10, -15.51, 13.51, 1.87, 9.90)
-    body -= g.box(1.98, 7.78, -17.22, 15.22, 1.87, 9.90)
-    body -= g.box(12.12, 14.10, -22.0, 19.35, 1.87, 10.12)
-    body -= fasteners.shaft(5.06, 1.87, 10.12, EJECT)
-    body -= g.box(4.42, 12.26, -19, 17.46, 1.83, 2.28)
-    body -= g.box(-1, 2.18, -25, 23, 0, 4.46)
-    return g.weld(body + datum_x() + stops())
-
-
-def keeper():
-    # One dielectric strip bonded across both running ears. It traps
-    # the side button and its return spring even with the door open.
-    strip = g.box(4.60, 12.00, -18.75, 17.22, 1.94, 2.28)
-    strip -= g.box(4, 5.72, -15.49, 13.49, 1.0, 3.0)
-    for y in LUGS:
-        strip -= g.box(6.38, 12.2, y - 4.86, y + 4.86, 1.0, 3.0)
-    return strip - fasteners.shaft(5.06, 1.0, 3.0, EJECT)
+    body = g.box(SIDE, 15.38, -20.60, 17.40, 1.98, 10.70)
+    body -= g.box(-1, 14.10, -17.17, 13.97, 1.87, 9.88)
+    body -= g.box(2.12, 9.75, -19.30, 16.10, 1.87, 9.88)
+    body -= g.box(12.22, 14.57, -21.0, 18.0, 1.87, 9.88)
+    body -= g.box(-1, 2.40, -21, 18, 0, 4.00)
+    body -= g.box(5.13, SPRING_WALL, CY - 3.5, CY + 3.5, SZ - 3.42, SZ + 3.42)
+    return g.weld((body + stops() + tunnel()) - cross_bore())
 
 
 def guide_print(obj):
-    return obj.rotate((180, 0, 0)).translate((0, 0, 10.8))
+    return obj.rotate((180, 0, 0)).translate((0, 0, 10.70))
 
 
 def frame(p, side):
@@ -156,14 +190,58 @@ def frame(p, side):
     return body.translate(UP) + layer
 
 
+TIES = (-24.0, 22.95)
+ANCHORS = (14.10, 36.04)
+
+
 def datum_x():
-    return g.union_all(g.box(15.0, X - 8.5, y - 1.7, y + 1.7, 7.5, 10.8) for y in (-15.0, 13.0))
+    # Reference the low sidewalls close to the ends. The two raised
+    # gripping flanks of the PP holder need room to spread.
+    section = g.section([(15.0, 8.5), (15.48, 8.5), (16.50, 9.54), (16.50, 13.50), (15.0, 13.50)])
+    return g.union_all(rail(section, y - 1.7, y + 1.7) for y in TIES)
+
+
+def tie_ducts():
+    bits = []
+    for y in TIES:
+        for x in ANCHORS:
+            for z in (y - 1.36, y + 1.36):
+                bits.append(g.box(x - 0.56, x + 0.56, z - 0.56, z + 0.56, 8.0, 17.0))
+            bits.append(g.box(x - 0.56, x + 0.56, y - 1.36, y + 1.36, 8.0, 9.2))
+    return g.union_all(bits)
+
+
+def cords(top=TOP):
+    # Centreline envelopes for two independent return loops. No knot
+    # column above the holder. Terminate on the outside of the base.
+    from . import fixtures
+
+    a, b = ANCHORS
+    loops = []
+    for y in TIES:
+        i, j = y - 1.36, y + 1.36
+        high = top + 0.25
+        path = np.array(
+            [
+                (a, i, high),
+                (a, i, 8.60),
+                (a, j, 8.60),
+                (a, j, high),
+                (b, j, high),
+                (b, j, 8.60),
+                (b, i, 8.60),
+                (b, i, high),
+                (a, i, high),
+            ]
+        )
+        loops.append(fixtures.cable_tube(path, 0.50))
+    return g.union_all(loops)
 
 
 def datum_yz():
-    stops = [g.box(17.25, 20.25, -31.0, Y - 28.5, 5.0, 9.4)]
+    stops = [g.box(17.25, 20.25, -31.8, Y - 28.5, 5.0, 9.4)]
     for a, b in ((17.2, 20.4), (29.6, 32.8)):
-        for c, d in ((-30.7, -29.04), (25.67, 28.34)):
+        for c, d in ((-31.25, -29.55), (25.55, 28.65)):
             stops.append(g.box(a, b, c, d, 3.32, TOP - 14))
     return g.union_all(stops)
 
@@ -171,7 +249,7 @@ def datum_yz():
 def foot(p, side):
     body = frame(p, side)
     rim = g.grow(profile(), ROCKER.seam)
-    body -= g.prism(rim, -1, 1.92)
+    body -= g.prism(rim, -1, 1.96)
 
     def neck(xa, y0, y1, ay0, ay1):
         return g.section(
@@ -188,30 +266,37 @@ def foot(p, side):
         )
 
     body -= g.loft(
-        neck(14.9, -30.50, 27.36, -23.55, 19.12), 1.84, neck(14.90, -29.04, 25.67, -22.05, 17.72), 3.59
+        neck(14.9, -30.50, 27.36, -23.55, 19.12), 1.84, neck(14.90, -29.95, 25.84, -22.90, 17.72), 3.51
     )
-    body -= g.box(15.49, 34.44, -30.70, 28.34, 3.59, 21)
-    body -= g.box(-1, 15.55, -23.78, 19.56, 1.83, 13.7)
-    body -= g.box(19.75, 30.25, -33.24, -30.5, 7.70, 14)
+    body -= g.box(15.49, 34.44, -31.25, 28.65, 3.51, 21)
+    body -= g.box(-1, 15.75, -20.98, 17.78, 1.83, 13.7)
+    body -= g.box(-1, 15.75, -23.90, 19.64, 1.83, 3.94)
+    body -= g.box(12.12, 14.55, -27.42, 23.59, 1.83, 5.62)
+    body -= cross_bore()
+    body -= g.box(19.75, 30.25, -33.85, -30.5, 7.70, 14)
     # Cut away only below the stack. Both barrels are beyond the
     # footprint of the first weight, leaving its floor a shallow ramp.
-    chamber = g.section([(34.25, 1.81), (38.72, 1.81), (38.72, 2.91), (34.44, 7.14), (34.25, 7.1)])
+    chamber = g.section([(34.25, 1.81), (38.94, 1.81), (38.94, 2.91), (34.44, 7.14), (34.25, 7.1)])
     body -= rail(chamber, FRONT - 0.40, BACK + 0.40)
     body -= rail(
-        g.section([(34, 0.02), (37.82, 0.02), (38.72, 0.82), (38.72, 2.10), (34, 2.1)]),
+        g.section([(34, 0), (37.95, 0), (38.94, 0.82), (38.94, 2.10), (34, 2.1)]),
         FRONT - 0.40,
         BACK + 0.40,
     )
     for lo, hi in ((FRONT - 0.40, -22.74), (19.72, BACK + 0.40)):
-        body -= g.box(33.08, 34.46, lo, hi, 1.82, 4.55)
+        body -= g.box(30.42, 34.46, lo, hi, 1.82, 4.55)
     body -= bore() ^ g.box(34, 41, FRONT - 4.33, BACK + 4.33, 0, 6)
-    return g.weld(body + datum_yz())
+    for y in TIES:
+        body += g.box(34.44, 35.46, y - 2.5, y + 2.5, 9.8, 13.5)
+    return g.weld(body + datum_yz() + datum_x() - tie_ducts())
 
 
 def bedding():
     # Fill the opposing clearances *after* seating on the moulded datums.
-    pads = [g.box(33.50, 34.43999, y - 3, y + 3, 7.40, 10.0) for y in (-26.30, 23.75)]
-    pads += [g.box(x - 1.8, x + 1.8, Y + 28.5, 28.34, 6.1, 9.5) for x in (19.0, 31.0)]
+    pads = [g.box(33.50, 34.43999, y - 2.0, y + 2.0, 11.70, 13.40) for y in TIES]
+    # Extend the dark bedding under the seam, on the end walls alone.
+    pads[1] += g.box(33.50, 34.43999, 24.70, 26.98, 7.8, 12.0)
+    pads += [g.box(x - 1.8, x + 1.8, Y + 28.5, 28.65, 6.1, 9.5) for x in (19.0, 31.0)]
     return g.union_all(pads)
 
 
@@ -221,7 +306,7 @@ def make(p):
     release = lock_print(lock())
     # An open frame: reproduce both blind pins, the side mechanism and
     # the same closing stop, without the footprint of the keyboard.
-    sample = left ^ g.box(-1, 43.20, -36.08, 33.0, -1, 10.98)
+    sample = left ^ g.box(-1, 43.20, -36.08, 33.0, -1, 10.78)
     mount = guide_print(guide())
     return {
         "turn_guide": mount,
@@ -328,7 +413,26 @@ def cell():
 def holder():
     """Illustrative cutaway only. Collision tests use solid external gauges."""
     box = fasteners.battery(DEFAULT).rotate((0, 180, 0)).translate((X, Y, TOP))
-    return box - g.box(X - 7.7, X + 7.7, Y - 27.0, Y + 26.6, -1, TOP - 0.7)
+    return stepped_shell() + (box - g.box(X - 9, X + 9, Y - 28.5, Y + 28.5, 0, TOP + 1))
+
+
+def stepped_shell(length=57.0, width=17.0, height=14.0, wall=2.0, central=13.0, low=8.1, registered=True):
+    # COMF 3211W-0320. The lateral spans of the raised areas, side
+    # thickness and internal floor are gauge assumptions, not callouts.
+    x0 = X - 8.5 if registered else X - width / 2
+    y0 = Y - 28.5 if registered else Y - length / 2
+    x1, y1 = x0 + width, y0 + length
+    z0 = TOP - 14
+    back = z0 + height
+    blank = g.box(x0, x1, y0, y1, z0, back)
+    blank -= g.box(x0 + 0.8, x1 - 0.8, y0 + wall, y1 - wall, 0.0, back - 0.7)
+    for a, b, h in (
+        (y0 + wall, (y0 + y1) / 2 - 8.0, low),
+        ((y0 + y1) / 2 - 8.0, (y0 + y1) / 2 + 8.0, central),
+        ((y0 + y1) / 2 + 8.0, y1 - wall, low),
+    ):
+        blank -= g.box(x0 - 1, x1 + 1, a, b, 0, back - h)
+    return blank
 
 
 def parts_in_place(folder):
@@ -417,7 +521,15 @@ def extraction():
     Triples are displacement toward -Y, rotation about the negative end and
     lift toward the table. The reverse path inserts a cell.
     """
-    waypoints = [(0, 0, 0), (0.90, 0, 0), (0.90, 3.5, 0), (0, 6, 0.6), (0, 7, 4), (0, 7, 23), (0, 0, 27)]
+    waypoints = [
+        (0, 0, 0),
+        (0.90, 0, 0),
+        (0.90, 2.5, 0),
+        (0.48, 6, 0.6),
+        (0.48, 7, 4),
+        (0.48, 7, 23),
+        (0, 0, 27),
+    ]
     for a, b in itertools.pairwise(waypoints):
         yield from np.linspace(a, b, 25, endpoint=False)
     yield waypoints[-1]

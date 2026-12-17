@@ -1,0 +1,83 @@
+{
+  "commit": "5677e98",
+  "fingerprint": "e20dcaf5cfc9",
+  "release_N": [
+    13.656652481802793,
+    13.723252948106323,
+    13.789853414409851
+  ],
+  "load": [
+    {
+      "width_mm": 10,
+      "stress_MPa": 7.126666666666665,
+      "travel_mm": 0.2413059770864196
+    },
+    {
+      "width_mm": 24,
+      "stress_MPa": 2.9694444444444437,
+      "travel_mm": 0.1005441571193415
+    },
+    {
+      "width_mm": 48,
+      "stress_MPa": 1.4847222222222218,
+      "travel_mm": 0.05027207855967075
+    }
+  ],
+  "crown_wall": 0.4920000000000002,
+  "left": {
+    "stuck_probe": true,
+    "centre_margin": 0.04142087043462833,
+    "fingers": [
+      {
+        "radius_mm": 6,
+        "reach": 0.6881359204136261,
+        "compression": 1.391864079586374
+      },
+      {
+        "radius_mm": 8,
+        "reach": 0.5022736779741024,
+        "compression": 1.5777263220258977
+      },
+      {
+        "radius_mm": 10,
+        "reach": 0.3970889830218667,
+        "compression": 1.6829110169781334
+      }
+    ],
+    "too_early": 15.640739006406148,
+    "tip": {
+      "centres_centre": 5.6247286816107165,
+      "centres_box": 4.236338145655679,
+      "pads_centre": 6.645042060512639,
+      "pads_box": 4.946846453223389
+    }
+  },
+  "right": {
+    "stuck_probe": true,
+    "centre_margin": 0.04142087043462833,
+    "fingers": [
+      {
+        "radius_mm": 6,
+        "reach": 0.6881359204136261,
+        "compression": 1.391864079586374
+      },
+      {
+        "radius_mm": 8,
+        "reach": 0.5022736779741024,
+        "compression": 1.5777263220258977
+      },
+      {
+        "radius_mm": 10,
+        "reach": 0.3970889830218667,
+        "compression": 1.6829110169781334
+      }
+    ],
+    "too_early": 15.640739006406116,
+    "tip": {
+      "centres_centre": 5.50709612205594,
+      "centres_box": 4.021460825257472,
+      "pads_centre": 6.685792485955354,
+      "pads_box": 4.75979740402805
+    }
+  }
+}

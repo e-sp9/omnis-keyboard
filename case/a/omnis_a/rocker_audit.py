@@ -7,96 +7,60 @@ from zipfile import ZipFile
 
 import numpy as np
 
-from . import rear_roads, toolpaths
+from . import rear_roads, rocker_plate, rocker_rods, toolpaths
 from . import rocker as r
 
 
-def centre_load(width, force=5.0, modulus=1500.0):
-    # Uniform plate strip between shaft and positive bearing. Take the hot
-    # side of the contour tolerance out of thickness when estimating bending.
-    span = r.AX - 14.1
-    t = r.ROCKER.skin - 0.1
-    stress = 1.5 * force * span / (width * t**2)
-    travel = force * span**3 / (4 * modulus * width * t**3)
-    return {"width_mm": width, "stress_MPa": stress, "travel_mm": travel}
-
-
-def stack():
-    # Cell crown (incl. tape), +/-0.5 Z, +0.5 on the holder floor.
-    # Allow .25 pin play plus .20 print stack on the hinge side,
-    # and .34 clearance to the guide plus .20 on the opposite seat.
-    load = centre_load(10)["travel_mm"]
-    displacement = 0.45 + (0.54 - 0.45) * (r.AX - r.X + 0.75) / (r.AX - 14.1)
-    out = []
-    for h in np.arange(4.0, 6.41, 0.2):
-        crown = r.TOP - r.D + h - 0.8 - 7.25 - 7.32 - 0.5 - 0.5
-        gap = crown - (r.ROCKER.skin + 0.1) - displacement - load
-        out.append({"lift_mm": round(h, 2), "crown_mm": crown, "gap_mm": gap})
-    return out
-
-
-def spring(returning=True):
-    # Cylindrical close-coiled spring, two inactive turns, G assumed.
-    if returning:
-        mean, wire, coils, free, installed = 4.70, 0.60, 7, 16.23, 10.78
-        steps = [-0.20, 0, r.SEAT, r.KEY, r.KEY + 0.20]
-    else:
-        mean, wire, coils, free, installed = 3.65, 0.22, 6, 13.92, 8.52
-        steps = [-5.40, -0.20, 0, 0.20]
-    rate = 79000 * wire**4 / (8 * mean**3 * coils)
+def spring():
+    # Samini No. 12-0632, stainless compression spring. Catalog values,
+    # not an assumed coil count or measured fatigue limit.
+    free, wire, mean, rate, solid_stroke = 20.0, 0.60, 5.40, 0.81, 12.9
     index = mean / wire
     wahl = (4 * index - 1) / (4 * index - 4) + 0.615 / index
     rows = []
-    for press in steps:
-        force = rate * (free - installed + press)
+    for press in (-1.0, 0, r.KEY, r.KEY + 1.30):
+        compressed = free - (r.SPRING_WALL - r.SPRING_SEAT - press)
+        load = rate * compressed
         rows.append(
             {
                 "travel_mm": press,
-                "force_N": force,
-                "shear_MPa": wahl * 8 * force * mean / (np.pi * wire**3),
-                "solid_gap_mm": installed - press - wire * (coils + 2),
+                "stroke_mm": compressed,
+                "force_N": load,
+                "shear_MPa": wahl * 8 * load * mean / (np.pi * wire**3),
+                "to_solid_mm": solid_stroke - compressed,
             }
         )
-    return {"rate_N_mm": rate, "loads": rows}
+    return {"part": "12-0632", "rate_N_mm": rate, "loads": rows}
 
 
 def forces():
-    ret = spring()["loads"]
-    lift = spring(False)["loads"][-1]["force_N"]
-    arm = r.AX - r.EDGE
-    torque = (r.AX - r.SIDE) * 5 + (r.AX - r.EJECT[0]) * lift
+    from .rocker_checks import press_curve
+
+    curve = np.asarray(press_curve(r.door(), r.lock()))
+    # Friction against the entry slope during push-to-close. Never use
+    # this oblique surface for the retention load.
+    radius = r.AX - r.EDGE
+    slope = np.max(-np.diff(curve[:, 1]) / np.diff(np.radians(curve[:, 0]))) / radius
+    rows = spring()["loads"]
+    nominal = rows[2]["force_N"]
     return {
-        "opening_moment_Nmm": torque,
-        "reaction_N": torque / arm,
-        "backdrive_N": torque * r.SLOPE / arm,
-        "margin_N": ret[0]["force_N"] - torque * r.SLOPE / arm,
-        "release_N": [ret[-1]["force_N"] + mu * lift for mu in (0.1, 0.25, 0.4)],
+        "press_N": nominal,
+        "min_N": rows[0]["force_N"] * 0.9,
+        "max_N": rows[-1]["force_N"] * 1.1,
+        "slope": slope,
+        "push_edge_N": [
+            radius / (r.AX - r.SIDE) * nominal * (slope + u) / (1 - slope * u) for u in (0.1, 0.25, 0.4)
+        ],
+        "axial_due_to_5N": 0.0,
+        "misaligned_5deg_N": 5 * (r.AX - r.SIDE) / radius * np.tan(np.radians(5)),
     }
 
 
-def pickup(mass):
-    from . import analysis, geom
-    from .rocker_checks import lift_path
-
-    lid = r.door()
-    lever = r.AX - analysis.centroid(lid)[0][0]
-    moment = mass * 0.00981 * float(lever)
-    arm = r.AX - r.EJECT[0] - 2.15
-    latch = r.lock().minkowski_sum(geom.box(-0.20, 0.20, -0.20, 0.20, -0.20, 0.20))
-    rate = spring(False)["rate_N_mm"]
-    rows = []
-    for angle in (8, 9, 10, 11, 12, 13):
-        z = lift_path(angle)
-        rows.append(
-            {
-                "angle": angle,
-                "lift_mm": z,
-                "edge_mm": (r.AX - r.SIDE) * np.sin(np.radians(angle)),
-                "return_intersection_mm3": abs((r.spin(lid, angle) ^ latch).volume()),
-                "remaining_moment_Nmm": (5.40 - z) * rate * arm - moment,
-            }
-        )
-    return {"gravity_Nmm": moment, "poses": rows}
+def stack(fields):
+    # Front of a fully shifted cell under 5 N for each thickness;
+    # plate and supports unchanged relative to the outside plane.
+    gap = min(q["margin_mm"] for f in fields for q in f["cases"].values())
+    return [{"lift_mm": h, "margin_mm": gap + (h - r.D)} for h in (4.8, 5.0, 5.2, 5.4, 5.6)]
 
 
 def unbacked(rows, below):
@@ -131,7 +95,7 @@ def unbacked(rows, below):
 
 def paths(name, archive):
     with ZipFile(archive) as zipfile:
-        layers, _ = toolpaths._segments(zipfile, {round(i * 0.2, 1) for i in range(1, 59)})
+        layers, _ = toolpaths._segments(zipfile, {round(i * 0.2, 1) for i in range(1, 71)})
     sign = -1 if name.startswith("turn_right_") else 1
     out = {
         "first_segments": len(layers[0.2]),
@@ -150,14 +114,25 @@ def paths(name, archive):
         out["solid_transition"] = coverage(1.0, 34.0, -31.85, 1.0)
         out["shoulder"] = [count(14, 19, -30, i) for i in range(20, 25)]
         out["weight_wall"] = [count(34.2, 35.6, 10.5, i) for i in range(39, 54)]
-        out["bearing"] = [count(33.0, 34.72, -31.85, i) for i in range(6, 16)]
+        out["bearing"] = [count(33.0, 34.84, -31.85, i) for i in range(7, 14)]
+        if name.endswith("_foot"):
+            out["low_datum"] = [count(14.75, 16.65, -24.0, i) for i in range(56, 68)]
+            out["outer_stop"] = [count(34.15, 35.57, 22.95, i) for i in range(56, 68)]
+        out["tie_web"] = [
+            toolpaths._walls(layers[round(i * 0.2, 1)], (14.10 * sign, -25.0), (14.10 * sign, -23.0), 0.08)
+            for i in range(47, 54)
+        ]
     if name.endswith("_lid"):
-        out["journal"] = [count(36.32, 37.60, -25, i) for i in range(9, 15)]
+        out["journal"] = [count(36.13, 37.60, -25, i) for i in range(8, 14)]
         out["curtain"] = [count(12.35, 14.1, -13, i) for i in range(9, 26)]
-        out["edge_return"] = [count(0.4, 2.1, 13.5, i) for i in range(9, 21)]
-        out["window"] = [count(6.79, 9.05, -12.6, i) for i in range(9, 31)]
+        out["entry_ramp"] = [count(6, 9, -11.1, i) for i in range(23, 36)]
+        out["edge_return"] = [count(0.4, 2.1, 13.5, i) for i in range(8, 17)]
+        out["window"] = [count(6.45, 9.05, -14.50, i) for i in range(8, 32)]
+        out["near_rib"] = [count(16.0, 19.0, 0.0, i) for i in range(12, 18)]
+        out["far_rib"] = [count(31.0, 33.8, 0.0, i) for i in range(12, 18)]
+        out["crown_coverage"] = [coverage(z, r.AX, -25.0, 0.55) for z in (3.0, 3.2, 3.4)]
         out["panel_layers"] = []
-        for i in range(1, 9):
+        for i in range(1, 8):
             ink = rear_roads.ink(
                 layers[round(i * 0.2, 1)],
                 np.array([25.0 * sign, 0.0]),
@@ -167,12 +142,17 @@ def paths(name, archive):
                 [round((ink ^ r.g.rect(x * sign, 0, 1, 1)).area(), 3) for x in (0, 3, 5)]
             )
     if name.endswith("_lock"):
-        out["solid_transition"] = coverage(3.2, 9.6, 9.0, 0.72)
-        out["ramp_root"] = [count(8.85, 10.47, 9.0, i) for i in range(17, 32)]
-        out["face"] = [count(0.38, 3.66, 1.0, i) for i in range(1, 39)]
+        out["cheek"] = [
+            toolpaths._walls(layers[round(i * 0.2, 1)], (3.60 * sign, -7.9), (3.60 * sign, -6.0), 0.08)
+            for i in range(1, 39)
+        ]
+        out["post"] = [count(8.98, 10.43, 8.0, i) for i in range(13, 32)]
+        out["face"] = [count(0.38, 3.46, 1.0, i) for i in range(1, 39)]
+        out["pin_lip"] = [count(6.66, 8.0, -18.0, i) for i in range(19, 25)]
     if name.endswith("_guide"):
-        out["wall"] = [count(13.72, 15.46, 2.0, i) for i in range(5, 45)]
-        out["ear_stop"] = [count(0.20, 2.23, 16.2, i) for i in range(5, 32)]
+        out["wall"] = [count(14.38, 15.66, 6.0, i) for i in range(6, 47)]
+        out["ear_stop"] = [count(0.20, 2.23, -15.4, i) for i in range(5, 34)]
+        out["tunnel_coverage"] = [coverage(z, 9.0, -r.CY, 1.0) for z in (8.2, 8.4, 8.6, 8.8)]
     out["bridge"] = {}
     for z, lines in layers.items():
         if z < 0.4:
@@ -180,7 +160,10 @@ def paths(name, archive):
         rows = [
             (a, b, w)
             for a, b, w, k in lines
-            if k == "Bridge" and min(a[0] * sign, b[0] * sign) < 41 and -34 < a[1] < 31 and -34 < b[1] < 31
+            if k in ("Bridge", "Overhang wall", "Internal Bridge")
+            and min(a[0] * sign, b[0] * sign) < 41
+            and -34 < a[1] < 31
+            and -34 < b[1] < 31
         ]
         if rows:
             out["bridge"][z] = {
@@ -202,15 +185,17 @@ def main():
     if sliced["fingerprint"] != r.identify(args.folder, files):
         raise ValueError("Rocker slice and geometry differ")
     rows = {k: paths(k, args.archives / (k + ".3mf")) for k in files}
+    fields = [rocker_plate.analyse(h) for h in (1.0, 0.75, 0.5)]
     obj = {
         "fingerprint": r.identify(args.folder, files),
         "roads": rows,
-        "pickup": pickup(max(sliced["parts"][name]["grams"] for name in ("turn_lid", "turn_right_lid"))),
+        "plate": fields,
+        "rods": rocker_rods.inspect(r.foot(r.DEFAULT, "left"), r.door()),
+        "unbonded_pin": rocker_plate.analyse(0.5, free_pin=True),
+        "without_ribs": rocker_plate.analyse(0.75, stiff=False),
         "spring": spring(),
-        "ejection": spring(False),
         "loads_N": forces(),
-        "increments": stack(),
-        "load": [centre_load(w) for w in (10, 24, 48)],
+        "increments": stack(fields),
     }
     args.report.write_text(json.dumps(obj, indent=2) + "\n")
     for k, row in rows.items():
@@ -218,7 +203,7 @@ def main():
             not row["first_segments"]
             or row.get("solid_transition", 1) < 0.95
             or any(
-                min(value) < 2
+                min(value) < (0.95 if name.endswith("coverage") else 2)
                 for name, value in row.items()
                 if isinstance(value, list) and name != "panel_layers"
             )
