@@ -1,0 +1,583 @@
+{
+  "fingerprint": "5c6b37c556bb",
+  "windows": [
+    {
+      "change": 0,
+      "eccentric": 0,
+      "first": 11.440000000000001,
+      "last": 11.440000000000001,
+      "crest_max": 8.0,
+      "stop_min": 16.0,
+      "after_crest": 3.4400000000000013,
+      "exit_window": 4.559999999999999,
+      "radial": 0.51,
+      "seam": 0.44
+    },
+    {
+      "change": 0,
+      "eccentric": 0.1,
+      "first": 11.079873307534065,
+      "last": 11.800126692465938,
+      "crest_max": 8.187547894699993,
+      "stop_min": 15.710626145982182,
+      "after_crest": 2.8923254128340723,
+      "exit_window": 3.9104994535162456,
+      "radial": 0.41000000000000003,
+      "seam": 0.33999999999999997
+    },
+    {
+      "change": 0,
+      "eccentric": 0.2,
+      "first": 10.719732386843958,
+      "last": 12.160267613156044,
+      "crest_max": 8.375097798952957,
+      "stop_min": 15.42124491033921,
+      "after_crest": 2.3446345878910004,
+      "exit_window": 3.2609772971831665,
+      "radial": 0.31,
+      "seam": 0.24
+    },
+    {
+      "change": 0,
+      "eccentric": 0.44,
+      "first": 9.855250932003898,
+      "last": 13.024749067996105,
+      "crest_max": 8.825237795305252,
+      "stop_min": 14.726655638592405,
+      "after_crest": 1.0300131366986465,
+      "exit_window": 1.701906570596301,
+      "radial": 0.07,
+      "seam": 0.0
+    },
+    {
+      "change": 0,
+      "eccentric": 0.75,
+      "first": 8.738066255789098,
+      "last": 14.141933744210904,
+      "crest_max": 9.40674802997867,
+      "stop_min": 13.82918599536471,
+      "after_crest": -0.668681774189573,
+      "exit_window": -0.3127477488461943,
+      "radial": -0.24,
+      "seam": -0.31
+    },
+    {
+      "change": 0.3,
+      "eccentric": 0,
+      "first": 10.359563004645432,
+      "last": 12.52043699535457,
+      "crest_max": 8.562651722505665,
+      "stop_min": 15.131848909751076,
+      "after_crest": 1.7969112821397677,
+      "exit_window": 2.611411914396505,
+      "radial": 0.21000000000000002,
+      "seam": 0.14
+    },
+    {
+      "change": 0.3,
+      "eccentric": 0.1,
+      "first": 9.999350917529076,
+      "last": 12.880649082470926,
+      "crest_max": 8.75021167549253,
+      "stop_min": 14.842430757506994,
+      "after_crest": 1.2491392420365472,
+      "exit_window": 1.9617816750360688,
+      "radial": 0.11000000000000001,
+      "seam": 0.04000000000000001
+    },
+    {
+      "change": 0.3,
+      "eccentric": 0.2,
+      "first": 9.639081866885245,
+      "last": 13.240918133114757,
+      "crest_max": 8.937779668629569,
+      "stop_min": 14.552983061807296,
+      "after_crest": 0.7013021982556771,
+      "exit_window": 1.3120649286925394,
+      "radial": 0.010000000000000009,
+      "seam": -0.06
+    },
+    {
+      "change": 0.3,
+      "eccentric": 0.44,
+      "first": 8.774118235151253,
+      "last": 14.10588176484875,
+      "crest_max": 9.387987694801872,
+      "stop_min": 13.858143763586778,
+      "after_crest": -0.6138694596506185,
+      "exit_window": -0.24773800126197187,
+      "radial": -0.22999999999999998,
+      "seam": -0.3
+    },
+    {
+      "change": 0.3,
+      "eccentric": 0.75,
+      "first": 7.655944318786858,
+      "last": 15.224055681213144,
+      "crest_max": 9.969637292722808,
+      "stop_min": 12.960161534269838,
+      "after_crest": -2.313692973935951,
+      "exit_window": -2.263894146943306,
+      "radial": -0.54,
+      "seam": -0.61
+    },
+    {
+      "change": 0.35,
+      "eccentric": 0,
+      "first": 10.179463189949267,
+      "last": 12.700536810050735,
+      "crest_max": 8.656430819665982,
+      "stop_min": 14.987143064434319,
+      "after_crest": 1.523032370283286,
+      "exit_window": 2.2866062543835826,
+      "radial": 0.16000000000000003,
+      "seam": 0.09000000000000002
+    },
+    {
+      "change": 0.35,
+      "eccentric": 0.1,
+      "first": 9.819224404544018,
+      "last": 13.060775595455985,
+      "crest_max": 8.8439945413445,
+      "stop_min": 14.697711064821855,
+      "after_crest": 0.9752298631995173,
+      "exit_window": 1.6369354693658693,
+      "radial": 0.060000000000000026,
+      "seam": -0.009999999999999981
+    },
+    {
+      "change": 0.35,
+      "eccentric": 0.2,
+      "first": 9.458921519016435,
+      "last": 13.421078480983567,
+      "crest_max": 9.031567308809954,
+      "stop_min": 14.408245823414097,
+      "after_crest": 0.42735421020648134,
+      "exit_window": 0.987167342430529,
+      "radial": -0.03999999999999998,
+      "seam": -0.10999999999999999
+    },
+    {
+      "change": 0.35,
+      "eccentric": 0.44,
+      "first": 8.593847488714072,
+      "last": 14.28615251128593,
+      "crest_max": 9.481790899329019,
+      "stop_min": 13.713349300335508,
+      "after_crest": -0.8879434106149466,
+      "exit_window": -0.572803210950422,
+      "radial": -0.27999999999999997,
+      "seam": -0.35
+    },
+    {
+      "change": 0.35,
+      "eccentric": 0.75,
+      "first": 7.475469644027886,
+      "last": 15.404530355972117,
+      "crest_max": 10.06346919294933,
+      "stop_min": 12.81526146327959,
+      "after_crest": -2.5879995489214442,
+      "exit_window": -2.5892688926925267,
+      "radial": -0.59,
+      "seam": -0.6599999999999999
+    }
+  ],
+  "head_area": [
+    [
+      1.9,
+      0.45753746848826093
+    ],
+    [
+      2,
+      0.8563659878706402
+    ],
+    [
+      2.1,
+      1.3423583951636404
+    ]
+  ],
+  "left": {
+    "centre": {
+      "lugs": {
+        "rays": 7720,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "leads": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "weight": {
+        "rays": 7527,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "switch_pins": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "sockets": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "main_pcb": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      }
+    },
+    "offset": {
+      "lugs": {
+        "rays": 7720,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "leads": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "weight": {
+        "rays": 7527,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "switch_pins": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "sockets": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "main_pcb": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      }
+    },
+    "opposite": {
+      "lugs": {
+        "rays": 7720,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "leads": {
+        "rays": 347400,
+        "candidates": 1,
+        "tested": 1,
+        "hits": []
+      },
+      "weight": {
+        "rays": 7527,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "switch_pins": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "sockets": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "main_pcb": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      }
+    },
+    "diagonal": {
+      "lugs": {
+        "rays": 7720,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "leads": {
+        "rays": 347400,
+        "candidates": 1,
+        "tested": 1,
+        "hits": []
+      },
+      "weight": {
+        "rays": 7527,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "switch_pins": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "sockets": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "main_pcb": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      }
+    },
+    "other": {
+      "lugs": {
+        "rays": 7720,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "leads": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "weight": {
+        "rays": 7527,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "switch_pins": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "sockets": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "main_pcb": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      }
+    }
+  },
+  "right": {
+    "centre": {
+      "lugs": {
+        "rays": 7720,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "leads": {
+        "rays": 347400,
+        "candidates": 3,
+        "tested": 3,
+        "hits": []
+      },
+      "weight": {
+        "rays": 7913,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "switch_pins": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "sockets": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "main_pcb": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      }
+    },
+    "offset": {
+      "lugs": {
+        "rays": 7720,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "leads": {
+        "rays": 347400,
+        "candidates": 2,
+        "tested": 2,
+        "hits": []
+      },
+      "weight": {
+        "rays": 7913,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "switch_pins": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "sockets": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "main_pcb": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      }
+    },
+    "opposite": {
+      "lugs": {
+        "rays": 7720,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "leads": {
+        "rays": 347400,
+        "candidates": 6,
+        "tested": 6,
+        "hits": []
+      },
+      "weight": {
+        "rays": 7913,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "switch_pins": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "sockets": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "main_pcb": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      }
+    },
+    "diagonal": {
+      "lugs": {
+        "rays": 7720,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "leads": {
+        "rays": 347400,
+        "candidates": 6,
+        "tested": 6,
+        "hits": []
+      },
+      "weight": {
+        "rays": 7913,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "switch_pins": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "sockets": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "main_pcb": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      }
+    },
+    "other": {
+      "lugs": {
+        "rays": 7720,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "leads": {
+        "rays": 347400,
+        "candidates": 2,
+        "tested": 2,
+        "hits": []
+      },
+      "weight": {
+        "rays": 7913,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "switch_pins": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "sockets": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      },
+      "main_pcb": {
+        "rays": 347400,
+        "candidates": 0,
+        "tested": 0,
+        "hits": []
+      }
+    }
+  }
+}

@@ -1,0 +1,1232 @@
+{
+  "fingerprint": "5c6b37c556bb",
+  "coupon": {
+    "support_lines": 0,
+    "floating_islands": 0,
+    "adhesion_layers": 23,
+    "warning_message": "",
+    "support_sections": 0,
+    "support_interface_sections": 0,
+    "seconds": 607,
+    "grams": 1.14,
+    "meters": 0.38,
+    "support": "false",
+    "layers": 23,
+    "empty": [],
+    "centroid": [
+      30.30433720901851,
+      2.7432658365168465,
+      1.4306452480324188
+    ],
+    "contact_mm2": 445.25559222673724,
+    "first_islands": [
+      258.3523773597833,
+      186.9032148669535
+    ],
+    "dry_feet": [],
+    "roads": {},
+    "direct_support": {
+      "2.8": {
+        "straight": 53,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "3.6": {
+        "straight": 7,
+        "ends_without_direct_ink": 1,
+        "free_both": 0
+      }
+    },
+    "chains": {
+      "2.8": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "3.6": [
+        5,
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    "bridges": {
+      "unsupported_wall_mm": 3.819,
+      "unsupported_wall_z": 3.6,
+      "unsupported_wall_feature": "Overhang wall",
+      "unsupported_wall_xy": [
+        43.85,
+        1.06
+      ],
+      "wall_sampling_mm": 0.08,
+      "floating_vertical_void_mm": 0.0,
+      "unbraced_wall_mm": 3.819,
+      "plate_seat_bead_gap_mm": 0.0
+    }
+  },
+  "roundtrip": {
+    "support_lines": 0,
+    "floating_islands": 0,
+    "adhesion_layers": 31,
+    "warning_message": "",
+    "support_sections": 0,
+    "support_interface_sections": 0,
+    "seconds": 2933,
+    "grams": 21.08,
+    "meters": 6.96,
+    "support": "false",
+    "layers": 31,
+    "empty": [],
+    "centroid": [
+      1.9585153963993605,
+      22.07699160498133,
+      1.4606731893889913
+    ],
+    "contact_mm2": 8777.714384743444,
+    "first_islands": [
+      3298.0287362054123,
+      2137.0294537588134,
+      3342.6561947792347
+    ],
+    "dry_feet": [],
+    "roads": {},
+    "direct_support": {
+      "0.8": {
+        "straight": 81,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "1.4": {
+        "straight": 26,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "1.8": {
+        "straight": 355,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "2.0": {
+        "straight": 53,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "2.8": {
+        "straight": 480,
+        "ends_without_direct_ink": 46,
+        "free_both": 0
+      },
+      "3.6": {
+        "straight": 37,
+        "ends_without_direct_ink": 3,
+        "free_both": 0
+      }
+    },
+    "chains": {
+      "0.8": [
+        3,
+        0,
+        0,
+        0,
+        0
+      ],
+      "1.4": [
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "1.8": [
+        5,
+        0,
+        0,
+        0,
+        0
+      ],
+      "2.0": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "2.8": [
+        19,
+        0,
+        0,
+        0,
+        0
+      ],
+      "3.6": [
+        25,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    "bridges": {
+      "unsupported_wall_mm": 3.821,
+      "unsupported_wall_z": 3.6,
+      "unsupported_wall_feature": "Overhang wall",
+      "unsupported_wall_xy": [
+        -10.75,
+        96.88
+      ],
+      "wall_sampling_mm": 0.08,
+      "floating_vertical_void_mm": 0.0,
+      "unbraced_wall_mm": 3.821,
+      "plate_seat_bead_gap_mm": 0.0
+    }
+  },
+  "left_stator": {
+    "support_lines": 0,
+    "floating_islands": 0,
+    "adhesion_layers": 18,
+    "unsupported_wall_mm": 0.0,
+    "unsupported_wall_z": 0.0,
+    "unsupported_wall_feature": "",
+    "unsupported_wall_xy": [],
+    "wall_sampling_mm": 0.08,
+    "floating_vertical_void_mm": 0.0,
+    "unbraced_wall_mm": 0.0,
+    "plate_seat_bead_gap_mm": 0.0,
+    "warning_message": "",
+    "support_sections": 0,
+    "support_interface_sections": 0,
+    "seconds": 2273,
+    "grams": 18.07,
+    "meters": 5.96,
+    "support": "false",
+    "layers": 18,
+    "empty": [],
+    "centroid": [
+      57.43984920626481,
+      -0.19346750978379876,
+      1.8866647771501524
+    ],
+    "contact_mm2": 6324.619206557122,
+    "first_islands": [
+      6324.61920655712
+    ],
+    "dry_feet": [],
+    "roads": {
+      "leaf": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "lands": [
+        6,
+        6,
+        2,
+        6,
+        6
+      ]
+    },
+    "direct_support": {
+      "2.0": {
+        "straight": 54,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "2.2": {
+        "straight": 22,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "2.8": {
+        "straight": 578,
+        "ends_without_direct_ink": 32,
+        "free_both": 0
+      }
+    },
+    "chains": {
+      "2.0": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "2.2": [
+        3,
+        0,
+        0,
+        0,
+        0
+      ],
+      "2.8": [
+        17,
+        2,
+        0,
+        0,
+        0
+      ]
+    },
+    "bridges": {
+      "unsupported_wall_mm": 0.0,
+      "unsupported_wall_z": 0.0,
+      "unsupported_wall_feature": "",
+      "unsupported_wall_xy": [],
+      "wall_sampling_mm": 0.08,
+      "floating_vertical_void_mm": 0.0,
+      "unbraced_wall_mm": 0.0,
+      "plate_seat_bead_gap_mm": 0.0
+    }
+  },
+  "right_stator": {
+    "support_lines": 0,
+    "floating_islands": 0,
+    "adhesion_layers": 18,
+    "warning_message": "",
+    "support_sections": 0,
+    "support_interface_sections": 0,
+    "seconds": 2288,
+    "grams": 18.07,
+    "meters": 5.96,
+    "support": "false",
+    "layers": 18,
+    "empty": [],
+    "centroid": [
+      -57.43643856896007,
+      -0.2354404592818814,
+      1.8862383615099465
+    ],
+    "contact_mm2": 6327.779980846659,
+    "first_islands": [
+      6327.7799808466625
+    ],
+    "dry_feet": [],
+    "roads": {
+      "leaf": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "lands": [
+        6,
+        6,
+        2,
+        6,
+        6
+      ]
+    },
+    "direct_support": {
+      "2.0": {
+        "straight": 52,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "2.2": {
+        "straight": 13,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "2.8": {
+        "straight": 566,
+        "ends_without_direct_ink": 32,
+        "free_both": 0
+      }
+    },
+    "chains": {
+      "2.0": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "2.2": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "2.8": [
+        17,
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    "bridges": {
+      "unsupported_wall_mm": 0.0,
+      "unsupported_wall_z": 0.0,
+      "unsupported_wall_feature": "",
+      "unsupported_wall_xy": [],
+      "wall_sampling_mm": 0.08,
+      "floating_vertical_void_mm": 0.0,
+      "unbraced_wall_mm": 0.0,
+      "plate_seat_bead_gap_mm": 0.0
+    }
+  },
+  "cap": {
+    "support_lines": 0,
+    "floating_islands": 0,
+    "adhesion_layers": 23,
+    "warning_message": "",
+    "support_sections": 0,
+    "support_interface_sections": 0,
+    "seconds": 922,
+    "grams": 5.45,
+    "meters": 1.8,
+    "support": "false",
+    "layers": 23,
+    "empty": [],
+    "centroid": [
+      0.024631654609532375,
+      -0.04374263352353475,
+      0.7644620893173757
+    ],
+    "contact_mm2": 3342.828764515579,
+    "first_islands": [
+      3342.8287645155797
+    ],
+    "dry_feet": [],
+    "roads": {
+      "legs": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ]
+    },
+    "direct_support": {
+      "1.4": {
+        "straight": 30,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "3.6": {
+        "straight": 39,
+        "ends_without_direct_ink": 7,
+        "free_both": 0
+      }
+    },
+    "chains": {
+      "1.4": [
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "3.6": [
+        25,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    "bridges": {
+      "unsupported_wall_mm": 3.82,
+      "unsupported_wall_z": 3.6,
+      "unsupported_wall_feature": "Overhang wall",
+      "unsupported_wall_xy": [
+        11.25,
+        17.88
+      ],
+      "wall_sampling_mm": 0.08,
+      "floating_vertical_void_mm": 0.0,
+      "unbraced_wall_mm": 3.82,
+      "plate_seat_bead_gap_mm": 0.0
+    }
+  },
+  "left_frame": {
+    "error": "外周または貫通穴の検査 {'support_lines': 0, 'floating_islands': 0, 'adhesion_layers': 50, 'unsupported_wall_mm': 1.408, 'unsupported_wall_z': 9.0, 'unsupported_wall_feature': 'Overhang wall', 'unsupported_wall_xy': [29.2, 40.41], 'wall_sampling_mm': 0.08, 'floating_vertical_void_mm': 0.0, 'unbraced_wall_mm': 1.408, 'plate_seat_bead_gap_mm': 0.0, 'warning_message': '', 'support_sections': 0, 'support_interface_sections': 0}",
+    "support_lines": 0,
+    "floating_islands": 0,
+    "adhesion_layers": 50,
+    "unsupported_wall_mm": 1.408,
+    "unsupported_wall_z": 9.0,
+    "unsupported_wall_feature": "Overhang wall",
+    "unsupported_wall_xy": [
+      29.2,
+      40.41
+    ],
+    "wall_sampling_mm": 0.08,
+    "floating_vertical_void_mm": 0.0,
+    "unbraced_wall_mm": 1.408,
+    "plate_seat_bead_gap_mm": 0.0,
+    "warning_message": "",
+    "support_sections": 0,
+    "support_interface_sections": 0,
+    "seconds": 1898,
+    "grams": 13.42,
+    "layers": 50,
+    "empty": [],
+    "centroid": [
+      61.93707944907466,
+      0.6907685211472648,
+      1.5880260497917182
+    ],
+    "contact_mm2": 5019.422205119006,
+    "first_islands": [
+      5019.422205119006
+    ],
+    "dry_feet": [],
+    "roads": {
+      "pad_ends": [
+        46,
+        46,
+        46,
+        46,
+        46,
+        46
+      ],
+      "web_walls": [
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "web_pad6": [
+        2,
+        2,
+        2
+      ]
+    },
+    "direct_support": {
+      "0.8": {
+        "straight": 160,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "1.8": {
+        "straight": 423,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "9.0": {
+        "straight": 6,
+        "ends_without_direct_ink": 3,
+        "free_both": 0
+      },
+      "9.2": {
+        "straight": 6,
+        "ends_without_direct_ink": 2,
+        "free_both": 0
+      }
+    },
+    "chains": {
+      "0.8": [
+        6,
+        0,
+        0,
+        0,
+        0
+      ],
+      "1.8": [
+        7,
+        0,
+        0,
+        0,
+        0
+      ],
+      "9.0": [
+        6,
+        0,
+        0,
+        0,
+        0
+      ],
+      "9.2": [
+        6,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "bridges": {
+      "unsupported_wall_mm": 1.408,
+      "unsupported_wall_z": 9.0,
+      "unsupported_wall_feature": "Overhang wall",
+      "unsupported_wall_xy": [
+        29.2,
+        40.41
+      ],
+      "wall_sampling_mm": 0.08,
+      "floating_vertical_void_mm": 0.0,
+      "unbraced_wall_mm": 1.408,
+      "plate_seat_bead_gap_mm": 0.0
+    }
+  },
+  "right_frame": {
+    "support_lines": 0,
+    "floating_islands": 0,
+    "adhesion_layers": 50,
+    "warning_message": "",
+    "support_sections": 0,
+    "support_interface_sections": 0,
+    "seconds": 1903,
+    "grams": 13.42,
+    "meters": 4.43,
+    "support": "false",
+    "layers": 50,
+    "empty": [],
+    "centroid": [
+      -61.94254638639782,
+      0.6912178227232746,
+      1.5880890919676713
+    ],
+    "contact_mm2": 5021.4241428610585,
+    "first_islands": [
+      5021.4241428610585
+    ],
+    "dry_feet": [],
+    "roads": {
+      "pad_ends": [
+        46,
+        46,
+        46,
+        46,
+        46,
+        46
+      ],
+      "web_walls": [
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "web_pad6": [
+        2,
+        2,
+        2
+      ]
+    },
+    "direct_support": {
+      "0.8": {
+        "straight": 159,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "1.8": {
+        "straight": 423,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "9.0": {
+        "straight": 6,
+        "ends_without_direct_ink": 3,
+        "free_both": 0
+      },
+      "9.2": {
+        "straight": 6,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      }
+    },
+    "chains": {
+      "0.8": [
+        6,
+        0,
+        0,
+        0,
+        0
+      ],
+      "1.8": [
+        7,
+        0,
+        0,
+        0,
+        0
+      ],
+      "9.0": [
+        6,
+        0,
+        0,
+        0,
+        0
+      ],
+      "9.2": [
+        6,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "bridges": {
+      "unsupported_wall_mm": 1.344,
+      "unsupported_wall_z": 9.0,
+      "unsupported_wall_feature": "Overhang wall",
+      "unsupported_wall_xy": [
+        -24.65,
+        -38.51
+      ],
+      "wall_sampling_mm": 0.08,
+      "floating_vertical_void_mm": 0.0,
+      "unbraced_wall_mm": 1.344,
+      "plate_seat_bead_gap_mm": 0.0
+    }
+  },
+  "retainer": {
+    "support_lines": 0,
+    "floating_islands": 0,
+    "adhesion_layers": 7,
+    "warning_message": "",
+    "support_sections": 0,
+    "support_interface_sections": 0,
+    "seconds": 591,
+    "grams": 1.76,
+    "meters": 0.58,
+    "support": "false",
+    "layers": 7,
+    "empty": [],
+    "centroid": [
+      24.019806191608453,
+      1.5214116224013021,
+      0.6949892575808786
+    ],
+    "contact_mm2": 977.17399862026,
+    "first_islands": [
+      977.17399862026
+    ],
+    "dry_feet": [],
+    "roads": {},
+    "direct_support": {},
+    "chains": {},
+    "bridges": {
+      "unsupported_wall_mm": 0.0,
+      "unsupported_wall_z": 0.0,
+      "unsupported_wall_feature": "",
+      "unsupported_wall_xy": [],
+      "wall_sampling_mm": 0.08,
+      "floating_vertical_void_mm": 0.0,
+      "unbraced_wall_mm": 0.0,
+      "plate_seat_bead_gap_mm": 0.0
+    }
+  },
+  "left_carrier": {
+    "error": "外周または貫通穴の検査 {'support_lines': 0, 'floating_islands': 0, 'adhesion_layers': 245, 'unsupported_wall_mm': 7.268, 'unsupported_wall_z': 6.6, 'unsupported_wall_feature': 'Overhang wall', 'unsupported_wall_xy': [8.72, -4.94], 'wall_sampling_mm': 0.08, 'floating_vertical_void_mm': 0.0, 'unbraced_wall_mm': 7.268, 'plate_seat_bead_gap_mm': 0.0, 'warning_message': '', 'support_sections': 0, 'support_interface_sections': 0}",
+    "support_lines": 0,
+    "floating_islands": 0,
+    "adhesion_layers": 245,
+    "unsupported_wall_mm": 7.268,
+    "unsupported_wall_z": 6.6,
+    "unsupported_wall_feature": "Overhang wall",
+    "unsupported_wall_xy": [
+      8.72,
+      -4.94
+    ],
+    "wall_sampling_mm": 0.08,
+    "floating_vertical_void_mm": 0.0,
+    "unbraced_wall_mm": 7.268,
+    "plate_seat_bead_gap_mm": 0.0,
+    "warning_message": "",
+    "support_sections": 0,
+    "support_interface_sections": 0,
+    "seconds": 6790,
+    "grams": 49.35,
+    "layers": 245,
+    "empty": [],
+    "centroid": [
+      55.17438708822862,
+      0.34681952610304223,
+      9.422432109667636
+    ],
+    "contact_mm2": 7424.164669395156,
+    "first_islands": [
+      7424.164669395154
+    ],
+    "dry_feet": [],
+    "roads": {},
+    "direct_support": {
+      "2.2": {
+        "straight": 8,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "2.4": {
+        "straight": 17,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "2.6": {
+        "straight": 41,
+        "ends_without_direct_ink": 2,
+        "free_both": 0
+      },
+      "4.0": {
+        "straight": 14,
+        "ends_without_direct_ink": 4,
+        "free_both": 1
+      },
+      "4.2": {
+        "straight": 70,
+        "ends_without_direct_ink": 5,
+        "free_both": 0
+      },
+      "4.4": {
+        "straight": 110,
+        "ends_without_direct_ink": 1,
+        "free_both": 0
+      },
+      "4.6": {
+        "straight": 10,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "4.8": {
+        "straight": 628,
+        "ends_without_direct_ink": 9,
+        "free_both": 0
+      },
+      "5.8": {
+        "straight": 0,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "6.4": {
+        "straight": 29,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "6.6": {
+        "straight": 16,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "8.8": {
+        "straight": 0,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "13.4": {
+        "straight": 2,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "15.2": {
+        "straight": 2,
+        "ends_without_direct_ink": 4,
+        "free_both": 2
+      },
+      "16.6": {
+        "straight": 0,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      }
+    },
+    "chains": {
+      "2.2": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "2.4": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "2.6": [
+        5,
+        1,
+        0,
+        0,
+        0
+      ],
+      "4.0": [
+        10,
+        1,
+        0,
+        1,
+        0
+      ],
+      "4.2": [
+        15,
+        0,
+        0,
+        0,
+        0
+      ],
+      "4.4": [
+        5,
+        0,
+        0,
+        0,
+        0
+      ],
+      "4.6": [
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "4.8": [
+        20,
+        0,
+        0,
+        0,
+        0
+      ],
+      "6.4": [
+        3,
+        0,
+        0,
+        0,
+        0
+      ],
+      "6.6": [
+        6,
+        0,
+        0,
+        0,
+        0
+      ],
+      "13.4": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "15.2": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "bridges": {
+      "unsupported_wall_mm": 7.268,
+      "unsupported_wall_z": 6.6,
+      "unsupported_wall_feature": "Overhang wall",
+      "unsupported_wall_xy": [
+        8.72,
+        -4.94
+      ],
+      "wall_sampling_mm": 0.08,
+      "floating_vertical_void_mm": 0.0,
+      "unbraced_wall_mm": 7.268,
+      "plate_seat_bead_gap_mm": 0.0
+    }
+  },
+  "right_carrier": {
+    "support_lines": 0,
+    "floating_islands": 0,
+    "adhesion_layers": 245,
+    "warning_message": "",
+    "support_sections": 0,
+    "support_interface_sections": 0,
+    "seconds": 7553,
+    "grams": 53.22,
+    "meters": 17.56,
+    "support": "false",
+    "layers": 245,
+    "empty": [],
+    "centroid": [
+      -54.02206072087887,
+      0.6380030699587267,
+      11.495356744558796
+    ],
+    "contact_mm2": 7426.706096458414,
+    "first_islands": [
+      7426.706096458416
+    ],
+    "dry_feet": [],
+    "roads": {},
+    "direct_support": {
+      "2.2": {
+        "straight": 8,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "2.4": {
+        "straight": 17,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "2.6": {
+        "straight": 45,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "4.0": {
+        "straight": 15,
+        "ends_without_direct_ink": 4,
+        "free_both": 1
+      },
+      "4.2": {
+        "straight": 26,
+        "ends_without_direct_ink": 1,
+        "free_both": 0
+      },
+      "4.4": {
+        "straight": 7,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "4.6": {
+        "straight": 5,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "4.8": {
+        "straight": 566,
+        "ends_without_direct_ink": 2,
+        "free_both": 0
+      },
+      "5.8": {
+        "straight": 0,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "6.4": {
+        "straight": 29,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "6.6": {
+        "straight": 16,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "8.8": {
+        "straight": 0,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "13.4": {
+        "straight": 2,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "15.2": {
+        "straight": 2,
+        "ends_without_direct_ink": 4,
+        "free_both": 2
+      },
+      "16.6": {
+        "straight": 0,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "35.6": {
+        "straight": 6,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      },
+      "42.6": {
+        "straight": 10,
+        "ends_without_direct_ink": 0,
+        "free_both": 0
+      }
+    },
+    "chains": {
+      "2.2": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "2.4": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "2.6": [
+        5,
+        0,
+        0,
+        0,
+        0
+      ],
+      "4.0": [
+        10,
+        1,
+        0,
+        1,
+        0
+      ],
+      "4.2": [
+        12,
+        0,
+        0,
+        0,
+        0
+      ],
+      "4.4": [
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "4.6": [
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "4.8": [
+        22,
+        0,
+        0,
+        0,
+        0
+      ],
+      "6.4": [
+        3,
+        0,
+        0,
+        0,
+        0
+      ],
+      "6.6": [
+        6,
+        0,
+        0,
+        0,
+        0
+      ],
+      "13.4": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "15.2": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "35.6": [
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "42.6": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "bridges": {
+      "unsupported_wall_mm": 7.268,
+      "unsupported_wall_z": 6.6,
+      "unsupported_wall_feature": "Overhang wall",
+      "unsupported_wall_xy": [
+        -8.72,
+        2.24
+      ],
+      "wall_sampling_mm": 0.08,
+      "floating_vertical_void_mm": 0.0,
+      "unbraced_wall_mm": 7.268,
+      "plate_seat_bead_gap_mm": 0.0
+    }
+  },
+  "tipping": {
+    "left": {
+      "0": [
+        430.42581672395295,
+        "space",
+        4.4221775374993655,
+        [
+          54.70933500853042,
+          3.5678414152110975,
+          24.97228894488721
+        ],
+        6.0399998799188515
+      ],
+      "23": [
+        453.42581672395295,
+        "space",
+        4.790697803931353,
+        [
+          53.06790949250315,
+          3.318384175729039,
+          23.93839844187289
+        ],
+        6.0399998799188515
+      ],
+      "31": [
+        461.42581672395295,
+        "space",
+        4.918878766168567,
+        [
+          52.53533574601284,
+          3.237445762549234,
+          23.602944330020318
+        ],
+        6.0399998799188515
+      ]
+    },
+    "right": {
+      "0": [
+        452.7771223583027,
+        "enter",
+        4.055888097823322,
+        [
+          57.8741569139608,
+          -1.367071341457008,
+          29.355568150512426
+        ],
+        6.040000152560765
+      ],
+      "23": [
+        475.7771223583027,
+        "enter",
+        4.424408364255309,
+        [
+          56.15684943820163,
+          -1.3662460793015578,
+          28.15835197366393
+        ],
+        6.040000152560765
+      ],
+      "31": [
+        483.7771223583027,
+        "enter",
+        4.552589326492521,
+        [
+          55.59780110167177,
+          -1.3659774253524442,
+          27.768612965605453
+        ],
+        6.040000152560765
+      ]
+    }
+  }
+}

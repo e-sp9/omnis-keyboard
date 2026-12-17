@@ -1,0 +1,115 @@
+{
+  "fingerprint": "5c6b37c556bb",
+  "coupon": {
+    "translation": [
+      32.0,
+      3.0
+    ],
+    "support": 0,
+    "seconds": 607,
+    "grams": 1.14,
+    "layers": 23,
+    "sha256": "67ab1d381efe61f76b376963badf697226ac263449f8c8271943d6b794c4ef48",
+    "original": "cc1fae0b96b07d8c7a2fa8ec54ecf3d82dedea8d4b5633034a0318f847d695ff",
+    "reopened": "caef00e0bcf3947a400c7305cc1955b40a88ebeda2307b053fee6644c7a9431a",
+    "chains": {
+      "2.8": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "3.6": [
+        5,
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    "audit": {
+      "unsupported_wall_mm": 3.819,
+      "unsupported_wall_z": 3.6,
+      "unsupported_wall_feature": "Overhang wall",
+      "unsupported_wall_xy": [
+        43.85,
+        1.06
+      ],
+      "wall_sampling_mm": 0.08,
+      "floating_vertical_void_mm": 0.0,
+      "unbraced_wall_mm": 3.819,
+      "plate_seat_bead_gap_mm": 0.0
+    }
+  },
+  "roundtrip": {
+    "translation": [
+      -1.69143677,
+      35.6800022
+    ],
+    "support": 0,
+    "seconds": 2932,
+    "grams": 21.09,
+    "layers": 31,
+    "sha256": "e1b96b7d3ef021a72ec068645b2066ba05147ee32899191e7dd1a68b9e09d2dd",
+    "original": "a7f66397a624fa89612e11f57d24dc05dcb71a052e4587354f8b7e81b0bb2d7f",
+    "reopened": "634eec825e29dfa4f37aa6be5ce804a0c4a82b349123834a7d7eee9f9b71510b",
+    "chains": {
+      "0.8": [
+        3,
+        0,
+        0,
+        0,
+        0
+      ],
+      "1.4": [
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "1.8": [
+        5,
+        0,
+        0,
+        0,
+        0
+      ],
+      "2.0": [
+        2,
+        0,
+        0,
+        0,
+        0
+      ],
+      "2.8": [
+        19,
+        0,
+        0,
+        0,
+        0
+      ],
+      "3.6": [
+        25,
+        1,
+        0,
+        0,
+        0
+      ]
+    },
+    "audit": {
+      "unsupported_wall_mm": 3.82,
+      "unsupported_wall_z": 3.6,
+      "unsupported_wall_feature": "Overhang wall",
+      "unsupported_wall_xy": [
+        -19.13,
+        58.07
+      ],
+      "wall_sampling_mm": 0.08,
+      "floating_vertical_void_mm": 0.0,
+      "unbraced_wall_mm": 3.82,
+      "plate_seat_bead_gap_mm": 0.0
+    }
+  }
+}
