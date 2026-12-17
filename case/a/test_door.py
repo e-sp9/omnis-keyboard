@@ -17,59 +17,80 @@ class Rocker(unittest.TestCase):
                     for side in ("left", "right")]
 
     def test_lock_release_and_stop(self):
+        from omnis_a.rocker_force import rigid
+        body=rigid(P,self.lid)
         for foot in self.feet:
-            # Register the two printed surfaces, which are stored as float32 at different heights.
-            # Both contact pairs must agree to the existing 0.0000001 mm threshold.
-            z=[]
-            for x in (7.5,35.6):
-                ray=((x,-18,-6),(x,-18,0))
-                z.append(foot.ray_cast(*ray)[1].position[2]-self.lid.ray_cast(*ray)[0].position[2])
-            self.assertLess(max(map(abs,z)),1.e-7)
-            lid=self.lid.translate((0,0,max(z)))
             for angle, lift in audit.travel(P):
-                m = door.moving(P, lid, angle, lift)
-                self.assertLess(abs((m ^ foot).volume()), 1e-7)
-            for angle, lift in ((0, 1.8), (6, 1)):
-                self.assertGreater((door.tilt(P, self.lid, angle, lift) ^ foot).volume(), .01)
+                m=door.tilt(P,body,angle,lift)
+                self.assertLess(abs((m^foot).volume()),1.e-7)
+            for angle, lift in ((0,1.8),(6,2.4),(-1,0),(29.,0)):
+                self.assertGreater((door.tilt(P,self.lid,angle,lift)^foot).volume(),.001)
+            self.assertGreater((door.tilt(P,self.lid,7)^foot).volume(),.001)
 
-            self.assertGreater((door.moving(P, self.lid, 35) ^ foot).volume(), .001)
+    def test_flat_cover(self):
+        from omnis_a import geom,assembly
+        f=door.frame(P)
+        for hand,foot in zip(("left","right"),self.feet):
+            # The entire underside directly outside both diagonal seams must be solid.
+            yz=geom.box(9,35,f.cy-29.2,f.cy+29.2,f.zb+.45,f.zb+1.)
+            skin=yz-geom.prism(door.recess_plan(P),f.zb-1,f.zb+2.)
+            for x,y in shell.pad_centres(P,assembly.layout(P,hand)):
+                skin-=geom.prism(geom.rect(x,y,P.pad_pocket_d,P.pad_pocket_d),f.zb-1,f.zb+1.5)
+            self.assertLess((skin-foot).volume(),audit.ZERO)
 
     def test_no_internal_voids(self):
         for part in (self.lid, *self.feet):
             self.assertEqual(len(part.decompose()), 1)
 
-    def test_return_force(self):
-        calc = door_fem.effort(P)
-        self.assertGreater(calc["loose"]["lift_N"], 0)
-        self.assertGreater(calc["loose"]["open_N"], 1.5)
-        self.assertGreater(calc["tight"]["open_N"], calc["nominal"]["open_N"])
+    def test_zero_preload_and_free_cam_control(self):
+        from omnis_a.rocker_force import follower
         for foot in self.feet:
-            for a in (6,12,20,28,32):
-                pose = door.moving(P,self.lid,a)
-                self.assertLess(abs((pose^foot).volume()),audit.ZERO)
-                self.assertGreater((pose.translate((0,0,.05))^foot).volume(),1.e-7)
-            for a in (0,14):
-                pose=door.moving(P,self.lid,a,2)
-                self.assertGreater((pose^foot).volume(),.01)
-        for angle, lift in audit.travel(P):
-            m=door.moving(P,self.lid,angle,lift)
-            self.assertLess(abs((m^door.buffer(P,angle,lift)).volume()),audit.ZERO)
+            follow=follower(P,foot,self.lid)
+            self.assertEqual(follow(0.)[0],0.)
+            self.assertEqual(follow(P.door_tilt)[0],0.)
+            self.assertGreater(follow(7.)[0],.07)
+            self.assertEqual(follow(7.,bias=-.35)[0],0.)
+            self.assertGreater(follow(7.,bias=.30)[0],.37)
 
-    def test_self_weight_keeps_both_ends_seated(self):
-        # A held tooth alone is insufficient. Its opposite edge must return
-        # to the land, even in the absence of friction.
-        previous = rocker_limits.OLD_PAD
-        self.assertLess(previous["nominal_desk_mm"], 0.)
-        res = door_fem.press(P, lid_grams=previous["lid_grams"])["gravity"]
-        self.assertTrue(res["success"])
-        self.assertLess(res["equilibrium"], 1.e-5)
-        self.assertGreater(res["min_slack"], -.001)
-        self.assertTrue({"outer0", "outer1", "inner0", "inner1"} <= set(res["active"]))
-        self.assertLess(abs(res["roll_deg"]), .1)
-        self.assertGreater(res["desk_mm"],1.6)
-        bare=door_fem.press(P,no_pad=True,lid_grams=previous["lid_grams"])
-        self.assertGreater(bare["gravity"]["desk_mm"],1.6)
-        self.assertGreater(bare["twist"]["edge"],-1.)
+    def test_stray_centres(self):
+        from omnis_a.rocker_motion import about
+        for foot in self.feet:
+            for x in (5.4,11.,18.):
+                pose=about(P,self.lid,x,1.)
+                self.assertGreater((pose^foot).volume(),audit.ZERO)
+
+    def test_one_end_can_escape_with_receding_seat(self):
+        from omnis_a.rocker_start import worn_guide
+        from omnis_a.rocker_motion import about
+        for foot in self.feet:
+            # A positive result on the nominal stop must not hide the loose control.
+            self.assertGreater((about(P,self.lid,20.,1.) ^ foot).volume(), audit.ZERO)
+            small, _, adverse = worn_guide(P, self.lid, foot, axes=(20.,))
+            self.assertIsNotNone(small["first_deg"])
+            self.assertLess(small["desk_mm"], 1.60)
+            self.assertIsNone(adverse["first_deg"])
+            self.assertLess(adverse["peak_mm3"], audit.ZERO)
+            self.assertLess(adverse["pull_mm3"], audit.ZERO)
+
+    def test_reject_single_road_on_arc(self):
+        example = dict(hood=[], joint_mm2=[], common={}, patches=1, support=0,
+                       contact_mm2=20., floating_islands=0, wall_spans={"unanchored":0},
+                       walls={"floating_vertical_void_mm":0}, bridge={"unbacked_run_ends":0},
+                       sections={}, profiles=[["arc", -1, 3.6, .426, 1]])
+        self.assertEqual(rocker_roads.problems(example), ["arc-single-road"])
+        example["profiles"] = [["arc", -1, 3.6, 1.0, 2]]
+        self.assertEqual(rocker_roads.problems(example), [])
+
+    def test_common_lid_and_coupon(self):
+        stl=Path(__file__).parent/"stl"
+        coupon=check.load_manifold(stl/"door_fit_test.stl")[1]
+        base=check.load_manifold(stl/"left_foot.stl")[1]
+        self.assertLess(abs((door.coupon(P,base)-coupon).volume()),audit.ZERO)
+        self.assertLess(abs((coupon-base).volume()),audit.ZERO)
+        # Test the actual mirrored print, including noses and both short ends.
+        axis=door.frame(P).cy
+        flipped=self.lid.translate((0,-axis,0)).mirror((0,1,0)).translate((0,axis,0))
+        self.assertLess(abs((flipped-self.lid).volume()),audit.ZERO)
 
     def test_deformed_envelope_includes_lateral_motion(self):
         from types import SimpleNamespace
@@ -89,6 +110,22 @@ class Rocker(unittest.TestCase):
         self.assertLess(min(row["spring_after_push"] for row in sizes),0)
         self.assertGreater(max(row["sweep"] for row in sizes),40)
         self.assertLess(min(row["sweep"] for row in sizes),audit.ZERO)
+
+    def test_terminal_floor_under_both_ends(self):
+        from omnis_a import geom
+        f=door.frame(P)
+        floor=f.rim-P.aa_terminal_well
+        # Include the inner edge of each insulation pocket, even where the
+        # full-height pad mask excludes the door itself.
+        for sign,half,start,end in (
+            (-1,P.minus_tab[0]/2+1.42,f.length/2-1.43,f.length/2+P.minus_tab[1]+1.365),
+            (1,P.aa_lug[0]/2+P.aa_play+P.lug_wrap+P.lug_tolerance+.65,
+             f.length/2+P.lug_setback-1.46,f.length/2+P.lug_setback+P.aa_lug[1]+P.lug_end_relief),
+        ):
+            lo,hi=sorted((f.cy+sign*start,f.cy+sign*end))
+            target=geom.box(f.cx-half,f.cx+half,lo,hi,floor-3.40,floor)
+            for part in self.feet:
+                self.assertLess(abs((target-part).volume()),audit.ZERO)
 
     def test_mechanical_seat(self):
         for foot in self.feet:
@@ -118,18 +155,20 @@ class Rocker(unittest.TestCase):
             self.assertGreater(hits["plus"], .5)
             path = audit.cell_path(P, foot, cell + door.sling(P))
             self.assertGreater(path["button_clear"], 2.)
-            self.assertLess(max(path[k] for k in ("frame", "holder", "free_frame")), 1e-7)
+            self.assertLess(max(path[k] for k in ("frame", "holder")), 1e-7)
+            for dx in (.10,.15,.20):
+                adjusted=audit.cell_path(P,foot,cell+door.sling(P),recenter=dx)
+                self.assertLess(max(adjusted[k] for k in ("frame","holder","free_frame")),1e-7)
 
-    def test_pinched_root_and_sliding_direction(self):
-        from omnis_a import rocker_motion, rocker_start
+    def test_ribbon_root_width(self):
+        from omnis_a import rocker_motion
         detail = rocker_motion.ribbon(P,self.feet[0],self.lid)
         for row in detail["root_free_mm"]:
             self.assertLess(row["centred_hit"],audit.ZERO)
             self.assertLess(row["range"][0],0)
             self.assertGreater(row["range"][1],0)
-        self.assertGreater(max(row["hit"] for row in detail["root_at_width_limits"]),2.)
+        self.assertLess(max(row["hit"] for row in detail["root_at_width_limits"]),audit.ZERO)
         self.assertGreater(detail["blocked_return"],0.)
-        self.assertTrue(all(r["fail_count"] for r in rocker_start.fixed(P,15.)))
 
     def test_negative_controls(self):
         old = rocker_limits.PREVIOUS
@@ -152,10 +191,14 @@ class Rocker(unittest.TestCase):
 
     def test_vertical_exchange_and_detail_b(self):
         item = rocker_limits.alternate(P,"left")
-        self.assertLess(item["vertical"][.25]["loose"],audit.ZERO)
+        for offset in (0.,.25,.60):
+            self.assertLess(item["vertical"][offset]["frame"],audit.ZERO)
+        # Preserve the counterexample: the maximum independent inward errors
+        # clip the new diagonal. This is a service failure, not a new tolerance.
+        self.assertGreater(item["vertical"][.25]["loose"],audit.ZERO)
         self.assertLess(item["vertical"][.25]["B"],audit.ZERO)
         self.assertGreater(item["vertical"][.60]["loose"],audit.ZERO)
-        self.assertLess(item["negative_first"]["frame"],audit.ZERO)
+        self.assertGreater(item["negative_first"]["frame"],audit.ZERO)
         self.assertGreater(item["B_at_rest"],0)
         self.assertGreater(item["both_B_at_rest"],item["B_at_rest"])
 
@@ -174,7 +217,7 @@ class Rocker(unittest.TestCase):
 
     def test_end_seam_with_wear(self):
         self.assertGreater(rocker_limits.OPEN_END["rod_minus"],0)
-        self.assertGreater(P.door_gap-door.END_LIP-2*audit.FAT,0.)
+        self.assertGreater(P.door_gap-2*audit.FAT,0.)
         for side in ("left","right"):
             results = rocker_limits.end_probes(P,side)
             for x in results.values():

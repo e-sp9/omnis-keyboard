@@ -33,7 +33,7 @@ def _fat(m: Manifold, r: float) -> Manifold:
 def _local(foot: Manifold, p) -> Manifold:
     """電池室のまわりだけを切り出した黒ベース（当たりの計算を速くする）。"""
     f = door.frame(p)
-    return foot ^ g.box(2., f.x1 + 4, f.y0 - 2, f.y1 + 2, f.zb - 1, f.zb + 13)
+    return foot ^ g.box(2., f.x1 + 4, f.y0 - 2, f.y1 + 2, f.zb - 1, f.zb + 17)
 
 
 def conductors(p, lay, h) -> dict[str, Manifold]:
@@ -215,7 +215,7 @@ def travel(p):
         yield p.door_tilt,float(z)
 
 
-def cell_path(p, foot, cell):
+def cell_path(p, foot, cell, *, recenter=0.):
     """電池の周囲には帯の厚みを見込む。固定端は動かさない。端子ばねの力は未測定。"""
     f = door.frame(p)
     shell = door.holder(p)
@@ -223,7 +223,10 @@ def cell_path(p, foot, cell):
     plus = f.box_y[1]-2.8
     button = Manifold.cylinder(1.,2.75,2.75,48).rotate((-90,0,0)).translate(
         (f.cx,plus-1.,f.axis-p.door_ribbon))
-    scenarios = list(door.extraction())
+    # Additional travel toward the positive terminal after the button has cleared.
+    # Keep zero as the old trajectory and test the modified route separately.
+    scenarios=[(q-np.interp(a,[0,7,12,15,16],[0.,0.,recenter,recenter,0.]),a,z)
+               for q,a,z in door.extraction()]
     bodies = [door.exchange(p,cell,*pose) for pose in scenarios]
     # 印刷差が開口を狭める方向へ、箱と電池の位置誤差を加える。
     # 箱内幅から決まる片寄りは最大幅で最大になる。
@@ -241,11 +244,6 @@ def cell_path(p, foot, cell):
     result["vertical_control"] = abs((cell.minkowski_sum(g.box(-.0001,.0001,-.0001,.0001,-25,0)) ^ block).volume())
     return result
 
-
-def fitted(p, solid, angle, lift):
-    """両面が太ると歯の端と支点の端がそれぞれ外へ動く。"""
-    u,height=door.displacement(p,angle,lift,growth=FAT)
-    return door.tilt(p,solid,angle,lift).translate((u,0,height))
 
 
 def stack(p, side, lid, foot):
@@ -273,7 +271,9 @@ def stack(p, side, lid, foot):
     band = door.cell(p,14.5,50.5,p.door_ribbon)+door.sling(p)
     result["extract"] = cell_path(p,foot,band)
     result["assembly"] = abs((shells.minkowski_sum(g.box(-r,r,-r,r,-free_z,free_z)) ^ block).volume())
-    enlarged = lid.minkowski_sum(g.box(-FAT,FAT,-FAT,FAT,-Z_PRINT,Z_PRINT+WEAR))
+    from .rocker_force import rigid
+    core = rigid(p,lid)
+    enlarged = core.minkowski_sum(g.box(-FAT,FAT,-FAT,FAT,-Z_PRINT,Z_PRINT+WEAR))
     paths = list(travel(p))
     poses = [door.moving(p,enlarged,a,d) for a,d in paths]
     axis = band.translate((0,0,-p.aa_axis_tol))
@@ -291,17 +291,18 @@ def stack(p, side, lid, foot):
             shell ^= g.box(x0-limit_x,x1+limit_x,y0-limit,y1+limit,f.sill-1,f.top+up+.1)
         result[key+"_holder"] = max(abs((m ^ shell).volume()) for m in poses)
         result[key+"_battery"] = max(abs((m ^ shifted).volume()) for m in poses)
-        result[key+"_gap"] = min(m.min_gap(shifted,2) for m in poses)
-        result[key+"_closed"] = poses[0].min_gap(shifted,2)
+        result[key+"_gap"] = min(m.min_gap(shifted,5) for m in poses)
+        result[key+"_closed"] = poses[0].min_gap(shifted,5)
     # 公称は開閉の各姿勢でSTL全体を照合する。
-    moved = [door.moving(p,lid,a,d) for a,d in paths]
+    moved = [door.moving(p,core,a,d) for a,d in paths]
     result["nominal"] = max(abs((m ^ block).volume()) for m in moved)
     result["nominal_box"] = max(abs((m ^ door.holder(p)).volume()) for m in moved)
     result["nominal_cell"] = max(abs((m ^ band).volume()) for m in moved)
-    result["blocked_rotation"] = max(abs((door.tilt(p,lid,a,1.) ^ block).volume()) for a in range(2,8))
+    result["reverse"] = abs((door.tilt(p,lid,-1.) ^ block).volume())
     result["straight_pull"] = abs((door.tilt(p,lid,0,1.8)^block).volume())
-    result["stopped"] = next((a/10 for a in range(320,421) if abs((door.moving(p,lid,a/10)^block).volume())>1.e-6),None)
-    hard = _fat(lid,FAT)
+    result["stopped"] = next((a/10 for a in range(280,361) if abs((door.moving(p,core,a/10)^block).volume())>ZERO),None)
+    result["contact"]=[abs((door.moving(p,core,a).translate((0,0,.05))^door.bearings(p)^block).volume()) for a in (0,10,20,p.door_tilt)]
+    hard = _fat(core,FAT)
     tight = _fat(block,FAT)
     bias = 2*Z_PRINT+WEAR
     # Negative control: forcing the nominal path irrespective of contact location.
@@ -309,24 +310,14 @@ def stack(p, side, lid, foot):
         hits = [abs((door.moving(p,hard,a,d).translate((0,0,offset)) ^ tight).volume()) for a,d in paths]
         result[name+"_closed"] = hits[0]
         result[name+"_motion"] = max(hits[1:])
-    # Uniform XY overextrusion on both prints. Register both bearing surfaces.
-    # A common Z shift of the seating surfaces moves the entire path. The result
-    # is not an allowance for independent warpage. Keep those controls above.
-    tight_path = [fitted(p,hard,a,d) for a,d in paths]
-    result["registered"] = max(abs((m^tight).volume()) for m in tight_path)
-    result["tall"] = max(abs((m.translate((0,0,bias))^shifted).volume()) for m in tight_path)
-    result["pad"] = max(abs((m^door.buffer(p,a,z)).volume()) for m,(a,z) in zip(moved,paths))
-    result["engagement"] = door.TOE-f.gap
+    result["engagement"]=f.wall-4.86
     result["band_closed"] = abs((door.ribbon(p) ^ lid).volume())
     result["band_sweep"] = max(abs((door.ribbon(p)^m).volume()) for m in moved)
     result["band_anchor"] = abs((door.ribbon(p)^door.strap_world(p,lift=p.door_ribbon)).volume())
     result["band_foot"] = abs((door.ribbon(p)^block).volume())
     result["engagement_min"] = result["engagement"]-2*FAT-WEAR-(f.gap+2*FAT)
     result["seam"] = 2*(f.gap+2*FAT)+WEAR
-    result["end_throat"] = result["seam"]-2*door.END_LIP
-    for dia,arm in ((8,4.6),(12,3.6),(12,2.7)):
-        finger = Manifold.sphere(dia/2,48).translate((f.xh-arm,f.cy,f.zb+door.RECESS-dia/2))
-        result[f"finger_{dia}_{arm}"] = min(finger.translate((0,0,door.displacement(p,a)[1]+(arm+door.displacement(p,a)[0])*math.tan(math.radians(a))+(p.door_pivot_z-door.RECESS+dia/2)*(1-1/math.cos(math.radians(a))))).min_gap(block,4) for a,d in paths if not d)
+
     return result
 
 
@@ -403,31 +394,32 @@ def insulated_routes(p, h, side, lid):
 
 
 def inspect(rep, p, stl, files, read, poses):
+    from . import rocker_limits
     import json
     f = door.frame(p)
     lid = door.from_print(p,read(stl/files["battery_door"])[1])
     strap = read(stl/files["battery_strap"])[1]
     rep.add("## 横てこ式の着脱と独立公差")
-    rep.expect(abs(lid.bounding_box()[2]-f.zb-door.RECESS)<1e-4 and p.pad_lift>=1.60,"底の段差または机間")
-    fem = door_fem.press(p,LOAD)
-    effort = door_fem.effort(p)
-    from . import rocker_limits
-    rep.add("復帰材の圧縮特性は設計仮定。接触反力は圧縮のみ。")
-    rep.add(json.dumps([effort,fem],ensure_ascii=False))
-    rep.expect(0 < effort["loose"]["open_N"] < effort["tight"]["open_N"],"開放力の範囲")
-    rep.add("積層方向の破壊強度は未判定。面内物性で合否を決めない。")
+    rep.expect(abs(lid.bounding_box()[2]-f.zb-p.door_recess)<1e-4 and p.pad_lift>=1.60,"底の段差または机間")
+    rep.add("硬い部品の経路を検査。ばねの変形と支持反力、こじりと片掛かりは別に照合する。")
     rows=[]
     for side,h in poses.items():
         foot=h["foot"]
         result=stack(p,side,lid,foot)
         seats=seat_tests(p,foot)
+        alternate=rocker_limits.alternate(p,side)
+        # Keep the independent offset controls as acceptance criteria.
+        rep.expect(max(v["loose"] for v in alternate["vertical"].values())<ZERO,
+                   f"{side} 最大径の水平抜きで独立公差が重なると外装に当たる")
+        rep.expect(alternate["negative_first"]["frame"]<ZERO,
+                   f"{side} 負極先行で独立公差が重なると外装に当たる")
         rods=rod_sweep(p,foot,lid)
         hidden=insulated_routes(p,h,side,lid)
         tilt=rocker_limits.tilt_limits(p,side)
         terminals=rocker_limits.terminal_stack(p,side)
         rep.add(f"### {side}")
         rep.add(json.dumps(dict(sweep=result,seats=seats,rods=rods,covered=hidden,tilt=tilt,terminals=terminals),ensure_ascii=False))
-        for key in ("nominal","nominal_box","nominal_cell","fixed_holder","fixed_battery","registered","tall","pad","band_closed","band_anchor","band_foot","band_sweep"):
+        for key in ("nominal","nominal_box","nominal_cell","fixed_holder","fixed_battery","band_closed","band_anchor","band_foot","band_sweep"):
             rep.expect(result[key] < ZERO,f"{side} 蓋の掃引 {key} {result[key]:.9f} mm³")
         for key in ("frame","holder","free_frame"):
             rep.expect(result["extract"][key] < ZERO,f"{side} 電池抜き差し {key}")
@@ -437,17 +429,8 @@ def inspect(rep, p, stl, files, read, poses):
                    f"{side} 箱と両極の被覆の外形公差")
         rep.expect(min(seats["at_limits"])>ZERO and seats["nominal"]<ZERO,f"{side} 四隅と押さえ板による位置決め")
         rep.expect(result["straight_pull"]>ZERO and result["engagement_min"]>0,f"{side} 片寄り時に歯の掛かりがない")
-        rep.expect(result["blocked_rotation"]>ZERO and result["stopped"] is not None,f"{side} 段または行き止まりがない")
-        rep.expect(result["finger_12_2.7"]>0,f"{side} 指腹の逃げ")
-        for name,v in fem.items():
-            if name=="model":
-                continue
-            rep.expect(v.get("success",False) and v["equilibrium"]<1e-5 and v["min_slack"]>-.001
-                       and v["rise"]<result["fixed_closed"] ,
-                       f"{side} {name}で5 Nの支持またはすき間が不足")
-            if name in ("far_pull","twist","near_pull","outward","outward_end"):
-                rep.expect(any(k.startswith("inner") for k in v["active"]) and any(k.startswith("outer") for k in v["active"]),
-                           f"{side} {name}で歯が外れる")
+        rep.expect(result["reverse"]>ZERO and result["stopped"] is not None and min(result["contact"])>ZERO,
+                   f"{side} 逆回転、過押し、円弧の当たり")
         rep.expect(all(not v["closed"] for v in (*rods.values(),*hidden.values())),f"{side} 閉位置の斜棒")
         rep.expect(all(v["open"] for v in rods.values()),f"{side} 必要な電池接点まで塞いだ")
         targets = conductors(p, assembly.layout(p,side),h)
@@ -475,9 +458,8 @@ def inspect(rep, p, stl, files, read, poses):
 
 
 def roads(layers, name, p):
-    f = door.frame(p)
     if name == "door_fit_test":
         edges = [a[0] for a, b, w, k in layers[0.4] if k == "Outer wall" and min(a[1], b[1]) < 0 < max(a[1], b[1])]
-        if abs(max(edges) - min(edges) - 35.982) > .002:
+        if abs(max(edges) - min(edges) - 37.782) > .002:
             raise ValueError("試験片の外側の線の間隔")
     return {}

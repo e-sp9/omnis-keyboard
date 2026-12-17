@@ -63,21 +63,16 @@ def ends(layers, name, p):
                         across_min=min(transverse), paths_min=min(voids), broken=failed,
                         length_mm=length, tip_ink_mm=min(nose), missing_mm2=max(holes), nose_gap_mm2=max(lip))
     if name == "battery_door":
-        for i,(y,sign) in enumerate(((f.y0,-1),(f.y1,1))):
-            trace("lip"+str(i),(26.,y-sign*.94),(0,sign),3.,.94+door.END_LIP,[1.,1.2])
-            trace("land"+str(i),(f.xh+.52,y-sign*.94),(0,sign),1.04,.94,[1.6,1.8,2.])
-        for i,y in enumerate(f.dogs):
-            for edge,sign in ((f.x0,-1),(f.x1,1)):
-                trace(f"tooth{i}_{sign}",(edge,y),(sign,0),p.door_dog_width,door.TOE,np.arange(1.6 if sign<0 else 2.6,3.61,.2))
+        for i,sign in enumerate((-1,1)):
+            trace("ear"+str(i),(f.xh,f.cy+sign*26.95),(0,sign),1.2,1.65,[1.4,1.6,1.8,2.])
+            trace("key"+str(i),(7.,f.cy+sign*16),(-1,0),4.,2.14,np.arange(3.2,5.01,.2))
+            trace("beam"+str(i),(7.82,f.cy+sign*2.2),(0,sign),1.04,2.6,np.arange(2.8,4.41,.2))
+        trace("nose",(7.35,f.cy),(-1,0),4.,.95,[3.8,4.])
     elif name.endswith("_foot") or name=="door_fit_test":
-        a,b,length,_ = door.PIVOT
-        for i,(y,sign) in enumerate(((f.y0-f.gap,1),(f.y1+f.gap,-1))):
-            for tag,x,w,z in (("bearing",f.xh+.52,b,3.4),("limit",f.xh-.42,1.04,4.)):
-                trace(tag+str(i),(side*x,y),(0,sign),w,length,np.arange(z,z+.41,.2))
-        for i,y in enumerate(f.dogs):
-            for x,direction in ((6.4,1),(36.6,-1)):
-                trace(f"catch{i}_{direction}",(side*x,y),(side*direction,0),3.,
-                      1.18,np.arange(1.2,1.61,.2) if direction>0 else np.arange(2.2,2.61,.2))
+        for i,sign in enumerate((-1,1)):
+            trace("bearing"+str(i),(side*22.65,f.cy+sign*29.3),(0,-sign),1.05,2.06,[2.8,3.,3.2])
+            trace("catch"+str(i),(side*4.65,f.cy+sign*16),(side,0),3.,1.51,[1.2,1.4,1.6])
+            trace("limit"+str(i),(side*8.3,f.cy+sign*16),(side,0),4.,1.66,[13.4,13.6])
     return out
 
 
@@ -212,17 +207,57 @@ def layer_contacts(folder, layers, side, p):
     with zipfile.ZipFile(folder/"battery_door.3mf") as archive:
         lid,_=toolpaths._segments(archive,None)
     result=[]
-    for y in door.frame(p).dogs:
-        for x in (7.55,35.55):
-            def at(paths,sign):
-                centre=np.array([sign*x,y])
-                fill=rear_roads.ink(paths,centre,np.r_[centre-4,centre+4])
-                return fill.scale((sign,1.)) ^ geom.rect(0,0,1.2,5.)
-            h=door.OUTER_Z if x<15 else door.LEDGE_Z
-            lower,upper=(at(layers[round(z,2)],side) for z in (h,h+p.layer))
-            before,after=(at(lid[round(z,2)],1) for z in (h-p.layer,h))
-            result.append(dict(x=x,y=y,h=h,below=(lower^before).area(),above=(upper^after).area(),
-                               footprint=(lower^after).area()))
+    f=door.frame(p)
+    for x,y,h,w,l in ([(22.5,f.cy+sign*28.,2.6,1.,1.10) for sign in (-1,1)] +
+                      [(33.8,f.cy+dy,3.4,.85,3.) for dy in (-22.,-7.,7.,22.)]):
+        def at(paths,sign):
+            centre=np.array([sign*x,y])
+            fill=rear_roads.ink(paths,centre,np.r_[centre-4,centre+4])
+            return fill.scale((sign,1.)) ^ geom.rect(0,0,w,l)
+        lower,upper=(at(layers[round(z,2)],side) for z in (h,h+p.layer))
+        before,after=(at(lid[round(z-p.door_recess,2)],1) for z in (h,h+p.layer))
+        result.append(dict(x=x,y=y,h=h,below=(lower^before).area(),above=(upper^after).area(),
+                           footprint=(upper^before).area()))
+    return result
+
+
+def load_sections(layers,name,p):
+    """Local widths of the leaf and the arcs; retain taper layers, including single roads."""
+    f=door.frame(p)
+    rows=[]
+    if name=="battery_door":
+        for tag,x,dy,low,high in (("beam",7.82,3.1,2.8,4.4),("heel",17.47,25.1,1.2,3.4),
+                                   ("arc",17.47,26.2,2.2,3.8)):
+            for sign in (-1,1):
+                y=f.cy+sign*dy
+                for h in np.arange(low,high+.01,.2):
+                    paths=layers[round(h,2)]
+                    cs=rear_roads.ink(paths,np.array([x,y]),(x-1,y-1,x+1,y+1))
+                    width=(cs ^ geom.rect(0,0,1.16,.1)).area()*10
+                    lines=toolpaths._walls(paths,np.array([x-.61,y]),np.array([x+.61,y]),.08)
+                    rows.append([tag,sign,h,width,lines])
+    return rows
+
+
+def as_printed(folder,layers,side,p):
+    """Compare the full ink footprint in common layers at both new interfaces."""
+    f=door.frame(p)
+    result={}
+    with zipfile.ZipFile(folder/"battery_door.3mf") as archive:
+        cover,_=toolpaths._segments(archive,None)
+    for label,x,dy,w,l in (("jaw",17.45,26.21,1.6,1.54),("pivot",22.55,27.98,2.40,1.8)):
+        for sign in (-1,1):
+            rows=[]
+            y=f.cy+sign*dy
+            def stamp(paths,mirror):
+                centre=np.array([mirror*x,y])
+                block=rear_roads.ink(paths,centre,np.r_[centre-4,centre+4])
+                return block.scale((mirror,1.)) ^ geom.rect(0,0,w,l)
+            for h in np.arange(1.2,4.61,.2):
+                a=stamp(layers[round(h,2)],side)
+                b=stamp(cover[round(h-p.door_recess,2)],1)
+                rows.append([h,a.area(),b.area(),(a^b).area()])
+            result[label+str(sign)]=rows
     return result
 
 
@@ -231,8 +266,8 @@ def hood_roads(layers):
     rows=[]
     for y in (3,5,6,7,9,14,16,18,20,22,23,24,25):
         counts=[]
-        for z in np.arange(12.,16.61,.2):
-            a,b=np.array([-z+4.35,y]),np.array([-z+2.8,y])
+        for z in np.arange(14.,18.61,.2):
+            a,b=np.array([-z+6.35,y]),np.array([-z+4.8,y])
             counts.append(toolpaths._walls(layers[round(z,1)],a,b,.08))
         rows.append(dict(y=y,walls=counts))
     return rows
@@ -244,7 +279,9 @@ def inspect(folder, name, p=DEFAULT):
         shape=toolpaths.archive_shape(archive)
     first = rear_roads.ink(layers[p.layer],np.zeros(2),(-120,-65,120,65))
     joint = layer_contacts(folder,layers,-1 if name=="right_foot" else 1,p) if name.endswith("_foot") or name=="door_fit_test" else []
-    return dict(name=name,hood=hood_roads(layers) if name=="right_foot" else [],joint_mm2=joint,contact_mm2=first.area(),patches=len(first.decompose()),
+    return dict(name=name,profiles=load_sections(layers,name,p),
+                common=as_printed(folder,layers,-1 if name=="right_foot" else 1,p) if joint else {},
+                hood=hood_roads(layers) if name=="right_foot" else [],joint_mm2=joint,contact_mm2=first.area(),patches=len(first.decompose()),
                 support=support,layers=len(layers),sections=ends(layers,name,p),
                 bridge=bridges(layers,p),walls=perimeter(layers,name,shape),
                 wall_spans=wall_bridges(layers,p),**rear_roads.adhesion(layers,p.layer))
@@ -252,10 +289,17 @@ def inspect(folder, name, p=DEFAULT):
 
 def problems(record):
     failures=[]
+    # A connected footprint can still have only one extrusion on a loaded arc.
+    for tag in ("arc", "beam"):
+        if any(label == tag and width > 0 and count < 2
+               for label, _, _, width, count in record["profiles"]):
+            failures.append(tag + "-single-road")
     if any(min(v["walls"])<2 for v in record["hood"]):
         failures.append("hood")
     if any(v["below"]>1e-5 or v["above"]>1e-5 or v["footprint"]<=0. for v in record["joint_mm2"]):
         failures.append("joint")
+    if any(row[3]>1.e-5 for joint in record["common"].values() for row in joint):
+        failures.append("as-printed")
     if record["patches"]!=1 or record["support"] or not record["contact_mm2"] or record["floating_islands"]:
         failures.append("contact")
     if record["wall_spans"]["unanchored"] or record["walls"]["floating_vertical_void_mm"]:

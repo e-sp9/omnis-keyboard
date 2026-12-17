@@ -1,120 +1,170 @@
-"""Planar, quasi-static sliding limits. No empirical friction or interlayer rating is assumed."""
+"""Check how much the central beam has to bend and whether the bearing can react the load."""
 import json
-import math
+from itertools import product
 import numpy as np
-
-from . import door, door_fem
+from . import door, geom
 from .params import DEFAULT
 
 
-def sample(p,x,angle,mu,grip,change=0.,*,scan=False):
-    """Solve force and moment balance at sliding contact; reject tensile reactions.
-
-    X increases towards the opposite edge. Z increases into the keyboard.
-    grip is the tangential component at the thumb divided by its normal force.
-    Positive means pushing the cover towards the outer wall.
-    """
+def rigid(p,lid):
     f=door.frame(p)
-    a=math.radians(angle)
-    s,c=math.sin(a),math.cos(a)
-    u,h=door.displacement(p,angle)
-    du=(door.displacement(p,angle+.0001)[0]-door.displacement(p,angle-.0001)[0])/math.radians(.0002)
-    def point(x,z):
-        return np.array([u+(x-f.xh)*c+(z-door.PRESS_TOP)*s,
-                         h-door.STROKE-(x-f.xh)*s+(z-door.PRESS_TOP)*c])
-    def wrench(arm,force):
-        return np.array([*force,arm[1]*force[0]-arm[0]*force[1]])
-    # Pivot tangent, direction of the instantaneous velocity of the slider at the pivot.
-    along=np.array([c,-s])
-    normal=np.array([s,c])
-    slip=np.sign(du+door.STROKE-h)
-    pivot=wrench((0,0),-normal-mu*slip*along)
-    thumb=point(x,door.RECESS)
-    finger=wrench(thumb,normal-grip*along)
-    xs=door.PAD_X+p.door_pad[0]*(np.arange(24)+.5)/24
-    zs=door.contact_height(p,angle,xs)
-    depths=door.pad_preload(p)+change+zs-door.STRIP_TOP
-    load=door_fem.foam(p,depths)/len(xs)
-    horizontal=-mu*np.sign(du+zs-door.PRESS_TOP-h)*load
-    pad=np.array([horizontal.sum(),-load.sum(),
-                  np.sum((zs-door.PRESS_TOP-door.STROKE)*horizontal+(xs-f.xh)*load)])
-    far=point(door.BEARING,door.LEDGE_Z)
-    outer=point(f.x0-door.TOE,door.OUTER_Z)
-    tip=point(6.1,1.4)
-    slope=door.GUIDE_SLOPE
-    if abs(outer[0]+f.xh-f.x0+door.TOE+door.TRAVEL)<1e-6:
-        tag="wall"
-        second=wrench(outer,(1.,-mu))
-    elif abs(tip[1]+door.PRESS_TOP+door.STROKE-slope*(tip[0]+f.xh)-door.GUIDE_Z)<1.e-6:
-        tag="cam"
-        second=wrench(tip,np.array([slope-mu,-1.-mu*slope])/math.hypot(1.,slope))
-    elif far[0]+f.xh>=f.x1+1.44:
-        tag="ledge"
-        second=wrench(far,(mu,1.))
-    else:
-        # Only the pivot is active. The tangential force is an unknown here.
-        tag="slide"
-        finger=wrench(thumb,normal)
-        second=wrench(thumb,-along)
-    if scan and tag!="slide":
-        # A scan covers both directions of tangential load. No claim is made
-        # that a finger will apply exactly the best force at each angle.
-        ratios=np.arange(-.8,.801,.005)
-        forces=normal[None,:]-ratios[:,None]*along[None,:]
-        last=np.column_stack([forces,thumb[1]*forces[:,0]-thumb[0]*forces[:,1]])
-        matrices=np.empty((len(last),3,3))
-        matrices[:,:,0]=pivot
-        matrices[:,:,1]=second
-        matrices[:,:,2]=last
-        rhs=np.broadcast_to(-pad[None,:,None],(len(last),3,1))
-        solutions=np.linalg.solve(matrices,rhs)[:,:,0]
-        valid=(solutions>=0).all(axis=1)
-        if not valid.any():
-            return None
-        applied=solutions[:,2]*np.hypot(1.,ratios)
-        i=int(np.argmin(np.where(valid,applied,np.inf)))
-        good=ratios[valid&(applied<=5.5)]
-        return dict(angle=angle,stage=tag,force_N=float(applied[i]),tangential_ratio=float(ratios[i]),
-                    interval_5_5=[float(good.min()),float(good.max())] if len(good) else None)
-    A=np.column_stack([pivot,second,finger])
-    n,q,thumb_n=np.linalg.solve(A,-pad)
-    ratio=q/thumb_n if tag=="slide" else grip
-    return dict(angle=angle,stage=tag,pivot=n,other=q,thumb_N=thumb_n,
-                tangential_ratio=ratio,force_N=thumb_n*math.hypot(1,ratio),
-                compressive=bool(n>=0 and thumb_n>=0 and (tag=="slide" or q>=0)))
+    return lid-geom.box(5.,9.,f.cy-p.door_leaf[0]/2+.01,f.cy+p.door_leaf[0]/2-.01,f.zb+2.7,f.zb+5.6)
 
 
-def survey(p):
-    results=[]
-    # The initial rocking before pivot contact is treated in door_fem.effort.
-    for mu,change in ((0.,-.3),(.15,0.),(.35,.3),(.55,.3)):
-        for x in (13.,14.,14.75,15.,15.5,16.,16.5):
-            series=[]
-            for a in np.r_[np.arange(3.18,3.65,.01),np.arange(3.65,32.,.25),32.]:
-                vertical=sample(p,x,a,mu,math.tan(math.radians(a)),change)
-                row=dict(angle=a,stage=vertical["stage"],vertical=vertical)
-                if row["stage"]=="slide":
-                    row["minimum"]=vertical if vertical["compressive"] else None
-                else:
-                    row["minimum"]=sample(p,x,a,mu,0,change,scan=True)
-                series.append(row)
-            stages={}
-            for tag in ("ledge","slide","wall","cam"):
-                part=[v for v in series if v["stage"]==tag]
-                if not part:
+def follower(p,host,lid):
+    # Extract the two profiles from the triangles. In local lid coordinates, the
+    # left boundary of the beam must clear the rightmost point of the cam at
+    # every shared height. Piecewise linear extrema occur at the vertices.
+    f=door.frame(p)
+    def section(m):
+        return m.translate((0,-f.cy,0)).rotate((-90,0,0)).slice(0).to_polygons()
+    tip=section(lid ^ geom.box(5.,9.,f.cy-1,f.cy+1,f.zb+2.7,f.zb+5.6))
+    teeth=section(host ^ geom.box(4.75,8.,f.cy-1,f.cy+1,f.zb+3.65,f.zb+9.))
+    def shell(paths):
+        return np.vstack([np.stack((q,np.roll(q,-1,axis=0)),axis=1) for q in paths])
+    nose=shell(tip)
+    wall=shell(teeth)
+    centre=[f.xh,f.zh]
+    def sample(a,dx=0.,dz=0.,bias=0.):
+        t=np.radians(a)
+        s,c=np.sin(t),np.cos(t)
+        tr=np.array([[c,s],[-s,c]])
+        edges=(wall-centre-[dx,dz])@tr+centre
+        best=(0.,0.,0.,0.)
+        for (x,z),(y,h) in edges:
+            if abs(h-z)<1e-7 or h<z:
+                continue
+            # Outward normal on the +X side of the stationary wall.
+            nx,nz=np.array([h-z,x-y])/np.hypot(h-z,x-y)
+            for (u,v),(w,k) in nose:
+                if v<=k+1e-7:
                     continue
-                good=[v["minimum"] for v in part if v["minimum"] is not None]
-                stages[tag]=dict(deg=[part[0]["angle"],part[-1]["angle"]],count=len(part),unresolved=len(part)-len(good),
-                    wrong_sign_vertical=sum(not v["vertical"]["compressive"] or
-                           (tag=="slide" and abs(v["vertical"]["tangential_ratio"]-math.tan(math.radians(v["angle"])))>.0001)
-                           for v in part),
-                    over_5_5=sum(v["force_N"]>5.5 for v in good),
-                    min_ratio=min((v["tangential_ratio"] for v in good),default=None),
-                    peak=max(good,key=lambda v:v["force_N"],default=None),
-                    max_ratio=max((v["tangential_ratio"] for v in good),default=None))
-            results.append(dict(x=x,mu=mu,stages=stages))
+                lo,hi=max(z,k),min(h,v)
+                if lo>hi:
+                    continue
+                for level in (lo,hi):
+                    xx=x+(y-x)*(level-z)/(h-z)
+                    delta=xx-u-(w-u)*(level-v)/(k-v)+bias
+                    if delta>best[0]:
+                        best=(delta,xx-f.xh,level-f.zh,nz/nx)
+        return best
+    return sample
+
+
+def demand(p,samples,E,mu):
+    # Lower-bound drive with a vertical thumb. At a given deflection the spring
+    # balances cam force along local X. Tangent friction opposes the velocity
+    # including the change of deflection. Test the remaining bearing force
+    # against the normal cone of the actual circular sector.
+    span,w,h=p.door_leaf
+    k=16*E*h*w**3/span**3
+    rows=[]
+    # A cam corner can bear on the nose rather than the other way round.
+    # Infer the normal from the actual contact motion in the lid frame.
+    rates=np.gradient([r[1][0] for r in samples],np.radians([r[0] for r in samples]))
+    for rate,(angle,(d,x,z,_)) in zip(rates,samples):
+        if d==0:
+            continue
+        slope=(z+rate)/x
+        a=np.radians(angle)
+        c,s=np.cos(a),np.sin(a)
+        if 1+mu*slope<=0:
+            return dict(jam=angle)
+        fx=k*d
+        fz=fx*(slope-mu)/(1+mu*slope)
+        moment=max(0.,x*fz-z*fx)
+        cx,cz=c*fx+s*fz,c*fz-s*fx
+        rows.append((angle,d,moment,cx,cz))
+    result={}
+    for x in range(11,17):
+        needed=[]
+        outside=[]
+        for angle,d,m,cx,cz in rows:
+            # Bearing friction torque mu R N. Solve the torque equation with
+            # N=|reaction|/sqrt(1+mu²); one resultant contact, no preload.
+            arm=door.frame(p).xh-x
+            load=m/arm
+            for _ in range(16):
+                load=(m+mu*p.door_radius*np.hypot(cx,cz+load)/np.hypot(1,mu))/arm
+            needed.append(load)
+            phi=np.degrees(np.arctan2(cx,cz+load)-np.arctan(mu))
+            low=max(np.degrees(np.arcsin(-.4/p.door_radius)),angle-np.degrees(np.arcsin(1.8/p.door_radius)))
+            high=np.degrees(np.arcsin(1.25/p.door_radius))
+            if not low<=phi<=high:
+                outside.append(angle)
+        result[x]=dict(peak=max(needed,default=0.),missing_reaction=len(outside),first=next(iter(outside),None))
+    return dict(k=k,peak_moment=max((r[2] for r in rows),default=0.),press=result)
+
+
+def audit(p,host,lid):
+    sample=follower(p,host,lid)
+    results=[]
+    span,w,h=p.door_leaf
+    for dx,dz,bias in ((0.,0.,0.),(0.,.2,.30),(0.,-.25,-.35),(.44,0.,0.),(-.44,0.,0.),(.74,-.25,-.35),(-.74,.2,.3)):
+        curve=[(a,sample(a,dx,dz,bias)) for a in np.arange(0,p.door_tilt+.001,.1)]
+        angle,(maximum,*_)=max(curve,key=lambda r:r[1][0])
+        loads=[dict(E=E,mu=mu,**demand(p,curve,E,mu)) for E,mu in product((2320.,2690.,2750.,2810.),(.0,.15,.35,.55))]
+        results.append(dict(dx=dx,dz=dz,bias=bias,max_mm=maximum,at=angle,
+                            closed=curve[0][1][0],opened=curve[-1][1][0],
+                            strain=12*w*maximum/span**2,loads=loads))
     return results
 
 
+def seats(p,host,lid):
+    """Optimistic simultaneous sliding contact; allow only compressive reactions.
+
+    Edge normals of both bearing sectors form a cone. A first solution with
+    positive reactions would still require closure of all corresponding gaps.
+    """
+    f=door.frame(p)
+    follow=follower(p,host,lid)
+    hook,seat=door.jaws(p)
+    hook=hook^lid
+    seat=seat^host
+    span,w,h=p.door_leaf
+    k=16*2750*h*w**3/span**3
+    cases=[]
+    # Sample the radial limits of the common arcs after seating by 0.05 mm.
+    for t in np.arange(5.7,8.51,.1):
+        d,x,z,_=follow(t)
+        if d==0:
+            continue
+        rate=(follow(t+.01)[0]-follow(t-.01)[0])/np.radians(.02)
+        slope=(z+rate)/x
+        a=np.radians(t)
+        c,s=np.cos(a),np.sin(a)
+        contact=door.tilt(p,hook,t,.05)^seat
+        normals=[]
+        for shoe,direction,r in ((contact,1.,5.72),(door.tilt(p,lid,t).translate((0,0,.05))^door.bearings(p)^host,-1.,2.2)):
+            if shoe.volume()<1.e-6:
+                continue
+            for u in shoe.bounding_box()[::3]:
+                nx=np.clip((u-f.xh)/r,-1,1)
+                normals.append([direction,r,nx,np.sqrt(1-nx**2)])
+        for mu in (0.,.15,.35,.55):
+            fx=k*d
+            fz=fx*(slope-mu)/(1+mu*slope)
+            torque=x*fz-z*fx
+            cam=np.array([c*fx+s*fz,c*fz-s*fx,-torque])
+            # Sum of XY forces in section and positive opening torque.
+            cols=[[j*u-mu*v,j*v+mu*u,-mu*r] for j,r,u,v in normals]
+            for pos in (11.,13.,16.,34.2):
+                sign=1 if pos<f.xh else -1
+                solutions=[]
+                for i,col in enumerate(cols):
+                    for other in cols[:i]:
+                        mat=np.column_stack([col,other,[0.,sign,abs(f.xh-pos)]])
+                        if abs(np.linalg.det(mat))<1e-9:
+                            continue
+                        q=np.linalg.solve(mat,-cam)
+                        if min(q)>-1.e-7:
+                            solutions.append(q)
+                cases.append(dict(angle=t,mu=mu,x=pos,contact=contact.volume(),
+                                  forces=min(solutions,key=lambda q:q[-1]).tolist() if solutions else None))
+    return cases
+
+
 if __name__=="__main__":
-    print(json.dumps(survey(DEFAULT),default=lambda x:x.item()))
+    from .rocker_motion import meshes
+    lid,hosts=meshes(DEFAULT)
+    print(json.dumps(dict(beam=audit(DEFAULT,hosts["left"],lid),reaction=seats(DEFAULT,hosts["left"],lid))))

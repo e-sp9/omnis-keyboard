@@ -1,18 +1,4 @@
-"""電池蓋を、直方体の要素を並べた線形弾性の有限要素法で確かめる。
-
-板の式では、電池の逃げで薄くなった中央、外側の帯の厚み、立ち上がりの効きが分からない。
-ここでは STL と同じ形（door.door）を格子に切り、底面を指で押したときのたわみを解く。
-
-- 中央を押す：電池の軸の真下、前後の中央を 5 N で押す。蓋の内面が電池へ近づく量を見る。
-- 角を押す：内側の長辺の端を 5 N で押す。
-
-支点、前後の歯の下面と段の側面、内縁、外縁は、離れることのできる片側拘束とする。
-面の当たりを節点群の平均変位で代表させ、摩擦ゼロの接触反力を求める。
-
-要素は 8 節点の直方体に、曲げの形を足したもの（非適合モード）。曲げを数層の要素で正しく表せる。
-ひずみは要素の角で求めて節点で平均し、最大主ひずみの最大値を取る。
-"""
-
+"""閉位置の蓋の線形弾性。支持点を固定した場合に限る。離れる方向の反力も記録する。"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -242,58 +228,6 @@ def _fix(nodes, comps=(0, 1, 2), value=0.0) -> dict[int, float]:
     return {3 * int(n) + c: value for n in nodes for c in comps}
 
 
-def lid_model(p, coarse: float = 0.6) -> Model:
-    """蓋（閉じた位置、机の座標）の格子。"""
-    f = door.frame(p)
-    solid = door.door(p)
-    x0, y0, z0, x1, y1, z1 = solid.bounding_box()
-    xs = lines(x0,x1,[f.x0-door.TOE, f.x0-1.45, f.x1+1.45, f.x1+door.TOE,
-                      f.xh,f.x1,f.x1-.6,f.cx],coarse)
-    spans = [v for span in door.dog_spans(p) for v in span]
-    ys = lines(y0,y1,[f.cy, f.y0+.24, f.y1-.24, *spans],coarse*1.5)
-    zs = lines(z0,z1,[f.zh, f.zb+door.RECESS+p.door_skin,f.zb+door.FAR_TOP,
-                      f.zb+door.OUTER_Z,f.zb+door.LEDGE_Z, f.zb+door.STRIP_TOP],coarse*1.3)
-    return build(solid, xs, ys, zs)
-
-
-
-def foam(p, compression):
-    """L-24、φ50 mm、1 mm/min の代表値を面積換算。細い試験片では未測定。"""
-    w,l,h=p.door_pad
-    return w*l*np.interp(compression/h,[0,.1,.2,.25,.3,.4,.5,.6,.7,.8,.9],
-                         [0,.035,.043,.046,.050,.063,.084,.133,.275,.803,1.47])
-
-
-def effort(p,step=.1):
-    """支点を回るときの垂直荷重。溝を送る指の横力は含めない。"""
-    f=door.frame(p)
-    result={}
-    for label,change,mu in (("loose",-.3,0.),("nominal",0.,.15),("tight",.3,.35)):
-        data=[]
-        for angle in np.arange(0,p.door_tilt+.001,step):
-            u,r=door.displacement(p,angle)
-            a=np.radians(angle)
-            c,s=np.cos(a),np.sin(a)
-            pivot=f.xh if r+u*s/c>=door.STROKE-1.e-6 else door.BEARING
-            xs=door.PAD_X+p.door_pad[0]*(np.arange(12)+.5)/12
-            depth=door.pad_preload(p)+change+door.contact_height(p,angle,xs)-door.STRIP_TOP
-            load=foam(p,depth)
-            moment=np.mean(load*(pivot-xs+mu*abs((pivot-xs)*s/c+.8/c)))
-            data.append((float(moment),float(max(depth)),float(np.mean(load)),pivot,angle))
-        by_x={}
-        follows={}
-        for x in np.arange(10.,18.51,.25):
-            arm=np.array([o[3]-x for o in data])
-            by_x[x]=float(max(np.array([o[0] for o in data])/arm)) if min(arm)>0 else None
-            # The same point on the plastic is carried sideways and rotates with the lid.
-            moving=np.array([o[3]-f.xh-door.displacement(p,o[4])[0]-(x-f.xh)*np.cos(np.radians(o[4]))
-                             +(p.door_pivot_z-door.RECESS)*np.sin(np.radians(o[4])) for o in data])
-            follows[x]=float(max(np.array([o[0] for o in data])/moving)) if min(moving)>0 else None
-        result[label]=dict(open_N=by_x[15.5],at_x=by_x,follows=follows,lift_N=data[0][2],
-                           max_compression=max(v[1] for v in data),peak_pad_N=max(v[2] for v in data))
-    return result
-
-
 def deformed_cell_gap(p, model, motion):
     """Lower bound for the displaced brick mesh, including lateral movement.
 
@@ -320,179 +254,43 @@ def deformed_cell_gap(p, model, motion):
     return float(np.min(np.maximum(y,radial)))
 
 
-def press(p, load=5., model=None, error=0., lid_grams=None, *, no_pad=False, missed=None, skew=0., compare_ends=False, replay=None):
-    """Frictionless Signorini contacts, solved in the space of support reactions.
-
-    Six point constraints only define a reference for computing the compliance.
-    At equilibrium the total resultant and moments are zero, so no point
-    restraint carries load. A support can push but cannot pull the cover.
-    """
-    from scipy.optimize import minimize, linprog
-    from scipy.linalg import null_space
+def test_supports(p, solid, coarse):
+    """座、段、内側の縁で位置を固定した楽観側の対照。力と変位は机の座標で表す。"""
     f = door.frame(p)
-    m = model or lid_model(p)
-    x,y,z = m.xyz.T
-    z = z-f.zb
-    xyz = np.column_stack((x-f.xh,y-f.cy,z-p.door_pivot_z))
-    rigid = np.zeros((m.dof,6))
-    for i in range(3):
-        rigid[i::3,i] = 1.
-        rigid[:,i+3] = np.cross(np.eye(3)[i],xyz).ravel()
-    def nearest(at):
-        return int(np.argmin(np.sum((xyz-at)**2,axis=1)))
-    if not hasattr(m,"solver"):
-        m.solver = m.factor({**_fix([nearest((0,-25,-1))]), **_fix([nearest((0,25,-1))],(0,2)),
-                       **_fix([nearest((15,0,-1))],(2,))})
-    solver=m.solver
-    names, forces, gaps = [],[],[]
-    def plane(name, nodes, direction, gap):
-        nodes = np.flatnonzero(nodes)
-        if not len(nodes):
-            raise ValueError(name)
-        vec = np.zeros((len(x),3))
-        vec[nodes] = np.asarray(direction)/len(nodes)
-        names.append(name)
-        gaps.append(gap)
-        forces.append(vec.ravel())
-    for i,cy in enumerate(f.dogs):
-        bias=(2*i-1)*skew
-        for key,x0 in (("outer",f.x0-1.575),("inner",f.x1+1.575)):
-            height=door.OUTER_Z if key=="outer" else door.LEDGE_Z
-            band=(abs(y-cy)<=2.81)&(abs(z-height)<.01)
-            if key+str(i)!=missed:
-                plane(key+str(i),band&(abs(x-x0)<.14),(0,0,1),bias)
-    for i,cy in enumerate((f.y0+.24,f.y1-.24)):
-        plane(f"pivot{i}",(abs(y-cy)<.01)&(abs(x-f.xh)<.01)&(abs(z-door.PRESS_TOP)<.01),
-              (0,0,-1),door.STROKE+.25*error+(2*i-1)*skew)
-    for i,cy in enumerate((f.cy-24,f.cy,f.cy+24)):
-        plane(f"far{i}",(abs(y-cy)<1.56)&(x>=f.x1-.61)&(x<=f.x1+.01)&(abs(z-door.FAR_TOP)<.01),
-              (0,0,-1),.4+.25*error)
-    # The end of the tooth trench is a second compression stop.
-    for i,cy in enumerate(f.dogs):
-        plane(f"roof{i}",(abs(y-cy)<2.81)&(x>=f.x1+.5)&(abs(z-door.CROWN)<.01),
-              (0,0,-1),.6+.25*error)
-    if not no_pad:
-        plane("return",(abs(y-f.cy)<2.01)&(x>=door.PAD_X)&(x<=door.PAD_X+p.door_pad[0])&
-              (abs(z-door.STRIP_TOP)<.01),(0,0,-1),-(door.pad_preload(p)-.30*error))
-    contact = np.stack(forces,axis=1)
-    influence = np.stack([solver(u) for u in forces],axis=1)
-    balance = rigid.T@contact
-    h = contact.T@influence
-    # Integrate the inverse of the piecewise linear L-24 curve in reaction space.
-    depths=np.array([0,.1,.2,.25,.3,.4,.5,.6,.7,.8,.9])*p.door_pad[2]
-    loads=foam(p,depths)
-    areas=np.r_[0.,np.cumsum(np.diff(loads)*(depths[:-1]+depths[1:])/2)]
-    def pad_work(force):
-        if no_pad:
-            return 0.,0.
-        j=max(0,min(len(loads)-2,int(np.searchsorted(loads,force))-1))
-        du=force-loads[j]
-        depth=depths[j]+du*(depths[j+1]-depths[j])/(loads[j+1]-loads[j])
-        return areas[j]+du*(depths[j]+depth)/2,depth
-    inner=(abs(x-f.cx)<2.6) & (z>1.38)
-    out = {}
-    scenarios = (
-            ("centre",(f.x0+f.x1)/2,f.cy,4,1,False), ("axis",f.cx,f.cy,4,1,False),
-            ("cell_end",f.cx,f.y0+4,4,1,False), ("far_press",f.x1-3,f.y1-4,3,1,False),
-            ("near_end",f.x0+4,f.y1-7,4,1,False),
-            ("far_pull",f.x1-1,f.cy,1,-1,False), ("twist",f.x1-1,f.y1-3,1,-1,False),
-            ("near_pull",f.x0+2,f.cy,2,-1,False),
-            ("outward",f.cx,f.cy,2,-1,True), ("outward_end",f.cx,f.y0+4,2,-1,True))
-    for i,xx in enumerate((f.x0+3.,f.x1-1.)):
-        for j,yy in enumerate((f.y0+5,f.y1-5)):
-            scenarios+=((f"corner_{i}{j}_press",xx,yy,2,1,False),(f"corner_{i}{j}_pull",xx,yy,2,-1,False))
-    if lid_grams is not None:
-        scenarios += (("gravity",0,0,0,-1,False),)
-    if missed or no_pad or skew or load!=5.:
-        scenarios=[v for v in scenarios if v[0] in ("gravity","twist","far_pull","near_pull","corner_11_pull","corner_10_pull")]
-    if compare_ends:
-        scenarios=(("twist",f.x1-1,f.y1-3,1,-1,False),
-                   ("both_ends",f.x1-1,f.y1-3,1,-1,False))
-    for name,cx,cy,width,sign,inside in scenarios:
-        if name == "gravity":
-            # Distribute the sliced weight by solid element volume.
-            volumes = np.prod(m.sizes,axis=1)
-            weights = np.bincount(m.elements.ravel(),np.repeat(volumes/8,8),minlength=len(x))
-            force = np.zeros(m.dof)
-            force[2::3] = -9.80665 * lid_grams / 1000 * weights / weights.sum()
-        else:
-            force = m.face_load(2,1 if inside else -1,
-                                (cx-width,cy-4,f.zb-.01),(cx+width,cy+4,f.zb+(2.4 if inside else door.RECESS+.01)),
-                                load,(0,0,sign))
-            if name=="both_ends":
-                # Same total load and same patches as the single-corner pull.
-                force += m.face_load(2,-1,(cx-width,f.y0-1,f.zb-.01),
-                                     (cx+width,f.y0+7,f.zb+door.RECESS+.01),load,(0,0,sign))
-                force *= .5
-        imposed = solver(force)
-        rhs = -rigid.T@force
-        linear = contact.T@imposed+gaps
-        rows = np.abs(balance).max(axis=1)>1e-10
-        a,b = balance[rows],rhs[rows]
-        allowed = np.ones(len(gaps),dtype=bool)
-        bounds = [(0,None) if use else (0,0) for use in allowed]
-        seed = linprog(np.ones(len(gaps)),A_eq=a,b_eq=b,bounds=bounds,method="highs")
-        if not seed.success:
-            out[name]=dict(unsupported=True)
-            continue
-        def objective(v):
-            w,d=pad_work(v[-1])
-            grad=h@v+linear
-            val=.5*v@(grad+linear)+w
-            grad[-1]+=d
-            return val,grad
-        result = minimize(objective,seed.x,jac=True,method="SLSQP",bounds=bounds,
-                          constraints=[dict(type="eq",fun=lambda v:a@v-b,jac=lambda v:a)],
-                          options={"ftol":1e-11,"maxiter":400})
-        r = result.x
-        linear[-1]+=pad_work(r[-1])[1]
-        active = r>1e-5
-        # Recover the rigid motion from the active contacts. Check every gap.
-        q = np.linalg.lstsq(balance[:,active].T,-(h@r+linear)[active],rcond=1e-10)[0]
-        slack = h@r+linear+balance.T@q
-        # A normal load can leave lateral translation and yaw undetermined.
-        # Retain all active equalities and choose the smallest free shift
-        # satisfying the remaining unilateral constraints.
-        initial_slack = float(min(slack[allowed]))
-        if initial_slack < -1e-6:
-            free = null_space(balance[:,active].T,rcond=1e-10)
-            left = allowed & ~active
-            plane = balance[:,left].T@free
-            if free.shape[1]:
-                correction = minimize(lambda v: .5*v@v,np.zeros(free.shape[1]),jac=lambda v:v,
-                                      constraints=[dict(type="ineq",fun=lambda v:plane@v+slack[left],
-                                                        jac=lambda v:plane)],method="SLSQP",
-                                      options={"ftol":1e-11,"maxiter":200})
-                if correction.success:
-                    q += free@correction.x
-                    slack = h@r+linear+balance.T@q
-        elastic = imposed+influence@r
-        motion = elastic+rigid@q
-        dz = motion[2::3]
-        stress = m.strain(elastic)*E_XY
-        out[name] = dict(success=bool(result.success), active={n:float(v) for n,v in zip(names,r) if v>1e-5},
-                         equilibrium=float(np.max(abs(balance@r-rhs))),unadjusted_slack=initial_slack,
-                         x_shift=float(q[0]),min_slack=float(min(slack[allowed])),
-                         elastic_MPa=float(max(stress)),stress_999_MPa=float(np.percentile(stress,99.9)),
-                         rise=float(max(dz[inner])),edge=float(min(dz)),roll_deg=float(np.degrees(q[4])),
-                         small_angle=bool(abs(q[4])<.10 and abs(q[3])<.10),
-                         layer_strength_verified=False)
-        if replay is not None:
-            out[name]["replay"] = replay(name,m.xyz,q,elastic.reshape(-1,3))
-        if lid_grams is not None:
-            out[name]["cell_bound_mm"] = deformed_cell_gap(p,m,motion)
-            # Repeat with the complete fold, conservatively filling the rectangular
-            # envelope even between layers of film. Keep a negative lower bound.
-            from . import door_checks as audit
-            low,high=np.array(door.ribbon(p).bounding_box()).reshape(2,3)
-            pad=p.aa_play+2*audit.FAT+audit.WEAR+f.w/2-door.HOLDER.wall-f.radius
-            bottom=low[2]-p.aa_axis_tol-.14-2*audit.Z_PRINT-2*audit.WEAR
-            corners=(m.xyz+motion.reshape(-1,3))[m.elements]
-            lo,hi=corners.min(axis=1),corners.max(axis=1)
-            out[name]["fold_bound_mm"]=float(np.min(np.maximum.reduce([
-                f.cx-2.4-pad-hi[:,0],lo[:,0]-f.cx-3.9-pad,
-                f.cy-16.2-hi[:,1],lo[:,1]-f.cy-16.2,bottom-hi[:,2]])))
-        if name == "gravity":
-            out[name].update(mass_g=lid_grams,desk_mm=float(p.pad_lift+min(z+dz)))
-    out["model"] = dict(nodes=len(x),elements=len(m.elements))
-    return out
+    x0,y0,z0,x1,y1,z1 = solid.bounding_box()
+    xs = lines(x0,x1,[5.4,6.16,7.30,8.34,16.95,17.47,17.99,22.1,22.9,33.55,33.65],coarse)
+    ys = lines(y0,y1,[f.cy+v for v in (-28.2,-27.4,-26.73,-26.20,-25.56,-24.70,-18,-14,-4.8,4.8,14,18,24.70,25.56,26.20,26.73,27.4,28.2)],coarse*1.35)
+    zs = lines(z0,z1,[f.zb+h for h in (1.4,2.2,2.6,3.,3.4,3.8,4.8)],coarse)
+    m=build(solid,xs,ys,zs)
+    x,y,z=m.xyz.T-[ [0.],[f.cy],[f.zb] ]
+    groups=dict(bearing=(abs(y)>=27.39)&(abs(x-f.xh)<.41)&(z>=2.59),
+                edge=(x>=33.549)&(x<=33.651)&(abs(z-3.4)<.01)&
+                ((abs(abs(y)-7)<2.)|(abs(abs(y)-22)<2.)),
+                jaw=(abs(abs(y)-26.2)<.01)&(abs(x-17.47)<.01)&(abs(z-3.)<.01),
+                keys=(abs(y)>=13.99)&(abs(y)<=18.01)&(x<5.41)&(abs(z-3.4)<.01))
+    for missed in (False,True):
+        sets={key: np.flatnonzero(val & ((y<=0.) if missed else True)) for key,val in groups.items()}
+        assert all(len(a) for a in sets.values())
+        solve=m.factor(_fix(np.concatenate(list(sets.values()))))
+        for name,cx,cy,force in (("centre",f.cx,0,5),("corner",32.,24.,5),
+                                 ("press",12.,0.,5),("short",24.,26.,5),("pry",32.,24.,-5)):
+            load=m.face_load(2,-1,(cx-2,f.cy+cy-2,z0-.01),(cx+2,f.cy+cy+2,z0+.01),force,(0,0,1))
+            u=solve(load)
+            reaction=m.reactions(u,load).reshape(-1,3)
+            if max(abs(u))>20 or np.linalg.norm(reaction.ravel()[solve.free])>1.e-3:
+                raise ValueError("支持点と格子の連結を再確認してください")
+            yield dict(step=coarse,missing=missed,load=name,nodes=len(x),
+                       max_z=max(abs(u[2::3])),gap=deformed_cell_gap(p,m,u),
+                       strain=max(m.strain(u)),
+                       reactions={key:reaction[v,2].sum() for key,v in sets.items()})
+        del solve
+
+
+if __name__=="__main__":
+    import json
+    from .params import DEFAULT
+    from .rocker_motion import meshes
+    lid,_=meshes(DEFAULT)
+    for size in (.9,.7):
+        for result in test_supports(DEFAULT,lid,size):
+            print(json.dumps(result),flush=True)

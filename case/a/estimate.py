@@ -110,7 +110,7 @@ def reinforcement(name):
     settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",
                 "wall_generator": "arachne" if name in ARACHNE else "classic"}
     if name.endswith("_foot") or name == DOOR_COUPON:
-        settings["sparse_infill_density"] = "24%"
+        settings["sparse_infill_density"] = "23%" if name == "right_foot" else "22%"
         settings.update(top_shell_layers="12",bottom_shell_layers="12")
     if name in ("battery_door", "battery_strap", DOOR_COUPON):
         settings["brim_type"] = "no_brim"

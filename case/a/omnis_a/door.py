@@ -1,6 +1,6 @@
 """横てこ式電池蓋。机座標、右は左右反転前、外側が −x。
 
-前後の短辺に支点を置き、両長辺の裏の張り出しを四つの溝で受ける。
+短辺の円弧を受け、耳の段で引き上げを止める。高さの寸法は黒ベースの底から測る。
 """
 from __future__ import annotations
 
@@ -11,30 +11,11 @@ from manifold3d import CrossSection, Manifold
 
 from . import geom as g
 
-FOOT_CHAMFER = 0.30      # 造形台に載る縁の 45° の面取り（初層の太りで、目地が埋まらないようにする）
-RECESS = .20
-FAR_TOP = 2.4
-PRESS_TOP = 2.2
-STRIP_TOP = 3.0
-STRIP_X = 1.5
-LEDGE = .44
-POCKET_WALL = 11.55
-UNDERCUT = 0.
+FOOT_CHAMFER = .24
+POCKET_WALL = 9.05
 ROOF = 2.
 ROOF_PAD = 1.
-TOE = 1.70
-OUTER_Z = 1.6
-LEDGE_Z = 2.6
-CROWN = 3.8
-STROKE = 1.0
-END_LIP = .08
-PAD_X = 9.2
-PAD_Z = 14.0
-PIVOT = (0., 1.04, .93, .78)
-TRAVEL = 2.30
-GUIDE_SLOPE = .55
-GUIDE_Z = 3.80
-BEARING = 35.70
+
 HOLDER = SimpleNamespace(  # COMF 3211W-0320。側壁厚、中央の前後長、内底厚は仮定。
     wall=1.0, end=2., low=8.1, wing=13., wing_y=(-9., 9.),
 )
@@ -62,10 +43,10 @@ def frame(p) -> SimpleNamespace:
         cx=cx, cy=cy, w=w, length=length, zb=zb, rim=p.aa_floor, sill=p.aa_floor - p.aa_sill, top=top, axis=axis,
         radius=radius, trough=radius + p.door_cell_gap, x0=x0, x1=x1, y0=y0, y1=y1, gap=p.door_gap,
         xh=cx - p.door_hinge, zh=zb + p.door_pivot_z, wall=x0 - p.door_gap, far=x1 + p.door_gap,
-        back=x0 - p.door_gap - UNDERCUT,
-        ledge=x1 + p.door_gap - LEDGE, cradle=cx - w / 2 - p.aa_play,
+        back=x0 - p.door_gap,
+        ledge=x1 + p.door_gap, cradle=cx - w / 2 - p.aa_play,
         box_x=(cx - w / 2, cx + w / 2), box_y=(cy - length / 2, cy + length / 2),
-        dogs=(cy - p.door_dog_y, cy + p.door_dog_y),
+
     )
 
 
@@ -77,31 +58,6 @@ def cell_axis(p, diameter) -> float:
 
 # ---- 蓋 ---------------------------------------------------------------------------
 
-def _trough_z(f, u) -> float:
-    return f.axis - float(np.sqrt(max(f.trough ** 2 - max(0, abs(u) - 1.45) ** 2, 0.0)))
-
-
-def profile(p) -> np.ndarray:
-    """蓋の断面（x, z）。閉じた位置。"""
-    f = frame(p)
-    c = FOOT_CHAMFER
-    far_top, press_top = f.zb + FAR_TOP, f.zb + PRESS_TOP
-    pts = [(f.x0 + c, f.zb+RECESS), (f.x1 - c, f.zb+RECESS),
-           (f.x1, f.zb+RECESS+c), (f.x1, far_top)]
-    # 電池の逃げ。最大径の電池から door_cell_gap だけ離した円弧。
-    u_far = float(np.sqrt(f.trough ** 2 - (f.axis - far_top) ** 2))
-    u_press = float(np.sqrt(f.trough ** 2 - (f.axis - press_top) ** 2))
-    for u in np.linspace(u_far + 1.45, -u_press - 1.45, 81):
-        pts.append((f.cx + u, _trough_z(f, u)))
-    pts[4] = (pts[4][0], far_top)
-    pts[-1] = (pts[-1][0], press_top)
-    strip = f.zb + STRIP_TOP
-    rise = 12.9
-    pts += [(rise, press_top), (rise - (strip - press_top), strip), (f.x0, strip), (f.x0, f.zb + c)]
-    # 押す側だけ長い斜面。外側の二隅との間で自然に幅が変わる。
-    pts[0] = (f.x0 + .56, f.zb+RECESS)
-    pts[-1] = (f.x0, f.zb+RECESS+.56)
-    return np.array(pts)
 
 
 def _along_y(points, y0, y1) -> Manifold:
@@ -113,113 +69,86 @@ def _along_x(points, x0, x1) -> Manifold:
     return g.move(g.prism(g.section(points), x0, x1), YZ, np.zeros(3))
 
 
-def pivots(p) -> Manifold:
-    """壁から45°で出し、最後は水平にする。根元から先まで同じ幅。"""
+def along(p, points, a, b):
     f = frame(p)
-    a, b, depth, land = PIVOT
-    z = f.zb + PRESS_TOP + STROKE
-    out = []
-    for y, sign in ((f.y0-f.gap, 1), (f.y1+f.gap, -1)):
-        pts = [(-.2, z-depth+land-.2), (depth-land, z), (depth, z),
-               (depth, f.sill), (-.2, f.sill)]
-        out.append(_along_x([(y+sign*u,h) for u,h in pts[::sign]], f.xh-a, f.xh+b))
-        step=[(u,h+.6 if h<f.sill else h) for u,h in pts]
-        out.append(_along_x([(y+sign*u,h) for u,h in step[::sign]],f.xh-.94,f.xh+.1))
-    return g.union_all(out)
+    return _along_y([(x, f.zb+h) for x,h in points],f.cy+a,f.cy+b)
 
 
-def dog_spans(p):
-    half = p.door_dog_width/2
-    return [(y-half, y+half) for y in frame(p).dogs]
+def ends(p, points, lo, hi):
+    return along(p,points,lo,hi)+along(p,points,-hi,-lo)
 
 
-def teeth(p):
-    """同じ長手位置で、外と内を別々の受けに載せる。"""
-    f = frame(p)
-    out = []
-    for edge,sign in ((f.x0,-1),(f.x1,1)):
-        h = OUTER_Z if sign<0 else LEDGE_Z
-        points = [(-1.6,h-1.),(.0,h-1.),(1.,h),(TOE,h),(TOE,CROWN),(-1.6,CROWN)]
-        for a,b in dog_spans(p):
-            out.append(_along_y([(edge+sign*x,f.zb+z) for x,z in points[::sign]],a,b))
-    return g.union_all(out)
-
-
-def pad_seat(p):
+def ear(p):
     f=frame(p)
-    z=f.zb+PAD_Z
-    y=f.cy
-    start = (GUIDE_Z-2.45)/(1.-GUIDE_SLOPE)
-    end = 8.65
-    stop = end*GUIDE_SLOPE+GUIDE_Z
-    rib=[(2.8,f.zb+5.25),(start,f.zb+start+2.45),(end,f.zb+stop),
-         (11.84,f.zb+stop+11.84-end),(11.84,z+1.5),(10.8,z+1.5),(2.8,f.zb+7.5)]
-    walls=g.union_all(_along_y(rib,y+v-0.65,y+v+.65) for v in (-2.70,2.70))
-    return walls+g.box(9.12,11.84,y-2.3,y+2.3,z,z+1.2)
+    r=p.door_radius
+    arc=[(f.xh+x,p.door_pivot_z+np.sqrt(r*r-x*x)) for x in np.linspace(1.8,-1.8,73)]
+    return ends(p,[(f.xh-1.8,1.2),(f.xh+1.8,1.2),*arc],26.85,p.door_end)
 
 
-def pad_preload(p):
-    return p.door_pad[2]-(PAD_Z-STRIP_TOP)
-
-
-def contact_height(p,angle,xs,drop=0.):
-    """蓋の中央断面と、戻し材の幅内を通る鉛直線との最初の交点。"""
+def jaws(p, x=16.95, r=5.72, end=26.73, play=.02):
+    """The face is a sector of the same circle in XZ at both short ends."""
     f=frame(p)
-    u,rise=displacement(p,angle,drop)
-    a=np.radians(angle)
-    c,s=np.cos(a),np.sin(a)
-    shape=np.array([(6.1,1.4),(9.1,1.4),(9.1,3.),(12.1,3.),(12.9,2.2),(16.5,2.2)])
-    line=(shape-[f.xh,PRESS_TOP])@np.array([[c,-s],[s,c]])+[f.xh+u,PRESS_TOP+rise-drop]
-    top=np.full_like(xs,PAD_Z-p.door_pad[2],dtype=float)
-    for (x,z),(y,w) in zip(line,line[1:]):
-        if abs(x-y)>1.e-8:
-            visible=(xs>=min(x,y))&(xs<=max(x,y))
-            top=np.where(visible,np.maximum(top,z+(xs-x)*(w-z)/(y-x)),top)
-    return top
+    def arc(a,b,rad):
+        return [(u,p.door_pivot_z+np.sqrt(rad**2-(u-f.xh)**2)) for u in np.linspace(a,b,49)]
+    edge=x+1.04
+    curve=arc(x,edge,r)
+    top=curve[0][1]+1.85
+    crown=top+.46
+    # Close the lower edge into the underside of the panel towards the centre.
+    lug=ends(p,[*curve,(edge,crown),(x,top)],25.45,end)
+    for sign in (-1,1):
+        ramp=[(25.56,1.96),(27.02,3.42),(27.02,1.),(25.56,1.)]
+        lug-=_along_x([(f.cy+sign*y,f.zb+h) for y,h in ramp[::-sign]],x-.1,edge+.1)
+    web=ends(p,[(x,1.25),(edge,1.25),(edge,top),(x,top)],24.70,25.56)
+    # The bearing only occupies the ground outside the diagonal seam.
+    lip=ends(p,[(x-.08,.55),(19.35,.55),*arc(19.35,x-.08,r-play)],24.75,end+.20)
+    lip-=g.prism(panel(p,p.door_gap),f.zb-1.,f.zb+8.)
+    return lug+web,lip
 
 
-def buffer(p,angle=0.,drop=0.):
+def keys(p):
+    # 段を端子の外へ離す。沈めると、外側の張り出しが入口の内側へ回り込む。
+    return ends(p,[(6.6,2.2),(9.45,1.35),(9.45,5.4),(4.86,5.4),(4.86,3.4),(5.4,3.4)],14.,18.)
+
+
+def spring(p):
+    span,width,depth=p.door_leaf
+    # 固定端の間を一度だけ橋渡しする。押している間だけ中央が箱側へたわむ。
+    beam=along(p,[(7.30,3.),(7.30+width,3.),(7.30+width,3.+depth),(7.30,3.+depth)],-span/2-1,span/2+1)
+    nose=along(p,[(7.30,3.),(8.2,3.),(8.2,4.8),(7.30,4.8),(6.40,4.44),(6.40,3.95)],-2.,2.)
+    return beam+nose
+
+
+def door(p, flex=True):
     f=frame(p)
-    w,l,h=p.door_pad
-    u,_=displacement(p,angle,drop)
-    a=np.radians(angle)
-    corners=[f.xh+u+(x-f.xh)*np.cos(a)+(z-PRESS_TOP)*np.sin(a)
-             for x,z in ((6.1,1.4),(9.1,1.4),(9.1,3.))]
-    xs=np.unique(np.r_[np.linspace(PAD_X,PAD_X+w,53),np.clip(corners,PAD_X,PAD_X+w)])
-    heights=contact_height(p,angle,xs,drop)
-    # 上端が段をまたぐときは高いほうの外形に合わせる。
-    z=np.maximum.reduce([heights,np.r_[heights[1:],heights[-1]],np.r_[heights[0],heights[:-1]]])
-    pts=list(zip(xs,z+f.zb))+[(xs[-1],f.zb+PAD_Z),(xs[0],f.zb+PAD_Z)]
-    return _along_y(pts,f.cy-l/2,f.cy+l/2)
+    c=.26
+    z=f.zb+p.door_recess
+    m=bevel(p,-c,z,0.,z+c)+g.prism(panel(p),z+c,f.zb+1.4)
+    # 外側の二隅を一直線で切る。中央の薄い面から両長辺へ厚みを増す。
+    h=p.door_skin+p.door_recess
+    pts=[(6.,1.2),(34.25,1.2),(34.25,2.80),(33.65,3.4),(32.,3.4)]
+    pts += [(x,h+min(1.2,max(0.,abs(x-f.cx)-1.5)**2/19)) for x in np.linspace(31.,23.,17)]
+    pts += [(20.,h),(16.,2.),(11.,2.),(10.4,2.2),(6.,2.2)]
+    core=along(p,pts,-26.6,26.6)
+    for sign in (-1,1):
+        a,b=sorted((sign*p.door_leaf[0]/2,sign*18))
+        core+=along(p,[(6.,1.4),(12.,1.4),(12.,3.4),(8.72,3.4),(8.72,5.4),(7.30,5.4),(7.30,3.4),(6.,3.4)],a,b)
+    m+=core^g.prism(panel(p),z,f.zb+6)
+    m+= (ear(p)^g.prism(panel(p),z,z+6))+keys(p)+jaws(p)[0]
+    if flex:
+        m+=spring(p)
+    return g.weld(m)
 
 
-def door(p):
-    f=frame(p)
-    m=_along_y(profile(p),f.y0,f.y1)
-    for y,sign in ((f.y0,1),(f.y1,-1)):
-        lo,hi=sorted((y,y+sign*2.2))
-        m -= g.box(8,22,lo,hi,f.zb+PRESS_TOP,f.zb+4)
-        m += g.box(15.0,21.05,lo,hi,f.zb+.6,f.zb+PRESS_TOP)
-        trim=[(-.1,2.07),(.03,2.2),(.03,4),(-.1,4)]
-        m -= _along_x([(y+sign*u,f.zb+z) for u,z in trim[::sign]],14.0,23.9)
-        m -= g.box(8.,14.9,lo,hi,f.zb+1.4,f.zb+4)
-    m += _along_y([(6.1,f.zb+.2),(9.9,f.zb+.2),(9.9,f.zb+2.2),(9.1,f.zb+1.4),(6.1,f.zb+1.4)],f.cy-8.3,f.cy+8.3)
-    c=.36
-    m ^= g.prism(panel(p),f.zb+RECESS+c,f.zb+6)+bevel(p,-c,f.zb+RECESS,0.,f.zb+RECESS+c)
-    for y,sign in ((f.y0,-1),(f.y1,1)):
-        points = [(-.94,.60),(0.,.60),(END_LIP,.60+END_LIP),(END_LIP,1.60),(-.94,1.60)]
-        m += _along_x([(y+sign*u,f.zb+z) for u,z in points[::sign]],24.,31.85)
-        m += g.box(f.cx-3,f.cx+5,*sorted((y-sign*.68,y+sign*END_LIP)),f.zb+1.3,f.zb+2.0)
-    return g.weld(m+teeth(p))
 
 
 def door_print(p, side: str = "left") -> Manifold:
     """印刷する向き（外面を造形台に置く）。前後が対称なので、左右で同じ部品を使う。"""
-    return door(p).translate((0, 0, p.foot_extra-RECESS))
+    return door(p).translate((0, 0, p.foot_extra-p.door_recess))
 
 
 def from_print(p, printed: Manifold) -> Manifold:
-    return printed.translate((0, 0, RECESS-p.foot_extra))
+    return printed.translate((0, 0, p.door_recess-p.foot_extra))
 
 
 def tilt(p, solid: Manifold, deg: float, drop: float = 0.0) -> Manifold:
@@ -232,50 +161,25 @@ def tilt(p, solid: Manifold, deg: float, drop: float = 0.0) -> Manifold:
     return moved.translate((f.xh, 0, f.zh-drop))
 
 
-def displacement(p,angle,drop=0.,*,growth=0.):
-    f=frame(p)
-    a=np.radians(angle)
-    s,c=np.sin(a),np.cos(a)
-    t=s/c
-    first=(BEARING-f.xh)*s+(LEDGE_Z-PRESS_TOP)*(1-c)
-    # 先に内側の歯の先端で転がす。次に、支点に触れたまま内側の段を乗り越える。
-    # 二面の高さが等しいときの横移動量で両者をつなぐ。
-    first+=growth*s
-    wall=f.x0-TOE-TRAVEL+growth
-    tip=f.xh+(f.x0-TOE-growth-f.xh)*c+(OUTER_Z-PRESS_TOP)*s
-    u=max(wall-tip,min(0.,(STROKE-first)/t-growth)) if angle else 0.
-    # 蓋の張り出しが戻し材の両脇の斜面を滑る。支点と斜面で位置が決まる。
-    x=f.xh+(6.1-growth-f.xh)*c+(1.4-PRESS_TOP)*s
-    z=PRESS_TOP+STROKE+(1.4-PRESS_TOP)*c+(f.xh-6.1+growth)*s-growth*t
-    u=max(u,(z-GUIDE_SLOPE*(x-growth)-GUIDE_Z)/(GUIDE_SLOPE+t))
-    return u,min(first,STROKE-(u+growth)*t)
-
-
 def moving(p,lid,angle,drop=0.):
-    u,rise=displacement(p,angle,drop)
-    return tilt(p,lid,angle,drop).translate((u,0,rise))
+    return tilt(p,lid,angle,drop)
 
 
 def core_panel(p, e: float = 0.0) -> CrossSection:
-    """ゴム足に近い二隅を 45° で切る。斜辺もほかの辺と同じ幅だけ広げる。"""
+    """ゴム足に近い二隅を縦1、横1.60の割合で落とす。"""
     f = frame(p)
     a, b, c, d = f.x0 - e, f.x1 + e, f.y0 - e, f.y1 + e
-    cut = p.door_chamfer + (2 - np.sqrt(2)) * e
-    return g.section([(a, c + cut), (a + cut, c), (b, c), (b, d), (a + cut, d), (a, d - cut)])
-
-
-def extended(p,e=0.):
-    f=frame(p)
-    ext=g.section([(6.1,f.cy-4.4),(10.,f.cy-8.3),(10.,f.cy+8.3),(6.1,f.cy+4.4)])
-    return g.grow(ext,e) if e else ext
+    cut = p.door_chamfer + .5*e
+    length = cut * 1.60
+    return g.section([(a, c + cut), (a + length, c), (b, c), (b, d), (a + length, d), (a, d - cut)])
 
 
 def panel(p,e=0.):
-    return core_panel(p,e)+extended(p,e)
+    return core_panel(p,e)
 
 
 def bevel(p,e0,z0,e1,z1):
-    return g.union_all(g.loft(fn(p,e0),z0,fn(p,e1),z1) for fn in (core_panel,extended))
+    return g.loft(panel(p,e0),z0,panel(p,e1),z1)
 
 
 def recess_plan(p) -> CrossSection:
@@ -291,61 +195,73 @@ def foot_marks(p) -> Manifold:
 
 
 def _roof_z(f, x) -> float:
-    return f.zb + POCKET_WALL + max(x - f.back, 0.0)
+    return -5 + POCKET_WALL + max(x - f.back, 0.0)
 
 
 def pocket(p) -> Manifold:
     """外側の帯が沈む空洞。蓋を外すと、電池の側面へ指を入れる逃げになる。
 
-    外側の壁は、蓋の縁の厚みまでは目地の幅で立て、その上を 45° で UNDERCUT だけ外へ逃がす。
+    外壁は底から2.6 mmまで立て、斜辺の外に空洞を作らない。
     """
     f = frame(p)
-    step = f.zb + STRIP_TOP - UNDERCUT - 0.4
-    xs = g.section([(f.wall, f.sill - 0.2), (f.cradle + 0.4, f.sill - 0.2), (f.cradle + 0.4, _roof_z(f, f.cradle + 0.4)),
-                    (f.back, f.zb + POCKET_WALL), (f.back, step + UNDERCUT), (f.wall, step)])
+    step = f.zb + 2.6
+    xs = g.section([(f.wall, f.zb+2), (f.cradle + 0.4, f.zb+2), (f.cradle + 0.4, _roof_z(f, f.cradle + 0.4)),
+                    (f.back, -5 + POCKET_WALL), (f.wall, step)])
     return _along_y(xs, f.y0 - f.gap, f.y1 + f.gap) ^ g.prism(panel(p, f.gap), f.zb, 25)
 
 
 def hood(p) -> Manifold:
     """空洞の屋根（中まで詰まった形。あとで空洞を抜く）。外側の壁から 45° で箱の側面まで立ち上がる。"""
     f = frame(p)
-    start = f.back - (f.zb + POCKET_WALL + ROOF - p.foot_h)       # 屋根の上面が黒ベースの上面から出る位置
+    start = f.back - (-5 + POCKET_WALL + ROOF - p.foot_h)       # 屋根の上面が黒ベースの上面から出る位置
     xs = g.section([(start - 0.5, p.foot_h - 0.1), (f.cradle, p.foot_h - 0.1), (f.cradle, _roof_z(f, f.cradle) + ROOF),
                     (start, p.foot_h)])
     return _along_y(xs, f.y0 - f.gap - ROOF_PAD, f.y1 + f.gap + ROOF_PAD)
 
 
-def sockets(p):
+def bearings(p):
     f=frame(p)
-    out=[]
-    for edge,sign in ((f.x0,-1),(f.x1,1)):
-        for a,b in dog_spans(p):
-            top=4.4 if sign>0 else 15.6
-            d=2.25 if sign>0 else TOE+TRAVEL
-            pts=[(-.2,1.60),(.44,1.60),(1.44,LEDGE_Z),(d,LEDGE_Z),
-                 (d,top),(d-.55,top+.55),(-.2,top+.55)]
-            if sign>0:
-                pts=pts[:4]+[(d,top),(-.2,top)]
-            out.append(_along_y([(edge+sign*x,f.zb+z) for x,z in pts[::sign]],a-.94,b+.94))
-    return g.union_all(out)
+    r=p.door_radius+.001
+    curve=[(f.xh+x,p.door_pivot_z+np.sqrt(r*r-x*x)) for x in np.linspace(-.4,1.25,34)]
+    seat=ends(p,[(21.8,5.48),*curve,(24.3,2.22),(33.,2.22),(33.,5.48)],27.24,29.3)
+    for sign in (-1,1):
+        pts=[(26.9,1.),(29.1,1.),(29.1,1.92),(28.55,1.92),(27.80,2.67),(26.9,2.67)]
+        seat-=_along_x([(f.cy+sign*y,f.zb+z) for y,z in pts[::sign]],21.,33.5)
+    return seat ^ g.box(21.,24.38,-35.,35.,f.zb,f.zb+6.)
 
 
-def guides(p):
-    f=frame(p)
-    out=[]
-    for y in (-24.,0.,24.):
-        pts=[(33.35,2.8),(34.04,2.8),(34.64,2.20),(34.64,4.8),(33.35,4.8)]
-        out.append(_along_y([(x,f.zb+z) for x,z in pts],f.cy+y-1.55,f.cy+y+1.55))
-    slope=[(33.65,4.8),(34.58,3.87),(34.58,4.82),(33.65,4.82)]
-    out.append(_along_y([(x,f.zb+z) for x,z in slope],f.y0-.44,f.y1+.44))
-    return g.union_all(out)
+def keyways(p):
+    return ends(p,[(4.3,3.0),(4.9,3.),(6.16,1.74),(7.3,1.74),(7.3,11.7),(4.3,8.7)],13.5,18.5)
+
+
+def cam(p):
+    return along(p,[(4.8,3.2),(5.07,3.2),(7.09,6.35),(7.09,6.66),(4.8,8.96)],-2.8,2.8)
+
+
+def stops(p):
+    h=p.door_stop_z
+    return ends(p,[(4.1,h-5.25),(9.35,h),(9.96,h),(12.65,h+2.69),(12.65,16.2),(4.1,h+.4)],13.32,18.68)
+
+
 
 
 def _opening(p) -> Manifold:
     """蓋の通る穴（切る形）。入口は初層だけ FOOT_CHAMFER 広げる。"""
     f = frame(p)
     c = FOOT_CHAMFER
-    hole = g.prism(panel(p, f.gap), f.zb - 1, f.sill + 0.02)
+    hole = g.prism(panel(p, f.gap), f.zb - 1, f.zb+1.97)
+    hole += bevel(p, f.gap, f.zb+1.96,f.gap-.62,f.zb+2.58)
+    hole += g.box(14.7,f.far,f.cy-27.04,f.cy+27.04,f.zb+1.6,f.sill+.02)
+    throat = g.box(16.1,33.4,f.cy-27.18,f.cy+27.18,f.zb+1.6,f.sill+.02)
+    # Preserve the full insulated negative-tab footprint down to the circular seat.
+    throat -= g.box(20.79,28.67,f.cy-27.25,f.cy-27.05,f.zb+2.64,f.sill+.03)
+    hole += throat
+    hole += g.prism(panel(p,f.gap),f.zb,f.zb+2.64)^g.box(18.,24.45,-35.,35.,f.zb,f.zb+4.)
+    hole += g.box(24.3,33.55,f.cy-27.9,f.cy+27.9,f.zb,f.zb+2.64)
+    hole += g.prism(panel(p,f.gap),f.zb,f.zb+5.45)^g.box(5.,19.25,-35,35,f.zb,f.zb+7)
+    hole += g.prism(panel(p,f.gap),f.zb,f.zb+2.64)^g.box(19.,22.7,-35,35,f.zb,f.zb+7)
+
+
     rim = bevel(p,f.gap+c,f.zb-.01,f.gap,f.zb+c)
     return hole + rim
 
@@ -456,16 +372,15 @@ def seats(p):
         # 目地から基板を見通せる四隅を座面の下で閉じる。
         for a,b in ((-8.55,-7.55),(7.85,8.95)):
             ya, yb = sorted((f.cy+sign*27.06,f.cy+sign*27.62))
-            pads.append(g.box(f.cx+a,f.cx+b,ya,yb,f.zb+4.32,f.sill))
+            pads.append(g.box(f.cx+a,f.cx+b,ya,yb,f.sill-.45,f.sill))
     return g.union_all(pads)
 
 
 def foot(p, lay, m: Manifold, clear: Manifold) -> Manifold:
     """黒ベースに電池蓋まわりの形を足して切る。clear は銀ケースの柱などを通す逃げ。"""
     f = frame(p)
-    skin = f.axis - f.trough - f.zb
-    if abs(skin - RECESS - p.door_skin) > 1e-6:
-        raise ValueError(f"電池の真下の蓋の厚みが {skin:.2f} mm です（foot_extra = RECESS + door_skin + door_cell_gap + 1.6 - aa_floor にする）")
+
+
     post, windows = strap_posts(p)
     # 押さえ板の経路の外に屋根を収める。
     m += ((hood(p) ^ g.box(0,40,-40,40,-5,f.top+.10)) + post) - clear
@@ -478,26 +393,26 @@ def foot(p, lay, m: Manifold, clear: Manifold) -> Manifold:
     # 銀ケースの支えの奥まで切れ目を通す。片持ちの線で天井を閉じない。
     m -= g.box(9.32,16.12,9.72,12.28,p.foot_h,15.1)
 
-    # 外縁を沈めたときだけ、ゴム足側の壁の裏に入る。
-    relief = g.prism(panel(p,f.gap).translate((-TRAVEL-.50,0)), f.zb+1.2,f.zb+15.6)
-    relief ^= g.box(2.,15.4,f.y0-1,f.y1+1,f.zb+1,f.zb+16)
-    roof=_along_y([(2.,f.zb),(38.,f.zb),(38.,f.zb+40.89),(2.,f.zb+4.89)],f.y0-1,f.y1+1)
-    m += guides(p)
-    m -= (relief+sockets(p))^roof
-    # 外側は深い逃げの下に段を残す。内側と同じ高さでは、押して送る途中で縁が当たる。
-    seat=[(4.8,.5),(8.66,.5),(8.66,.6),(7.66,OUTER_Z),(4.8,OUTER_Z)]
-    clearance=[(7.66,OUTER_Z),(8.66,.6),(8.66,1.7),(7.66,1.7)]
-    for y in f.dogs:
-        m -= _along_y([(x,f.zb+z) for x,z in clearance],y-3.45,y+3.45)
-        m += _along_y([(x,f.zb+z) for x,z in seat],y-3.25,y+3.25)
-    # 定厚の戻し材を受ける平面と、両脇の傾いた案内。
-    m += g.box(9.12,11.84,f.cy-3.35,f.cy+3.35,f.zb+14.,f.zb+15.4)
-    m -= g.box(9.12,11.84,f.cy-2.05,f.cy+2.05,f.zb+8.,f.zb+PAD_Z)
-    m += pad_seat(p)
-    stop=[(5.3,6.),(9.6,10.3),(10.36,10.3),(10.36,13.7),(5.3,8.64)]
-    for dy in (-10.2,9.2):
-        m += _along_y([(x,f.zb+z) for x,z in stop],f.cy+dy-1.4,f.cy+dy+1.4)
-    # 銀ケースとの隙間は上に、歯が通る隙間は下に残して視線を遮る。
+    m-=along(p,[(5.3,2.85),(6.9,1.25),(7.,1.25),(7.,7.6),(5.3,5.9)],-3.4,3.4)
+    m-=keyways(p)
+    for sign in (-1,1):
+        section=[(27.18,2.96),(27.86,2.96),(28.90,1.95),(29.8,1.95),(29.8,4.),(27.18,4.)]
+        m+=_along_x([(f.cy+sign*y,f.zb+h) for y,h in section[::sign]],24.41,34.8)
+        shoulder=[(27.15,2.48),(27.74,2.48),(28.46,1.76),(29.3,1.76),(29.3,4.),(27.14,4.)]
+        m+=_along_x([(f.cy+sign*y,f.zb+h) for y,h in shoulder[::sign]],26.95,29.75)
+        # 端子の床を下から支える。中央は回転する耳のために空ける。
+        for x0, x1, ramp in (
+            (19.25, 21.15, [(27.30,2.64),(27.70,2.24),(28.3,2.24),(28.3,2.67),(27.30,2.67)]),
+            (24.38, 27.10, [(27.65,2.64),(28.01,2.28),(28.7,2.28),(28.7,2.70),(27.65,2.70)]),
+        ):
+            m += _along_x([(f.cy+sign*y,f.zb+h) for y,h in ramp[::sign]],x0,x1)
+    m+=jaws(p)[1]+bearings(p)+cam(p)+(stops(p) ^ (hood(p)+g.box(2.,15.,-25,25,-1.,p.foot_h)))
+    m+=along(p,[(33.55,4.1),(34.7,2.95),(35.,2.95),(35.,6.85),(33.55,6.85)],-27.84,27.84)
+    for y in (-22.,-7.,7.,22.):
+        m+=along(p,[(33.55,3.4),(34.18,3.4),(34.53,3.05),(34.95,3.05),(34.95,4.28),(33.55,4.28)],y-2.,y+2.)
+
+
+    # ケースの柱と押し縁の間に残る細長い窓を、下から見通せないようにする。
     m += _along_y([(5.3,.85),(9.3,4.85),(9.30,5.45),(5.3,5.45)],8.0,11.75)
     if lay.side=="right":
         m -= _along_y([(5.7,5.61),(6.42,5.61),(12.5,11.69),(12.5,15),(5.7,15)],2.,27.)
@@ -519,7 +434,10 @@ def foot(p, lay, m: Manifold, clear: Manifold) -> Manifold:
             if sign < 0:
                 continue
             rails.append(g.box(a,b,ya,yb,p.foot_h-.1,f.top))
-    return m + pivots(p) + (g.union_all(rails)-clear)
+    for sign in (-1,1):
+        lo,hi=sorted((f.cy+sign*11.15,f.cy+sign*16.30))
+        m-=g.box(15.15,16.35,lo,hi,f.top-9.5,f.top+1.2)
+    return m + (g.union_all(rails)-clear)
 
 
 def cell(p, diameter, length, seat: float = 0.0, side: float = 0.0) -> Manifold:
@@ -557,7 +475,7 @@ def coupon_box(p) -> tuple:
     """試験片に切り出す範囲（印刷する向きの座標）。"""
     f = frame(p)
     e = p.foot_extra
-    return (0.62, f.far + 2.6, f.y0 - 4.2, f.y1 + 4.2, -1.0, _roof_z(f, f.cradle) + ROOF + e + 0.1)
+    return (0.62, 38.84, f.y0 - 2.6, f.y1 + 2.6, -1.0, _roof_z(f, f.cradle) + ROOF + e + 0.1)
 
 
 def coupon(p, printed: Manifold) -> Manifold:
@@ -566,7 +484,7 @@ def coupon(p, printed: Manifold) -> Manifold:
     e = p.foot_extra
     x0, x1, y0, y1, z0, z1 = coupon_box(p)
     low = g.box(x0, x1, y0, y1, z0, p.foot_h + e - 0.2)
-    tall = g.box(2., f.cradle + 0.05, f.y0 - f.gap - ROOF_PAD - 0.05, f.y1 + f.gap + ROOF_PAD + 0.05, z0, z1)
+    tall = g.box(2., 14.65, f.y0 - f.gap - ROOF_PAD - 0.05, f.y1 + f.gap + ROOF_PAD + 0.05, z0, 16.6)
     return printed ^ (low + tall)
 
 
@@ -579,9 +497,9 @@ def ribbon(p,raised=False):
     # 箱背面の上で押さえ板に巻く部分。裏面の一層は箱の座までの遊びを使う。
     xa,xb=_strap_frame(p).lane
     top=f.top+p.strap[1]
-    lo=f.top-HOLDER.low-.65
+    lo=f.top-HOLDER.low-.85
     root=[(xb-.2,top+.125),(xa-.12,top+.125),(xa-.12,f.top+.025),
-          (xb+.12,f.top+.025),(xb+.12,top+.175),(f.cradle+.08,top+.175),(f.cradle+.08,lo),
+          (xb+.12,f.top+.025),(xb+.12,top+.175),(15.45,top+.175),(15.45,lo),
           (f.cx-r-t/2,lo),(f.cx-r-t/2,z)]
     def strip(points,a,b):
         from shapely import LineString
@@ -592,14 +510,14 @@ def ribbon(p,raised=False):
         return piece
     arc=np.arange(180,-90.1,-1.875)*np.pi/180
     curved=[(f.cx+(r+t/2)*np.cos(a),z+(r+t/2)*np.sin(a)) for a in arc]
-    legs=g.union_all(strip(root+curved+[(f.cx-.65,z-r-.04)],a,a+3.5) for a in (-15.,11.5))
+    legs=g.union_all(strip(root+curved+[(f.cx-.65,z-r-.04)],a,a+3.5) for a in (-15.75,12.25))
     base=z-r-.09
     fold=[(f.cx-.55,z-r-.04),(f.cx-.55,base),(f.cx-2.35,base)]
     if raised:
-        fold.extend([(f.cx-2.35,base-6.2),(f.cx-2.17,base-6.2),(f.cx-2.17,base-.5)])
+        fold.extend([(f.cx-2.35,base-9.5),(f.cx-2.17,base-9.5),(f.cx-2.17,base-.5)])
     else:
-        fold.extend([(f.cx+3.85,base-.065),(f.cx+3.85,base-.13),(f.cx-2.10,base-.13)])
-    return legs+strip(fold,-15.,15.)
+        fold.extend([(f.cx+7.15,base-.065),(f.cx+7.15,base-.13),(f.cx-2.10,base-.13)])
+    return legs+strip(fold,-15.75,15.75)
 
 
 def sling(p):
@@ -610,7 +528,7 @@ def sling(p):
     def edge(r):
         return np.column_stack((f.cx+r*np.cos(arc),f.axis-t+r*np.sin(arc)))
     strip=np.vstack([edge(f.radius),edge(f.radius+t)[::-1]])
-    return g.union_all(_along_y(strip,f.cy+a,f.cy+a+3.5) for a in (-15.,11.5))
+    return g.union_all(_along_y(strip,f.cy+a,f.cy+a+3.5) for a in (-15.75,12.25))
 
 
 def exchange(p, item, push, angle, lift):

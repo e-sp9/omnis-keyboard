@@ -8,7 +8,7 @@ import zipfile
 
 import numpy as np
 
-from . import geom, analysis, assembly, door, door_checks as audit, door_fem, manifest, shell, toolpaths
+from . import geom, analysis, assembly, door, door_checks as audit, manifest, shell, toolpaths
 
 
 # Measured outputs of the previous revision. Preserve failures as negative controls.
@@ -292,7 +292,7 @@ def end_probes(p,side):
     for sign in (-1,1):
         y=f.box_y[1]-2.80 if sign>0 else f.box_y[1]-2.80-50.50
         block=base.translate((0,sign*audit.FAT,0))+door.holder(p)
-        offset=-sign*(f.gap-door.END_LIP+3*audit.FAT+audit.WEAR)
+        offset=-sign*(f.gap+3*audit.FAT+audit.WEAR)
         covers=[cover.translate((0,offset,z)) for z in (-.25,.25)]
         paths=0
         hits=[]
@@ -311,13 +311,6 @@ def end_probes(p,side):
     return result
 
 
-def contacts(p,lid_grams=None):
-    for h in (.60,.53):
-        mesh=door_fem.lid_model(p,h)
-        contact={str(i):door_fem.press(p,model=mesh,error=i,lid_grams=lid_grams) for i in (-1,0,1)}
-        yield dict(pitch=h,contact=contact,spring=door_fem.effort(p))
-
-
 
 def main():
     ap = argparse.ArgumentParser()
@@ -334,8 +327,6 @@ def main():
                               wings=wing_space(p,side), alternative=alternate(p,side),
                               seam=end_probes(p,side),
                               corner=tilt_limits(p,side), terminals=terminal_stack(p,side))))
-    for sample in contacts(p,sliced["parts"]["battery_door.stl"]["grams"]):
-        print(json.dumps(sample,ensure_ascii=False))
 
 
 if __name__=="__main__":

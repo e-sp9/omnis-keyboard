@@ -779,8 +779,8 @@ def reject_control(z, key, items, offsets, p):
             edges = [a[0] for a, b, w, k in layers[0.4]
                      if k == "Outer wall" and min(a[1], b[1]) < 0 < max(a[1], b[1])]
             span = max(edges) - min(edges)
-            require(abs(span - 36.00) < .002, f"Unexpected uncorrected coupon: {span}")
-            print(f"Rejected {key}: outer paths {span:.4f} instead of 35.982 mm")
+            require(abs(span - 37.80) < .002, f"Unexpected uncorrected coupon: {span}")
+            print(f"Rejected {key}: outer paths {span:.4f} instead of 37.782 mm")
             return
         elif key == "xy_contour_compensation" and name.endswith("_foot"):
             # The thicker returns print without islands even with compensation off.
@@ -998,7 +998,7 @@ def main():
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
     if args.rocker:
-        require(manifest.fingerprint(stl, files) == "e6b3448e1705", "Expected #46 rocker prototype")
+        require(manifest.fingerprint(stl, files) == "5384cc9e7c7b", "Expected #46 rocker prototype")
         require(args.dir.resolve() != PROJECTS and not args.render_preview, "Use a separate --dir")
         target = args.dir.resolve()
         keys = [k for k in PLATES if k.startswith(("07h_", "07i_"))]

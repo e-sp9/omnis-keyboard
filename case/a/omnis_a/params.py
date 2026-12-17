@@ -60,7 +60,7 @@ from dataclasses import dataclass, replace
 #   A-5.7.5-35deg  銀ケース背面に造形後に切り取る底板を追加。
 #   A-5.7.6-35deg  角窓の内側に斜面を追加。接合部とリブ横の試験片を追加。
 #   A-5.7.7-35deg  小さい屋根の下にも柱を追加し、移動前にノズルを上げる。背面の遮光段を黒ベースへ移す。
-MODEL = "A-5.7.7-35deg-rocker-5"
+MODEL = "A-5.7.7-35deg-rocker-6"
 
 
 @dataclass(frozen=True)
@@ -394,7 +394,7 @@ class Params:
     # （この版の机の座標は「足す前の底面」が z = 0、新しい底面は z = -foot_extra）。
     # BH-311-1D は開口を下にし、旧位置から奥へ 0.168 mm 移す。箱の天面（裏返したので上）は z = aa_floor + aa_height で、
     # 押さえ板と箱の縁で高さを決める。箱の縁の下には、背の高い箱でも当たらない受けを残す。
-    foot_extra: float = 5.0      # 箱を 1.2 mm 下げ、蓋の皮と電池の逃げを足す
+    foot_extra: float = 7.0
     aa_axis: float = 8.35        # 電池の軸の高さ。箱の天面から（別型番 BH-311-1A の図面 3111A-1099 の端面図の読み取り値。実測で直す）
     aa_axis_tol: float = 0.30    # 上の読み取り値に見込む誤差（実測前）
     aa_box_tol: float = 0.50     # 箱の幅と高さの仮公差
@@ -402,19 +402,20 @@ class Params:
     aa_cell_l: tuple = (49.2, 50.5)   # 同じく長さ
     aa_sill: float = 0.62        # 箱の縁の下の受けを、公称の縁から下げる量（高さ +0.5 mm の箱でも天面が上がらない）
     terminal_lift: float = 0.40  # ラグ基板と負極端子の下端。箱の開口面から（被覆と公差 0.35 mm を床の上に取る）
-    door_skin: float = 1.20      # 電池の真下に残す蓋の厚み
-    door_cell_gap: float = 2.40  # 帯を掛ける前の最大径の電池と蓋のすき間
+    door_skin: float = 1.8
+    door_cell_gap: float = 3.6
     door_ribbon: float = 0.05    # 取り出し用の絶縁フィルム一層の厚み
     door_gap: float = 0.44       # 蓋と開口の水平すき間（底面に見える目地の幅）
-    door_x: tuple = (-15.63, 9.27)   # 蓋の外側と内側の縁（箱の中心から）。外側はゴム足のくぼみ、内側はウエイト区画の壁で決まる
-    door_chamfer: float = 6.06
-    door_end: float = 26.98      # 蓋の前後の縁（箱の中心から）。最大長の電池が通る
-    door_hinge: float = 7.05     # 短辺の支点の位置（箱の中心から外側へ）
-    door_pivot_z: float = 2.20   # 蓋側の当たり面（黒ベースの底面から）
-    door_tilt: float = 32.0      # 外すときの傾き（度）
-    door_dog_y: float = 16.8      # 歯の位置（中心から前後へ）
-    door_dog_width: float = 5.6   # 荷重を受ける歯の幅
-    door_pad: tuple = (2.6, 4.0, 12.)  # 復帰材の幅、長さ、自由高さ
+    door_x: tuple = (-18.13, 9.47)
+    door_chamfer: float = 9.6
+    door_end: float = 28.6
+    door_hinge: float = 2.23
+    door_pivot_z: float = .4
+    door_tilt: float = 28.
+    door_radius: float = 2.2
+    door_stop_z: float = 13.2
+    door_leaf: tuple = (9.6, 1.04, 1.8)
+    door_recess: float = .4
     strap: tuple = (2.43, 1.00)  # 電池箱の浮きを止める L 字の板の幅と厚み
     sensor_yaw_offset: float = 5.0
     usb_size: tuple[float, ...] = (8.94, 7.35, 3.26)
