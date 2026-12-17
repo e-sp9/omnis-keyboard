@@ -977,7 +977,7 @@ def main():
         target = args.dir.resolve()
         require(target != PROJECTS, "Provide a separate --dir for the sample")
         name = "46R_black_rocker"
-        items = row("turn_fit", x=70) + row("turn_lid", x=109)
+        items = row("turn_fit", x=59) + row("turn_lid", x=94) + row("turn_lock", x=128)
         build(target, stl, {name: items})
         path = target / (name+".3mf")
         offsets = check_project(path, items)

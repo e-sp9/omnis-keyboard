@@ -11,57 +11,48 @@ from . import rear_roads, toolpaths
 from . import rocker as r
 
 
-def brake(wear, modulus=3.2, friction=0.25):
-    """Independent compression columns normal to a replaceable silicone strip.
-
-    On opening, x(z) is bounded by the rotated narrow edge and the face.
-    Integrate the compression energy and differentiate w.r.t. angle (rad).
-    Coulomb term uses 4.2 mm effective radius. No adhesion or pin friction.
-    """
-    a = np.deg2rad(np.linspace(0.1, 75, 750))[:, None]
-    z = np.arange(0.805, 3.8, 0.01)[None, :] - 2.4
-    x = np.maximum((-3.85 + z * np.sin(a)) / np.cos(a), (-2.4 - z * np.cos(a)) / np.sin(a))
-    d = np.maximum(0, -3.85 - wear - x)
-    stiffness = modulus * 12 / 2.15
-    energy = 0.5 * stiffness * (d**2).sum(axis=1) * 0.01
-    torque = np.gradient(energy, a[:, 0])
-    force = stiffness * d.sum(axis=1) * 0.01
-    opening = torque + friction * force * 4.2
-    theta = a[:, 0]
-    end = theta[np.flatnonzero(energy)[-1]]
-    first = theta <= np.deg2rad(14)
-
-    # Follows one surface point with a vertical force, up to the finger hand-off.
-    def push(lever):
-        arm = lever * np.cos(theta) + 2.4 * np.sin(theta)
-        return max((opening / arm)[first])
-
-    return {
-        "loss_mm": wear,
-        "peak_angle_deg": np.rad2deg(theta[opening.argmax()]),
-        "compression_ends_deg": np.rad2deg(end),
-        "travel_300_m": 2 * 300 * 4.2 * end / 1000,
-        "finger_14deg_N": push(2.50),
-        "edge_14deg_N": push(3.85),
-        "compression_mm": d.max(),
-        "work_mJ": energy.max(),
-        "elastic_Nmm": torque.max(),
-        "peak_N": force.max(),
-        "open_Nmm": opening.max(),
-        "close_Nmm": -(torque - friction * force * 4.2).min(),
-    }
+def centre_load(width, force=5.0, modulus=1500.0):
+    # Uniform plate strip between shaft and positive bearing. Take the hot
+    # side of the contour tolerance out of thickness when estimating bending.
+    span = 35.80 - r.AX
+    t = r.ROCKER.skin - 0.1
+    stress = 1.5 * force * span / (width * t**2)
+    travel = force * span**3 / (4 * modulus * width * t**3)
+    return {"width_mm": width, "stress_MPa": stress, "travel_mm": travel}
 
 
-def centre_load(width, force=5.0, modulus=2000.0):
-    """Simply supported strip, deflection by unit load with stepped thickness."""
-    x = np.arange(12.505, 34.10, 0.01)
-    moment = np.minimum(x - 12.5, 34.10 - x) / 2
-    t = np.select([abs(x - 25) < 2.4, abs(x - 25) < 4.05], [0.6, 0.8], 1.4)
-    return {
-        "width_mm": width,
-        "stress_MPa": max(6 * force * moment / width / t**2),
-        "travel_mm": sum(moment**2 * force * 12 / modulus / width / t**3) * 0.01,
-    }
+def stack():
+    # Cell crown (incl. tape), +/-0.5 Z, +0.5 on the holder floor.
+    # The far side falls 0.38 into its stop plus 0.20 worst relative
+    # printing error. Give the hinge end 0.32 play and interpolation.
+    load = centre_load(10)["travel_mm"]
+    displacement = 0.32 + (0.58 - 0.32) * (r.X + 0.75 - r.AX) / (35.8 - r.AX)
+    out = []
+    for h in np.arange(4.0, 6.41, 0.2):
+        crown = r.TOP - r.D + h - 0.8 - 7.25 - 7.32 - 0.5 - 0.5
+        gap = crown - (r.ROCKER.skin + 0.1) - displacement - load
+        out.append({"lift_mm": round(h, 2), "crown_mm": crown, "gap_mm": gap})
+    return out
+
+
+def spring():
+    # Spring wire and shear modulus are assumptions, not vendor ratings.
+    mean, wire, coils = 4.2, 0.60, 4
+    rate = 79000 * wire**4 / (8 * mean**3 * coils)
+    index = mean / wire
+    wahl = (4 * index - 1) / (4 * index - 4) + 0.615 / index
+    rows = []
+    for press in (-0.20, 0, r.KEY, r.KEY + 0.20):
+        force = rate * (9.9 - 8.30 + press)
+        rows.append(
+            {
+                "travel_mm": press,
+                "force_N": force,
+                "shear_MPa": wahl * 8 * force * mean / (np.pi * wire**3),
+                "solid_gap_mm": 8.3 - press - wire * (coils + 2),
+            }
+        )
+    return {"rate_N_mm": rate, "loads": rows}
 
 
 def unbacked(rows, below):
@@ -96,9 +87,8 @@ def unbacked(rows, below):
 
 def paths(name, archive):
     with ZipFile(archive) as zipfile:
-        layers, _ = toolpaths._segments(zipfile, {round(i * 0.2, 1) for i in range(1, 29)})
+        layers, _ = toolpaths._segments(zipfile, {round(i * 0.2, 1) for i in range(1, 59)})
     sign = -1 if name.startswith("turn_right_") else 1
-    want = range(1, 24 if name.endswith("_lid") else 29)
     out = {
         "first_segments": len(layers[0.2]),
         "first_mm": sum(np.linalg.norm(a - b) for a, b, _, _ in layers[0.2]),
@@ -108,11 +98,12 @@ def paths(name, archive):
         return toolpaths._walls(layers[round(i * 0.2, 1)], (x0 * sign, y), (x1 * sign, y), 0.08)
 
     if name.endswith("_foot"):
-        out["seat"] = [count(33.7, 35.55, 7.2, i) for i in want]
+        out["seat"] = [count(34.1, 37.40, -5, i) for i in range(13, 57)]
+        out["weight_wall"] = [count(34.2, 35.6, 10.5, i) for i in range(39, 58)]
     if name.endswith("_lid"):
-        out["journal"] = [count(13.0, 15.0, 0.05, i) for i in range(8, 19)]
+        out["journal"] = [count(12.55, 14.45, 0.05, i) for i in range(11, 21)]
         out["panel_layers"] = []
-        for i in range(1, 8):
+        for i in range(1, 11):
             ink = rear_roads.ink(
                 layers[round(i * 0.2, 1)],
                 np.array([25.0 * sign, 0.0]),
@@ -121,19 +112,23 @@ def paths(name, archive):
             out["panel_layers"].append(
                 [round((ink ^ r.g.rect(x * sign, 0, 1, 1)).area(), 3) for x in (0, 3, 5)]
             )
+        out["cam"] = [count(9.8, 12.1, -22, i) for i in range(26, 32)]
+    elif name.endswith("_lock"):
+        out["keeper"] = [count(11.9, 14.5, 22.0, i) for i in range(11, 19)]
+        out["spring_wall"] = [count(10.0, 11.8, 33.15, i) for i in range(11, 30)]
     else:
-        out["stop"] = [count(14.8, 16.4, 19.83, i) for i in range(18, 29)]
+        out["guide"] = [count(14.1, 15.8, -23.42, i) for i in range(33, 56)]
         # Count all Bridge-labelled lines crossing the axis roof stations.
         out["bridge"] = {}
-        for i in range(17, 29):
+        for i in range(10, 30):
             z = round(i * 0.2, 1)
             rows = [
                 (a, b, w)
                 for a, b, w, k in layers[z]
                 if k == "Bridge"
-                and min(a[0] * sign, b[0] * sign) < 13.6
+                and min(a[0] * sign, b[0] * sign) < 35.1
                 and max(a[0] * sign, b[0] * sign) > 11.4
-                and (max(a[1], b[1]) < -25 or min(a[1], b[1]) > 20)
+                and (max(a[1], b[1]) < -23 or min(a[1], b[1]) > 20)
             ]
             if rows:
                 out["bridge"][z] = {
@@ -155,14 +150,20 @@ def main():
     obj = {
         "fingerprint": r.identify(args.folder, files),
         "roads": rows,
-        "brake": [brake(x) for x in [0, 0.1, 0.2, 0.3, 0.4, 0.5]],
+        "spring": spring(),
+        "increments": stack(),
         "load": [centre_load(w) for w in (10, 24, 48)],
     }
     args.report.write_text(json.dumps(obj, indent=2) + "\n")
     for k, row in rows.items():
         if (
             not row["first_segments"]
-            or min(row.get("stop", [2]) + row.get("seat", [2]) + row.get("journal", [2])) < 2
+            or any(
+                min(value) < 2
+                for name, value in row.items()
+                if isinstance(value, list) and name != "panel_layers"
+            )
+            or any(min(samples) < 0.95 for samples in row.get("panel_layers", []))
         ):
             raise SystemExit(f"Wall count or contact: {k}")
 

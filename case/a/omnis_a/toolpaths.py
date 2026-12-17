@@ -606,10 +606,16 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
     out = {"support_lines": support}
     if name.endswith("_foot") and roads is None:
         from . import pad_checks
-        out["pad_bridge_ends"] = pad_checks.bridge_ends(layers, name, p)
+        out["pad_bridge_ends"] = pad_checks.bridge_ends(layers, name, p, movable_first=rocker)
         out["pad_interface_z"] = pad_checks.support_interfaces(layers, name, p)
     from . import rear_roads, satellite_roads
     out.update(rear_roads.adhesion(layers, None if variable else p.layer))
+    if rocker and name.endswith("_foot"):
+        # All pre-existing inserts and the satellite interfaces are still
+        # referenced to the old datum. Adhesion and pads use real bed Z.
+        from .params import ROCKER
+        layers = {round(z - ROCKER.lift, 3): roads_at_z for z, roads_at_z in layers.items()
+                  if z > ROCKER.lift}
     out.update(rear_roads.inspect(layers, name, p, feeds=feeds))
     out.update(satellite_roads.inspect(layers, name, p, rocker=rocker))
     if name == "plate_key" or name.endswith(("_base", "_plate")):
@@ -628,6 +634,8 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
         from check import load_manifold
 
         shape = load_manifold(stl)[1] if stl is not None else archive_shape(archive)
+        if rocker and name.endswith("_foot"):
+            shape = shape.translate((0, 0, -ROCKER.lift))
         seats = ()
         if name == "left_plate":
             seam, low = shell.seat_levels(p)

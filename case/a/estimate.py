@@ -106,8 +106,11 @@ REINFORCED = ("roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corn
 def reinforcement(name):
     if name.startswith("turn_"):
         if name.endswith("_foot"):
-            return reinforcement(name.removeprefix("turn_"))
-        return {"wall_loops": "5", "wall_generator": "arachne"}
+            original = reinforcement(name.removeprefix("turn_"))
+            if name == "turn_right_foot":
+                original["bottom_shell_layers"] = "30"
+            return original
+        return {"wall_loops": "5", "wall_generator": "arachne", "bottom_shell_layers": "10"}
     settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",
                 "wall_generator": "arachne" if name in ARACHNE else "classic"}
     # Cover the two oblique inserts at Z=7.8 and 8.0 with solid infill.

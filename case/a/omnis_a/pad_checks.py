@@ -10,7 +10,7 @@ class PadGCodeError(ValueError):
     """ゴム足の天井または自動サポートの造形線が検査条件を満たさない。"""
 
 
-def bridge_ends(layers, name, p):
+def bridge_ends(layers, name, p, *, movable_first=False):
     """天井を渡る直線の両端が、それぞれ直下の造形線に接することを確かめる。"""
     from .rear_roads import ink
 
@@ -20,7 +20,7 @@ def bridge_ends(layers, name, p):
     roof = round(floor + p.layer, 3)
     radius = p.pad_pocket_d / 2
     counts = []
-    for xy in shell.pad_centres(p, assembly.layout(p, side)):
+    for xy in shell.pad_centres(p, assembly.layout(p, side))[int(movable_first):]:
         c = xy * [sign, 1]
         window = (*c - 2 * radius, *c + 2 * radius)
         previous = ink(layers[floor], c, window)
@@ -46,8 +46,8 @@ def bridge_ends(layers, name, p):
         if not count:
             raise PadGCodeError(f"{name} ゴム足 {c} の橋がない")
         counts.append(count)
-    if len(counts) != 6:
-        raise PadGCodeError(f"{name} ゴム足の天井が6か所ない")
+    if len(counts) != 6 - int(movable_first):
+        raise PadGCodeError(f"{name} ゴム足の天井数が違う")
     return counts
 
 

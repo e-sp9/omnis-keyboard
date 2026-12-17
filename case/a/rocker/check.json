@@ -1,12 +1,44 @@
 {
-  "fingerprint": "685b85cb5860",
+  "fingerprint": "5b6deada61ce",
   "left": {
     "added_hit": [
       0.0,
       "wheel"
     ],
-    "seal_hit": 1.1766913090742095e-07,
+    "seat_float": 0.00010938074607044778,
+    "seal_hit": 1.2379806672902448e-06,
     "pin_hit": 0.0,
+    "actuator_hit": [
+      0.0,
+      "rod",
+      1.9
+    ],
+    "latch_hit": [
+      0.0,
+      "spring",
+      "wheel"
+    ],
+    "mount_hit": [
+      1.2660906190076023e-06,
+      "bands",
+      "foot"
+    ],
+    "seat_gaps_mm": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
     "holder_hit": [
       0.0,
       "plus",
@@ -14,79 +46,82 @@
     ],
     "holder_gaps": {
       "box": [
-        0.10999999701977003,
-        "rear_pcb"
+        0.5500003051757787,
+        "foot"
       ],
       "plus": [
-        0.6499996185302734,
+        0.5299992370605437,
         "base"
       ],
       "minus": [
-        0.25000009536743306,
+        0.6500016784668006,
         "foot"
       ]
     },
     "antenna": {
-      "box": 8.413113621130353,
+      "box": 8.251569512281854,
       "plus": 30.0,
-      "minus": 6.540140151037717,
-      "pin": 18.570214203895734,
-      "wire_plus": 17.07914511392274,
-      "wire_minus": 9.975671139602833,
-      "cell": 12.07794014139349
+      "minus": 7.272162801339503,
+      "pin": 24.950595475981437,
+      "wire_plus": 17.081260869263748,
+      "wire_minus": 9.840742781594615,
+      "spring": 18.213642322043377,
+      "plate": 16.862535997890063,
+      "liner": 21.045475124861632,
+      "cell": 11.412530697750967
     },
     "guard_hit": [
       0.0,
       "wheel"
     ],
     "bundle_0": [
-      5.134220225277205e-07,
+      5.134220072858437e-07,
       "main_pcb"
     ],
     "bundle_1": [
-      1.1536462521971494e-09,
+      1.1536455715773771e-09,
       "packages"
     ],
     "bundle_2": [
-      5.717648576819556e-15,
+      5.662137425588298e-15,
       "rear_pcb"
     ],
     "lead_plus": {
-      "length": 88.49805500431384,
+      "length": 88.17456727785586,
       "radius": 2.6499999999918145,
       "hit": [
         0.0,
         "wheel"
       ],
       "clearance": {
-        "weights": 2.624518760038227,
-        "screws": 7.99425000114741,
-        "sockets": 0.41709270082228317,
-        "packages": 0.709515791489504,
-        "h1": 0.416746330548708,
-        "foot": 1.033291402230708
+        "weights": 2.803072234229768,
+        "screws": 7.1522709141515675,
+        "sockets": 0.4172764144775138,
+        "packages": 0.7082613824814171,
+        "h1": 0.5038635362976825,
+        "foot": 1.1835542620664343
       },
       "terminal_gap": 0.0
     },
     "lead_minus": {
-      "length": 99.76904579312598,
-      "radius": 2.6499999999921693,
+      "length": 99.80153520583659,
+      "radius": 2.649999999990596,
       "hit": [
         0.0,
         "wire_plus"
       ],
       "clearance": {
-        "weights": 2.3163368225097685,
-        "screws": 5.240947711012306,
-        "sockets": 0.37756675438461074,
-        "packages": 0.41392905870603575,
-        "h1": 12.415162702664281,
-        "foot": 0.15403599517352867
+        "weights": 2.3181488037109403,
+        "screws": 4.314361907483611,
+        "sockets": 0.3780819958697073,
+        "packages": 0.41412724611461643,
+        "h1": 12.41093480653226,
+        "foot": 0.1575024504247249
       },
       "terminal_gap": 0.0
     },
-    "rear_gap": 0.10999999701977003,
-    "wire_separation": 0.35345073438880936,
+    "rear_gap": 1.239072231355532,
+    "wire_separation": 0.401955590652707,
     "cell_hit": [
       0.0,
       "wire_plus"
@@ -95,15 +130,16 @@
       0.0,
       "foot"
     ],
-    "seat_contact_deg": 0.81903076171875,
-    "cell_contact_deg": 1.0242919921875,
-    "crown_gap": 0.22999997615814183,
+    "seat_contact_deg": 0.89959716796875,
+    "cell_contact_deg": 2.99981689453125,
+    "crown_gap": 1.9799999999999982,
     "crown_hit": 0.0,
     "sweep": [
       0.0,
       90.0
     ],
-    "end_angle": 94.859619140625,
+    "end_angle": 94.2706298828125,
+    "pad_rest_angle": 95.1434326171875,
     "worst_case": {
       "skin_high": 0.0,
       "overclosure": 0.0,
@@ -116,29 +152,40 @@
       0.0
     ],
     "tip": {
-      "centres_centre": 6.171981955365069,
-      "centres_box": 4.433441377723623,
-      "pads_centre": 7.387783345655636,
-      "pads_box": 5.210521057084957
+      "centres_centre": 5.5124851012033815,
+      "centres_box": 4.175820953006639,
+      "pads_centre": 6.508263794818114,
+      "pads_box": 4.875660875912365
     },
     "box_shift_05": {
-      "box": 7.894091235549285,
+      "box": 7.718769011257325,
       "plus": 30.0,
-      "minus": 5.913644234262303
+      "minus": 6.710954234935161
     },
     "shifted_case_hit": [
-      126.42490985513706,
-      "box",
+      0.0,
+      "plus",
+      "pcb"
+    ],
+    "shifted_crown_hit": 0.0,
+    "free_mount_hit": [
+      0.0,
+      "plus",
+      "wire_minus"
+    ],
+    "print_fixed_hit": [
+      0.0,
+      "plus",
       "foot"
     ],
-    "shifted_crown_hit": 40.87064121135736,
+    "shifted_floor_hit": 0.0,
     "print_sweep_hit": [
-      7.070016826461745e-07,
-      3.5
+      0.0,
+      90.0
     ],
     "shifted_sweep_hit": [
-      280.0888658410031,
-      0.0
+      0.0,
+      90.0
     ],
     "print_cell_hit": 0.0,
     "shifted_cell_hit": 0.0,
@@ -153,7 +200,71 @@
       0.2,
       0.2
     ],
-    "thicker_floor_hit": 52.46288877071025,
+    "thicker_floor_hit": 0.0,
+    "spring_hit": [
+      0.0,
+      150
+    ],
+    "socket_hit": [
+      0.0,
+      150
+    ],
+    "free_finger_hit": 0.0,
+    "latch_angles": [
+      1.434814453125,
+      3.0322265625,
+      4.63623046875,
+      9.4910888671875
+    ],
+    "probe_path": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ],
+    "lip_mm": [
+      0.6051435569835221,
+      1.27648261222224,
+      1.9475595896943316,
+      3.9548489875787
+    ],
+    "raw_gate_interference": 0.8629217182156941,
+    "lock_worn_overlap": 1.863421369736256,
+    "drive_width": 7.5,
+    "fingers": [
+      {
+        "radius_mm": 6,
+        "first_x": 9.135400390625,
+        "lever_mm": 2.464599609375,
+        "pad_gap": 1.1986067070641357
+      },
+      {
+        "radius_mm": 8,
+        "first_x": 9.93740234375,
+        "lever_mm": 1.66259765625,
+        "pad_gap": 0.8688724832897029
+      },
+      {
+        "radius_mm": 10,
+        "first_x": 10.658837890625,
+        "lever_mm": 0.941162109375,
+        "pad_gap": 0.650535606239108
+      }
+    ],
+    "pad_probe_mm2": 0.0,
+    "pad_hit": 0.0,
+    "loaded_gap": 1.0799999999999983,
+    "worst_antenna": 6.5700574416897775,
+    "combined_sweep_hit": [
+      0.0,
+      90.0
+    ],
+    "liner_fit": [
+      0.019999618530272656,
+      9.536743128535363e-08
+    ],
+    "centre_margin": 0.33578674376470424,
     "desk": 1.6
   },
   "right": {
@@ -161,8 +272,40 @@
       0.0,
       "weights"
     ],
-    "seal_hit": 1.1766913090742095e-07,
+    "seat_float": 8.068690718874285e-05,
+    "seal_hit": 1.2379806668755434e-06,
     "pin_hit": 0.0,
+    "actuator_hit": [
+      0.0,
+      "rod",
+      1.9
+    ],
+    "latch_hit": [
+      0.0,
+      "spring",
+      "weights"
+    ],
+    "mount_hit": [
+      1.3647146459812865e-06,
+      "bands",
+      "foot"
+    ],
+    "seat_gaps_mm": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
     "holder_hit": [
       0.0,
       "plus",
@@ -170,79 +313,82 @@
     ],
     "holder_gaps": {
       "box": [
-        0.10999999701977003,
-        "rear_pcb"
+        0.5500003051757787,
+        "foot"
       ],
       "plus": [
-        0.6499996185302734,
+        0.5299992370605437,
         "base"
       ],
       "minus": [
-        0.25000009536743306,
+        0.6500016784668006,
         "foot"
       ]
     },
     "antenna": {
-      "box": 8.413113621130353,
+      "box": 8.251569512281854,
       "plus": 30.0,
-      "minus": 6.540140151037717,
-      "pin": 18.570214203895734,
-      "wire_plus": 17.069276807149052,
-      "wire_minus": 10.238113911637113,
-      "cell": 12.07794014139349
+      "minus": 7.272162801339503,
+      "pin": 24.950595475981437,
+      "wire_plus": 17.0748139512448,
+      "wire_minus": 10.102301578627282,
+      "spring": 18.213642322043377,
+      "plate": 16.862535997890063,
+      "liner": 21.045475124861632,
+      "cell": 11.412530697750967
     },
     "guard_hit": [
       0.0,
       "weights"
     ],
     "bundle_0": [
-      5.71753733635843e-07,
+      5.717537407186877e-07,
       "main_pcb"
     ],
     "bundle_1": [
-      1.3143974771437361e-09,
+      1.3143974207652231e-09,
       "main_pcb"
     ],
     "bundle_2": [
-      9.575673587391975e-16,
+      8.951173136040325e-16,
       "rear_pcb"
     ],
     "lead_plus": {
-      "length": 87.27324675985369,
+      "length": 86.14047604451463,
       "radius": 2.6499999999918145,
       "hit": [
         0.0,
         "weights"
       ],
       "clearance": {
-        "weights": 2.263268259791211,
-        "screws": 6.741505909699476,
-        "sockets": 0.6419873410201141,
-        "packages": 0.6552025560134626,
-        "h1": 0.8228827813113987,
-        "foot": 1.5970538506749228
+        "weights": 2.296637062334962,
+        "screws": 5.30810152520103,
+        "sockets": 0.6471792765058194,
+        "packages": 0.6496228723821712,
+        "h1": 0.45659714106423815,
+        "foot": 1.496516722993044
       },
       "terminal_gap": 0.0
     },
     "lead_minus": {
-      "length": 99.768516618329,
-      "radius": 2.6499999999921693,
+      "length": 99.74353366195949,
+      "radius": 2.649999999990596,
       "hit": [
         0.0,
         "wire_plus"
       ],
       "clearance": {
-        "weights": 2.327338409423831,
-        "screws": 5.240947711012306,
-        "sockets": 0.4084072293195068,
-        "packages": 0.41681845509680787,
-        "h1": 11.148302858640669,
-        "foot": 0.15969761088396034
+        "weights": 2.3234474182128935,
+        "screws": 4.314361907483611,
+        "sockets": 0.40302913274115587,
+        "packages": 0.42047091913941426,
+        "h1": 11.147546641669624,
+        "foot": 0.15631942345749267
       },
       "terminal_gap": 0.0
     },
-    "rear_gap": 0.10999999701977003,
-    "wire_separation": 0.47654618382790637,
+    "rear_gap": 1.239072231355532,
+    "wire_separation": 0.6587321070812452,
     "cell_hit": [
       0.0,
       "wire_plus"
@@ -251,15 +397,16 @@
       0.0,
       "foot"
     ],
-    "seat_contact_deg": 0.81903076171875,
-    "cell_contact_deg": 1.0242919921875,
-    "crown_gap": 0.22999997615814183,
+    "seat_contact_deg": 0.89959716796875,
+    "cell_contact_deg": 2.99981689453125,
+    "crown_gap": 1.9799999999999982,
     "crown_hit": 0.0,
     "sweep": [
       0.0,
       90.0
     ],
-    "end_angle": 94.859619140625,
+    "end_angle": 94.2706298828125,
+    "pad_rest_angle": 95.1434326171875,
     "worst_case": {
       "skin_high": 0.0,
       "overclosure": 0.0,
@@ -272,29 +419,40 @@
       0.0
     ],
     "tip": {
-      "centres_centre": 5.7095371933057875,
-      "centres_box": 4.02641605759724,
-      "pads_centre": 7.023611328104953,
-      "pads_box": 4.798611875699377
+      "centres_centre": 5.583230826089319,
+      "centres_box": 4.0911300668306065,
+      "pads_centre": 6.774112066831035,
+      "pads_box": 4.842133039947047
     },
     "box_shift_05": {
-      "box": 7.894091235549285,
+      "box": 7.718769011257325,
       "plus": 30.0,
-      "minus": 5.913644234262303
+      "minus": 6.710954234935161
     },
     "shifted_case_hit": [
-      126.42490984656156,
-      "box",
+      0.0,
+      "plus",
+      "pcb"
+    ],
+    "shifted_crown_hit": 0.0,
+    "free_mount_hit": [
+      0.0,
+      "plus",
+      "wire_minus"
+    ],
+    "print_fixed_hit": [
+      0.0,
+      "plus",
       "foot"
     ],
-    "shifted_crown_hit": 40.87064121135736,
+    "shifted_floor_hit": 0.0,
     "print_sweep_hit": [
-      7.070016826459576e-07,
-      3.5
+      0.0,
+      90.0
     ],
     "shifted_sweep_hit": [
-      280.0888658410031,
-      0.0
+      0.0,
+      90.0
     ],
     "print_cell_hit": 0.0,
     "shifted_cell_hit": 0.0,
@@ -309,19 +467,77 @@
       0.2,
       0.2
     ],
-    "thicker_floor_hit": 52.46288877071025,
+    "thicker_floor_hit": 0.0,
+    "spring_hit": [
+      0.0,
+      150
+    ],
+    "socket_hit": [
+      0.0,
+      150
+    ],
+    "free_finger_hit": 0.0,
+    "latch_angles": [
+      1.434814453125,
+      3.0322265625,
+      4.63623046875,
+      9.4910888671875
+    ],
+    "probe_path": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ],
+    "lip_mm": [
+      0.6051435569835221,
+      1.27648261222224,
+      1.9475595896943316,
+      3.9548489875787
+    ],
+    "raw_gate_interference": 0.8629217182156941,
+    "lock_worn_overlap": 1.863421369736256,
+    "drive_width": 7.5,
+    "fingers": [
+      {
+        "radius_mm": 6,
+        "first_x": 9.135400390625,
+        "lever_mm": 2.464599609375,
+        "pad_gap": 1.1986067070641357
+      },
+      {
+        "radius_mm": 8,
+        "first_x": 9.93740234375,
+        "lever_mm": 1.66259765625,
+        "pad_gap": 0.8688724832897029
+      },
+      {
+        "radius_mm": 10,
+        "first_x": 10.658837890625,
+        "lever_mm": 0.941162109375,
+        "pad_gap": 0.650535606239108
+      }
+    ],
+    "pad_probe_mm2": 0.0,
+    "pad_hit": 0.0,
+    "loaded_gap": 1.0799999999999983,
+    "worst_antenna": 6.5700574416897775,
+    "combined_sweep_hit": [
+      0.0,
+      90.0
+    ],
+    "liner_fit": [
+      0.019999618530272656,
+      9.536743128535363e-08
+    ],
+    "centre_margin": 0.33578674376470424,
     "desk": 1.6
   },
   "failed": [
-    "left_shifted_case_hit",
-    "left_shifted_crown_hit",
-    "left_shifted_sweep_hit",
-    "left_thicker_floor_hit",
-    "left_shifted_antenna",
-    "right_shifted_case_hit",
-    "right_shifted_crown_hit",
-    "right_shifted_sweep_hit",
-    "right_thicker_floor_hit",
-    "right_shifted_antenna"
+    "left_oblique",
+    "left_unfitted",
+    "right_oblique",
+    "right_unfitted"
   ]
 }
