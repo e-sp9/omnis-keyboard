@@ -62,16 +62,14 @@ def render(p, stl, reference, shoot, spp, save):
         if section is None:
             items += interior(side)
         if not old:
-            items += [("box", "foot", door.holder(p)), ("strap", "wheel", door.strap_world(p)),
-                      ("return","rubber",door.buffer(p,angle,drop if not remove else 4))]
+            items += [("box", "band" if section is not None else "foot", door.holder(p)), ("strap", "pad" if section is not None else "wheel", door.strap_world(p,lift=p.door_ribbon)),
+                      ("return","case" if section is not None else "rubber",door.buffer(p,angle,drop if not remove else 10))]
+            items += [("ribbon", "case" if section is not None else "band", door.ribbon(p,raised=remove))]
             if not empty:
-                cell = door.cell(p, 14.5, 50.5, p.door_ribbon)
-                tail = door.ribbon(p)
-                if cell_pose:
-                    cell, tail = [door.exchange(p,m,*cell_pose) for m in (cell,tail)]
-                items += [("aa", "case", cell), ("ribbon", "band", tail)]
+                cell = door.cell(p,14.5,50.5,p.door_ribbon)
+                items.append(("aa","case",cell))
             if not remove:
-                items += [("door", "band" if section is not None else "panel", door.moving(p, lid, angle, drop))]
+                items += [("door", "voice" if section is not None else "panel", door.moving(p, lid, angle, drop))]
         out = []
         for name, mat, m in items:
             if section is not None:
@@ -98,29 +96,41 @@ def render(p, stl, reference, shoot, spp, save):
         bottom.append((label, photo(pair, (0, 4, 65), (0, -18, 500), 239, (1800, 800), True)))
     save(sheet(bottom, 1), "bottom.jpg")
     save(sheet(macro, 2), "grazing.jpg")
-    steps = [("閉位置", {}), ("ゴム足に近い縁を押す　3°", dict(angle=3)),
-             ("歯が段を越える　7°", dict(angle=7)),
-             ("反対の縁が浮く　14°", dict(angle=p.door_tilt)),
-             ("浮いた縁の側へ斜めに引き上げる", dict(angle=p.door_tilt,drop=2)),
-             ("蓋を外す", dict(angle=p.door_tilt,drop=8)),
-             ("二本の帯をつなぐ中央の縁をつまむ", dict(remove=True,cell_pose=(0,0,0))),
-             ("負極へ少し寄せ、水平に持ち上げる", dict(remove=True,cell_pose=(.25,0,5))),
-             ("両端をそろえたまま抜く", dict(remove=True,cell_pose=(.25,0,20))),
-             ("電池を抜いたところ", dict(remove=True,empty=True))]
+    steps = [("閉じた状態", {}), ("斜めに落とした二隅の間を押す　3.2°", dict(angle=3.2)),
+             ("押しながらゴム足側の壁まで送る　5°", dict(angle=5)),
+             ("内側の歯を段の下から出す　14°", dict(angle=14)),
+             ("指の力を内側へ向けて起こす　24°", dict(angle=24)),
+             ("長辺の裏に指を掛ける　32°", dict(angle=p.door_tilt)),
+             ("上へ抜く", dict(angle=p.door_tilt,drop=7)),
+             ("折り返しをつまみ、電池を水平に持ち上げる", dict(remove=True))]
     frames = [(label, photo(scene("left", **state), (22, 1, 65), (108, -65, 90), 76, (790, 615)))
               for label, state in steps]
     save(sheet(frames, 2), "opening.jpg")
     cut = []
-    for y, part in ((f.dogs[0],"歯と段"),(f.cy,"戻し材"),(f.y1-.38,"前後の支点")):
-        for deg in (0,3,p.door_tilt):
+    for y, part in ((f.dogs[0],"歯と段"),(f.cy,"戻し材"),(f.y1-.24,"支点と止め")):
+        for deg in (0,5,p.door_tilt):
             cut.append((f"{part}　{deg:g}°", photo(scene("left",section=y,angle=deg),
-                        (20,0,59.2),(0,-200,3),39,(804,440))))
+                        (20,0,59.2),(0,-200,1),47,(804,560))))
     save(sheet(cut, 3), "section.jpg")
-    exploded = scene("left", angle=p.door_tilt, drop=15)
-    separated = [(n, mat, m.translate((0, 0, 20)) if n in ("leftaa", "leftribbon") else
-                  m.translate((-21, 0, -80)).rotate((0, -100, 0)).translate((18, 0, 107)) if n == "leftdoor" else m) for n, mat, m in exploded]
-    save(photo(separated, (21, 1, 84), (180, -62, 86), 99, (1520, 1290)), "exploded.jpg")
-
+    # 部品を同じ縮尺で、外した状態のまま並べる。
+    all_parts=scene("left",remove=True)
+    pieces=[]
+    for key,label in (("door","蓋"),("strap","押さえ板"),("ribbon","取り出し帯"),
+                      ("return","戻し材"),("box","電池箱"),("aa","単三")):
+        raw=lid if key=="door" else next(v for n,_,v in all_parts if n=="left"+key)
+        mat=dict(door="panel",return_="rubber",aa="case",strap="wheel",ribbon="band",box="foot").get(key,"rubber")
+        if key=="return":
+            raw=Manifold.cube(p.door_pad)
+        lo,hi=np.array(raw.bounding_box()).reshape((2,3))
+        pieces.append((label,[(key,mat,raw.translate(-(lo+hi)/2+[0,0,22]))]))
+    items=[]
+    for (label,ps),x in zip(pieces,[-52.,-22.,-3.,11.,26.,48.]):
+        items += [(n,mat,m.translate((x,0,0))) for n,mat,m in ps]
+    save(photo(items,(0,0,22),(22,-110,310),154,(1800,1130)),"exploded.jpg")
+    cp=load_manifold(stl/"door_fit_test.stl")[1].rotate((180,0,0)).translate((0,0,24))
+    save(photo([("sample","panel",cp),("test","panel",lid.translate((42,0,6))),
+                ("foam","rubber",Manifold.cube(p.door_pad).translate((43,4,1)))],
+               (42,0,14),(22,-105,260),113,(1350,1080)),"coupon.jpg")
     # 同じ机に置き、直交投影の幅と注視点をそろえる。銀ケースより上は共通。
     from render import populated, GROUP_MATERIAL
     halves = {side:populated(p,side,look=True) for side in assembly.SIDES}

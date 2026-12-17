@@ -64,28 +64,20 @@ def ends(layers, name, p):
                         length_mm=length, tip_ink_mm=min(nose), missing_mm2=max(holes), nose_gap_mm2=max(lip))
     if name == "battery_door":
         for i,(y,sign) in enumerate(((f.y0,-1),(f.y1,1))):
-            trace("lip"+str(i),(f.cx,y-sign*.94),(0,sign),3.,.94+door.END_LIP,[1.4,1.6])
+            trace("lip"+str(i),(26.,y-sign*.94),(0,sign),3.,.94+door.END_LIP,[1.,1.2])
+            trace("land"+str(i),(f.xh+.52,y-sign*.94),(0,sign),1.04,.94,[1.6,1.8,2.])
         for i,y in enumerate(f.dogs):
-            # Walk the sloped load path up the two 45° faces to the flat crown.
-            for sign in (-1,1):
-                for j,dy in enumerate((2.8,1.65,.95,.55,0.)):
-                    z=round(np.ceil((door.DOG[3]-max(0,min(dy,2.)-.16)+.29)/.2)*.2,1)
-                    top=round(min(10.6,z+.40),1)
-                    if not dy and sign==1:
-                        continue
-                    root=door.DOG[0]+(.14 if dy>=2 else 0.)
-                    trace(f"arch{i}_{sign}_{j}",(root,y+sign*dy),(1,0),.92,
-                          door.DOG[1]-root,np.arange(z,top+.01,.2))
+            for edge,sign in ((f.x0,-1),(f.x1,1)):
+                trace(f"tooth{i}_{sign}",(edge,y),(sign,0),p.door_dog_width,door.TOE,np.arange(1.6 if sign<0 else 2.6,3.61,.2))
     elif name.endswith("_foot") or name=="door_fit_test":
         a,b,length,_ = door.PIVOT
-        x = side*(f.xh+(b-a)/2)
         for i,(y,sign) in enumerate(((f.y0-f.gap,1),(f.y1+f.gap,-1))):
-            trace("bearing"+str(i),(x,y),(0,sign),a+b,length,np.arange(3.8,4.61,.2))
+            for tag,x,w,z in (("bearing",f.xh+.52,b,3.4),("limit",f.xh-.42,1.04,4.)):
+                trace(tag+str(i),(side*x,y),(0,sign),w,length,np.arange(z,z+.41,.2))
         for i,y in enumerate(f.dogs):
-            trace("catch"+str(i),(side*f.wall,y),(side,0),3.,
-                  door.LEDGE_X-f.wall,np.arange(8.4,8.81,.2))
-            trace("step"+str(i),(side*door.GATE_X,y),(side,0),1.55,
-                  door.LEDGE_X-door.GATE_X,np.arange(9.,10.01,.2))
+            for x,direction in ((6.4,1),(36.6,-1)):
+                trace(f"catch{i}_{direction}",(side*x,y),(side*direction,0),3.,
+                      1.18,np.arange(1.2,1.61,.2) if direction>0 else np.arange(2.2,2.61,.2))
     return out
 
 
@@ -215,12 +207,44 @@ def perimeter(layers,name,shape):
     return toolpaths.unsupported_walls(layers,shape=shape)
 
 
+def layer_contacts(folder, layers, side, p):
+    """Two equal-height pairs should be clear. The two layers straddling the land should meet."""
+    with zipfile.ZipFile(folder/"battery_door.3mf") as archive:
+        lid,_=toolpaths._segments(archive,None)
+    result=[]
+    for y in door.frame(p).dogs:
+        for x in (7.55,35.55):
+            def at(paths,sign):
+                centre=np.array([sign*x,y])
+                fill=rear_roads.ink(paths,centre,np.r_[centre-4,centre+4])
+                return fill.scale((sign,1.)) ^ geom.rect(0,0,1.2,5.)
+            h=door.OUTER_Z if x<15 else door.LEDGE_Z
+            lower,upper=(at(layers[round(z,2)],side) for z in (h,h+p.layer))
+            before,after=(at(lid[round(z,2)],1) for z in (h-p.layer,h))
+            result.append(dict(x=x,y=y,h=h,below=(lower^before).area(),above=(upper^after).area(),
+                               footprint=(lower^after).area()))
+    return result
+
+
+def hood_roads(layers):
+    """Right c0r1 / c0r2. The silver case support slot is between these two sections."""
+    rows=[]
+    for y in (3,5,6,7,9,14,16,18,20,22,23,24,25):
+        counts=[]
+        for z in np.arange(12.,16.61,.2):
+            a,b=np.array([-z+4.35,y]),np.array([-z+2.8,y])
+            counts.append(toolpaths._walls(layers[round(z,1)],a,b,.08))
+        rows.append(dict(y=y,walls=counts))
+    return rows
+
+
 def inspect(folder, name, p=DEFAULT):
     with zipfile.ZipFile(folder/(name+".3mf")) as archive:
         layers, support=toolpaths._segments(archive,None)
         shape=toolpaths.archive_shape(archive)
     first = rear_roads.ink(layers[p.layer],np.zeros(2),(-120,-65,120,65))
-    return dict(name=name,contact_mm2=first.area(),patches=len(first.decompose()),
+    joint = layer_contacts(folder,layers,-1 if name=="right_foot" else 1,p) if name.endswith("_foot") or name=="door_fit_test" else []
+    return dict(name=name,hood=hood_roads(layers) if name=="right_foot" else [],joint_mm2=joint,contact_mm2=first.area(),patches=len(first.decompose()),
                 support=support,layers=len(layers),sections=ends(layers,name,p),
                 bridge=bridges(layers,p),walls=perimeter(layers,name,shape),
                 wall_spans=wall_bridges(layers,p),**rear_roads.adhesion(layers,p.layer))
@@ -228,6 +252,10 @@ def inspect(folder, name, p=DEFAULT):
 
 def problems(record):
     failures=[]
+    if any(min(v["walls"])<2 for v in record["hood"]):
+        failures.append("hood")
+    if any(v["below"]>1e-5 or v["above"]>1e-5 or v["footprint"]<=0. for v in record["joint_mm2"]):
+        failures.append("joint")
     if record["patches"]!=1 or record["support"] or not record["contact_mm2"] or record["floating_islands"]:
         failures.append("contact")
     if record["wall_spans"]["unanchored"] or record["walls"]["floating_vertical_void_mm"]:

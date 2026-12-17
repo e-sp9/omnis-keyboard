@@ -60,7 +60,7 @@ from dataclasses import dataclass, replace
 #   A-5.7.5-35deg  銀ケース背面に造形後に切り取る底板を追加。
 #   A-5.7.6-35deg  角窓の内側に斜面を追加。接合部とリブ横の試験片を追加。
 #   A-5.7.7-35deg  小さい屋根の下にも柱を追加し、移動前にノズルを上げる。背面の遮光段を黒ベースへ移す。
-MODEL = "A-5.7.7-35deg-rocker-4"
+MODEL = "A-5.7.7-35deg-rocker-5"
 
 
 @dataclass(frozen=True)
@@ -385,6 +385,7 @@ class Params:
     aa_play: float = 0.42
     aa_length_tol: float = 1.0
     aa_end_play: float = .66
+    aa_measured_l: float = 57.0
     aa_measured_h: float = 14.0  # 組み込む箱の実測高で受けの高さを指定する。既定は公称値
     aa_terminal_well: float = 1.26
     aa_floor: float = 0.4
@@ -402,18 +403,18 @@ class Params:
     aa_sill: float = 0.62        # 箱の縁の下の受けを、公称の縁から下げる量（高さ +0.5 mm の箱でも天面が上がらない）
     terminal_lift: float = 0.40  # ラグ基板と負極端子の下端。箱の開口面から（被覆と公差 0.35 mm を床の上に取る）
     door_skin: float = 1.20      # 電池の真下に残す蓋の厚み
-    door_cell_gap: float = 2.60  # 最大径の電池と蓋のすき間（軸の読み取り誤差 0.30、取り出し用の帯 0.15、造形 0.10、5 N で押したたわみを見込む）
-    door_ribbon: float = 0.15    # 取り出し用の帯の厚み（二つ折りのポリイミドテープなど）
+    door_cell_gap: float = 2.40  # 帯を掛ける前の最大径の電池と蓋のすき間
+    door_ribbon: float = 0.05    # 取り出し用の絶縁フィルム一層の厚み
     door_gap: float = 0.44       # 蓋と開口の水平すき間（底面に見える目地の幅）
     door_x: tuple = (-15.63, 9.27)   # 蓋の外側と内側の縁（箱の中心から）。外側はゴム足のくぼみ、内側はウエイト区画の壁で決まる
     door_chamfer: float = 6.06
     door_end: float = 26.98      # 蓋の前後の縁（箱の中心から）。最大長の電池が通る
-    door_hinge: float = 7.10     # 支点の軸（箱の中心から外側へ）。電池の荷重は、この腕の長さでしか蓋を開けない
-    door_pivot_z: float = 1.50   # 支点の高さ（新しい底面から）
-    door_tilt: float = 14.0      # 外すときの傾き（度）
-    door_dog_y: float = 14.2      # 歯の位置（中心から前後へ）
-    door_dog_width: float = 9.2   # 荷重を受ける歯の幅
-    door_pad: tuple = (2.8, 8.0, 13.39)  # 復帰材の幅、長さ、自由高さ
+    door_hinge: float = 7.05     # 短辺の支点の位置（箱の中心から外側へ）
+    door_pivot_z: float = 2.20   # 蓋側の当たり面（黒ベースの底面から）
+    door_tilt: float = 32.0      # 外すときの傾き（度）
+    door_dog_y: float = 16.8      # 歯の位置（中心から前後へ）
+    door_dog_width: float = 5.6   # 荷重を受ける歯の幅
+    door_pad: tuple = (2.6, 4.0, 12.)  # 復帰材の幅、長さ、自由高さ
     strap: tuple = (2.43, 1.00)  # 電池箱の浮きを止める L 字の板の幅と厚み
     sensor_yaw_offset: float = 5.0
     usb_size: tuple[float, ...] = (8.94, 7.35, 3.26)

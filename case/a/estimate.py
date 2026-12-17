@@ -109,10 +109,11 @@ REINFORCED = ("roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corn
 def reinforcement(name):
     settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",
                 "wall_generator": "arachne" if name in ARACHNE else "classic"}
-    if name.endswith("_foot"):
-        settings["sparse_infill_density"] = "16%" if name=="right_foot" else "22%"
+    if name.endswith("_foot") or name == DOOR_COUPON:
+        settings["sparse_infill_density"] = "24%"
         settings.update(top_shell_layers="12",bottom_shell_layers="12")
     if name in ("battery_door", "battery_strap", DOOR_COUPON):
+        settings["brim_type"] = "no_brim"
         settings.update(top_shell_layers="12",bottom_shell_layers="12")
     # Cover the two oblique inserts at Z=7.8 and 8.0 with solid infill.
     if name == "left_base":

@@ -18,13 +18,21 @@ class Rocker(unittest.TestCase):
 
     def test_lock_release_and_stop(self):
         for foot in self.feet:
+            # Register the two printed surfaces, which are stored as float32 at different heights.
+            # Both contact pairs must agree to the existing 0.0000001 mm threshold.
+            z=[]
+            for x in (7.5,35.6):
+                ray=((x,-18,-6),(x,-18,0))
+                z.append(foot.ray_cast(*ray)[1].position[2]-self.lid.ray_cast(*ray)[0].position[2])
+            self.assertLess(max(map(abs,z)),1.e-7)
+            lid=self.lid.translate((0,0,max(z)))
             for angle, lift in audit.travel(P):
-                m = door.moving(P, self.lid, angle, lift)
+                m = door.moving(P, lid, angle, lift)
                 self.assertLess(abs((m ^ foot).volume()), 1e-7)
             for angle, lift in ((0, 1.8), (6, 1)):
                 self.assertGreater((door.tilt(P, self.lid, angle, lift) ^ foot).volume(), .01)
 
-            self.assertGreater((door.moving(P, self.lid, 21) ^ foot).volume(), .001)
+            self.assertGreater((door.moving(P, self.lid, 35) ^ foot).volume(), .001)
 
     def test_no_internal_voids(self):
         for part in (self.lid, *self.feet):
@@ -35,7 +43,14 @@ class Rocker(unittest.TestCase):
         self.assertGreater(calc["loose"]["lift_N"], 0)
         self.assertGreater(calc["loose"]["open_N"], 1.5)
         self.assertGreater(calc["tight"]["open_N"], calc["nominal"]["open_N"])
-        self.assertGreater(door.STROKE, door.RIDGE + 2*audit.Z_PRINT + audit.WEAR)
+        for foot in self.feet:
+            for a in (6,12,20,28,32):
+                pose = door.moving(P,self.lid,a)
+                self.assertLess(abs((pose^foot).volume()),audit.ZERO)
+                self.assertGreater((pose.translate((0,0,.05))^foot).volume(),1.e-7)
+            for a in (0,14):
+                pose=door.moving(P,self.lid,a,2)
+                self.assertGreater((pose^foot).volume(),.01)
         for angle, lift in audit.travel(P):
             m=door.moving(P,self.lid,angle,lift)
             self.assertLess(abs((m^door.buffer(P,angle,lift)).volume()),audit.ZERO)
@@ -49,8 +64,12 @@ class Rocker(unittest.TestCase):
         self.assertTrue(res["success"])
         self.assertLess(res["equilibrium"], 1.e-5)
         self.assertGreater(res["min_slack"], -.001)
-        self.assertTrue({"far0", "far2", "hook0", "hook1"} <= set(res["active"]))
+        self.assertTrue({"outer0", "outer1", "inner0", "inner1"} <= set(res["active"]))
         self.assertLess(abs(res["roll_deg"]), .1)
+        self.assertGreater(res["desk_mm"],1.6)
+        bare=door_fem.press(P,no_pad=True,lid_grams=previous["lid_grams"])
+        self.assertGreater(bare["gravity"]["desk_mm"],1.6)
+        self.assertGreater(bare["twist"]["edge"],-1.)
 
     def test_deformed_envelope_includes_lateral_motion(self):
         from types import SimpleNamespace
@@ -89,14 +108,28 @@ class Rocker(unittest.TestCase):
         ribbon = door.ribbon(P)
         cell = door.cell(P, 14.5, 50.5, P.door_ribbon)
         self.assertLess((ribbon ^ cell).volume(), audit.ZERO)
+        self.assertEqual(len(ribbon.decompose()),1)
+        self.assertLess(abs((ribbon ^ door.strap_world(P,lift=P.door_ribbon)).volume()),audit.ZERO)
+        self.assertGreater(ribbon.bounding_box()[2]-door.ribbon(P,True).bounding_box()[2],4.)
         for foot in self.feet:
             hits = audit.rod_examples(P, foot, self.lid)
             self.assertLess(hits["block"], audit.ZERO)
             self.assertGreater(hits["closed"], .5)
             self.assertGreater(hits["plus"], .5)
-            path = audit.cell_path(P, foot, cell + ribbon)
+            path = audit.cell_path(P, foot, cell + door.sling(P))
             self.assertGreater(path["button_clear"], 2.)
             self.assertLess(max(path[k] for k in ("frame", "holder", "free_frame")), 1e-7)
+
+    def test_pinched_root_and_sliding_direction(self):
+        from omnis_a import rocker_motion, rocker_start
+        detail = rocker_motion.ribbon(P,self.feet[0],self.lid)
+        for row in detail["root_free_mm"]:
+            self.assertLess(row["centred_hit"],audit.ZERO)
+            self.assertLess(row["range"][0],0)
+            self.assertGreater(row["range"][1],0)
+        self.assertGreater(max(row["hit"] for row in detail["root_at_width_limits"]),2.)
+        self.assertGreater(detail["blocked_return"],0.)
+        self.assertTrue(all(r["fail_count"] for r in rocker_start.fixed(P,15.)))
 
     def test_negative_controls(self):
         old = rocker_limits.PREVIOUS

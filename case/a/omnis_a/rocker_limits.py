@@ -8,7 +8,7 @@ import zipfile
 
 import numpy as np
 
-from . import analysis, assembly, door, door_checks as audit, door_fem, manifest, shell, toolpaths
+from . import geom, analysis, assembly, door, door_checks as audit, door_fem, manifest, shell, toolpaths
 
 
 # Measured outputs of the previous revision. Preserve failures as negative controls.
@@ -72,16 +72,34 @@ def fit(p,side):
     f = door.frame(p)
     samples = []
     for dh in (-p.aa_box_tol,p.aa_box_tol):
-        q = replace(p,aa_measured_h=p.aa_height+dh)
-        host = shell.foot(q,assembly.layout(q,side))
-        wall = host + door.strap_world(q,lift=door.STRAP_LIFT)
         for dw,dl in product((-.5,.5),(-1.,1.)):
-            box = door.holder(q,dw,dh,dl)
+            q=replace(p,aa_measured_h=p.aa_height+dh,aa_measured_l=f.length+dl)
+            host=shell.foot(q,assembly.layout(q,side))
+            wall=host + door.strap_world(q,lift=door.STRAP_LIFT)
+            box=door.holder(q,dw,dh,dl)
             hits = [float(abs((box.translate(.5*s)^wall).volume())) for s in np.vstack((np.eye(3),-np.eye(3)))]
             shift_xy = [v-d/2+audit.FAT+audit.WEAR for v,d in zip((p.aa_play,p.aa_end_play),(dw,dl))]
+            shift_xy[1]=min(shift_xy[1],p.aa_end_play+audit.FAT+audit.WEAR)
+            drop=min(.14,f.top-q.aa_measured_h-f.sill-.02)
+            seat=f.top-q.aa_measured_h-drop
+            contacts=[]
+            for sx,sy in product((-1,1),repeat=2):
+                pos=(sx*(p.aa_play-dw/2),sy*min(p.aa_end_play,p.aa_end_play-dl/2),-drop)
+                resting=box.translate(pos)
+                footprints=resting.slice(seat+.005)^host.slice(seat-.005)
+                corners=[]
+                for ix,iy in product((-1,1),repeat=2):
+                    corners.append((footprints^geom.rect(f.cx+ix*7,f.cy+iy*28,5.,3.8)).area())
+                ceiling=door.strap_world(q,lift=door.STRAP_LIFT)
+                faces=box.translate((*pos[:2],door.STRAP_LIFT)).slice(f.top+door.STRAP_LIFT-.005)^ceiling.slice(f.top+door.STRAP_LIFT+.005)
+                arm=door._strap_frame(q).arm
+                contacts.append(dict(offset=pos,area=corners,hit=abs((resting^host).volume()),
+                                     strap_contacts=[(faces^geom.rect(f.cx-6.4,f.cy-20.,4.,12.)).area(),
+                                                     (faces^geom.rect(f.cx+5.,sum(arm)/2,7.,2.6)).area()],
+                                     upper=(box.translate((pos[0],pos[1],.31))^door.strap_world(q,lift=.3)).volume()))
             ends = [abs((box.translate((0,s*dl/2,0))^wall).volume()) for s in (-1.,1.)]
             samples.append(dict(delta=[dw,dl,dh],at_rest=abs((box^wall).volume()),axis_hits=hits,
-                                shift_xy=shift_xy,one_end_datum=ends,corner_support=f.top-q.aa_measured_h-.14))
+                                shift_xy=shift_xy,contacts=contacts,one_end_datum=ends,corner_support=seat))
     return samples
 
 
@@ -151,7 +169,7 @@ def internal(p):
     """Unmeasured PP deflection and spring length are separate from the printed opening."""
     from itertools import product
     f=door.frame(p)
-    cell=door.cell(p,14.5,50.5,p.door_ribbon)+door.ribbon(p)
+    cell=door.cell(p,14.5,50.5,p.door_ribbon)+door.sling(p)
     poses=[door.exchange(p,cell,*row) for row in door.extraction()]
     out=[]
     for dl,dw,end in product((-1.,1.),(-.5,.5),(1.8,2.2)):
@@ -172,7 +190,7 @@ def route_clearance(p,side):
     from . import battery
     lay=assembly.layout(p,side)
     lid=door.door(p)
-    band=door.cell(p,14.5,50.5,p.door_ribbon)+door.ribbon(p)
+    band=door.cell(p,14.5,50.5,p.door_ribbon)+door.sling(p)
     parts=dict(lid=[door.moving(p,lid,*row) for row in audit.travel(p)],
                band=[door.exchange(p,band,*row) for row in door.extraction()])
     return {name:{k:min(wire.min_gap(obj,10) for obj in seq) for k,seq in parts.items()}
@@ -224,7 +242,7 @@ def alternate(p,side):
     dx=audit.POSITION+(width-2*door.HOLDER.wall-14.5)/2
     dy=audit.POSITION+p.aa_length_tol/2+.20
     tight=wall.minkowski_sum(geom.box(-dx-audit.FAT,dx+audit.FAT,-dy-audit.FAT,dy+audit.FAT,-.60,.60))
-    band=door.cell(p,14.5,50.5,p.door_ribbon)+door.ribbon(p)
+    band=door.cell(p,14.5,50.5,p.door_ribbon)+door.sling(p)
     y=f.box_y[1]-2.
     z=f.top-1.3
     rib=geom.box(f.cx+2.5,f.cx+4.,y-2.,y,z-6.,z)
