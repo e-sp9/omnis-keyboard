@@ -1,0 +1,915 @@
+{
+  "version": "A-5.7.7-35deg-rocker-2",
+  "fingerprint": "f9e2ff3df8b6",
+  "baseline": "cb372be25ea20f2da1acf6c45d7f9d42b2cc6f1e",
+  "check_exit": 1,
+  "unit_tests": 47,
+  "check_failures": [
+    "left 回転干渉 {'nominal': 0.0, 'fat': 3.832833872944988e-06, 'holder': 0.0, 'cell': 0.0, 'worst': '', 'cases': 128, 'gap_foot': 0.25805536528878426, 'gap_holder': 1.360498412558999, 'gap_cell': 1.6000000715255749, 'rest': 10.649872390675702}",
+    "left U5 離隔を全条件で保証できない",
+    "left 独立公差で箱と端子を収められない",
+    "left 最大包絡の干渉を排除できない",
+    "left 摩耗後の支点の掛かりと目地",
+    "right 回転干渉 {'nominal': 0.0, 'fat': 4.370440235645499e-06, 'holder': 0.0, 'cell': 0.0, 'worst': '', 'cases': 128, 'gap_foot': 0.25805536528878426, 'gap_holder': 1.360498412558999, 'gap_cell': 1.6000000715255749, 'rest': 10.649872390675702}",
+    "right U5 離隔を全条件で保証できない",
+    "right 独立公差で箱と端子を収められない",
+    "right 最大包絡の干渉を排除できない",
+    "right 摩耗後の支点の掛かりと目地",
+    "閉じるトルク 1.85 N·mm は3倍の余裕に届かない",
+    "電池側から5 Nで押すと蓋が傾く",
+    "left 蓋を外すと棒が電池端に届く",
+    "left 開口から直径1 mm球の導体到達を排除できない",
+    "right 蓋を外すと棒が電池端に届く",
+    "right 開口から直径1 mm球の導体到達を排除できない",
+    "right 頂点接触（下限） キー外接矩形の転倒力が4 N以下（3.9830 N）\n"
+  ],
+  "measurements": [
+    "| 側 | 箱の条件数 | 回転 | XY太り | 箱 | 電池 | 貼付剥離 | 公称の箱まで | 電池まで | 外せる角度 | 外す | 外す太り | 閉じたまま移動 |",
+    "| left | 128 | 0.000000 | 0.000004 | 0.000000 | 0.000000 | 10.649872 | 1.360498 | 1.600000 | 9.0 | 0.000000 | 0.000000 | 117.06 |",
+    "| right | 128 | 0.000000 | 0.000004 | 0.000000 | 0.000000 | 10.649872 | 1.360498 | 1.600000 | 9.0 | 0.000000 | 0.000000 | 117.06 |",
+    "| 条件 | 左 | 右 |",
+    "| U5まで 四隅で拘束 | 6.561726 | 6.561726 |",
+    "| U5まで 天面基準・位置自由 | 6.483698 | 6.483698 |",
+    "| U5まで 開口面基準・位置自由 | 6.088634 | 6.088634 |",
+    "| U5から磁石穴まで | 24.022570 | 24.022570 |",
+    "| 箱と受けの総すき間 | 0.040000 | 0.040000 |",
+    "| 箱内幅と帯の差 | -0.300000 | -0.300000 |",
+    "| 背高の箱の縁まで | 0.020000 | 0.020000 |",
+    "| 被覆下の余裕（自由位置） | -1.050000 | -1.050000 |",
+    "| 箱と受けの重なり | 115.405178 | 115.405178 |",
+    "| 蓋と箱 | 0.000000 | 0.000000 |",
+    "| 蓋と円柱 | 0.061539 | 0.061539 |",
+    "| 蓋と帯付き電池 | 0.000004 | 0.000004 |",
+    "| 閉じた蓋から帯付き電池まで | 0.250000 | 0.250000 |",
+    "| 経路全体の最小距離 | 0.000000 | 0.000000 |",
+    "| 公称での抜き差し | 0.000000 | 0.000000 |",
+    "| 円柱の抜き差し | 0.142444 | 0.142438 |",
+    "| 帯付き電池の抜き差し | 0.000000 | 0.000000 |",
+    "| 指腹径8の逃げ | 0.907194 | 0.907194 |",
+    "| 指腹径12の逃げ | 0.000000 | 0.000000 |",
+    "| 支点から3.6の位置で径12の逃げ | 0.772996 | 0.772996 |",
+    "| 片寄り時の掛かり | -0.410000 | -0.410000 |",
+    "| 片寄り時の目地 | 1.530000 | 1.530000 |",
+    "| 位置 | 腕 mm | 弱 N | 公称×0.8 N | 強 N |",
+    "| 外縁から1 mm | 8.23 | 0.23 | 0.97 | 2.62 |",
+    "| 指腹径12 | 3.60 | 0.52 | 2.22 | 5.98 |",
+    "| 電池の中心 | 6.40 | 0.29 | 1.25 | 3.36 |",
+    "| 反対端 | 15.67 | 0.12 | 0.51 | 1.37 |",
+    "| 荷重位置 | 軸下の変位 mm | 最大変位 mm | 受け反力 N | 主ひずみ99.9百分位 % |",
+    "| 中央 | 0.0740 | 0.1027 | 2.1137 | 0.076 |",
+    "| 内側の長辺の端 | 0.0281 | 0.0333 | 3.8690 | 0.091 |",
+    "| 蓋の中央 | 0.0854 | 0.1517 | 1.1182 | 0.092 |",
+    "| 支点から内へ 4 mm | 0.0842 | 0.1423 | 1.2968 | 0.087 |",
+    "| 電池の端 | 0.0420 | 0.0438 | 2.1137 | 0.123 |",
+    "| 測定箇所 | 厚み mm |",
+    "| 蓋：電池の真下 | 1.200 |",
+    "| 蓋：磁石の表の壁 | 1.000 |",
+    "| 蓋：磁石の裏の壁 | 0.950 |",
+    "| 蓋：磁石の前後の壁 | 0.950 |",
+    "| 蓋：磁石の下 | 1.000 |",
+    "| 蓋：支点の溝の下 | 0.715 |",
+    "| 蓋：支点の溝の上 | 0.685 |",
+    "| 黒ベース：磁石の表の壁 | 1.000 |",
+    "| 黒ベース：磁石の下 | 0.800 |",
+    "| 黒ベース：内側の受けの先 | 3.350 |",
+    "| 黒ベース：空洞の屋根（垂直に測る） | 3.500 |",
+    "| 黒ベース：箱の端壁の下の受け | 3.780 |",
+    "| 側 | 直径 mm | ＋極のラグ基板 | −極の端子 | BAT+ の線 | BAT- の線 | ウエイト | 主基板とソケット | 背面基板 | 黒ベースの磁石 |",
+    "| left | 1.0 | -0.34 | -0.34 | -0.34 | -0.34 | -0.31 | -0.34 | -0.34 | 0.59 |",
+    "| left | 5.6 | 0.59 | 0.82 | 3.71 | 2.11 | 1.71 | 3.30 | 4.45 | 0.11 |",
+    "| right | 1.0 | -0.34 | -0.34 | -0.34 | -0.34 | -0.31 | -0.34 | -0.34 | 0.59 |",
+    "| right | 5.6 | 0.59 | 0.82 | 3.71 | 2.11 | 1.71 | 2.16 | 4.45 | 0.11 |",
+    "| 側 | 押さえ板の経路 | 装着時 | 浮いた箱の干渉 | 15 N時の角の浮き mm | 板の応力 MPa | U5まで mm |",
+    "| left | 0.0000 | 0.0000 | 0.0000 | 1.805 | 19.50 | 7.062267 |",
+    "| right | 0.0000 | 0.0000 | 0.0000 | 1.805 | 19.50 | 7.062267 |"
+  ],
+  "slicer": {
+    "machine": "Bambu Lab A1 mini 0.4 nozzle",
+    "process": "0.20mm Standard @BBL A1M",
+    "filament": "Bambu PLA Basic @BBL A1M",
+    "bambustudio": "02.09.02.65"
+  },
+  "parts": {
+    "left_plate.stl": {
+      "seconds": 3078,
+      "grams": 19.92,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "right_plate.stl": {
+      "seconds": 3070,
+      "grams": 19.92,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "left_base.stl": {
+      "seconds": 5941,
+      "grams": 45.07,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "right_base.stl": {
+      "seconds": 5546,
+      "grams": 43.84,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "left_foot.stl": {
+      "seconds": 7523,
+      "grams": 59.13,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "right_foot.stl": {
+      "seconds": 8281,
+      "grams": 62.82,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "right_ball_cup.stl": {
+      "seconds": 2086,
+      "grams": 9.82,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "left_wheel.stl": {
+      "seconds": 744,
+      "grams": 1.36,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "fit_test.stl": {
+      "seconds": 994,
+      "grams": 3.63,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "cap_fit_test.stl": {
+      "seconds": 2072,
+      "grams": 13.62,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "keycap_1u.stl": {
+      "seconds": 686,
+      "grams": 0.83,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "keycap_space.stl": {
+      "seconds": 712,
+      "grams": 1.26,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "keycap_enter.stl": {
+      "seconds": 694,
+      "grams": 0.97,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "keycap_voice.stl": {
+      "seconds": 576,
+      "grams": 0.51,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "right_main_pcb_mock.stl": {
+      "seconds": 2452,
+      "grams": 12.3,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "right_ball_pcb_mock.stl": {
+      "seconds": 582,
+      "grams": 0.88,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "insert_fit_test.stl": {
+      "seconds": 1258,
+      "grams": 5.18,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "rear_usb_pcb_mock.stl": {
+      "seconds": 696,
+      "grams": 1.46,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "left_corner_clamp.stl": {
+      "seconds": 487,
+      "grams": 0.3,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "left_corner_washer.stl": {
+      "seconds": 521,
+      "grams": 0.33,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "right_aa_mock.stl": {
+      "seconds": 1096,
+      "grams": 6.06,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "right_sensor_mock.stl": {
+      "seconds": 632,
+      "grams": 0.81,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "roof_fit_test.stl": {
+      "seconds": 1054,
+      "grams": 5.5,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "web_fit_test.stl": {
+      "seconds": 1066,
+      "grams": 3.7,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "plate_key.stl": {
+      "seconds": 403,
+      "grams": 0.08,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "rear_switch_slider.stl": {
+      "seconds": 461,
+      "grams": 0.16,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "rear_fit_test.stl": {
+      "seconds": 993,
+      "grams": 2.51,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "left_corner_module.stl": {
+      "seconds": 3152,
+      "grams": 17.01,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "left_encoder_mock.stl": {
+      "seconds": 735,
+      "grams": 1.25,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "left_main_pcb_mock.stl": {
+      "seconds": 2385,
+      "grams": 12.21,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "left_corner_pcb_mock.stl": {
+      "seconds": 820,
+      "grams": 2.25,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "left_encoder_retainer.stl": {
+      "seconds": 1077,
+      "grams": 2.79,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "dial_fit_test.stl": {
+      "seconds": 637,
+      "grams": 1.33,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "battery_door.stl": {
+      "seconds": 905,
+      "grams": 3.22,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "battery_strap.stl": {
+      "seconds": 433,
+      "grams": 0.3,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    },
+    "door_fit_test.stl": {
+      "seconds": 1539,
+      "grams": 8.34,
+      "support_lines": 0,
+      "floating_islands": 0,
+      "warning_message": ""
+    }
+  },
+  "layer_audit": [
+    {
+      "name": "left_foot",
+      "contact_mm2": 7061.86,
+      "patches": 1,
+      "support": 0,
+      "layers": 263,
+      "bridges": [
+        {
+          "roof_z": 7.8,
+          "ends": 56,
+          "missing": 0,
+          "layers": 27,
+          "min_walls": 2,
+          "hole_before_mm2": 6.27002,
+          "hole_after_mm2": 0.0023,
+          "hole_3_layers_mm2": 0.0
+        },
+        {
+          "roof_z": 7.8,
+          "ends": 56,
+          "missing": 0,
+          "layers": 27,
+          "min_walls": 2,
+          "hole_before_mm2": 6.28668,
+          "hole_after_mm2": 0.00235,
+          "hole_3_layers_mm2": 0.0
+        }
+      ],
+      "pin_sections": {
+        "0.1": [
+          [
+            2,
+            2,
+            3,
+            3,
+            3,
+            2
+          ],
+          [
+            2,
+            2,
+            3,
+            3,
+            3,
+            2
+          ]
+        ],
+        "0.36": [
+          [
+            0,
+            1,
+            2,
+            2,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            2,
+            2,
+            2,
+            1
+          ]
+        ],
+        "0.52": [
+          [
+            0,
+            0,
+            1,
+            2,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            2,
+            2,
+            1,
+            0
+          ]
+        ],
+        "0.7": [
+          [
+            0,
+            0,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            1,
+            1,
+            1,
+            0
+          ]
+        ],
+        "0.9": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ]
+      }
+    },
+    {
+      "name": "right_foot",
+      "contact_mm2": 7064.16,
+      "patches": 1,
+      "support": 0,
+      "layers": 263,
+      "bridges": [
+        {
+          "roof_z": 7.8,
+          "ends": 56,
+          "missing": 0,
+          "layers": 27,
+          "min_walls": 2,
+          "hole_before_mm2": 6.29044,
+          "hole_after_mm2": 0.00258,
+          "hole_3_layers_mm2": 0.0
+        },
+        {
+          "roof_z": 7.8,
+          "ends": 56,
+          "missing": 0,
+          "layers": 27,
+          "min_walls": 2,
+          "hole_before_mm2": 6.28638,
+          "hole_after_mm2": 0.00252,
+          "hole_3_layers_mm2": 0.0
+        }
+      ],
+      "pin_sections": {
+        "0.1": [
+          [
+            2,
+            2,
+            3,
+            3,
+            3,
+            2
+          ],
+          [
+            2,
+            2,
+            3,
+            3,
+            3,
+            2
+          ]
+        ],
+        "0.36": [
+          [
+            0,
+            1,
+            2,
+            2,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            2,
+            2,
+            2,
+            1
+          ]
+        ],
+        "0.52": [
+          [
+            0,
+            0,
+            1,
+            2,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            2,
+            2,
+            1,
+            0
+          ]
+        ],
+        "0.7": [
+          [
+            0,
+            0,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            1,
+            1,
+            1,
+            0
+          ]
+        ],
+        "0.9": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ]
+      }
+    },
+    {
+      "name": "door_fit_test",
+      "contact_mm2": 720.88,
+      "patches": 1,
+      "support": 0,
+      "layers": 84,
+      "bridges": [
+        {
+          "roof_z": 7.8,
+          "ends": 56,
+          "missing": 0,
+          "layers": 27,
+          "min_walls": 2,
+          "hole_before_mm2": 6.28369,
+          "hole_after_mm2": 0.00233,
+          "hole_3_layers_mm2": 0.0
+        },
+        {
+          "roof_z": 7.8,
+          "ends": 56,
+          "missing": 0,
+          "layers": 27,
+          "min_walls": 2,
+          "hole_before_mm2": 6.28377,
+          "hole_after_mm2": 0.00233,
+          "hole_3_layers_mm2": 0.0
+        }
+      ],
+      "pin_sections": {
+        "0.1": [
+          [
+            2,
+            2,
+            3,
+            3,
+            3,
+            2
+          ],
+          [
+            2,
+            2,
+            3,
+            3,
+            3,
+            2
+          ]
+        ],
+        "0.36": [
+          [
+            0,
+            1,
+            2,
+            2,
+            2,
+            1
+          ],
+          [
+            0,
+            1,
+            2,
+            2,
+            2,
+            1
+          ]
+        ],
+        "0.52": [
+          [
+            0,
+            0,
+            2,
+            2,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            1,
+            2,
+            1,
+            0
+          ]
+        ],
+        "0.7": [
+          [
+            0,
+            0,
+            1,
+            1,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            1,
+            1,
+            1,
+            0
+          ]
+        ],
+        "0.9": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ]
+      }
+    },
+    {
+      "name": "battery_door",
+      "contact_mm2": 1265.17,
+      "patches": 1,
+      "support": 0,
+      "layers": 37,
+      "bridges": [
+        {
+          "roof_z": 6.6,
+          "ends": 6,
+          "missing": 0,
+          "layers": 27,
+          "min_walls": 2,
+          "hole_before_mm2": 14.3244,
+          "hole_after_mm2": 1.34845,
+          "hole_3_layers_mm2": 0.0
+        },
+        {
+          "roof_z": 6.6,
+          "ends": 6,
+          "missing": 0,
+          "layers": 27,
+          "min_walls": 2,
+          "hole_before_mm2": 14.3244,
+          "hole_after_mm2": 1.34845,
+          "hole_3_layers_mm2": 0.0
+        }
+      ]
+    },
+    {
+      "name": "battery_strap",
+      "contact_mm2": 186.06,
+      "patches": 1,
+      "support": 0,
+      "layers": 5
+    }
+  ],
+  "limits": [
+    {
+      "side": "left",
+      "pin_bias_mm3": [
+        {
+          "dz": -0.25,
+          "closed": 0.13064932166630883,
+          "moving": 0.12815738862969875
+        },
+        {
+          "dz": 0.25,
+          "closed": 3.685576520178799,
+          "moving": 0.471891389679413
+        }
+      ],
+      "stop_degrees": 20.2,
+      "unloaded_cell_gap_to_stop": 1.3000000700354581,
+      "tip_N_by_added_grams": {
+        "0.0": 4.372614939882084,
+        "23.0": 4.745538881552425,
+        "31.0": 4.875251553906147
+      }
+    },
+    {
+      "side": "right",
+      "pin_bias_mm3": [
+        {
+          "dz": -0.25,
+          "closed": 0.13078020283006045,
+          "moving": 0.1282711179750054
+        },
+        {
+          "dz": 0.25,
+          "closed": 3.697702834822732,
+          "moving": 0.47214975759078215
+        }
+      ],
+      "stop_degrees": 20.2,
+      "unloaded_cell_gap_to_stop": 1.3000000700354581,
+      "tip_N_by_added_grams": {
+        "0.0": 3.983048807955068,
+        "23.0": 4.355972749625408,
+        "31.0": 4.485685421979131
+      }
+    },
+    {
+      "pitch": 0.6,
+      "FEM": {
+        "中央": {
+          "rise": 0.07404194781961573,
+          "peak": 0.10272174673129389,
+          "seat": 2.1137005323130724,
+          "pivots": [
+            1.4431497337782804,
+            1.4431497337766408
+          ],
+          "strain": 0.0007642453960474511
+        },
+        "内側の長辺の端": {
+          "rise": 0.028072058568135362,
+          "peak": 0.03334671660631944,
+          "seat": 3.8690081711511413,
+          "pivots": [
+            0.022343063866418784,
+            1.10864876496351
+          ],
+          "strain": 0.0009075375404676566
+        },
+        "蓋の中央": {
+          "rise": 0.08540312358882061,
+          "peak": 0.1517379635463342,
+          "seat": 1.118187493585467,
+          "pivots": [
+            1.9409062531189143,
+            1.9409062531187058
+          ],
+          "strain": 0.0009203038359971835
+        },
+        "支点から内へ 4 mm": {
+          "rise": 0.08419897609641032,
+          "peak": 0.14231929325814036,
+          "seat": 1.2967823252076145,
+          "pivots": [
+            1.8516088373119126,
+            1.8516088373113304
+          ],
+          "strain": 0.0008736959322323803
+        },
+        "電池の端": {
+          "rise": 0.04199628080457322,
+          "peak": 0.04379475764670071,
+          "seat": 2.113700532305169,
+          "pivots": [
+            2.77928269386871,
+            0.10701677378842833
+          ],
+          "strain": 0.0012340032511586054
+        },
+        "model": {
+          "nodes": 17254,
+          "elements": 12990
+        }
+      }
+    },
+    {
+      "pitch": 0.53,
+      "FEM": {
+        "中央": {
+          "rise": 0.0728650623411402,
+          "peak": 0.1007636710526105,
+          "seat": 2.1250788082068954,
+          "pivots": [
+            1.4374605956654467,
+            1.4374605956627478
+          ],
+          "strain": 0.000803379854930474
+        },
+        "内側の長辺の端": {
+          "rise": 0.028700413716390587,
+          "peak": 0.03440353830872676,
+          "seat": 3.8690081542621115,
+          "pivots": [
+            0.013972088501623427,
+            1.1170197572250717
+          ],
+          "strain": 0.000920032109964563
+        },
+        "蓋の中央": {
+          "rise": 0.08409219680702154,
+          "peak": 0.15339843696054076,
+          "seat": 1.0538408917379019,
+          "pivots": [
+            1.97307955380476,
+            1.973079553802112
+          ],
+          "strain": 0.0009811587746594162
+        },
+        "支点から内へ 4 mm": {
+          "rise": 0.08268747786437541,
+          "peak": 0.14058777598205086,
+          "seat": 1.2967823918805326,
+          "pivots": [
+            1.8516088037550673,
+            1.8516088037523362
+          ],
+          "strain": 0.0009151273466159881
+        },
+        "電池の端": {
+          "rise": 0.043017465987033106,
+          "peak": 0.04484769565351431,
+          "seat": 2.125078808145919,
+          "pivots": [
+            2.7791354678711127,
+            0.09578572392355303
+          ],
+          "strain": 0.0012467931964354972
+        },
+        "model": {
+          "nodes": 21279,
+          "elements": 16206
+        }
+      }
+    }
+  ],
+  "projects": {
+    "07h_black_rocker.3mf": "ca5cfdadfdd704fc2cdb0341138045fb325ca0a57bba103c5c75ee5869e98804",
+    "07i_black_door.3mf": "db17c2e5a1a634f9724de85411501bc117ba17abe109c3d84da30d687f816c56"
+  }
+}

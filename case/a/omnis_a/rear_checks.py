@@ -157,6 +157,8 @@ def battery_web(foot):
     gaps = []
     for z in (1.3, 1.5, 1.7, 1.9, 2.1, 2.3, 2.5):
         voids = (g.rect(27, 37, 10, 10) - foot.slice(z)).decompose()
+        if len(voids) == 1 and z < 1.6:
+            continue  # below the floor of the lug pocket only the counterbore remains
         if len(voids) != 2:
             return 0.0
         pocket, bore = (g.prism(v, 0, 1) for v in voids)

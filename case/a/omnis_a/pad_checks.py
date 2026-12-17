@@ -75,7 +75,12 @@ def battery_floor(p):
 
 def inspect(rep, p, lay, foot):
     """実STLの底から消えた領域を測る。footは鏡映を戻した机座標。"""
+    from . import door
+
     side = lay.side
+    # 黒ベースの底は foot_extra だけ下へ足してある。この検査では新しい底面を Z=0 に置く。
+    raised = np.array([0, 0, p.foot_extra])
+    foot = foot.translate(raised)
     centres = shell.pad_centres(p, lay)
     rep.expect(np.allclose([p.pad_d, p.pad_h, p.pad_pocket_d, p.pad_pocket_depth],
                            [7.9, 2.2, 8.6, .6], atol=EPS, rtol=0), f"{side} ゴム足の仕様")
@@ -83,7 +88,9 @@ def inspect(rep, p, lay, foot):
                f"{side} ゴム足の配置")
     # くぼみより上、電池室より下の水平断面には底ネジのざぐりだけがある。
     slab = foot.slice(.9)
-    openings = slab - foot.slice(EPS)
+    # 蓋のくぼみと、その入口の面取り（初層だけ 0.2 mm 広い）は別に検査する。
+    lid = geom.grow(door.recess_plan(p), .05) + door.foot_marks(p).project()
+    openings = slab - foot.slice(EPS) - lid
     holes = [h for h in openings.decompose() if h.area() > EPS]
     rep.expect(len(holes) == 6, f"{side} ゴム足のくぼみが{len(holes)}か所")
     outline = max(slab.to_polygons(), key=lambda loop: abs(geom.section(loop).area()))
@@ -92,9 +99,9 @@ def inspect(rep, p, lay, foot):
                            for a, b, u, v in shell.weight_bays(p, lay))
     rot, origin = fasteners.rear_frame(p, lay)
     pilots = geom.move(fasteners.repeated(fasteners.pilot(p, p.insert_depth), p.rear_screws),
-                       rot, origin)
+                       rot, origin + raised)
     # 比較するのは下穴の円筒部。入口の面取りは底から7 mm以上離れている。
-    overlap = openings ^ pilots.slice(origin[2] - 1)
+    overlap = openings ^ pilots.slice(origin[2] + raised[2] - 1)
     # 下穴を広げたときだけ、指定座標から生じる投影の重なりを区別する。
     # 立体の干渉と天井の残肉は下穴径によらず同じ基準で検査する。
     allowed = CrossSection()
@@ -108,12 +115,14 @@ def inspect(rep, p, lay, foot):
     penetration = (geom.prism(openings, 0, p.pad_pocket_depth) ^ pilots).volume()
     rep.expect(penetration < 1e-6, f"{side} ゴム足と背面下穴の干渉")
     battery = battery_floor(p)
-    for label, mask in (("電池室", battery), ("ウエイト室", cells)):
+    for label, mask in (("電池室", battery), ("ウエイト室", cells), ("電池蓋", lid)):
         rep.expect((openings ^ mask).area() < EPS, f"{side} ゴム足と{label}の重なり")
-    # 下からの欠けも上からの掘り過ぎも、電池室の全面で検出する。
-    missing = geom.prism(battery, 0, 1.2 - EPS) - foot
-    rep.expect(missing.volume() < 1e-6, f"{side} 電池室の床厚が1.20 mm未満")
-    pads = geom.union_all(fasteners.shaft(p.pad_d, -p.pad_lift, p.pad_pocket_depth, c)
+    # 電池の真下は蓋に置き換えた。両極のラグと端子は蓋の外にあり、その下の床は底面まで詰まっている。
+    terminals = battery - geom.rect(p.aa_xy[0], p.aa_xy[1], p.aa_size[0] + 2*(p.aa_play + EPS), p.aa_size[1] + 2*(p.aa_play + EPS))
+    terminals -= lid
+    missing = geom.prism(terminals, EPS, p.aa_floor + p.foot_extra - EPS) - foot
+    rep.expect(missing.volume() < 1e-6, f"{side} 両極の端子の下の床に欠けがある")
+    pads = geom.union_all(fasteners.shaft(p.pad_d, -p.pad_lift - p.foot_extra, p.pad_pocket_depth - p.foot_extra, c)
                           for c in centres)
     drivers = [j.driver() for j in fasteners.joints(p, lay) if j.group == "底面"]
     collision = sum((tool ^ pads).volume() for tool in drivers)
@@ -152,7 +161,7 @@ def inspect(rep, p, lay, foot):
         ring = CrossSection.circle(4.3 + 2.50, 96).translate(c) - disk
         gap = (geom.prism(ring, 0, .6) - foot).volume()
         rep.expect(wall >= 2.50 - EPS and gap < .001, f"{label} のざぐりとの壁厚 {wall:.4f}")
-        hits = foot.ray_cast([*c, -1], [*c, p.foot_h])
+        hits = foot.ray_cast([*c, -1], [*c, p.foot_h + p.foot_extra])
         depth = hits[0].position[2] if hits else float("inf")
         rows.append([i, f"{c[0] if side == 'left' else -c[0]:.2f}", f"{c[1]:.2f}",
                      f"{max(x1-x0, y1-y0):.3f}", f"{depth:.3f}", f"{rim:.3f}", f"{wall:.3f}"])

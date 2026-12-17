@@ -6,7 +6,7 @@
     .venv/bin/python estimate.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 スライスするのは、STL と同じ場所の build.json（build.py が書く記録）に登録された一式の部品
-（33 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
+（36 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
 別の版で作ってある、build.py が書いたあとで中身が変わっている、のどれかなら、そう知らせて
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
@@ -80,6 +80,7 @@ ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear
 ORDER += ("roof_fit_test", "web_fit_test")
 ORDER += ("plate_key", "rear_switch_slider", "rear_fit_test")
 ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer", "dial_fit_test")
+ORDER += ("battery_door", "battery_strap", "door_fit_test")
 
 
 def resolve(kind: str, name: str) -> dict:
@@ -99,8 +100,10 @@ def resolve(kind: str, name: str) -> dict:
 BEZELS = ("left_foot", "right_foot", "rear_fit_test")
 SILVER = ("left_base", "right_base")
 LEFT_MOCKS = ("left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_mock")
-ARACHNE = (*SILVER, "left_plate", "right_plate", *BEZELS)
-REINFORCED = ("roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")
+# 電池蓋の試験片は黒ベースから切り出した形なので、黒ベースと同じ条件で刷る（支点と受けの線数を本番に合わせる）。
+DOOR_COUPON = "door_fit_test"
+ARACHNE = (*SILVER, "left_plate", "right_plate", *BEZELS, DOOR_COUPON)
+REINFORCED = ("roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test", DOOR_COUPON)
 
 
 def reinforcement(name):
@@ -111,7 +114,7 @@ def reinforcement(name):
         settings["top_shell_layers"] = "7"
     # Avoid the two disconnected dots beside the USB roof, while keeping
     # both outer skins of the sill within the 0.01 mm edge tolerance.
-    if name in BEZELS:
+    if name in BEZELS or name == DOOR_COUPON:
         settings["xy_contour_compensation"] = "-0.009"
     # The encoder mock on 08a otherwise has an isolated gap fill at Z=3.
     if name in LEFT_MOCKS:
@@ -152,8 +155,8 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
             from omnis_a import toolpaths
             if classic_control:
                 from omnis_a import rear_roads
-                layers, _ = toolpaths._segments(z, {round(i * p.layer, 3) for i in range(1, 85)})
-                host = rear_roads.bezel(layers, stl.stem, p, classic=True)
+                layers, _ = toolpaths._segments(z, {round(i * p.layer, 3) for i in range(1, 85 + round(p.foot_extra / p.layer))})
+                host = rear_roads.bezel(toolpaths.desk_layers(layers, stl.stem, p), stl.stem, p, classic=True)
                 if stl.stem.endswith("_foot") and host["return_walls"] >= 3:
                     return {"error": "Classic でベゼルの外周不足を再現できません"}
                 return {k: host[k] for k in ("return_walls", "sill_walls", "sill_width_mm", "return_left", "return_right")

@@ -977,7 +977,7 @@ def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
 def pad_pockets(p: Params, lay: Layout) -> Manifold:
     hole = CrossSection.circle(p.pad_pocket_d / 2.0, 96)
     return geom.union_all([
-        geom.prism(hole.translate(c), -1.0, p.pad_pocket_depth)
+        geom.prism(hole.translate(c), -1.0 - p.foot_extra, p.pad_pocket_depth - p.foot_extra)
         for c in pad_centres(p, lay)
     ])
 
@@ -987,7 +987,7 @@ def foot(p: Params, lay: Layout) -> Manifold:
     b = p.foot_bevel
     slab = None
     for outline in foot_pieces(p, lay):
-        piece = geom.prism(outline, 0.0, p.foot_h - b)
+        piece = geom.prism(outline, -p.foot_extra, p.foot_h - b)
         if b > 0.0:
             piece += geom.loft(outline, p.foot_h - b, geom.grow(outline, -b), p.foot_h)
         slab = piece if slab is None else slab + piece
@@ -1065,8 +1065,15 @@ def base_printable(p: Params, lay: Layout) -> Manifold:
     return m
 
 
+def foot_from_print(p: Params, printed: Manifold, side: str) -> Manifold:
+    """印刷する向きの黒ベース（底が z = 0）を、机の座標（底が z = -foot_extra、右手は反転する前）へ戻す。"""
+    if side == "right":
+        printed = printed.mirror((1.0, 0.0, 0.0))
+    return printed.translate((0.0, 0.0, -p.foot_extra))
+
+
 def foot_printable(p: Params, lay: Layout) -> Manifold:
-    m = foot(p, lay)
+    m = foot(p, lay).translate((0.0, 0.0, p.foot_extra))
     if lay.side == "right":
         m = m.mirror((1.0, 0.0, 0.0))
     return m

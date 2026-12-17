@@ -546,13 +546,14 @@ def archives(folder, p):
     """Replay the six coupled road checks from saved BambuStudio archives."""
     import zipfile
 
-    from .toolpaths import _segments
+    from .toolpaths import _segments, desk_layers
 
     results = {}
     for name in ("left_base", "right_base", "left_foot", "right_foot", "rear_fit_test", "rear_switch_slider"):
         feeds = {} if name.endswith("_base") else None
         with zipfile.ZipFile(folder / (name + ".3mf")) as archive:
-            layers, _ = _segments(archive, {round(i * p.layer, 3) for i in range(1, 85)}, feeds=feeds)
+            layers, _ = _segments(archive, {round(i * p.layer, 3) for i in range(1, 85 + round(p.foot_extra / p.layer))}, feeds=feeds)
+        layers = desk_layers(layers, name, p)
         results[name + ".stl"] = inspect(layers, name, p, feeds=feeds)
         if name == "left_base":
             base_lines, base_feeds = layers, feeds

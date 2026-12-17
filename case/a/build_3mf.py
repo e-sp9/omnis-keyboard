@@ -64,6 +64,8 @@ PLATES = {
     "07e_black_cap_fit": row("cap_fit_test"),
     "07f_silver_roof_fit": row("roof_fit_test"),
     "07g_silver_web_fit": row("web_fit_test"),
+    "07h_black_rocker": row("door_fit_test"),
+    "07i_black_door": row("battery_door", x=75) + row("battery_strap", x=106),
     "08a_black_left_mock": (
         row("left_main_pcb_mock", y=113) + row("left_corner_pcb_mock", y=42, x=55)
         + row("left_encoder_mock", y=42, x=111)
@@ -329,7 +331,7 @@ def project_entries(raw, name, items):
     return entries
 
 
-def build(target, stl):
+def build(target, stl, keys=None):
     target.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=workdir.scratch()) as folder:
         work = Path(folder).resolve()
@@ -340,6 +342,8 @@ def build(target, stl):
                 preset["enable_support"] = "0"
             (work / f"{kind}.json").write_text(json.dumps(preset))
         for name, items in PLATES.items():
+            if keys and name not in keys:
+                continue
             generate(work, target, name, items, stl)
             print(name, len(items), flush=True)
 
@@ -771,10 +775,17 @@ def reject_control(z, key, items, offsets, p):
             if result["sparse_mm2"] or result["missing_road_mm2"]:
                 print(f"Rejected {key}: {result}")
                 return
+        elif key == "xy_contour_compensation" and name == "door_fit_test":
+            edges = [a[0] for a, b, w, k in layers[0.4]
+                     if k == "Outer wall" and min(a[1], b[1]) < 0 < max(a[1], b[1])]
+            span = max(edges) - min(edges)
+            require(abs(span - 34.76) < .002, f"Unexpected uncorrected coupon: {span}")
+            print(f"Rejected {key}: outer paths {span:.4f} instead of 34.742 mm")
+            return
         elif key == "xy_contour_compensation" and name.endswith("_foot"):
             # The thicker returns print without islands even with compensation off.
             # Measure the actual guide edge, where the -0.009 mm correction applies.
-            front = rear_roads.bezel(layers, name, p)["guide_front"]
+            front = rear_roads.bezel(toolpaths.desk_layers(layers, name, p), name, p)["guide_front"]
             require(abs(front - .310) < .002, f"Unexpected uncorrected guide: {front}")
             print(f"Rejected {key}: guide edge {front:.4f} instead of 0.319 mm")
             return
@@ -966,11 +977,23 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
     mode.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
+    parser.add_argument("--rocker", action="store_true", help="only the rocker coupon and its lid with retainer")
     parser.add_argument("--dir", type=Path, default=PROJECTS, help="project directory")
     parser.add_argument("--stl-dir", type=Path, default=STL, help="complete A-5.7.7 STL set with build.json")
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
+    if args.rocker:
+        require(manifest.fingerprint(stl, files) == "f9e2ff3df8b6", "Expected #46 rocker prototype")
+        require(args.dir.resolve() != PROJECTS and not args.render_preview, "Use a separate --dir")
+        target = args.dir.resolve()
+        keys = [k for k in PLATES if k.startswith(("07h_", "07i_"))]
+        if args.verify:
+            for key in keys:
+                verify_plate((target, key, p, stl))
+        else:
+            build(target, stl, keys)
+        return
     fingerprints = {2.8: "7931ba854c24", 2.9: "130c68446091", 3.0: "db1e075843dc",
                     3.1: "edfeae598a86", 3.2: "a9033146d137"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),

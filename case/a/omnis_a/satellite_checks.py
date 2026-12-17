@@ -218,31 +218,31 @@ def insertion(rep, p, parts, positive, negative):
 
     x, y = p.aa_xy
     box, foot = parts["battery"], parts["foot"]
-    holder = g.box(x-8.88, x+8.88, y-28.88, y+28.88, p.aa_floor, p.aa_floor+14.)
+    holder = g.box(x-8.92, x+8.92, y-28.92, y+28.92, p.aa_floor, p.aa_floor+14.)
     assembly = holder + positive + negative
     play, envelope = battery_play(parts, p)
     seated = max(volume(assembly, foot), volume(envelope, foot))
-    rep.expect(np.allclose(play, .38, atol=.00001) and seated < EPS,
-               "電池箱の四辺と両端子の全高で遊び0.380 mm")
-    rep.add(f"- 印刷壁だけで前後左右に各0.380 mm移動。全高での干渉 {seated:.3f} mm³。")
+    rep.expect(np.allclose(play, .42, atol=.00001) and seated < EPS,
+               "電池箱の四辺と両端子の全高で遊び0.420 mm")
+    rep.add(f"- 印刷壁だけで前後左右に各0.420 mm移動。全高での干渉 {seated:.3f} mm³。")
     for dx, dy in ((1,0),(-1,0),(0,1),(0,-1)):
-        detects(rep, volume(box.translate((dx*.39,dy*.39,0)), foot) > EPS,
-                f"電池箱を({dx}, {dy})方向へ0.39 mm移動")
+        detects(rep, volume(box.translate((dx*.43,dy*.43,0)), foot) > EPS,
+                f"電池箱を({dx}, {dy})方向へ0.43 mm移動")
     rib = g.box(x+5.5, x+7, y-29.3, y-28.8, 8, 10)
     detects(rep, volume(envelope, foot+rib) > EPS, "負極リブを前壁より0.08 mm出す")
 
-    # These three independent boxes already include ±0.380 mm in both
+    # These three independent boxes already include ±0.420 mm in both
     # axes. Contract XY only to recover the centred position. Never
     # contract the insulation allowance, manufacturing tolerance or Z.
     def stroke(body, travel):
         x0, y0, z0, x1, y1, z1 = body.bounding_box()
-        inset = .38 - travel
+        inset = .42 - travel
         return g.box(x0+inset, x1-inset, y0+inset, y1-inset, z0, z1+35.)
 
     raw = (holder, positive, negative)
     centre = [stroke(obj, 0.) for obj in raw]
     gauge = g.union_all(stroke(obj, .20) for obj in raw)
-    path = g.union_all(stroke(obj, .38) for obj in raw)
+    path = g.union_all(stroke(obj, .42) for obj in raw)
     nominal = volume(g.union_all(centre), foot)
     hit = volume(path, foot)
     # The floor under the insulation is closer in Z. Clip to each
@@ -266,11 +266,12 @@ def insertion(rep, p, parts, positive, negative):
                 f"ラグ直上の張り出しを中心位置の外周から{dx:+.2f} mmにする")
     rep.add(f"- 条件A　公称中心から35 mm垂直移動。干渉 {nominal:.3f} mm³。"
             f"水平すき間は本体 {margins[0]:.3f} mm、正極 {margins[1]:.3f} mm、負極 {margins[2]:.3f} mm。")
-    rep.add(f"- 条件B　縦横の遊び各±0.380 mmの全域で35 mm垂直移動。干渉 {hit:.3f} mm³。")
-    plus = g.box(x-4.38,x+4.38,y+28.5+p.lug_setback-.38,y+28.5+p.lug_setback+6.73,
-                 p.aa_floor,p.aa_floor+1.6)
-    tab = b.negative_tab(p).translate((x,y,p.aa_floor)).minkowski_sum(g.box(-.38,.38,-.38,.38,-1e-5,1e-5))
+    rep.add(f"- 条件B　縦横の遊び各±0.420 mmの全域で35 mm垂直移動。干渉 {hit:.3f} mm³。")
+    plus = g.box(x-4.42,x+4.42,y+28.5+p.lug_setback-.42,y+28.5+p.lug_setback+6.77,
+                 p.aa_floor,p.aa_floor+1.6+p.terminal_lift)
+    tab = b.negative_tab(p).translate((x,y,p.aa_floor)).minkowski_sum(g.box(-.42,.42,-.42,.42,-1e-5,1e-5))
     silver = [obj.min_gap(parts["base"], 20) for obj in (holder, plus, tab, negative)]
+    # The lug board now sits terminal_lift above the rim of the inverted holder.
     rep.expect(np.all(np.array(silver) >= [2.71, 2.58, 1.06, .71]), "電池各部から銀ケースまでの距離")
     rep.add(f"- 遊び込みの銀ケース離隔は箱本体 {silver[0]:.4f} mm、正極基板 {silver[1]:.3f} mm、"
             f"負極端子 {silver[2]:.3f} mm、負極の被覆と公差込み {silver[3]:.3f} mm。")
@@ -284,22 +285,23 @@ def lug(rep, p, lay, parts):
     end = start + 6.35
     # Bound translations in BOTH axes at once. The box and lug move together.
     wrap = .25 + p.lug_tolerance
-    play = .38 + wrap
-    swept = g.box(x-4-play, x+4+play, start-play, end+play,
-                  p.aa_floor-wrap, p.aa_floor+1.6+wrap+1.7)
+    play = .42 + wrap
+    board = p.aa_floor + p.terminal_lift
+    swept = g.box(x-4-play, x+4+play, start-play, end+play, board-wrap, board+1.6+wrap+1.7)
     insulation = swept.min_gap(parts["weights"], 50)
     clearance = swept.min_gap(foot, 3)
-    floor = foot.ray_cast([x, start+2, p.aa_floor], [x, start+2, 0])
-    recess = p.aa_floor - floor[0].position[2] if floor else 0
-    forward = foot.ray_cast([x-3, end, 2], [x-3, end+3, 2])
+    floor = foot.ray_cast([x, start+2, board], [x, start+2, 0])
+    recess = board - floor[0].position[2] if floor else 0
+    forward = foot.ray_cast([x-3, end, board+.4], [x-3, end+3, board+.4])
     tip = forward[0].position[1] - end if forward else 0
     fit = volume(swept, foot)
     rep.expect(p.lug_tolerance >= .1 and p.lug_setback - wrap >= .09 and recess >= .30 and tip >= .85
                and fit < EPS and clearance > .04 and insulation >= 2.09, "被覆を含むラグ全周と電池箱の遊び")
-    detects(rep, volume(swept.translate((0, 0, -.06)), foot) > EPS
+    low = board - wrap - p.aa_floor + .01
+    detects(rep, volume(swept.translate((0, 0, -low)), foot) > EPS
                and volume(swept.translate((0, .30, 0)), foot) > EPS, "ラグの床と先端の不足を検出")
     rep.add(f"- ラグは床を {recess:.3f} mm、端面を {tip:.3f} mm逃がした。"
-            f"全周の被覆0.25 mm、縦横の遊び0.38 mm、公差 {p.lug_tolerance:.2f} mmを含め、"
+            f"全周の被覆0.25 mm、縦横の遊び0.42 mm、公差 {p.lug_tolerance:.2f} mmを含め、"
             f"干渉 {fit:.3f} mm³、最小すき間 {clearance:.3f} mm、ウエイトまで {insulation:.3f} mm。")
 
     front = y - 28.5
@@ -307,13 +309,15 @@ def lug(rep, p, lay, parts):
     # on the positive side. Include the entire lower void under the terminal.
     w, reach, height = p.minus_tab
     minus = g.box(x-w/2-play, x+w/2+play, front-reach-play, front+play,
-                  p.aa_floor-wrap, p.aa_floor+height+wrap)
+                  board-wrap, p.aa_floor+height+wrap)
     web = min(front-reach-.90 - (p.base_screws[0][1]+p.m2_head_d/2),
               front-reach-play - (p.base_screws[0][1]+p.m2_head_d/2))
     # Inspect the two physical walls as well as the nominal design.
     for z in np.arange(1.3, 2.61, .1):
         hits = foot.ray_cast([24., -36.6, z], [24., front, z])
-        web = min(web, hits[1].position[1]-hits[0].position[1] if len(hits) >= 2 else 0.)
+        # Below the terminal relief the wall is solid up to the holder.
+        far = hits[1].position[1] if len(hits) >= 2 else front
+        web = min(web, far-hits[0].position[1] if hits else 0.)
     spare = minus.min_gap(foot, 4)
     isolation = minus.min_gap(parts["weights"], 60)
     label = "負極ラグの被覆、底ねじの残肉と絶縁"
@@ -505,7 +509,7 @@ def inspect(rep, p, lay, parts):
     antenna = shell.to_world(p, lay, g.box(u-4,u+4,v-7.9,v-4.4,z-2.5,z+p.pcb_t))
     box = parts["battery"]
     old, new, worst = [antenna.min_gap(obj, 30) for obj in (box.translate((0,1.80,0)), box, swept)]
-    rep.expect(worst >= 6.52, f"U5と電池箱の離隔 {worst:.3f} mm")
+    rep.expect(worst >= 6.524, f"U5と電池箱の離隔 {worst:.3f} mm")
     rep.add(f"- 主基板の部品 {len(data['bodies'])} 点。U5の禁止域と電池箱の距離は旧位置 {old:.3f} mm、"
             f"現位置 {new:.3f} mm、遊び込み {worst:.3f} mm。推奨10 mm未満のためD-022が必要。")
     board = local(parts["main_pcb"], shell.frame(p, lay))

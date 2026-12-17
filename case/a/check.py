@@ -91,7 +91,7 @@ def check_bezel(rep, p, stl, files):
     for side in assembly.SIDES:
         path = stl / files[side + "_base"]
         raw = load_manifold(path)[1]
-        foot = load_manifold(stl / files[side + "_foot"])[1]
+        foot = load_manifold(stl / files[side + "_foot"])[1].translate((0, 0, -p.foot_extra))
         lay = assembly.layout(p, side)
         mounted = raw.mirror((1, 0, 0)) if side == "right" else raw
         mounted = mounted.translate((0, 0, p.foot_h))
@@ -137,7 +137,19 @@ def shapes(rep: Report, stl: Path, files: dict, p_plate: Params, p: Params) -> d
         mesh, solid = load_manifold(stl / files[name])
         meshes[name] = mesh
         closed = bool(mesh.is_watertight and mesh.is_winding_consistent and mesh.volume > 0)
-        pieces = len(solid.decompose())
+        shells = solid.decompose()
+        pieces = sum(piece.volume() > 0 for piece in shells)
+        if name in ("left_foot", "right_foot", "battery_door", "door_fit_test"):
+            from omnis_a import door
+            which = "lid" if name == "battery_door" else "base"
+            cavities = door._magnet_voids(p, which, p.foot_h).translate((0, 0, p.foot_extra))
+            if name == "right_foot":
+                cavities = cavities.mirror((1, 0, 0))
+            inner = [m for m in shells if m.volume() < 0]
+            rep.expect(len(inner) == 2 and abs(cavities.volume() + sum(m.volume() for m in inner)) < .01
+                       and abs((solid ^ cavities).volume()) < .01, f"{name} 磁石を封じる二つの空洞")
+        else:
+            rep.expect(len(shells) == 1, f"{name} 余分な内面")
         size = mesh.bounds[1] - mesh.bounds[0]
         want = expected[name]
         box = np.array(want.bounding_box())
@@ -254,10 +266,13 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rows = []
     for side in assembly.SIDES:
         lay = assembly.layout(p, side)
-        foot = assembly.foot_world(p, side)
-        floor = foot.slice(min(0.8, (p.foot_h - p.weight_bay_d) / 2.0 + 0.2))
+        from omnis_a import door
+        # 底は foot_extra だけ下へ足してある。電池蓋のくぼみと指のくぼみは別に検査するので、ここでは埋めて数える。
+        foot = assembly.foot_world(p, side).translate((0.0, 0.0, p.foot_extra))
+        lid = geom.grow(door.recess_plan(p), 0.05) + door.foot_marks(p).project()
+        floor = foot.slice(min(0.8, (p.foot_h - p.weight_bay_d) / 2.0 + 0.2)) + lid
         holes = sum(1 for poly in geom.polygons(floor) if _signed_area(poly) < 0)
-        marks = foot.slice(p.pad_pocket_depth / 2.0)
+        marks = foot.slice(p.pad_pocket_depth / 2.0) + lid
         closed_area = floor.area()
         window = shell.cable_window(p, lay) ^ shell.body(p, lay)
         window ^= geom.box(-100, 120, -80, p.rear_origin[1], 0, 100)
@@ -281,6 +296,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         if side == "right":
             base, foot = base.mirror((1.0, 0.0, 0.0)), foot.mirror((1.0, 0.0, 0.0))
         base = base.translate((0.0, 0.0, p.foot_h))
+        foot = foot.translate((0.0, 0.0, -p.foot_extra))
         wall = dict(shell._world_sides(p, lay))["back" if lay.has_corner else "front"]
         flat, _dist = shell._reach(wall, p.foot_h)
         # 底の厚みはウエイトの溝の外側で測る（右手は位置決めのリブが内側の壁ぎわを通るので、壁から離す。
@@ -1018,7 +1034,7 @@ def _right_world(stl: Path, files: dict, p: Params) -> tuple[Manifold, Manifold,
     _m, foot = load_manifold(stl / files["right_foot"])
     _m, cup = load_manifold(stl / files["right_ball_cup"])
     base = base.mirror((1.0, 0.0, 0.0)).translate((0.0, 0.0, p.foot_h))
-    foot = foot.mirror((1.0, 0.0, 0.0))
+    foot = shell.foot_from_print(p, foot, "right")
     rot_cup, origin = shell.ball_cup_frame(p, lay)
     return base, foot, geom.move(cup, rot_cup, origin)
 
@@ -1905,15 +1921,17 @@ def main() -> None:
     fixture_checks.inspect(rep, p, stl, files, read, args.plate14)
     from omnis_a import left_checks
     left_checks.inspect(rep, p, stl, files, read)
-    from omnis_a import dial_fit, joint_checks, pad_checks, rear_checks, satellite_checks
+    from omnis_a import dial_fit, door_checks, joint_checks, pad_checks, rear_checks, satellite_checks
+    poses = {}
     for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
         lay = assembly.layout(p, side)
-        h = pose(p, stl, files, read)
+        h = poses[side] = pose(p, stl, files, read)
         pad_checks.inspect(rep, p, lay, h["foot"])
         joint_checks.inspect(rep, p, lay, h)
         joint_checks.boundaries(rep, p, lay, h)
         satellite_checks.inspect(rep, p, lay, h)
         rear_checks.inspect(rep, p, lay, h, stl, files, read)
+    door_checks.inspect(rep, p, stl, files, read, {side: poses[side] for side in ("left", "right")})
     if args.rear_gcode:
         from omnis_a import rear_roads, satellite_roads
 

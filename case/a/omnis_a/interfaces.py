@@ -167,15 +167,19 @@ def battery_play(h, p=None):
     _, y0, _, y1 = box.slice(z1 - 0.5).bounds()
     x = (x0+x1)/2-6.6
     gaps = []
-    for u, v, dx, dy in [(x0, 0, -1, 0), (x1, 0, 1, 0), (x, y0, 0, -1), (x, y1, 0, 1)]:
-        hits = foot.ray_cast((u, v, z0+1), (u+dx*3, v+dy*3, z0+1))
+    # The side walls are relieved along the retaining ears, the thumb recess
+    # and the swing bay. Read the four corner cheeks and both end walls.
+    for u, v, dx, dy in [(x0, y0+1, -1, 0), (x1, y0+1, 1, 0), (x0, y1-1, -1, 0), (x1, y1-1, 1, 0),
+                         (x, y0, 0, -1), (x, y1, 0, 1)]:
+        hits = foot.ray_cast((u, v, z0+3), (u+dx*3, v+dy*3, z0+3))
         if not hits:
             raise ValueError("電池の受け壁がありません")
         gaps.append(np.linalg.norm(np.array(hits[0].position[:2]) - [u, v]))
     play = p.aa_play
-    envelope = box.minkowski_sum(g.box(-play, play, -play, play, -.00001, .00001))
+    # The rim of the inverted holder rests on the two end ledges, so expand upward only.
+    envelope = box.minkowski_sum(g.box(-play, play, -play, play, 0., .00002))
     if abs((envelope ^ foot).volume()) > EPS:
-        raise ValueError("電池箱の全周で遊び0.38 mmを確保できません")
+        raise ValueError("電池箱の全周で遊び0.42 mmを確保できません")
     return gaps, envelope
 
 
@@ -482,13 +486,12 @@ def tweezers(pt, t, approach):
 def cell_sweep(p):
     from manifold3d import Manifold
 
-    x, y = p.aa_xy
-    cell = (
-        Manifold.cylinder(50.5, 7.25, 7.25, 64, True).rotate((90, 0, 0)).translate((x, y, p.aa_floor + 7.9))
-    )
-    up = cell.translate((0, 0, 17))
-    fingers = g.box(x - 58, x + 8, y - 12, y + 12, 15.5, 43)
-    return Manifold.batch_hull([cell, up]) + Manifold.batch_hull([up, up.translate((-50, 0, 0))]) + fingers
+    from . import door
+
+    # The cell leaves through the bottom door with the case closed.
+    # Sweep the largest cell straight down, clear of the desk-side face.
+    cell = door.cell(p, max(p.aa_cell_d), max(p.aa_cell_l))
+    return Manifold.batch_hull([cell, cell.translate((0, 0, -25))])
 
 
 def service_overlap(p, obstacles):
@@ -499,9 +502,9 @@ def service_overlap(p, obstacles):
 def service_access(rep, p, lay, h, jobs, obstacles, routes):
     # The box mock is a filled gauge. Remove that envelope for the cell
     # operation only. After the vertical stroke the cell clears its top.
-    worst, name = service_overlap(p, obstacles)
-    rep.expect(worst < EPS, f"電池と指の通り道 {name} {worst:.5f}")
-    rep.add(f"- 開口 {harness.OPEN:g} mm、電池と指の掃引で最大干渉 {worst:.3f} mm³。")
+    worst, name = service_overlap(p, service_parts(h, jobs, 0))
+    rep.expect(worst < EPS, f"電池の通り道 {name} {worst:.5f}")
+    rep.add(f"- 底の蓋を外し、銀ケースを閉じたまま最大の電池を真下へ 25 mm 抜く掃引で最大干渉 {worst:.3f} mm³。")
     for k, ends in enumerate(routes):
         for idx, direction in enumerate(APPROACH[lay.side][k]):
             tool = tweezers(*ends[idx * 2 : idx * 2 + 2], direction)
@@ -660,11 +663,11 @@ def inspect(rep, p, lay, h, jobs):
     lug = box ^ g.box(-200, 200, y + p.lug_setback + 0.001, hi[1] + 0.1, 0, 25)
     rep.expect(
         np.allclose([hi[0] - lo[0], y - front, hi[2] - lo[2]], (17, 57, 14), atol=0.002)
-        and np.allclose(dimensions(lug), (8, 6.35, 1.6), atol=0.002),
+        and np.allclose(dimensions(lug), (8, 6.35, 1.6 + p.terminal_lift), atol=0.002),
         "電池ボックスとラグの寸法",
     )
     d = battery_distances(h, jobs, envelope)
-    rep.expect(np.allclose(play, .38, atol=.00001) and clear_battery(d), f"電池の最大変位 {d}")
+    rep.expect(np.allclose(play, .42, atol=.00001) and clear_battery(d), f"電池の最大変位 {d}")
     rep.add(
         f"- 電池の片側すき間 {min(play):.3f}〜{max(play):.3f} mm。最悪位置で"
         + "、".join(f"{k} {v:.3f} mm" for k, v in d.items())
@@ -782,8 +785,8 @@ def boundaries(rep, p, lay, h):
         detects("くぼみ入口の造形線が張り出す", True)
     else:
         detects("くぼみ入口の造形線が張り出す", False)
-    blocked = service_parts(h, jobs, harness.OPEN)
-    blocked["foot"] += g.box(3, 5, -3, 3, 0, 28)
+    blocked = service_parts(h, jobs, 0)
+    blocked["foot"] += g.box(p.aa_xy[0] - 2, p.aa_xy[0] + 2, -3, 3, -p.foot_extra, 0.5)
     detects("電池の取り出し口を塞ぐ", service_overlap(p, blocked)[0] > EPS)
     bad = h["battery"].translate((-1.6, 0, 0))
     detects("電池をソケット側に寄せる", not clear_battery(battery_distances(h, jobs, bad)))

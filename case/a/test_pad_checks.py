@@ -23,14 +23,13 @@ class Pads(unittest.TestCase):
 
     def inspect(self, foot, p=P):
         rep = check.Report()
-        pad_checks.inspect(rep, p, self.lay, foot)
+        pad_checks.inspect(rep, p, self.lay, shell.foot_from_print(p, foot, "left"))
         return "\n".join(rep.failures)
 
     def test_reference(self):
         for side in ("left", "right"):
             shape = check.load_manifold(Path(__file__).parent / f"stl/{side}_foot.stl")[1]
-            if side == "right":
-                shape = shape.mirror((1, 0, 0))
+            shape = shell.foot_from_print(P, shape, side)
             rep = check.Report()
             pad_checks.inspect(rep, P, assembly.layout(P, side), shape)
             self.assertEqual(rep.failures, [])
@@ -59,7 +58,7 @@ class Pads(unittest.TestCase):
                 disk = CrossSection.circle(4.3, 96).translate(self.centres[index])
                 filled = self.foot + geom.prism(disk, 0, .65)
                 with patch.object(shell, "pad_centres", return_value=centres):
-                    moved = filled - shell.pad_pockets(P, self.lay)
+                    moved = filled - shell.pad_pockets(P, self.lay).translate((0, 0, P.foot_extra))
                     self.assertIn(expected, self.inspect(moved))
                     if expected == "背面下穴の平面投影":
                         for diameter in (3.1, 3.2):
@@ -74,12 +73,13 @@ class Pads(unittest.TestCase):
             self.assertEqual("背面下穴の平面投影" in errors, diameter == 3.0)
 
     def test_floor(self):
-        for c, label in ((P.aa_xy, "電池室"), ((41, 10), "ウエイト室")):
+        lug = (P.aa_xy[0], P.aa_xy[1] + 31.5)
+        for c, label in ((lug, "電池室"), ((41, 10), "ウエイト室")):
             self.assertIn(label + "の重なり", self.inspect(self.foot - fasteners.shaft(2, -1, .6, c)))
-        for h in (1.20, 1.19):
-            errors = self.inspect(self.foot - fasteners.shaft(1, h, 10, P.aa_xy))
-            self.assertEqual("床厚" in errors, h < 1.20)
-        deeper = P.with_(insert_depth=7.5, insert_hole_d=3.2)
+        for h in (4.40, 4.39):
+            errors = self.inspect(self.foot - fasteners.shaft(1, h, 10, lug))
+            self.assertEqual("端子の下の床" in errors, h < 4.40)
+        deeper = P.with_(insert_depth=7.5 + P.foot_extra, insert_hole_d=3.2)
         self.assertIn("背面下穴の干渉", self.inspect(self.foot, deeper))
 
     def test_bridge_length(self):

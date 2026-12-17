@@ -573,6 +573,13 @@ def shelf_roads(shape,layers,p,lay):
     return count,missed
 
 
+def desk_layers(layers, name, p):
+    """黒ベースは底へ foot_extra だけ足してある。背面と電池まわりの検査は、足す前の高さ（机の座標）で層を読む。"""
+    if not (name.endswith("_foot") and p.foot_extra):
+        return layers
+    return {round(z - p.foot_extra, 3): rows for z, rows in layers.items() if z - p.foot_extra > 1e-6}
+
+
 def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
     left = name.startswith("left_")
     lay = assembly.layout(p, "left" if left else "right")
@@ -607,8 +614,16 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
         out["pad_interface_z"] = pad_checks.support_interfaces(layers, name, p)
     from . import rear_roads, satellite_roads
     out.update(rear_roads.adhesion(layers, None if variable else p.layer))
-    out.update(rear_roads.inspect(layers, name, p, feeds=feeds))
-    out.update(satellite_roads.inspect(layers, name, p))
+    world = desk_layers(layers, name, p)
+    out.update(rear_roads.inspect(world, name, p, feeds=feeds))
+    out.update(satellite_roads.inspect(world, name, p))
+    if name.endswith("_foot") or name == "battery_door":
+        from . import door_checks
+        out.update(door_checks.roads(layers, name, p))
+    if name == "door_fit_test":
+        # 試験片は左の黒ベースから切り出した形。同じ位置の線を数える。
+        from . import door_checks
+        out.update(door_checks.roads(layers, name, p))
     if name == "plate_key" or name.endswith(("_base", "_plate")):
         from . import plate_audit
         out.update(plate_audit.profile(layers, name, p, lay))

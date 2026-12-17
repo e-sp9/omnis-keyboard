@@ -354,10 +354,10 @@ def bottom_holes(p):
     # Two one-layer, orthogonal slit bridges leave a flat bearing face.
     z = p.m2_head_depth
     r, a = p.m2_head_d / 2, p.m2_clear_d / 2
-    relief = shaft(2 * r, -1, z)
+    relief = shaft(2 * r, -1 - p.foot_extra, z)
     relief += shaft(2 * r, z - 0.1, z + p.layer) ^ g.box(-r, r, -a, a, 0, z + 1)
     relief += g.box(-a, a, -a, a, z - 0.1, z + 2 * p.layer)
-    return repeated(relief + shaft(2 * a, 0, p.foot_h + 1), p.base_screws)
+    return repeated(relief + shaft(2 * a, -p.foot_extra, p.foot_h + 1), p.base_screws)
 
 
 def rear_ports():
@@ -397,6 +397,9 @@ def battery(p):
     a, b, c = p.aa_lug
     # Represent the exposed root by a narrow web, keeping the gauge printable.
     root = length / 2 + p.lug_setback
+    # The holder is mounted with its opening down. Both terminals sit
+    # terminal_lift above the rim. Gauge the space beneath them for a flat print.
+    c += p.terminal_lift
     return (g.prism(g.rect(0, 0, w, length), 0, p.aa_height)
             + g.box(-1, 1, length / 2 - .1, root + .1, 0, c)
             + g.prism(g.rect(0, root + b / 2, a, b), 0, c)
@@ -468,7 +471,7 @@ def strain_relief(p, lay, foot, negative=False):
     if sign < 0:
         post = post.mirror((1, 0, 0))
     if not negative:
-        foot -= g.box(x-1.3, x+2.3, y-1.05, y+1.30, 2.9, 6.2)
+        foot -= g.box(x-1.3, x+2.3, y-1.05, y+1.30, p.aa_floor + 1.6, 6.2 + p.terminal_lift)
     return foot + post.translate((x,y,0))
 
 
@@ -477,12 +480,11 @@ def foot(p, lay, m):
     w, length = p.aa_size
     z = p.aa_floor
     m += cradle(p) + rear_seat(p, lay)
-    m -= g.prism(g.rect(x, y, w + 2 * p.aa_play, length + 2 * p.aa_play), z - p.aa_tape, p.foot_h + 3)
+    m -= g.prism(g.rect(x, y, w + 2 * p.aa_play, length + 2 * p.aa_play), z, p.foot_h + 3)
     root = y + length / 2 + p.lug_setback
     end = root + p.aa_lug[1]
     half = p.aa_lug[0] / 2 + p.aa_play + p.lug_wrap + p.lug_tolerance + .25
-    m -= g.box(x - half, x + half, root - .98, end + p.lug_end_relief,
-               z - p.lug_floor_relief, p.foot_h + 3)
+    m -= g.box(x - half, x + half, root - .98, end + p.lug_end_relief, z, p.foot_h + 3)
     # Keep two perimeters between the finger recess and the rear counterbore.
     m -= shaft(5, z, p.foot_h + 3, (x - 0.30, y + length / 2 + 5.70))
     m -= g.prism(g.rect(x + 3, y + length / 2 + 5, 7, 2.6), z + 1.6, p.foot_h + 3)
@@ -493,7 +495,8 @@ def foot(p, lay, m):
         0.20,
         True,
     )
-    m -= g.prism(opening, p.foot_h, 65)
+    clear = g.prism(opening, p.foot_h, 65)
+    m -= clear
     # Break the locating rib only under the webs and the rear board seats.
     skirt = shell.monolith(p, lay) - shell.cavity(p, lay, roof=False)
     rim = skirt ^ g.box(-5, 120, -60, 60, p.foot_h, p.foot_h + 1.7)
@@ -511,10 +514,12 @@ def foot(p, lay, m):
     x, y = p.aa_xy
     tab_w, reach, _ = p.minus_tab
     front = y - length/2
-    m -= g.box(x-tab_w/2-.98, x+tab_w/2+.98, front-reach-.90, front+.95, z-.4, 10)
+    m -= g.box(x-tab_w/2-.98, x+tab_w/2+.98, front-reach-.90, front+.95, z, 10)
     m -= g.box(x+1, x+7.5, front-5.2, front+.1, z+3.6, 10)
     m = strain_relief(p, lay, m)
     m = strain_relief(p, lay, m, True)
+    from . import door
+    m = door.foot(p, lay, m, clear)
     m -= bottom_holes(p)
     return m - g.move(repeated(pilot(p, p.insert_depth), p.rear_screws), *rear_frame(p, lay))
 

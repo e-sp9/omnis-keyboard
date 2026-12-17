@@ -160,7 +160,8 @@ def replay(rep, folder, p):
     for name in ("left_wheel", "left_foot", "right_foot", "dial_fit_test"):
         with zipfile.ZipFile(folder / (name+".3mf")) as archive:
             layers, _ = _segments(archive, {round(i*p.layer,3) for i in range(1, 300)})
-        values = inspect(layers, name, p, rep)
+        from .toolpaths import desk_layers
+        values = inspect(desk_layers(layers, name, p), name, p, rep)
         if name == "dial_fit_test":
             rep.add(f"- ダイヤル試験片は{values['fit_hubs']}穴。各{values['hub_layers']}層の丸面とD面、刻印の造形線を検査。")
         elif name == "left_wheel":

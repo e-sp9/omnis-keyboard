@@ -330,7 +330,9 @@ def boundaries(rep, p, lay, h):
     faulty("下穴の底に空洞", "残肉", "base", h["base"] - base.world(b.shaft(p.insert_hole_d+.1, z-.4, z)))
     notch = base.world(g.box(p.insert_hole_d/2 + 1.1, 4, -1, 1, -3, -.5))
     faulty("ボスの壁を 1.1 mm に切削", "ボス壁", "base", h["base"] - notch)
-    ring = base.world(b.shaft(p.m2_head_d+.1, base.grip, base.grip+.25)
+    # Fill the counterbore until only 0.25 mm of the 2 mm head is below the bottom face.
+    fill = p.m2_head_depth + p.foot_extra - 2.25
+    ring = base.world(b.shaft(p.m2_head_d+.1, base.grip, base.grip+fill)
                       - b.shaft(p.m2_clear_d, 0, 10))
     faulty("ネジ頭が 0.25 mm しか沈まない", "頭の沈み", "foot", h["foot"] + ring)
     for d, radius in ((25, 1.5), (95, 2.7)):

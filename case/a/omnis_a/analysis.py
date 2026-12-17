@@ -24,12 +24,12 @@ FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 RIGHT_FILL = {
     "plate": 0.8495711,
     "base": 0.8793138,
-    "foot": 0.6569467,
+    "foot": 0.5590256,
     "ball_cup": 0.6859185,
     "main_pcb": 0.9817748,
     "ball_pcb": 1.0740753,
     "rear_pcb": 0.9181720,
-    "battery": 0.3541564,
+    "battery": 0.35479562,
     "sensor_chip": 0.9326461
 }
 
@@ -89,15 +89,16 @@ def support_polygon(p: Params, lay, support: str = "pads") -> tuple[np.ndarray, 
         if not polys:
             raise ValueError(f"{lay.side} の傾斜台の底が、黒ベースの上面に触れていません")
         return hull(np.concatenate(polys)), -p.foot_h
+    # 机の座標の z = 0 は、底を足す前の底面。新しい底面はそこから foot_extra だけ下にある。
     if support == "foot":
-        return hull(geom.polygons(shell.foot_outline(p, lay))[0]), 0.0
+        return hull(geom.polygons(shell.foot_outline(p, lay))[0]), p.foot_extra
     centres = np.array(shell.pad_centres(p, lay))
     if support == "centres":
-        return hull(centres), p.pad_lift
+        return hull(centres), p.pad_lift + p.foot_extra
     if support != "pads":
         raise ValueError(support)
     ring = np.array([[math.cos(a), math.sin(a)] for a in np.linspace(0.0, 2.0 * math.pi, 48, endpoint=False)])
-    return hull(np.concatenate([c + p.pad_d / 2.0 * ring for c in centres])), p.pad_lift
+    return hull(np.concatenate([c + p.pad_d / 2.0 * ring for c in centres])), p.pad_lift + p.foot_extra
 
 
 @dataclass(frozen=True)
@@ -139,8 +140,15 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                 grams, nominal = LEFT_PRINT_MASSES[LEFT_STL[name]]
                 density = grams / nominal
             items.append((vol * density, c))
-    from . import fasteners, rear
+    from . import door, fasteners, rear
     if not loose:
+        # 試作の印刷質量は黒ベース左59.0、右62.5、蓋3.0、押さえ板0.29 gに切り下げる。
+        # BH と単三は同じ位置の軽い印刷ゲージで代用。封入磁石は 7.5 g/cm³ で別に足す。
+        for part, grams in ((door.door(p), 3.0), (door.strap_world(p), .29)):
+            items.append((grams, centroid(part)[0]))
+        for magnets in door.magnets(p).values():
+            c, vol = centroid(magnets)
+            items.append((vol * .0075, c))
         slider = geom.move(rear.slider().translate((p.switch_x, 0, 0)), *fasteners.rear_frame(p, lay))
         c, vol = centroid(slider)
         grams, nominal = LEFT_PRINT_MASSES["rear_switch_slider"]
@@ -341,7 +349,7 @@ def ball_push(p: Params, side: str, support: str = "pads") -> dict:
     return {label: tip_force(*loads[key], mass, cg, ground_poly, lift) for label, key in BALL_PUSHES}
 
 
-def stability(p: Params, side: str, support: str = "pads", spot: str = "centre") -> Stability:
+def stability(p: Params, side: str, support: str = "pads", spot: str = "centre", *, extra=None) -> Stability:
     """キーを、キー面に垂直に押したときの倒れにくさ。
 
     押す力の向きを机まで延ばした点が支えの内側なら、どれだけ強く押しても倒れない。
@@ -359,6 +367,10 @@ def stability(p: Params, side: str, support: str = "pads", spot: str = "centre")
     lay = assembly.layout(p, side)
     mass, cg = mass_and_cg(p, side, loose=support == "seat")
 
+    if extra is not None:
+        grams, location = extra
+        cg = (mass*cg + grams*location)/(mass+grams)
+        mass += grams
     ground_poly, lift = support_polygon(p, lay, support)
     rot, trans = shell.frame(p, lay)
     push = rot @ np.array([0.0, 0.0, -1.0])

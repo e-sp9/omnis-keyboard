@@ -81,6 +81,9 @@ HERO = dict(gap=44.0, yaw=3.0, elevation=23.0, distance=355.0, fov=50.4, target=
 SEAT = dict(HERO, elevation=46.0, distance=490.0, fov=38.0, target=(0.0, 4.0, 34.0), size=(1500, 900))
 
 MATERIALS = {
+    "panel": {"type": "principled", "base_color": {"type": "rgb", "value": [0.030, 0.030, 0.032]},
+              "roughness": .76, "specular": .16},
+    "band": {"type": "diffuse", "reflectance": {"type": "rgb", "value": [.17, .16, .15]}},
     "case": {"type": "principled", "base_color": {"type": "rgb", "value": [0.74, 0.73, 0.72]},
              "metallic": 1.0, "roughness": 0.60},
     "foot": {"type": "diffuse", "reflectance": {"type": "rgb", "value": [0.010, 0.010, 0.010]}},
@@ -221,7 +224,12 @@ def shoot(items, origin, target, size, spp: int, fov: float = 20.0, ortho_width:
 
 def populated(p, side, **kw):
     from omnis_a import fasteners, rear
+    from manifold3d import Manifold
+    from omnis_a import door
     h = assembly.half(p, side, **kw)
+    dome = Manifold.sphere(1, 64).trim_by_plane((0, 0, -1), 0).scale((p.pad_d/2, p.pad_d/2, p.pad_h))
+    h["foot"] += door.door(p) + geom.union_all(dome.translate((*c, p.pad_pocket_depth - p.foot_extra))
+                                               for c in shell.pad_centres(p, assembly.layout(p, side)))
     frame = fasteners.rear_frame(p, assembly.layout(p, side))
     h["slider"] = geom.move(rear.slider().translate((p.switch_x, 0, 0)), *frame)
     return h
@@ -240,7 +248,8 @@ def pair(p: Params, gap: float, yaw: float = 0.0, look: bool = True) -> list[tup
         pivot = front[front[:, 0].argmax()]                 # 台の、内側の手前の角
         turn = geom.rot_z(-yaw)
         for group, m in half.items():
-            m = geom.move(m.translate((-pivot[0], -pivot[1], 0.0)), turn, np.array([-gap / 2.0, pivot[1], 0.0]))
+            # 黒ベースは底へ foot_extra だけ足してある。新しい底面を机に載せる。
+            m = geom.move(m.translate((-pivot[0], -pivot[1], p.foot_extra + p.pad_lift)), turn, np.array([-gap / 2.0, pivot[1], 0.0]))
             if side == "right":
                 m = m.mirror((1.0, 0.0, 0.0))
             out.append((f"{side}_{group}", GROUP_MATERIAL[group], m))
@@ -382,7 +391,7 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
 def side(p: Params, spp: int | None = None) -> Image.Image:
     """右のケースを、内側の真横から見た図（平行投影）。角のファセットのトラックボールと、奥行き・高さを示す。"""
     half = populated(p, "right", look=True)
-    items = [(f"right_{group}", GROUP_MATERIAL[group], m) for group, m in half.items()]
+    items = [(f"right_{group}", GROUP_MATERIAL[group], m.translate((0, 0, p.pad_lift + p.foot_extra))) for group, m in half.items()]
     lo, hi = _box(items, "right_", CASE)
     _lo_all, hi_all = _box(items)
     mid_y = (lo[1] + hi[1]) / 2.0
@@ -527,7 +536,7 @@ def io_meshes(p, stl, side, old=False):
         origin[0] *= -1
     stage = {
         "base": mesh(side + "_base").translate([0, 0, p.foot_h] - origin),
-        "foot": mesh(side + "_foot").translate(-origin),
+        "foot": mesh(side + "_foot").translate(-origin - [0, 0, p.foot_extra]),
         "rear_pcb": mesh("rear_usb_pcb_mock"),
     }
     if not old:
@@ -635,7 +644,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "base"
             if "base" in name or name in ("roof_fit_test", "web_fit_test")
             else "foot"
-            if "foot" in name or name in ("rear_switch_slider", "rear_fit_test")
+            if "foot" in name or name in ("rear_switch_slider", "rear_fit_test", "battery_door", "battery_strap", "door_fit_test")
             else "main_pcb"
             if "pcb" in name
             else "ball_cup"
@@ -668,6 +677,9 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "encoder_mock": "仮エンコーダー",
             "encoder_retainer": "エンコーダー押さえ",
             "aa_mock": "電池ボックス ×2",
+            "battery_door": "電池蓋 ×2",
+            "battery_strap": "電池箱の押さえ板 ×2",
+            "door_fit_test": "電池蓋の試験片",
             "sensor_mock": "センサー外形",
             "fit_test": "スイッチ試験片",
             "cap_fit_test": "キャップ嵌合試験片",
@@ -686,7 +698,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
 
 
 MATERIALS["caps_flat"] = MATERIALS["caps"]      # 印刷用のキャップ（角のある形）は面で分けて描く
-VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "parts", "sections", "trim")
+VIEWS = ("rocker", "hero", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "parts", "sections", "trim")
 
 
 def compare_previous(p, stl, files, earlier, spp):
@@ -768,7 +780,10 @@ def main() -> None:
         img.save(args.out / name, quality=90)
         print(f"  {name}  {img.width} × {img.height}")
 
-    if args.compare_stl and (args.compare_stl / "rear_usb_pcb_mock.stl").exists():
+    if "rocker" in wanted:
+        from omnis_a import rocker_views
+        rocker_views.render(p, stl, args.compare_stl, shoot, args.spp or 96, save)
+    elif args.compare_stl and (args.compare_stl / "rear_usb_pcb_mock.stl").exists():
         rear(p, stl, args.spp, args.compare_stl)
     elif args.compare_stl:
         compare_previous(p, stl, _files, args.compare_stl, args.spp or 128)
