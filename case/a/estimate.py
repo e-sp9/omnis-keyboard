@@ -119,7 +119,7 @@ def reinforcement(name):
     return settings
 
 
-def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, classic_control=False) -> dict:
+def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, classic_control=False, inspector=None) -> dict:
     """STL を 1 個スライスして、時間と重さを読む。できなければ {"error": 理由} を返す。"""
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
@@ -158,7 +158,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
                     return {"error": "Classic でベゼルの外周不足を再現できません"}
                 return {k: host[k] for k in ("return_walls", "sill_walls", "sill_width_mm", "return_left", "return_right")
                         if k in host}
-            lines = toolpaths.inspect(z, stl.stem, p, stl)
+            lines = (inspector or toolpaths.inspect)(z, stl.stem, p, stl)
             plate, = json.loads((work / "result.json").read_text())["sliced_plates"]
             lines["warning_message"] = plate["warning_message"]
             if not support_audit and lines["warning_message"]:

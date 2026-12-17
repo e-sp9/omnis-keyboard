@@ -499,3 +499,27 @@ class Params:
 
 
 DEFAULT = Params()
+
+
+@dataclass(frozen=True)
+class Turn:
+    """#46 comparison only. Z from the desk-facing skin, Y from the cell centre."""
+    model: str = "A-5.7.7-turn-9"
+    extra: float = 6.8
+    axis: float = 9.35
+    radius: float = 7.25
+    chord: float = 3.1
+    sweep: float = 72.
+    lid_left: float = 14.35
+    lid_right: float = 34.64
+    lid_end: float = 28.2
+    pivot: float = 34.15
+    lid_back: float = 3.4
+    holder_back: float = 14.40
+    cell_depth: float = 8.9
+    axis_error: float = .35
+    jaw_half_width: float = 11.95
+    jaw_half_length: float = 10.85
+
+
+TURN = Turn()
