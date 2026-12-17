@@ -574,6 +574,9 @@ def shelf_roads(shape,layers,p,lay):
 
 
 def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
+    rocker = name.startswith("turn_")
+    if rocker:
+        name = name.removeprefix("turn_")
     left = name.startswith("left_")
     lay = assembly.layout(p, "left" if left else "right")
     r, o = shell.ball_cup_frame(p, lay)
@@ -608,7 +611,7 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
     from . import rear_roads, satellite_roads
     out.update(rear_roads.adhesion(layers, None if variable else p.layer))
     out.update(rear_roads.inspect(layers, name, p, feeds=feeds))
-    out.update(satellite_roads.inspect(layers, name, p))
+    out.update(satellite_roads.inspect(layers, name, p, rocker=rocker))
     if name == "plate_key" or name.endswith(("_base", "_plate")):
         from . import plate_audit
         out.update(plate_audit.profile(layers, name, p, lay))

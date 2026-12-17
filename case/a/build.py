@@ -159,7 +159,13 @@ def main() -> None:
     ap.add_argument("--slope", type=float, help="傾斜台だけを、この前後の傾きで出す")
     ap.add_argument("--set", action="append", default=[], metavar="名前=値", help="寸法を上書きする")
     ap.add_argument("--out", type=Path, default=HERE / "stl")
+    ap.add_argument("--rocker", type=Path, help="Build the #46 replacement kit separately")
     args = ap.parse_args()
+    if args.rocker:
+        from omnis_a import rocker
+        if args.set or args.tilt is not None or args.slope is not None:
+            ap.error("The rocker kit is for the default posture")
+        return rocker.build(args.rocker, write_stl)
     args.out = args.out.expanduser()
 
     p = DEFAULT.with_(**parse_overrides(args.set))

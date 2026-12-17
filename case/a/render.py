@@ -747,7 +747,12 @@ def main() -> None:
     ap.add_argument("--slope", type=float, help="この前後の傾きで出した傾斜台の形で描く")
     ap.add_argument("--out", type=Path, help="画像の出し先")
     ap.add_argument("--compare-stl", type=Path, help="A-5.7.0-35deg の背面または A-5.6.0-35deg の締結部と比較する")
+    ap.add_argument("--rocker", type=Path, help="Render alternative #46 parts")
     args = ap.parse_args()
+    if args.rocker:
+        from omnis_a import rocker_views
+        return rocker_views.render(sys.modules[__name__], args.rocker,
+                                   args.out or workdir.scratch("rocker-preview"), args.spp or 64)
     wanted = args.views or list(VIEWS)
     unknown = [v for v in wanted if v not in VIEWS]
     if unknown:

@@ -69,7 +69,7 @@ def lens(lines, p):
     require((paths ^ gate).area() < .0001, "レンズのゲート逃げ")
 
 
-def inspect(layers, name, p, rep=None):
+def inspect(layers, name, p, rep=None, *, rocker=False):
     """The optional replay corrupts individual layers in memory, never the archive."""
     def boundary(label, probe, lines):
         if rep is None:
@@ -118,7 +118,8 @@ def inspect(layers, name, p, rep=None):
     lay = assembly.layout(p, "left" if left else "right")
     mirror = 1 if left else -1
     out = {}
-    for negative, key in ((False, "BAT+"), (True, "BAT-")):
+    # The rocker uses bonded lead exits in place of the upright tie posts.
+    for negative, key in (() if rocker else ((False, "BAT+"), (True, "BAT-"))):
         x, y, sign = fasteners.battery_exit(p, lay, negative)
         x, sign = x*mirror, sign*mirror
         samples = []

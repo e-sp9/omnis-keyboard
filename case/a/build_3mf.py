@@ -329,7 +329,7 @@ def project_entries(raw, name, items):
     return entries
 
 
-def build(target, stl):
+def build(target, stl, plates=PLATES):
     target.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=workdir.scratch()) as folder:
         work = Path(folder).resolve()
@@ -339,7 +339,7 @@ def build(target, stl):
             if kind == "process":
                 preset["enable_support"] = "0"
             (work / f"{kind}.json").write_text(json.dumps(preset))
-        for name, items in PLATES.items():
+        for name, items in plates.items():
             generate(work, target, name, items, stl)
             print(name, len(items), flush=True)
 
@@ -968,7 +968,26 @@ def main():
     mode.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
     parser.add_argument("--dir", type=Path, default=PROJECTS, help="project directory")
     parser.add_argument("--stl-dir", type=Path, default=STL, help="complete A-5.7.7 STL set with build.json")
+    mode.add_argument("--rocker", type=Path, help="Generate and round-trip the #46 sample project")
     args = parser.parse_args()
+    if args.rocker:
+        from omnis_a import rocker
+        stl = args.rocker.resolve()
+        rocker.load(stl)
+        target = args.dir.resolve()
+        require(target != PROJECTS, "Provide a separate --dir for the sample")
+        name = "46R_black_rocker"
+        items = row("turn_fit", x=70) + row("turn_lid", x=109)
+        build(target, stl, {name: items})
+        path = target / (name+".3mf")
+        offsets = check_project(path, items)
+        sliced = slice_project(path, workdir.scratch("rocker-roundtrip").resolve())
+        with zipfile.ZipFile(sliced) as z:
+            results, summary = inspect_plate(z, items, offsets, rocker.DEFAULT, stl)
+        plate, = json.loads((sliced.parent/"result.json").read_text())["sliced_plates"]
+        require(not plate["warning_message"], plate["warning_message"])
+        print(results, summary)
+        return
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
     fingerprints = {2.8: "7931ba854c24", 2.9: "130c68446091", 3.0: "db1e075843dc",

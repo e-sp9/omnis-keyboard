@@ -1,0 +1,313 @@
+{
+  "fingerprint": "685b85cb5860",
+  "parts": {
+    "turn_left_foot": {
+      "support_lines": 0,
+      "pad_bridge_ends": [
+        44,
+        46,
+        44,
+        46,
+        44,
+        46
+      ],
+      "pad_interface_z": [],
+      "floating_islands": 0,
+      "adhesion_layers": 245,
+      "ramp": [
+        [
+          5.44,
+          1.2484
+        ],
+        [
+          5.64,
+          1.0888
+        ],
+        [
+          5.84,
+          0.8886
+        ],
+        [
+          6.04,
+          0.6886
+        ],
+        [
+          6.24,
+          0.6086
+        ]
+      ],
+      "web_walls": 5.0,
+      "band_top": 7.64,
+      "return_walls": 3.0,
+      "return_peak": 1.1437,
+      "return_left": 1.0998,
+      "return_right": 1.1098,
+      "sill_walls": 2.0,
+      "sill_width_mm": 1.0249,
+      "passage_mm": 0.2,
+      "pin_height_mm": 0.2,
+      "seat_offset_mm": 0.04,
+      "usb_upper_mm": 0.33,
+      "usb_lower_mm": 0.41,
+      "slit_floor": 3.04,
+      "slit_roof": 5.44,
+      "stops": [
+        [
+          3.24,
+          2.5593,
+          2.5587
+        ],
+        [
+          3.44,
+          2.5593,
+          2.5587
+        ],
+        [
+          3.64,
+          2.5593,
+          2.5587
+        ],
+        [
+          3.84,
+          2.5593,
+          2.5587
+        ],
+        [
+          4.04,
+          2.5593,
+          2.5587
+        ],
+        [
+          4.24,
+          2.5593,
+          2.5587
+        ],
+        [
+          4.44,
+          2.5593,
+          2.5587
+        ],
+        [
+          4.64,
+          2.5593,
+          2.5587
+        ],
+        [
+          4.84,
+          2.5593,
+          2.5587
+        ],
+        [
+          5.04,
+          2.5593,
+          2.5587
+        ],
+        [
+          5.24,
+          2.5593,
+          2.5587
+        ]
+      ],
+      "guide_floor": 2.24,
+      "guide_cap": 7.04,
+      "guide_height": 4.8,
+      "guide_front": 0.3188,
+      "guide_back": 0.3188,
+      "inserts": 2,
+      "insert_layers": 48,
+      "sparse_mm2": 0.0,
+      "missing_road_mm2": 0.0,
+      "nominal_coverage_pct": 99.999,
+      "unsupported_wall_mm": 6.298,
+      "unsupported_wall_z": 13.4,
+      "unsupported_wall_feature": "Overhang wall",
+      "unsupported_wall_xy": [
+        53.11,
+        43.78
+      ],
+      "wall_sampling_mm": 0.08,
+      "floating_vertical_void_mm": 0.0,
+      "unbraced_wall_mm": 6.298,
+      "plate_seat_bead_gap_mm": 0.0,
+      "cup_tower_perimeters": 3,
+      "lower_tower_perimeters": 3,
+      "warning_message": "",
+      "support_sections": 0,
+      "support_interface_sections": 0,
+      "seconds": 6308,
+      "grams": 46.94,
+      "meters": 15.49,
+      "support": "false"
+    },
+    "turn_right_foot": {
+      "support_lines": 0,
+      "pad_bridge_ends": [
+        44,
+        46,
+        44,
+        44,
+        44,
+        46
+      ],
+      "pad_interface_z": [],
+      "floating_islands": 0,
+      "adhesion_layers": 245,
+      "ramp": [
+        [
+          5.44,
+          1.2484
+        ],
+        [
+          5.64,
+          1.0888
+        ],
+        [
+          5.84,
+          0.8886
+        ],
+        [
+          6.04,
+          0.6886
+        ],
+        [
+          6.24,
+          0.6086
+        ]
+      ],
+      "web_walls": 5.0,
+      "band_top": 7.64,
+      "return_walls": 3.0,
+      "return_peak": 1.1438,
+      "return_left": 1.0999,
+      "return_right": 1.1094,
+      "sill_walls": 2.0,
+      "sill_width_mm": 1.0249,
+      "passage_mm": 0.2,
+      "pin_height_mm": 0.2,
+      "seat_offset_mm": 0.04,
+      "usb_upper_mm": 0.33,
+      "usb_lower_mm": 0.41,
+      "slit_floor": 3.04,
+      "slit_roof": 5.44,
+      "stops": [
+        [
+          3.24,
+          2.5587,
+          2.5593
+        ],
+        [
+          3.44,
+          2.5587,
+          2.5593
+        ],
+        [
+          3.64,
+          2.5587,
+          2.5593
+        ],
+        [
+          3.84,
+          2.5587,
+          2.5593
+        ],
+        [
+          4.04,
+          2.5587,
+          2.5593
+        ],
+        [
+          4.24,
+          2.5587,
+          2.5593
+        ],
+        [
+          4.44,
+          2.5587,
+          2.5593
+        ],
+        [
+          4.64,
+          2.5587,
+          2.5593
+        ],
+        [
+          4.84,
+          2.5587,
+          2.5593
+        ],
+        [
+          5.04,
+          2.5587,
+          2.5593
+        ],
+        [
+          5.24,
+          2.5587,
+          2.5593
+        ]
+      ],
+      "guide_floor": 2.24,
+      "guide_cap": 7.04,
+      "guide_height": 4.8,
+      "guide_front": 0.3188,
+      "guide_back": 0.3188,
+      "lens_sections": 3,
+      "inserts": 4,
+      "insert_layers": 112,
+      "sparse_mm2": 0.0,
+      "missing_road_mm2": 0.0,
+      "nominal_coverage_pct": 99.627,
+      "stand_perimeters": 3,
+      "rib_band_perimeters": 3,
+      "unsupported_rib_roads": 0,
+      "sampled_wall_points": 458168,
+      "minimum_bead_overlap_mm": 0.062,
+      "extrusion_starts_checked": 1879,
+      "floating_starts": 0,
+      "cup_tower_perimeters": 3,
+      "warning_message": "",
+      "support_sections": 0,
+      "support_interface_sections": 0,
+      "seconds": 7083,
+      "grams": 50.84,
+      "meters": 16.77,
+      "support": "false"
+    },
+    "turn_lid": {
+      "support_lines": 0,
+      "floating_islands": 0,
+      "adhesion_layers": 23,
+      "warning_message": "",
+      "support_sections": 0,
+      "support_interface_sections": 0,
+      "seconds": 714,
+      "grams": 2.54,
+      "meters": 0.84,
+      "support": "false"
+    },
+    "turn_right_lid": {
+      "support_lines": 0,
+      "floating_islands": 0,
+      "adhesion_layers": 23,
+      "warning_message": "",
+      "support_sections": 0,
+      "support_interface_sections": 0,
+      "seconds": 717,
+      "grams": 2.54,
+      "meters": 0.84,
+      "support": "false"
+    },
+    "turn_fit": {
+      "support_lines": 0,
+      "floating_islands": 0,
+      "adhesion_layers": 28,
+      "warning_message": "",
+      "support_sections": 0,
+      "support_interface_sections": 0,
+      "seconds": 791,
+      "grams": 3.19,
+      "meters": 1.05,
+      "support": "false"
+    }
+  }
+}

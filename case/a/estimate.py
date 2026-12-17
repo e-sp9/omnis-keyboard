@@ -104,6 +104,10 @@ REINFORCED = ("roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corn
 
 
 def reinforcement(name):
+    if name.startswith("turn_"):
+        if name.endswith("_foot"):
+            return reinforcement(name.removeprefix("turn_"))
+        return {"wall_loops": "5", "wall_generator": "arachne"}
     settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",
                 "wall_generator": "arachne" if name in ARACHNE else "classic"}
     # Cover the two oblique inserts at Z=7.8 and 8.0 with solid infill.
@@ -124,7 +128,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
     process = settings["process"]
-    if stl.stem.endswith(REINFORCED) or stl.stem in LEFT_MOCKS:
+    if stl.stem.endswith(REINFORCED) or stl.stem in LEFT_MOCKS or stl.stem.startswith("turn_"):
         # Reinforce the entire load-bearing host. Never change user presets.
         preset = json.loads(process.read_text())
         preset.update(reinforcement(stl.stem))
@@ -212,7 +216,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
         return {"error": "3MF に時間か重さの記録がなかった"}
     if not support_audit and (lines["support_lines"] or grab(r'key="support_used" value="(\w+)"') != "false"):
         return {"error": "サポートを使用", **lines}
-    if failed_roads(lines, stl.stem):
+    if failed_roads(lines, stl.stem.removeprefix("turn_")):
         return {"error": f"外周または貫通穴の検査 {lines}", **lines}
     return {
         **lines,
@@ -282,7 +286,11 @@ def main() -> None:
     ap.add_argument("--json", type=Path, help="結果を書くファイル（既定は使い捨ての置き場の estimate.json）")
     ap.add_argument("--support-audit", action="store_true", help="自動サポートを有効にして線数を記録する")
     ap.add_argument("--verify-readme", type=Path, metavar="JSON", help="保存した標準スライスの結果を説明書の表と照合する")
+    ap.add_argument("--rocker", type=Path, help="Slice one #46 replacement set")
     args = ap.parse_args()
+    if args.rocker:
+        from omnis_a import rocker
+        return rocker.estimate(args.rocker.resolve(), args.work, args.json, sys.modules[__name__])
     if args.verify_readme:
         if args.only or args.support_audit or args.work or args.json:
             ap.error("--verify-readme はスライスと別に実行してください")

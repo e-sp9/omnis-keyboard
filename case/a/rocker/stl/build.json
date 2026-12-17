@@ -1,0 +1,35 @@
+{
+  "model": {
+    "model": "A-5.7.7-46R5",
+    "holder": [
+      25.0,
+      1.76,
+      16.3
+    ],
+    "pivot": [
+      12.5,
+      2.4
+    ],
+    "edges": [
+      8.65,
+      34.1
+    ],
+    "ends": [
+      -25.7,
+      29.1
+    ],
+    "pin": 2.0,
+    "bore": 2.24,
+    "seam": 0.34,
+    "skin": 0.6
+  },
+  "base": "A-5.7.7-35deg",
+  "files": {
+    "turn_left_foot": "7bea9832802b96035228d628f57197109f0c84070de218fc49bc28349a0fafc1",
+    "turn_right_foot": "e3cc0178eed1a184ea794de3cda3c07d5899d0c641b5df72f68f49c02d6013b1",
+    "turn_lid": "5e1146d1b74648ddbf224363a50adb259934ab28b3b440639072b5b25600adbd",
+    "turn_right_lid": "4a2e4f802e70d3998bb0a897671462282d0c08404ffe0d9697aa006b15f0a5ff",
+    "turn_fit": "4bad00c16723df21d019ff4dab1facb5ffac4fd8dcde879a93883b9d9be584b0"
+  },
+  "fingerprint": "685b85cb5860"
+}

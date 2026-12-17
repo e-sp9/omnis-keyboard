@@ -1874,7 +1874,14 @@ def main() -> None:
     ap.add_argument("--report", type=Path, help="表を書くファイル（既定は使い捨ての置き場）")
     ap.add_argument("--rear-gcode", type=Path, help="背面6部品、ダイヤル、レンズ受け、両極の固定溝の造形線も検査する（estimate.py の --work で指定した場所）")
     ap.add_argument("--plate14", type=Path, help="干渉を追加で調べる 14.0 mm 角の右プレート STL（印刷向き）")
+    ap.add_argument("--rocker", type=Path, help="Inspect the #46 conversion kit")
+    ap.add_argument("--rocker-audit", type=Path, help="Matched slice JSON for the kit")
     args = ap.parse_args()
+    if args.rocker:
+        if not args.rocker_audit:
+            ap.error("--rocker requires --rocker-audit")
+        from omnis_a import rocker_checks
+        return rocker_checks.inspect(args.rocker, args.rocker_audit, args.report)
     stl = args.stl.expanduser().resolve()
     tag = manifest.posture_tag(args.tilt, args.slope)
     suffix = "" if stl == (HERE / "stl").resolve() else "-" + stl.name
