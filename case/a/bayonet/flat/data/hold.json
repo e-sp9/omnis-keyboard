@@ -1,0 +1,110 @@
+{
+  "support_lines": 0,
+  "floating_islands": 0,
+  "adhesion_layers": 42,
+  "warning_message": "",
+  "support_sections": 0,
+  "support_interface_sections": 0,
+  "seconds": 1642,
+  "grams": 8.33,
+  "meters": 2.75,
+  "support": {
+    "unsupported_wall_mm": 12.004,
+    "unsupported_wall_z": 4.4,
+    "unsupported_wall_feature": "Overhang wall",
+    "unsupported_wall_xy": [
+      15.21,
+      2.6
+    ],
+    "wall_sampling_mm": 0.08,
+    "floating_vertical_void_mm": 0.0,
+    "unbraced_wall_mm": 12.004,
+    "plate_seat_bead_gap_mm": 0.0
+  },
+  "chains": {
+    "0.8": [
+      12,
+      4,
+      2,
+      4,
+      0
+    ],
+    "1.0": [
+      4,
+      0,
+      0,
+      0,
+      0
+    ],
+    "2.6": [
+      2,
+      0,
+      0,
+      0,
+      0
+    ],
+    "4.2": [
+      10,
+      0,
+      0,
+      0,
+      0
+    ],
+    "4.4": [
+      8,
+      7,
+      3,
+      3,
+      0
+    ],
+    "4.6": [
+      19,
+      1,
+      0,
+      0,
+      0
+    ],
+    "5.0": [
+      12,
+      0,
+      0,
+      0,
+      0
+    ],
+    "5.8": [
+      12,
+      0,
+      0,
+      0,
+      0
+    ],
+    "6.6": [
+      18,
+      2,
+      0,
+      0,
+      0
+    ],
+    "7.2": [
+      26,
+      3,
+      0,
+      0,
+      0
+    ],
+    "7.6": [
+      17,
+      4,
+      0,
+      4,
+      0
+    ]
+  },
+  "components": 3,
+  "extents": [
+    56.0,
+    68.0,
+    8.399999618530273
+  ],
+  "sha256": "f02cd23ddc4f0636e802cf17c3fbe2420949bcc0cf1e2ef08a5e0e363c047d99"
+}
