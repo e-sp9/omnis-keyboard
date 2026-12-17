@@ -1,12 +1,10 @@
-"""Regression tests on the pin, release path and conductor probe of the exported prototype."""
+"""Checks using the two exported black bases and the shared cover, including failures."""
 
 from pathlib import Path
 import unittest
 
-import numpy as np
-
 import check
-from omnis_a import door, door_checks as audit, shell
+from omnis_a import door, door_checks as audit, door_fem, rocker_limits, shell
 from omnis_a.params import DEFAULT as P
 
 
@@ -14,36 +12,37 @@ class Rocker(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         stl = Path(__file__).parent / "stl"
-        cls.lid = door.from_print(P, check.load_manifold(stl/"battery_door.stl")[1])
-        cls.feet = [shell.foot_from_print(P, check.load_manifold(stl/f"{side}_foot.stl")[1], side)
+        cls.lid = door.from_print(P, check.load_manifold(stl / "battery_door.stl")[1])
+        cls.feet = [shell.foot_from_print(P, check.load_manifold(stl / f"{side}_foot.stl")[1], side)
                     for side in ("left", "right")]
 
-    def test_pin_and_stop(self):
+    def test_lock_release_and_stop(self):
         for foot in self.feet:
-            for angle, shift, lift in ((0, 0, 0), (14, 0, 0), (14, 1.39, 0), (14, 1.39, 11)):
-                m = door.tilt(P, self.lid, angle, shift, lift)
-                self.assertLess(abs((m ^ foot).volume()), audit.ZERO)
-            for angle, shift in ((0, 1.39), (24, 0)):
-                self.assertGreater((door.tilt(P, self.lid, angle, shift) ^ foot).volume(), .01)
+            for angle, lift in ((0, 0), (3, 0), (6.2, 0), (8, 0), (15, 0), (15, 4), (15, 13)):
+                m = door.moving(P, self.lid, angle, lift)
+                self.assertLess(abs((m ^ foot).volume()), 1e-7)
+            for angle, lift in ((0, 1.8), (6, 0), (22, 0)):
+                self.assertGreater((door.tilt(P, self.lid, angle, lift) ^ foot).volume(), .01)
 
-    def test_sealed_voids(self):
-        for key, part in [("lid", self.lid), *(("base", m) for m in self.feet)]:
-            inner = [x for x in part.decompose() if x.volume() < 0]
-            self.assertEqual(len(inner), 2)
-            self.assertLess(abs((part ^ door.magnets(P)[key]).volume()), audit.ZERO)
-            voids = door._magnet_voids(P, key, P.foot_h)
-            self.assertAlmostEqual(-sum(x.volume() for x in inner), voids.volume(), places=3)
+    def test_no_internal_voids(self):
+        for part in (self.lid, *self.feet):
+            self.assertEqual(len(part.decompose()), 1)
 
-    def test_field_and_polarity(self):
-        size = (10., 5., 1.)
-        pull = audit.magnet_force(size, size, (0., 0., 4.), 1.17, 1.17)
-        opposite = audit.magnet_force(size, size, (0., 0., 4.), 1.17, -1.17)
-        np.testing.assert_allclose(pull, -opposite, atol=1e-9)
-        self.assertLess(pull[2], 0)
-        low, high = audit.magnetic_range(P)
-        self.assertLess(low[1], audit.latch(P)["torque"])
-        self.assertLess(audit.latch(P)["torque"], high[1])
-        self.assertLess(high[1], 5 * P.door_hinge)
+    def test_loaded_cam_limits(self):
+        self.assertEqual(door.cam_contact(P, 0)[0], 0)
+        self.assertEqual(door.cam_contact(P, 15)[0], 0)
+        calc = door_fem.effort(P)["cases"]
+        self.assertGreater(calc["nominal"]["cell_N"], 5)
+        self.assertLess(calc["nominal"]["end_N"], 5)
+        self.assertEqual(calc["loose"]["torque_Nmm"], 0)
+        self.assertGreater(calc["tight"]["MPa"], 35)
+
+    def test_mechanical_seat(self):
+        for foot in self.feet:
+            result = audit.seat_tests(P, foot)
+            self.assertLess(result["nominal"], 1e-7)
+            self.assertGreater(min(result["axis_blocks"]), 0.)
+            self.assertGreater(result["wrong_box"], 0.)
 
     def test_antenna_threshold(self):
         self.assertEqual(audit.ANTENNA_LIMIT, 6.524)
@@ -54,9 +53,21 @@ class Rocker(unittest.TestCase):
 
     def test_ribbon_and_probe(self):
         ribbon = door.ribbon(P)
-        self.assertLess((ribbon ^ door.cell(P, 14.5, 50.5, .15)).volume(), audit.ZERO)
+        cell = door.cell(P, 14.5, 50.5, P.door_ribbon)
+        self.assertLess((ribbon ^ cell).volume(), audit.ZERO)
         for foot in self.feet:
             hits = audit.rod_examples(P, foot, self.lid)
             self.assertLess(hits["block"], audit.ZERO)
             self.assertGreater(hits["closed"], .5)
             self.assertGreater(hits["plus"], .5)
+            path = audit.cell_path(P, foot, cell + ribbon)
+            self.assertGreater(path["button_clear"], 2.)
+            self.assertLess(max(path[k] for k in ("frame", "holder", "free_frame")), 1e-7)
+
+    def test_negative_controls(self):
+        old = rocker_limits.PREVIOUS
+        self.assertLess(old["cone_roads_at_0_70_mm"], 2)
+        self.assertLess(old["magnet_max_Nmm"], old["required_Nmm"])
+        self.assertGreater(old["loose_cell_mm3"], 10)
+        self.assertLess(old["right_tip_N"], 4)
+        self.assertLess(old["loose_antenna_mm"], audit.ANTENNA_LIMIT)

@@ -76,9 +76,12 @@ class Pads(unittest.TestCase):
         lug = (P.aa_xy[0], P.aa_xy[1] + 31.5)
         for c, label in ((lug, "電池室"), ((41, 10), "ウエイト室")):
             self.assertIn(label + "の重なり", self.inspect(self.foot - fasteners.shaft(2, -1, .6, c)))
-        for h in (4.40, 4.39):
-            errors = self.inspect(self.foot - fasteners.shaft(1, h, 10, lug))
-            self.assertEqual("端子の下の床" in errors, h < 4.40)
+        # 両極を1 mm掘り下げた試作。旧版での4.40 mmの床も陰性対照に残す。
+        for c in (lug, (P.aa_xy[0], P.aa_xy[1]-29.5)):
+            for h in (3.40, 3.39):
+                errors = self.inspect(self.foot - fasteners.shaft(1, h, 10, c))
+                self.assertEqual("端子の下の床" in errors, h < 3.40)
+        self.assertIn("端子の下の床",self.inspect(self.foot,P.with_(aa_terminal_well=0.)))
         deeper = P.with_(insert_depth=7.5 + P.foot_extra, insert_hole_d=3.2)
         self.assertIn("背面下穴の干渉", self.inspect(self.foot, deeper))
 

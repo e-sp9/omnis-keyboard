@@ -139,16 +139,14 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
             if side == "left":
                 grams, nominal = LEFT_PRINT_MASSES[LEFT_STL[name]]
                 density = grams / nominal
+            # Conservative lower masses from the individual prototype slices.
+            if name == "foot":
+                density = (58.5 if side == "left" else 71.0) / vol
             items.append((vol * density, c))
     from . import door, fasteners, rear
     if not loose:
-        # 試作の印刷質量は黒ベース左59.0、右62.5、蓋3.0、押さえ板0.29 gに切り下げる。
-        # BH と単三は同じ位置の軽い印刷ゲージで代用。封入磁石は 7.5 g/cm³ で別に足す。
         for part, grams in ((door.door(p), 3.0), (door.strap_world(p), .29)):
             items.append((grams, centroid(part)[0]))
-        for magnets in door.magnets(p).values():
-            c, vol = centroid(magnets)
-            items.append((vol * .0075, c))
         slider = geom.move(rear.slider().translate((p.switch_x, 0, 0)), *fasteners.rear_frame(p, lay))
         c, vol = centroid(slider)
         grams, nominal = LEFT_PRINT_MASSES["rear_switch_slider"]

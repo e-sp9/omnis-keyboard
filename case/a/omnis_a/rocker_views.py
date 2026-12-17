@@ -30,7 +30,6 @@ def render(p, stl, reference, shoot, spp, save):
 
     f = door.frame(p)
     lid = door.from_print(p, load_manifold(stl / "battery_door.stl")[1])
-    magnets = door.magnets(p)
 
     @lru_cache
     def base(side, old):
@@ -44,7 +43,12 @@ def render(p, stl, reference, shoot, spp, save):
                                  np.asarray(mesh.faces, dtype=np.uint32)))
         return load_manifold(Path(reference if old else stl) / name)[1]
 
-    def scene(side, old=False, angle=0, shift=0, drop=0, remove=False, empty=False, section=False):
+    @lru_cache
+    def interior(side):
+        parts = assembly.half(p,side,knurl=False)
+        return [("board","foot",parts["main_pcb"]),("base","case",parts["base"])]
+
+    def scene(side, old=False, angle=0, drop=0, remove=False, empty=False, section=None, cell_pose=None):
         raw = base(side, old)
         lay = assembly.layout(p, side)
         dz = 0 if old else p.foot_extra
@@ -54,22 +58,23 @@ def render(p, stl, reference, shoot, spp, save):
         bolts = geom.union_all(j.screw() - j.world(socket.translate((0, 0, j.grip + 1)))
                                for j in fasteners.joints(p, lay) if j.group == "底面")
         host = (raw.mirror((1, 0, 0)) if side == "right" else raw).translate((0, 0, -dz))
-        items = [("host", "caps", host), ("pads", "wheel", pads), ("screws", "case", bolts)]
+        items = [("host", "panel", host), ("pads", "rubber", pads), ("screws", "case", bolts)]
         if not old:
+            if section is None and (remove or angle):
+                items += interior(side)
             items += [("box", "foot", door.holder(p)), ("strap", "wheel", door.strap_world(p))]
             if not empty:
                 cell = door.cell(p, 14.5, 50.5, p.door_ribbon)
                 tail = door.ribbon(p)
+                if cell_pose:
+                    cell, tail = [door.exchange(p,m,*cell_pose) for m in (cell,tail)]
                 items += [("aa", "case", cell), ("ribbon", "band", tail)]
             if not remove:
-                items += [("door", "caps", door.tilt(p, lid, angle, shift, drop))]
-            if section:
-                items += [("fixed", "voice", magnets["base"]),
-                          ("moving", "voice", door.tilt(p, magnets["lid"], angle, shift, drop))]
+                items += [("door", "band" if section is not None else "panel", door.moving(p, lid, angle, drop))]
         out = []
         for name, mat, m in items:
-            if section:
-                m = m.trim_by_plane((0, -1, 0), -f.magnets[0])
+            if section is not None:
+                m = m.trim_by_plane((0, -1, 0), -section)
                 if m.is_empty():
                     continue
             if side == "right":
@@ -78,8 +83,6 @@ def render(p, stl, reference, shoot, spp, save):
         return out
 
     def photo(items, centre, eye, width, size, macro=False):
-        if not macro:
-            items = [(name, "panel" if mat == "caps" else mat, shape) for name, mat, shape in items]
         return shoot(items, np.add(centre, eye), centre, size, spp, ortho_width=width, desk="bed",
                      exposure=1.25 if macro else 1.5, grazing=macro)
 
@@ -94,16 +97,52 @@ def render(p, stl, reference, shoot, spp, save):
         bottom.append((label, photo(pair, (0, 4, 65), (0, -18, 500), 239, (1800, 800), True)))
     save(sheet(bottom, 1), "bottom.jpg")
     save(sheet(macro, 2), "grazing.jpg")
-    steps = [("閉じたところ", {}), ("外側を押す　6°", dict(angle=6)), ("反対側が浮く　14°", dict(angle=p.door_tilt)),
-             ("内へ 1.39 mm 寄せて外す", dict(angle=p.door_tilt, shift=door.RELEASE, drop=2)),
-             ("帯をつまむ", dict(remove=True)), ("電池を外したところ", dict(remove=True, empty=True))]
+    steps = [("閉位置", {}), ("ゴム足に近い縁を押す　6°", dict(angle=6)),
+             ("反対の縁が浮く　15°", dict(angle=p.door_tilt)),
+             ("傾けたまま持ち上げる", dict(angle=p.door_tilt,drop=8)),
+             ("帯をつまんで負極へ寄せる", dict(remove=True,cell_pose=(.6,0,0))),
+             ("正極を起こす", dict(remove=True,cell_pose=(-.07,12,0))),
+             ("帯と一緒に引き上げる", dict(remove=True,cell_pose=(-.55,12,10))),
+             ("電池を抜いたところ", dict(remove=True,empty=True))]
     frames = [(label, photo(scene("left", **state), (22, 1, 65), (108, -65, 90), 76, (790, 615)))
               for label, state in steps]
-    save(sheet(frames, 3), "opening.jpg")
-    cut = [(label, photo(scene("left", section=True, angle=deg), (20, 15, 59), (0, -200, 15), 46, (1120, 660)))
-           for label, deg in (("閉　銅色は封入した磁石", 0), ("開　14°", p.door_tilt))]
-    save(sheet(cut, 1), "section.jpg")
-    exploded = scene("left", angle=p.door_tilt, shift=door.RELEASE, drop=15)
+    save(sheet(frames, 2), "opening.jpg")
+    cut = []
+    for y, part in ((f.dogs[0],"歯と受け"),(f.cy,"中央の板ばね"),(f.y1-.38,"前後の支点")):
+        for deg in (0,p.door_tilt):
+            cut.append((f"{part}　{deg:g}°", photo(scene("left",section=y,angle=deg),
+                        (20,0,58.4),(0,-200,3),51,(920,520))))
+    save(sheet(cut, 2), "section.jpg")
+    exploded = scene("left", angle=p.door_tilt, drop=15)
     separated = [(n, mat, m.translate((0, 0, 20)) if n in ("leftaa", "leftribbon") else
                   m.translate((-21, 0, -80)).rotate((0, -100, 0)).translate((18, 0, 107)) if n == "leftdoor" else m) for n, mat, m in exploded]
     save(photo(separated, (21, 1, 84), (180, -62, 86), 99, (1520, 1290)), "exploded.jpg")
+
+    # 同じ机に置き、直交投影の幅と注視点をそろえる。銀ケースより上は共通。
+    from render import populated, GROUP_MATERIAL
+    halves = {side:populated(p,side,look=True) for side in assembly.SIDES}
+    seats, profiles = [], []
+    for old,label in ((True,"main"),(False,"横てこ")):
+        dz = 0. if old else p.foot_extra
+        pair = []
+        for hand in assembly.SIDES:
+            lay = assembly.layout(p,hand)
+            parts = dict(halves[hand])
+            del parts["battery"]
+            if old:
+                foot = base(hand,True)
+                if hand=="right":
+                    foot = foot.mirror((1,0,0))
+                dome = Manifold.sphere(1,64).trim_by_plane((0,0,-1),0).scale((p.pad_d/2,p.pad_d/2,p.pad_h))
+                parts["foot"] = foot + geom.union_all(dome.translate((*c,p.pad_pocket_depth))
+                                                      for c in shell.pad_centres(p, lay))
+            group = [(hand+n,GROUP_MATERIAL[n],m.translate((0,0,p.pad_lift+dz))) for n,m in parts.items()]
+            for n,mat,m in group:
+                body = m.translate((-126,0,0))
+                pair.append((n,mat,body.mirror((1,0,0)) if hand=="right" else body))
+            backdrop = ("backdrop","desk",geom.box(-410,-400,-2000,2000,0,2000))
+            profiles.append((label+("　左" if hand=="left" else "　右"),shoot(group+[backdrop],
+                             (900,0,50),(0,0,50),(900,745),spp,ortho_width=144)))
+        seats.append((label,shoot(pair,(0,-345,382),(0,4,34),(1540,780),spp,ortho_width=296)))
+    save(sheet(seats,1),"seat_compare.jpg")
+    save(sheet(profiles,2),"side_compare.jpg")

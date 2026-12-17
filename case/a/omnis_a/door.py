@@ -1,24 +1,9 @@
-"""底面の電池蓋（Issue #46、てこ蓋）。
+"""横てこ式電池蓋。机座標、右は左右反転前、外側が −x。
 
-座標は机の座標（右手は反転する前、内側が +x）。黒ベースの底を p.foot_extra だけ下へ足してあり、
-新しい底面は z = -p.foot_extra。
-
-BH-311-1D は開口を下にして、旧位置から奥へ 0.05 mm、下へ 0.80 mm 移す。箱の天面を押さえ板に貼って高さの基準にする。
-
-蓋は二隅を落とした板 1 枚で、てこを兼ねる。前後の端の壁から出た円錐の突起 2 個が支点になり、蓋は電池と平行な
-軸のまわりに回る。支点は電池の軸から外側へ door_hinge だけ寄せてある。外側の帯を押すと帯が沈み、
-内側の長辺が底面から立ち上がる。押す力は支点で受ける設計。電池が蓋に載っても、蓋を開ける
-向きに効く腕は door_hinge しかない。蓋がいちばん傾いても、内側の長辺と受けの間は電池の径より狭い。
-
-閉じる力は、外側の帯の立ち上がり 2 か所に封じた磁石と、黒ベースの壁に封じた磁石が横向きに引き合って作る。
-磁石は蓋を外側へ引くので、蓋の溝の行き止まりが突起に当たり、支点の位置が決まる。蓋を外すには、内側の長辺が
-底面より上へ出た姿勢で、蓋を内側へ RELEASE だけずらして突起を溝の口へ合わせる。閉じた姿勢では内側の壁が
-あるので、ずらせない。
-
-外側の帯が沈む空洞は、蓋を外すと電池の側面へ指を入れる逃げになる。屋根は外側の壁から 45° で立ち上げ、
-支えなしで造形する。箱の浮きは、L 字の押さえ板で止める。
+幅広い二つの受けに蓋の前後端が載る。外側の縁を押すと、内側が上がり、
+外側にある歯は受けを越えて内側に移る。その角度のまま真上に外せる。
+中央の板ばねだけが屋根の斜面を越えるときに曲がる。ばねは蓋と一緒に交換できる。
 """
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -39,15 +24,14 @@ POCKET_WALL = 7.85        # 空洞の外側の壁を垂直に立てる高さ（�
 UNDERCUT = 0.0           # 空洞の外側の壁を、蓋の縁の厚みより上で外へ逃がす量（立ち上がりを外へ出す）
 ROOF = 2.0               # 空洞の屋根の厚み（垂直に測る。45° 面に垂直には約 1.41 mm）
 ROOF_PAD = 1.0           # 屋根の前後の壁の厚み
-RISER_TOP = 7.4          # 立ち上がりの高さ（新しい底面から）
-RISER_BACK = 0.95         # 磁石の裏（箱の側）に残す壁
-RISER_PAD = 0.95          # 磁石の前後に残す壁
-MAGNET_Z = 1.2           # 磁石の下端（新しい底面から）。下にも外周 2 本の厚みを残す
-MAGNET_FIT = 0.40        # 磁石と穴のすき間（長さと高さ、厚み）
-CONE = (0.84, 1.12)        # 支点の円錐の基準半径と突き出し
-GROOVE_FIT = 0.47        # 円錐と溝のすき間
-RELEASE = 1.39            # 蓋を外すときに内側へずらす量（閉じた姿勢の遊び 0.44 mm より大きい）
-END_RELIEF = (1.35, 1.8, 1.2)  # 外側の帯の端を低くする範囲：端からの長さ、支点からの控え、下げる量
+DOG = (10.30, 11.95, 13.23, 7.76, 8.80)  # 歯先、根元、背、歯の下と上の高さ
+LEDGE_X = 11.10
+LEDGE_Z = 6.40
+PIVOT = (0.98, 0.72, .94, .65)  # 支点から両側へ、壁から先端、水平な受けの長さ
+CAM_X = 9.48
+CAM_GAP = .06
+CAM_RUN = .80
+CAM_SLOPE = 2.2
 HOLDER = SimpleNamespace(   # BH-311-1D の形（別型番 BH-311-1A の図面 3111A-1099 の読み取り値。実測で直す）
     wall=1.0,            # 側壁の厚み
     end=2.0,             # 端壁の厚み
@@ -58,10 +42,10 @@ HOLDER = SimpleNamespace(   # BH-311-1D の形（別型番 BH-311-1A の図面 3
 STRAP_X = (-7.63, -4.83)  # 押さえ板の手前の脚の幅の範囲（箱の中心から）
 STRAP_ARM = (1.40, 2.6)   # 奥の腕：ウエイト区画の壁の端から窓までの控えと、腕の幅
 STRAP_SWING = 2.2         # 板を手前の突起のまわりに回して入れる角度（度）
-STRAP_LIFT = 0.4         # 板が浮ける量。突起の高さ 0.4 mm を越えるのに使う
+STRAP_LIFT = 0.30         # 板が浮ける量。突起の高さ 0.2 mm を越えるのに使う
 POST = (4.4, 0.95, 0.8)   # 手前の柱：奥行き、窓の両側の壁、窓の上の壁
 PEGS = (1.2, 3.2)         # 柱の窓の床の突起（柱の奥の面から）。板の穴 2 個を落として留める
-PEG = (0.8, 0.4, 1.2)     # 突起の一辺と高さ、板の穴の一辺
+PEG = (0.8, 0.2, 1.2)     # 突起の一辺と高さ、板の穴の一辺
 XZ = np.array([[1, 0, 0], [0, 0, 1], [0, 1, 0]], dtype=float)     # 断面 (x, z) を y へ押し出す
 YZ = np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]], dtype=float)     # 断面 (y, z) を x へ押し出す
 
@@ -75,16 +59,14 @@ def frame(p) -> SimpleNamespace:
     axis = top - p.aa_axis
     x0, x1 = cx + p.door_x[0], cx + p.door_x[1]
     y0, y1 = cy - p.door_end, cy + p.door_end
-    ra = x0 - UNDERCUT
     return SimpleNamespace(
         cx=cx, cy=cy, w=w, length=length, zb=zb, rim=p.aa_floor, sill=p.aa_floor - p.aa_sill, top=top, axis=axis,
         radius=radius, trough=radius + p.door_cell_gap, x0=x0, x1=x1, y0=y0, y1=y1, gap=p.door_gap,
         xh=cx - p.door_hinge, zh=zb + p.door_pivot_z, wall=x0 - p.door_gap, far=x1 + p.door_gap,
         back=x0 - p.door_gap - UNDERCUT,
-        riser=(ra, ra + p.door_magnet_skin + p.door_magnet[2] + MAGNET_FIT + RISER_BACK),
         ledge=x1 + p.door_gap - LEDGE, cradle=cx - w / 2 - p.aa_play,
         box_x=(cx - w / 2, cx + w / 2), box_y=(cy - length / 2, cy + length / 2),
-        magnets=(cy - p.door_magnet_y, cy + p.door_magnet_y),
+        dogs=(cy - p.door_dog_y, cy + p.door_dog_y),
     )
 
 
@@ -117,6 +99,9 @@ def profile(p) -> np.ndarray:
     strip = f.zb + STRIP_TOP
     rise = min(f.xh - STRIP_X, pts[-1][0] - 0.1)
     pts += [(rise, press_top), (rise - (strip - press_top), strip), (f.x0, strip), (f.x0, f.zb + c)]
+    # 押す側だけ長い斜面。外側の二隅との間で自然に幅が変わる。
+    pts[0] = (f.x0 + .56, f.zb)
+    pts[-1] = (f.x0, f.zb + .56)
     return np.array(pts)
 
 
@@ -125,108 +110,85 @@ def _along_y(points, y0, y1) -> Manifold:
     return g.move(g.prism(cs, y0, y1), XZ, np.zeros(3))
 
 
-def _cone(x, y, z, sign, radius, height) -> Manifold:
-    """根元を (x, y, z) に置き、先を sign の向き（+y か -y）へ向けた円錐。"""
-    cone = Manifold.cylinder(height, radius, 0.0, 48)
-    return cone.rotate((-90.0 * sign, 0, 0)).translate((x, y, z))
+def _along_x(points, x0, x1) -> Manifold:
+    return g.move(g.prism(g.section(points), x0, x1), YZ, np.zeros(3))
 
 
 def pivots(p) -> Manifold:
-    """黒ベースの前後の壁から出る支点の円錐 2 個。根元は壁に 0.2 mm 埋める。"""
+    """壁から45°で出し、最後は水平にする。根元から先まで同じ幅。"""
     f = frame(p)
-    r, h = CONE
-    sink = 0.2
-    return (_cone(f.xh, f.y0 - f.gap - sink, f.zh, 1, r + sink, h + sink)
-            + _cone(f.xh, f.y1 + f.gap + sink, f.zh, -1, r + sink, h + sink))
-
-
-def _slot(p, y_face, sign) -> Manifold:
-    """蓋の端面の溝。支点の円錐が座る行き止まりと、外すときに円錐を通す口。sign は壁のある向き。"""
-    f = frame(p)
-    r, h = CONE
-    fit = GROOVE_FIT
-    # 端面は壁から door_gap だけ離れている。溝は円錐より fit だけ大きい。
-    y_wall = y_face + sign * f.gap
-    seat = _cone(f.xh, y_wall, f.zh, -sign, r + fit, h + fit)
-    run = _cone(f.xh - RELEASE, y_wall, f.zh, -sign, r + fit, h + fit)
-    groove = Manifold.batch_hull([seat, run])
-    depth = h - f.gap + fit
-    half = depth + 0.01
-    ya, yb = sorted((y_face + sign * 0.01, y_face - sign * depth))
-    mouth = g.box(f.xh - RELEASE - half, f.xh - RELEASE + half, ya, yb, f.zh, f.zb + STRIP_TOP + 1)
-    return groove + mouth
-
-
-def riser_spans(p) -> list[tuple[float, float]]:
-    f = frame(p)
-    half = p.door_magnet[0] / 2 + MAGNET_FIT / 2 + RISER_PAD
-    return [(y - half, y + half) for y in f.magnets]
-
-
-def magnet_boxes(p, fit: float = 0.0) -> dict[str, list[tuple]]:
-    """磁石の位置（x0, x1, y0, y1, z0, z1）。lid は蓋の立ち上がりの中、base は黒ベースの壁の中。
-
-    黒ベース側は厚さ door_magnet_base の磁石を使う。
-    """
-    f = frame(p)
-    length, height, thick = p.door_magnet
-    z0 = f.zb + MAGNET_Z - fit / 2
-    z1 = z0 + height + fit
-    lid_x = f.riser[0] + p.door_magnet_skin
-    deep = p.door_magnet_base
-    base_x = f.back - p.door_magnet_skin - deep - fit
-    out = {"lid": [], "base": []}
-    for y in f.magnets:
-        ya, yb = y - length / 2 - fit / 2, y + length / 2 + fit / 2
-        out["lid"].append((lid_x, lid_x + thick + fit, ya, yb, z0, z1))
-        out["base"].append((base_x, base_x + deep + fit, ya, yb, z0 - 0.2, z1 - 0.2))
-    return out
-
-
-def magnets(p) -> dict[str, Manifold]:
-    """磁石そのもの（干渉と距離の検査、図に使う）。"""
-    return {k: g.union_all(g.box(*b) for b in boxes) for k, boxes in magnet_boxes(p).items()}
-
-
-def _magnet_voids(p, which: str, top: float) -> Manifold:
-    """磁石を封じる穴。上まで閉じる。配布する造形データは磁石を入れない形状試験用。"""
+    a, b, depth, land = PIVOT
+    z = f.zb + PRESS_TOP
     out = []
-    for x0, x1, y0, y1, z0, z1 in magnet_boxes(p, MAGNET_FIT)[which]:
-        out.append(g.box(x0, x1, y0, y1, z0, z1))
-        if which == "base":
-            # 先に短い辺を両端から狭め、最後の一層を短い向きに渡す。
-            centre = ((x0 + x1) / 2, (y0 + y1) / 2)
-            mouth = g.rect(*centre, x1 - x0, y1 - y0)
-            out.append(g.loft(mouth, z1, g.grow(mouth, -1.4), z1 + 1.4))
-
+    for y, sign in ((f.y0-f.gap, 1), (f.y1+f.gap, -1)):
+        pts = [(-.2, z-depth+land-.2), (depth-land, z), (depth, z),
+               (depth, f.sill), (-.2, f.sill)]
+        out.append(_along_x([(y+sign*u,h) for u,h in pts[::sign]], f.xh-a, f.xh+b))
     return g.union_all(out)
 
 
-def door(p) -> Manifold:
-    """蓋（机の座標、閉じた位置）。"""
+def dog_spans(p):
+    half = p.door_dog_width/2
+    return [(y-half, y+half) for y in frame(p).dogs]
+
+
+def latch(p):
+    """黒ベースの受け。下は45°、上は平らな荷重面。"""
     f = frame(p)
-    m = _along_y(profile(p), f.y0, f.y1)
-    # 前後の端面も、造形台に載る縁を面取りする。
+    z = f.zb + LEDGE_Z
+    start = f.wall-.2
+    section = [(start, z-(LEDGE_X-start)-.86), (LEDGE_X,z-.86),
+               (LEDGE_X,z), (start,z)]
+    return g.union_all(_along_y(section, a-.6, b+.6) for a,b in dog_spans(p))
+
+
+def cam(p):
+    """板ばねが乗り越える斜面。入口の45°と奥の急斜面をつなぐ。"""
+    f = frame(p)
+    _, w, h = p.door_leaf
+    x0, x1 = f.wall-.1, CAM_X+CAM_RUN
+    z = f.zb+h+CAM_GAP+CAM_RUN
+    section = [(x0,z-(x1-x0)),(x1,z)]
+    # 急斜面が屋根を越えたところで止める。
+    cross = (_roof_z(f,x1)-z)/(CAM_SLOPE-1)
+    xe = x1+cross+.1
+    return _along_y([*section, (xe, _roof_z(f,xe)+.12), (x0,_roof_z(f,x0)+.1)], f.cy-w/2-.55, f.cy+w/2+.55)
+
+
+def leaf(p):
+    f = frame(p)
+    t, w, h = p.door_leaf
+    return g.box(CAM_X,CAM_X+t, f.cy-w/2, f.cy+w/2, f.zb+STRIP_TOP-.15,f.zb+h)
+
+
+def door(p) -> Manifold:
+    f = frame(p)
     c = FOOT_CHAMFER
-    for y, sign in ((f.y0, 1), (f.y1, -1)):
-        tri = [(y - sign * 0.01, f.zb - 0.01), (y + sign * c, f.zb - 0.01), (y - sign * 0.01, f.zb + c)]
-        m -= g.move(g.prism(g.section(tri[::sign]), f.x0 - 1, f.x1 + 1), YZ, np.zeros(3))
-    # 磁石を封じる立ち上がり。箱の側壁が低い範囲に置き、蓋の縁より UNDERCUT だけ外へ出す。
-    # 内側の上の角は落とす（傾けたときに電池へ寄る角）。外へ出る段は 45° で、支えなしで刷れる。
-    top = f.zb + RISER_TOP
-    ra, rb = f.riser
-    base = f.zb + STRIP_TOP
-    for ya, yb in riser_spans(p):
-        xs = g.section([(f.x0, base - UNDERCUT - 0.1), (f.x0 + 0.5, base - 0.1), (rb + 0.8, base - 0.1), (rb, base + 0.7),
-                        (rb, top - 0.7), (rb - 0.7, top), (ra, top), (ra, base)])
-        m += _along_y(xs, ya, yb)
-    m -= _magnet_voids(p, "lid", top)
-    for ya, yb in ((f.y0, f.y0 + 1.05), (f.y1 - 1.05, f.y1)):
-        m += g.box(f.xh - 1.7, f.xh + 0.18, ya, yb, f.zb + 1.1, f.zb + 2.92)
-    m -= _slot(p, f.y0, -1) + _slot(p, f.y1, 1)
-    # 外側の帯の前後の端は、上を END_RELIEF だけ低くする。帯が沈むと箱の端壁の縁（遊びの端で蓋の上に来る）に近づく。
-    for ya, yb in ((f.y0 - 1, f.y0 + END_RELIEF[0]), (f.y1 - END_RELIEF[0], f.y1 + 1)):
-        m -= g.box(f.x0 - 1, f.xh - END_RELIEF[1], ya, yb, f.zb + STRIP_TOP - END_RELIEF[2], top + 1)
+    m = _along_y(profile(p), f.y0, f.y1)
+    tip, root, back, low, high = DOG
+    z, top = f.zb+STRIP_TOP, f.zb+high
+    dog = [(root,z-.1),(back,z-.1),(back,top-.65),(back-.65,top),(tip,top),
+           (tip,f.zb+low),(root,f.zb+low-(root-tip))]
+    for a, b in dog_spans(p):
+        m += _along_y(dog,a,b)
+        x = f.x0
+        m -= _along_y([(x-.1,f.zb+1.2),(x+.38,f.zb+1.2),(x+2.18,z),
+                       (x+2.18,z+.1),(x-.1,z+.1)],a-1.0,b+1.0)
+    m += leaf(p)
+    # 支点の両端で半径1.1 mmの円弧を転がす。軸の内側は平面。
+    a,b,depth,land = PIVOT
+    r = f.zb + PRESS_TOP - f.zh
+    arc = [(f.xh+r*np.sin(v),f.zh+r*np.cos(v)) for v in np.linspace(-np.pi/2,0,25)]
+    for y,sign in ((f.y0,1), (f.y1,-1)):
+        ya,yb = sorted([y-sign*.1,y+sign*1.8])
+        outline = [(f.xh-r-.48,f.zh),*arc,(f.xh+b+.5,f.zh+r),(f.xh+b+.5,z+1),(f.xh-r-.48,z+1)]
+        m -= _along_y(outline,ya,yb)
+        # 受けの斜面に前後の逃げを設け、先端に平面を残す。
+        z0 = f.zh+r-(depth-land-f.gap)-.40
+        ends = [(-.1,z0-.1),(1.2,z0+1.2),(1.2,z+1),(-.1,z+1)]
+        m -= _along_x([(y+sign*u,h) for u,h in ends[::sign]],f.xh-r-.42,f.xh+b+.55)
+        m -= g.box(f.x0-1,f.xh-r-.45,ya,yb,f.zb+1.62,top+1)
+    c = .36
     return g.weld(m ^ (g.prism(panel(p), f.zb + c, top + 1) + g.loft(panel(p, -c), f.zb, panel(p), f.zb + c)))
 
 
@@ -239,14 +201,14 @@ def from_print(p, printed: Manifold) -> Manifold:
     return printed.translate((0, 0, -p.foot_extra))
 
 
-def tilt(p, solid: Manifold, deg: float, shift: float = 0.0, drop: float = 0.0) -> Manifold:
+def tilt(p, solid: Manifold, deg: float, drop: float = 0.0) -> Manifold:
     """支点のまわりに deg だけ傾けた蓋（外側の帯が沈み、内側の長辺が底面から出る）。
 
-    shift は蓋の面に沿って内側へずらす量、drop は面に垂直に底面の外へ離す量（外すときの経路）。
+    drop は底面から垂直に離す量。
     """
     f = frame(p)
-    moved = solid.translate((shift - f.xh, 0, -drop - f.zh)).rotate((0, deg, 0))
-    return moved.translate((f.xh, 0, f.zh))
+    moved = solid.translate((-f.xh, 0, -f.zh)).rotate((0, deg, 0))
+    return moved.translate((f.xh, 0, f.zh-drop))
 
 
 # ---- 黒ベース側 -------------------------------------------------------------------
@@ -326,7 +288,7 @@ def _strap_frame(p) -> SimpleNamespace:
     wall0 = x - p.weight_pitch / 2 - p.weight_edge_gap - p.weight_wall      # 区画の壁の、箱の側の面
     wall_end = y + p.weight_w / 2 + p.weight_edge_gap + p.weight_wall       # 壁の奥の端
     arm1 = wall_end - STRAP_ARM[0] - 0.6          # 回して入れるとき、腕の先は奥へ 0.6 mm 振れる
-    z0 = f.top + p.aa_tape                          # 箱の天面との間に両面テープ 1 枚
+    z0 = f.top
     front = f.box_y[0] - p.aa_play
     return SimpleNamespace(lane=lane, front=front, tip=front - POST[0] - 0.6, arm=(arm1 - STRAP_ARM[1], arm1),
                            wall=(wall0, wall0 + p.weight_wall), wall_end=wall_end, reach=wall0 + p.weight_wall + 0.25,
@@ -390,6 +352,24 @@ def strap_world(p, solid=None, swing: float = 0.0, lift: float = 0.0) -> Manifol
     return placed
 
 
+def seats(p):
+    """箱の端壁の直下に残す座面。高さは組付け前に個体の寸法から選ぶ。"""
+    f = frame(p)
+    if abs(p.aa_measured_h-p.aa_height) > p.aa_box_tol:
+        raise ValueError("箱の実測高が検査範囲外です")
+    z = f.top - p.aa_measured_h - .14
+    pads = []
+    for sign in (-1,1):
+        y = f.cy+sign*28.05
+        for a,b in ((-8.95,-5.90),(5.90,8.95)):
+            pads.append(g.box(f.cx+a,f.cx+b,y-.89,y+.89, f.sill-.20,z))
+        # 目地から基板を見通せる四隅を座面の下で閉じる。
+        for a,b in ((-9.10,-7.85),(7.85,8.95)):
+            ya, yb = sorted((f.cy+sign*26.48,f.cy+sign*27.62))
+            pads.append(g.box(f.cx+a,f.cx+b,ya,yb,f.zb+2.94,f.sill))
+    return g.union_all(pads)
+
+
 def foot(p, lay, m: Manifold, clear: Manifold) -> Manifold:
     """黒ベースに電池蓋まわりの形を足して切る。clear は銀ケースの柱などを通す逃げ。"""
     f = frame(p)
@@ -403,14 +383,16 @@ def foot(p, lay, m: Manifold, clear: Manifold) -> Manifold:
     m -= g.prism(g.rect(f.cx, f.cy, f.w + 2 * p.aa_play, f.length + 2 * p.aa_play), f.sill, p.foot_h + 3)
     m -= _opening(p)
     m -= pocket(p)
-    # 中央だけに、沈む帯を止める斜面を残す。両脇の磁石はこの範囲に入らない。
-    stop = f.zb + 4.56
-    toe = f.back + 2.7
-    bank = [(f.back - 0.1, stop - 0.1), (toe, stop + 2.7), (toe, _roof_z(f, toe) + 0.3),
-            (f.back - 0.1, _roof_z(f, f.back) + 0.3)]
-    m += _along_y(bank, f.cy - 5, f.cy + 5)
-    m += pivots(p)
-    return m - _magnet_voids(p, "base", p.foot_h)
+    m += seats(p)
+    # 押し過ぎを防ぐ壁。歯とばねの間で蓋の両端を受ける。
+    z = f.zb + 4.58
+    start = f.back-.1
+    bank = [(start,z-.1),(start+2.8,z+2.7),(start+2.8,_roof_z(f,start+2.8)+.3),
+            (start,_roof_z(f,f.back)+.3)]
+    for sign in (-1,1):
+        y = f.cy + sign*7.35
+        m += _along_y(bank, y-1.6, y+1.6)
+    return m + pivots(p) + latch(p) + cam(p)
 
 
 def cell(p, diameter, length, seat: float = 0.0, side: float = 0.0) -> Manifold:
@@ -448,7 +430,7 @@ def coupon_box(p) -> tuple:
     """試験片に切り出す範囲（印刷する向きの座標）。"""
     f = frame(p)
     e = p.foot_extra
-    base_x0 = magnet_boxes(p, MAGNET_FIT)["base"][0][0]
+    base_x0 = f.back-4.4
     return (base_x0 - 2.4, f.far + 2.6, f.y0 - 4.2, f.y1 + 4.2, -1.0, _roof_z(f, f.cradle) + ROOF + e + 0.1)
 
 
@@ -470,3 +452,54 @@ def ribbon(p) -> Manifold:
     def edge(radius):
         return np.column_stack((f.cx + radius * np.cos(arc), f.axis - p.door_ribbon + radius * np.sin(arc)))
     return _along_y(np.vstack([edge(f.radius), edge(f.radius + p.door_ribbon)[::-1]]), f.cy - 5, f.cy + 5)
+
+
+def cam_contact(p, angle, drop=0., x_error=0., z_error=0.):
+    """屋根を越えるのに必要なばね先端の横変位。誤差は枠と蓋の相対値。"""
+    f = frame(p)
+    a = np.radians(angle)
+    c, s = np.cos(a), np.sin(a)
+    dx, dz = CAM_X-f.xh, f.zb+p.door_leaf[2]-f.zh
+    x = dx*c + dz*s
+    z = -dx*s + dz*c
+    corner = CAM_X + CAM_RUN - f.xh + x_error
+    ceiling = dz + CAM_GAP + CAM_RUN + z_error
+    # 屋根は2平面の上包絡。先端は蓋の面に沿ってたわむ。
+    u, slope = min(((z-drop-ceiling-k*(x-corner))/(s+k*c), k) for k in (1., CAM_SLOPE))
+    u = max(0., u)
+    return u, slope, x+u*c, z-u*s
+
+
+def moving(p, lid, angle, drop=0., x_error=0., z_error=0.):
+    """板ばねを片持ち梁のたわみ曲線に沿わせ、支点まわりに回す。"""
+    u = cam_contact(p,angle,drop,x_error,z_error)[0]
+    if u:
+        f = frame(p)
+        _,width,h = p.door_leaf
+        z0 = f.zb + STRIP_TOP
+        cut = g.box(CAM_X-.05, CAM_X+p.door_leaf[0]+.05, f.cy-width/2-.05, f.cy+width/2+.05, z0, f.zb+h+.1)
+        def warp(pos):
+            t = np.clip((pos[2]-z0)/(h-STRIP_TOP),0.,1.)
+            return (pos[0]+u*t*t*(3-t)/2, pos[1], pos[2])
+        tip = (lid ^ cut.translate((0,0,-.025))).refine_to_length(.48).warp(warp)
+        lid = (lid-cut)+tip
+    return tilt(p,lid,angle,drop)
+
+
+def exchange(p, item, push, angle, lift):
+    """負極をばねに寄せ、正極を起こし、底面から引き出す。帯は電池と一緒に動く。"""
+    f = frame(p)
+    origin = np.array([f.cx, f.box_y[1]-2.8-max(p.aa_cell_l), f.axis-p.door_ribbon])
+    return item.translate(-origin).rotate((-angle,0,0)).translate(origin-[0,push,lift])
+
+
+def extraction():
+    """負極へ0.6 mm寄せる。正極が上がるにつれ負極壁から離す。"""
+    for q in np.linspace(0.,.6,7):
+        yield q,0.,0.
+    for a in np.arange(.5,12.01,.5):
+        yield min(.6,1.45-7.30*np.sin(np.radians(a))),a,0.
+    for q in np.linspace(-.07,-.55,9):
+        yield q,12.,0.
+    for z in np.arange(.25,25.01,.25):
+        yield -.55,12.,z

@@ -290,14 +290,14 @@ def lug(rep, p, lay, parts):
     swept = g.box(x-4-play, x+4+play, start-play, end+play, board-wrap, board+1.6+wrap+1.7)
     insulation = swept.min_gap(parts["weights"], 50)
     clearance = swept.min_gap(foot, 3)
-    floor = foot.ray_cast([x, start+2, board], [x, start+2, 0])
+    floor = foot.ray_cast([x, start+2, board], [x, start+2, -p.foot_extra])
     recess = board - floor[0].position[2] if floor else 0
     forward = foot.ray_cast([x-3, end, board+.4], [x-3, end+3, board+.4])
     tip = forward[0].position[1] - end if forward else 0
     fit = volume(swept, foot)
     rep.expect(p.lug_tolerance >= .1 and p.lug_setback - wrap >= .09 and recess >= .30 and tip >= .85
                and fit < EPS and clearance > .04 and insulation >= 2.09, "被覆を含むラグ全周と電池箱の遊び")
-    low = board - wrap - p.aa_floor + .01
+    low = board - wrap - p.aa_floor + p.aa_terminal_well + .01
     detects(rep, volume(swept.translate((0, 0, -low)), foot) > EPS
                and volume(swept.translate((0, .30, 0)), foot) > EPS, "ラグの床と先端の不足を検出")
     rep.add(f"- ラグは床を {recess:.3f} mm、端面を {tip:.3f} mm逃がした。"

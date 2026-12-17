@@ -58,7 +58,7 @@ EPS = 1e-4  # STLのfloat32変換と断面計算の丸め（mm）
 
 
 def battery_floor(p):
-    """テープの貼付面、奥のラグ、手前の負極端子の各直下。"""
+    """箱の座面、奥のラグ、手前の負極端子の各直下。"""
     x, y = p.aa_xy
     w, length = p.aa_size
     root = y + length / 2 + p.lug_setback
@@ -120,7 +120,8 @@ def inspect(rep, p, lay, foot):
     # 電池の真下は蓋に置き換えた。両極のラグと端子は蓋の外にあり、その下の床は底面まで詰まっている。
     terminals = battery - geom.rect(p.aa_xy[0], p.aa_xy[1], p.aa_size[0] + 2*(p.aa_play + EPS), p.aa_size[1] + 2*(p.aa_play + EPS))
     terminals -= lid
-    missing = geom.prism(terminals, EPS, p.aa_floor + p.foot_extra - EPS) - foot
+    rep.expect(p.aa_floor + p.foot_extra - p.aa_terminal_well >= 3.4, f"{side} 端子の下の床が3.4 mm未満")
+    missing = geom.prism(terminals, EPS, p.aa_floor + p.foot_extra - p.aa_terminal_well - EPS) - foot
     rep.expect(missing.volume() < 1e-6, f"{side} 両極の端子の下の床に欠けがある")
     pads = geom.union_all(fasteners.shaft(p.pad_d, -p.pad_lift - p.foot_extra, p.pad_pocket_depth - p.foot_extra, c)
                           for c in centres)

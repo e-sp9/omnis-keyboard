@@ -81,6 +81,7 @@ HERO = dict(gap=44.0, yaw=3.0, elevation=23.0, distance=355.0, fov=50.4, target=
 SEAT = dict(HERO, elevation=46.0, distance=490.0, fov=38.0, target=(0.0, 4.0, 34.0), size=(1500, 900))
 
 MATERIALS = {
+    "rubber": {"type": "diffuse", "reflectance": {"type": "rgb", "value": [.014, .014, .015]}},
     "panel": {"type": "principled", "base_color": {"type": "rgb", "value": [0.030, 0.030, 0.032]},
               "roughness": .76, "specular": .16},
     "band": {"type": "diffuse", "reflectance": {"type": "rgb", "value": [.17, .16, .15]}},
@@ -519,7 +520,7 @@ def feet(p, stl, spp):
             bolts = geom.union_all(j.screw() - j.world(socket.translate((0, 0, j.grip + 1)))
                                    for j in fasteners.joints(p, lay) if j.group == "底面")
             # パーツは組立座標なので、右のSTLと同じ向きに鏡映してから裏返す。
-            for name, material, m in (("pads", "pad", pads), ("screws", "case", bolts)):
+            for name, material, m in (("pads", "rubber", pads), ("screws", "case", bolts)):
                 items.append((name, material, m.mirror((1, 0, 0)).rotate((180, 0, 0)).translate((dx, 0, 52))))
     return shoot(items, (0, -175, 440), (0, 4.8, 52), (1720, 790), spp or 192,
                  ortho_width=238, desk="bed", exposure=1.25, grazing=True)

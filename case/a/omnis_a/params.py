@@ -60,7 +60,7 @@ from dataclasses import dataclass, replace
 #   A-5.7.5-35deg  銀ケース背面に造形後に切り取る底板を追加。
 #   A-5.7.6-35deg  角窓の内側に斜面を追加。接合部とリブ横の試験片を追加。
 #   A-5.7.7-35deg  小さい屋根の下にも柱を追加し、移動前にノズルを上げる。背面の遮光段を黒ベースへ移す。
-MODEL = "A-5.7.7-35deg-rocker-2"
+MODEL = "A-5.7.7-35deg-rocker-3"
 
 
 @dataclass(frozen=True)
@@ -383,13 +383,14 @@ class Params:
     tie_upper_reach: float = 3.38    # 正極の上段だけプレートねじ頭をよける
     tie_depth: float = 3.60
     aa_play: float = 0.42
-    aa_tape: float = 0.20
+    aa_measured_h: float = 14.0  # 組み込む箱の実測高で受けの高さを指定する。既定は公称値
+    aa_terminal_well: float = 1.00
     aa_floor: float = 0.8
     # ---- 底面の電池蓋（Issue #46、てこ蓋）---------------------------------------------
     # 黒ベースの底を foot_extra だけ下へ足し、その厚みに蓋を収める。上の形状は座標も形も変えない
     # （この版の机の座標は「足す前の底面」が z = 0、新しい底面は z = -foot_extra）。
     # BH-311-1D は開口を下にし、旧位置から奥へ 0.05 mm 移す。箱の天面（裏返したので上）は z = aa_floor + aa_height で、
-    # 押さえ板に両面テープで貼って高さの基準にする。箱の縁の下には、背の高い箱でも当たらない受けを残す。
+    # 押さえ板と箱の縁で高さを決める。箱の縁の下には、背の高い箱でも当たらない受けを残す。
     foot_extra: float = 3.6      # 箱を 0.8 mm 下げ、蓋の皮と電池の逃げを足す
     aa_axis: float = 8.35        # 電池の軸の高さ。箱の天面から（別型番 BH-311-1A の図面 3111A-1099 の端面図の読み取り値。実測で直す）
     aa_axis_tol: float = 0.30    # 上の読み取り値に見込む誤差（実測前）
@@ -405,13 +406,12 @@ class Params:
     door_x: tuple = (-15.63, 9.27)   # 蓋の外側と内側の縁（箱の中心から）。外側はゴム足のくぼみ、内側はウエイト区画の壁で決まる
     door_chamfer: float = 5.8
     door_end: float = 26.72      # 蓋の前後の縁（箱の中心から）。最大長の電池が通る
-    door_hinge: float = 6.40     # 支点の軸（箱の中心から外側へ）。電池の荷重は、この腕の長さでしか蓋を開けない
+    door_hinge: float = 7.10     # 支点の軸（箱の中心から外側へ）。電池の荷重は、この腕の長さでしか蓋を開けない
     door_pivot_z: float = 1.50   # 支点の高さ（新しい底面から）
-    door_tilt: float = 14.0      # 外すときの傾き（度）
-    door_magnet: tuple = (10.0, 5.0, 1.0)   # 角型ネオジム磁石（長さ、高さ、厚み。厚みの向きに着磁）
-    door_magnet_base: float = 3.0    # 黒ベース側は厚さ 3 mm の磁石を 1 個ずつ使う
-    door_magnet_skin: float = 1.00   # 磁石を封じる壁の厚み（向かい合う面。外周 2 本）
-    door_magnet_y: float = 14.0  # 磁石の中心（箱の中心から前後へ）。箱の側壁が低い範囲の中央
+    door_tilt: float = 15.0      # 外すときの傾き（度）
+    door_dog_y: float = 14.0      # 歯の位置（中心から前後へ）
+    door_dog_width: float = 7.2   # 荷重を受ける歯の幅
+    door_leaf: tuple = (1.34, 8.5, 7.6)  # 中央に立てる板ばねの厚さ、幅、底からの高さ
     strap: tuple = (2.80, 1.00)  # 電池箱の浮きを止める L 字の板の幅と厚み
     sensor_yaw_offset: float = 5.0
     usb_size: tuple[float, ...] = (8.94, 7.35, 3.26)

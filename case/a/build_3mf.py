@@ -984,7 +984,7 @@ def main():
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
     if args.rocker:
-        require(manifest.fingerprint(stl, files) == "f9e2ff3df8b6", "Expected #46 rocker prototype")
+        require(manifest.fingerprint(stl, files) == "7c55d91a8a1d", "Expected #46 rocker prototype")
         require(args.dir.resolve() != PROJECTS and not args.render_preview, "Use a separate --dir")
         target = args.dir.resolve()
         keys = [k for k in PLATES if k.startswith(("07h_", "07i_"))]

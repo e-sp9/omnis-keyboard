@@ -109,6 +109,8 @@ REINFORCED = ("roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corn
 def reinforcement(name):
     settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",
                 "wall_generator": "arachne" if name in ARACHNE else "classic"}
+    if name == "right_foot":
+        settings["sparse_infill_density"] = "30%"
     # Cover the two oblique inserts at Z=7.8 and 8.0 with solid infill.
     if name == "left_base":
         settings["top_shell_layers"] = "7"

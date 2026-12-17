@@ -139,17 +139,7 @@ def shapes(rep: Report, stl: Path, files: dict, p_plate: Params, p: Params) -> d
         closed = bool(mesh.is_watertight and mesh.is_winding_consistent and mesh.volume > 0)
         shells = solid.decompose()
         pieces = sum(piece.volume() > 0 for piece in shells)
-        if name in ("left_foot", "right_foot", "battery_door", "door_fit_test"):
-            from omnis_a import door
-            which = "lid" if name == "battery_door" else "base"
-            cavities = door._magnet_voids(p, which, p.foot_h).translate((0, 0, p.foot_extra))
-            if name == "right_foot":
-                cavities = cavities.mirror((1, 0, 0))
-            inner = [m for m in shells if m.volume() < 0]
-            rep.expect(len(inner) == 2 and abs(cavities.volume() + sum(m.volume() for m in inner)) < .01
-                       and abs((solid ^ cavities).volume()) < .01, f"{name} 磁石を封じる二つの空洞")
-        else:
-            rep.expect(len(shells) == 1, f"{name} 余分な内面")
+        rep.expect(len(shells) == 1, f"{name} 余分な内面")
         size = mesh.bounds[1] - mesh.bounds[0]
         want = expected[name]
         box = np.array(want.bounding_box())
@@ -1782,7 +1772,7 @@ def tipping(rep: Report, p: Params) -> None:
             "無圧縮で頂点だけが机に触れる場合を下限、圧縮で貼付面と同じ直径まで接触が広がる場合を上限とした。"
             f"接触範囲の違いを比べるため、底面の浮きは両方とも{p.pad_lift:g} mmに固定した。"
             "実際の圧縮量や接触面積は未測定。各列と親指キーの表は頂点接触で計算した。")
-    rep.add(f"左右の印刷部品は標準15%充填の個別スライス質量を使い、各部品の幾何重心に置いた。バッテリーは共通ゲージ、"
+    rep.add(f"右の黒ベースは充填30%、他は標準15%の個別スライス質量を参考にし、各部品の幾何重心に置いた。バッテリーは共通ゲージ、"
             f"スイッチは1個 {analysis.SWITCH_G} g として見積もった。")
     rep.add()
     rows, notes = [], []
