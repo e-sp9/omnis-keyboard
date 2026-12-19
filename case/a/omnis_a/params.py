@@ -60,7 +60,9 @@ from dataclasses import dataclass, replace
 #   A-5.7.5-35deg  銀ケース背面に造形後に切り取る底板を追加。
 #   A-5.7.6-35deg  角窓の内側に斜面を追加。接合部とリブ横の試験片を追加。
 #   A-5.7.7-35deg  小さい屋根の下にも柱を追加し、移動前にノズルを上げる。背面の遮光段を黒ベースへ移す。
-MODEL = "A-5.7.7-35deg"
+#   A-5.7.8-35deg  エンコーダー小基板の後ろの左右に耳を足し、M2×5 で押さえのインサートへ締める（D-056）。
+#          ダイヤルのハブをつぶしリブの締まりばめにした。
+MODEL = "A-5.7.8-35deg"
 
 
 @dataclass(frozen=True)
@@ -245,6 +247,12 @@ class Params:
     encoder_lead_x: float = -4.0
     encoder_lead_radius: float = 5.4
     encoder_lead_offset: float = 4.1  # S-bend offset of the PCB pad from the end of the lead arc.
+    # D-056：小基板の後ろの左右の耳を、表から M2×5 で押さえのボスへ締める。座標は小基板の座標（軸が原点、手前が +y）。
+    encoder_ear_xy: tuple = (10.5, -8.0)   # 耳の穴の中心（±x）。穴の径は m2_clear_d
+    encoder_ear_r: float = 3.4             # 穴の中心から耳の外周まで
+    encoder_ear_inner: float = 7.0         # 耳の内側の縁（|x|）。凹の角は R1.0
+    encoder_back_z: float = 23.7           # 押さえの印刷の底面（モジュールの z）。M2×12 の頭は 3.8 mm 沈める
+    dial_rib_tip_d: float = 5.85           # ハブのつぶしリブ3本の先端を通る円の径（軸は 6.05）
     left_main_fpc: tuple = (60.083, -16.431, 11.0, 4.25, 2.95)
     left_wire_guide_xy: tuple = (58.55, 25.7)
     left_wire_tip_xy: tuple = (55.2, 28.75)

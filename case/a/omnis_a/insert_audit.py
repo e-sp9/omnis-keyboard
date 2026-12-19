@@ -21,7 +21,15 @@ def bands(p, lay, name):
             for row, depth in enumerate((p.insert_depth, p.encoder_depth)):
                 axes.append((fasteners.pilot(p, depth, d), depth, np.eye(3), [x, 8 * row, depth + 1.2]))
     for j in fasteners.joints(p, lay):
-        if name != lay.side + "_" + j.host:
+        if name != lay.side + "_" + {"saddle": "encoder_retainer"}.get(j.host, j.host):
+            continue
+        if j.host == "saddle":
+            # Retainer print: module frame turned 180 degrees about x, back plate on the bed.
+            rot, off = shell.ball_cup_frame(p, lay)
+            mat = np.diag([1.0, -1.0, -1.0]) @ rot.T
+            from .left_corner import ear_pilot
+            axes.append((ear_pilot(p), j.depth, mat @ j.rotation,
+                         mat @ (j.origin - off) + [0.0, 0.0, p.encoder_back_z]))
             continue
         if j.host == "plate":
             rot, off = shell.frame(p, lay)
@@ -61,7 +69,9 @@ def section_audit(section, roads):
         label = kind.lower()
         if "sparse" in label:
             sparse.extend(_bead(a, b, width))
-        elif any(k in label for k in ("wall", "solid", "gap", "surface", "bridge")):
+        elif any(k in label for k in ("wall", "solid", "gap", "surface", "bridge", "vertical shell")):
+            # "Floating vertical shell" is BambuStudio's name for the perimeters of a region that
+            # starts on a lower one (unsupported_walls counts them as walls too).
             dense.extend(_bead(a, b, width))
     loose = (section ^ CrossSection(sparse, FillRule.Positive)).area() if sparse else 0.0
     # A missing extrusion can fit a 0.4 mm nozzle within the band. Sub-bead

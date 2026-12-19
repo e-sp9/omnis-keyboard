@@ -11,7 +11,8 @@
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
 
-圧入穴のある部品と左エンコーダー押さえは壁ループ5本、左右のプレート、銀ケース、黒ベース、背面試験片はArachneで刷る。
+圧入穴のある部品と左エンコーダー押さえは壁ループ5本、左右のプレート、銀ケース、黒ベース、背面試験片、左の操作モジュールと
+エンコーダー押さえはArachneで刷る。
 下穴から1.20 mmの帯に疎充填やノズル径以上の空白を検出した場合は不合格にする。
 スライスするだけで、プリンターには何も送らない。BambuStudio の設定フォルダは読むだけにし、
 CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き場の中に閉じ込める（--datadir）。
@@ -98,8 +99,8 @@ def resolve(kind: str, name: str) -> dict:
 
 BEZELS = ("left_foot", "right_foot", "rear_fit_test")
 SILVER = ("left_base", "right_base")
-LEFT_MOCKS = ("left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_mock")
-ARACHNE = (*SILVER, "left_plate", "right_plate", *BEZELS)
+CORNER = ("left_corner_module", "left_encoder_retainer")  # plate 03, one preset
+ARACHNE = (*SILVER, "left_plate", "right_plate", *BEZELS, *CORNER)
 REINFORCED = ("roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")
 
 
@@ -109,13 +110,15 @@ def reinforcement(name):
     # Cover the two oblique inserts at Z=7.8 and 8.0 with solid infill.
     if name == "left_base":
         settings["top_shell_layers"] = "7"
+    # The two ear pilots of the encoder retainer print on their side: fill 1.4 mm under and over
+    # them, and let Arachne close the small gaps between the wall loops round them. The corner
+    # module shares plate 03 and so its preset.
+    if name in CORNER:
+        settings["top_shell_layers"] = settings["bottom_shell_layers"] = "7"
     # Avoid the two disconnected dots beside the USB roof, while keeping
     # both outer skins of the sill within the 0.01 mm edge tolerance.
     if name in BEZELS:
         settings["xy_contour_compensation"] = "-0.009"
-    # The encoder mock on 08a otherwise has an isolated gap fill at Z=3.
-    if name in LEFT_MOCKS:
-        settings["filter_out_gap_fill"] = "1"
     return settings
 
 
@@ -124,7 +127,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
     process = settings["process"]
-    if stl.stem.endswith(REINFORCED) or stl.stem in LEFT_MOCKS:
+    if stl.stem.endswith(REINFORCED):
         # Reinforce the entire load-bearing host. Never change user presets.
         preset = json.loads(process.read_text())
         preset.update(reinforcement(stl.stem))
@@ -229,7 +232,9 @@ def failed_roads(lines, name):
         or lines.get("unsupported_rib_roads", 0)
         or lines.get("floating_starts", 0)
         or lines.get("floating_vertical_void_mm", 0) > 0
-        or lines.get("unbraced_wall_mm", 0) > {"left_base": 10, "left_plate": 8, "left_foot": 8}.get(name, 0.0)
+        # The retainer sinks its two M2 x 12 heads with the one-layer slit bridges of the base screws.
+        or lines.get("unbraced_wall_mm", 0) > {"left_base": 10, "left_plate": 8, "left_foot": 8,
+                                               "left_encoder_retainer": 4.5}.get(name, 0.0)
         or any(v < 2 for k, v in lines.items() if k.endswith("_perimeters"))
         or any(v <= 0 for k, v in lines.items() if k.endswith("_radius_mm"))
     )
@@ -257,8 +262,6 @@ def verify_readme(report, readme, files, mark):
         setting = "壁ループ5" if name.endswith(REINFORCED) else "標準（既定）"
         if name in ARACHNE:
             setting += " ＋ Arachne"
-        if name in LEFT_MOCKS:
-            setting = "隙間充填の最小長さ1 mm"
         preset, duration, grams = (cell.strip() for cell in matches[0][3:6])
         if preset != setting or grams != f"{part['grams']:.2f}":
             raise ValueError(f"READMEの設定または重さが一致しません {file}")
@@ -352,10 +355,10 @@ def main() -> None:
     total = "合計" if not failed else f"合計（見積もれた {len(todo) - len(failed)} 個ぶん）"
     print(f"| {total} | {clock(seconds)} | {grams:.2f} | | |")
     bands = [r for r in results.values() if r.get("inserts")]
-    if not args.only and not failed and sum(r["inserts"] for r in bands) != 47:
-        failed.append("圧入穴の検査数が本体30か所と試験片17か所の合計に一致しない")
+    if not args.only and not failed and sum(r["inserts"] for r in bands) != 49:
+        failed.append("圧入穴の検査数が本体32か所と試験片17か所の合計に一致しない")
     if bands:
-        print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレート、銀ケース、黒ベース、背面試験片はArachne。"
+        print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレート、銀ケース、黒ベース、背面試験片、操作モジュールと押さえはArachne。"
               f"幅1.20 mmの帯に入る疎充填 {sum(r['sparse_mm2'] for r in bands):.5f} mm²、"
               f"ノズル径以上の空白の中心領域 {sum(r['missing_road_mm2'] for r in bands):.5f} mm²。")
     if not (failed or args.only):
@@ -402,7 +405,8 @@ def main() -> None:
                     "machine": MACHINE,
                     "process": PROCESS,
                     "filament": FILAMENT,
-                    "reinforcement": {"wall_loops": 5, "arachne": ARACHNE, "left_base_top_shell_layers": 7},
+                    "reinforcement": {"wall_loops": 5, "arachne": ARACHNE, "left_base_top_shell_layers": 7,
+                                      "corner_top_bottom_shell_layers": 7},
                     "model": MODEL,
                     "fingerprint": mark,
                     "parts": results,

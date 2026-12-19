@@ -607,7 +607,7 @@ def inspect_plate(z, items, offsets, p, stl):
 def check_inserts(parts):
     bands = [values for _, values in parts if values.get("inserts")]
     holes = sum(row["inserts"] for row in bands)
-    require(holes == 47, f"Insert count: {holes}")
+    require(holes == 49, f"Insert count: {holes}")
     for key in ("sparse_mm2", "missing_road_mm2"):
         area = sum(row[key] for row in bands)
         require(area == 0, f"Insert {key}: {area:.5f}")
@@ -967,14 +967,14 @@ def main():
     mode.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
     mode.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
     parser.add_argument("--dir", type=Path, default=PROJECTS, help="project directory")
-    parser.add_argument("--stl-dir", type=Path, default=STL, help="complete A-5.7.7 STL set with build.json")
+    parser.add_argument("--stl-dir", type=Path, default=STL, help="complete A-5.7.8 STL set with build.json")
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "7931ba854c24", 2.9: "130c68446091", 3.0: "db1e075843dc",
-                    3.1: "edfeae598a86", 3.2: "a9033146d137"}
+    fingerprints = {2.8: "ca96692c7057", 2.9: "ec47f64be907", 3.0: "7cbad7d71886",
+                    3.1: "c6dc7cefba51", 3.2: "f06e7ce215b0"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
-            "Expected A-5.7.7 with 2.8 to 3.2 mm pilots")
+            "Expected A-5.7.8 with 2.8 to 3.2 mm pilots")
     if p.insert_hole_d != 3.0:
         require(args.dir.resolve() != PROJECTS and not args.render_preview,
                 "Use a separate --dir for non-default pilots. The preview uses the 3.0 mm table.")

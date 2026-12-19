@@ -20,6 +20,8 @@ def installed(j, h):
                      'encoder', 'encoder_leads', 'wheel'),
     }
     groups['押さえ'] = groups['コーナー基板'] + ('saddle',)
+    # Tightened on the bench, or again with the stack in the module (silver case off).
+    groups['エンコーダー基板'] = groups['押さえ']
     groups['ファセット'] = groups['押さえ'] + ('base', 'clamps')
     groups['プレート'] = groups['ファセット'] + groups['主基板'] + ('ball_cup', 'ball', 'wire')
     return [k for k in groups.get(j.group, h) if k in h]
@@ -76,12 +78,16 @@ def wall_thickness(host, p, j):
         void += b.crown(p,j.depth,2*r,b.facet_boss(p)[2] if j.group=='ファセット' else 1.)
         if j.group == '光学':
             void = void.mirror((0,1,0))
+    if j.group == 'エンコーダー基板':
+        # The sideways pilot of the ear boss, with its roof and the flat floor at its mouth.
+        from .left_corner import ear_pilot
+        void = ear_pilot(p, 2*r + .01) + ear_pilot(p, 2*r)
     def missing(w):
         # Include the full-depth cylindrical wall plus the flared entry.
         outer = b.shaft(2*(r+w), -j.depth+.005, -.005)
         c = p.insert_chamfer
         outer += g.Manifold.cylinder(c-.005, r+w, r+w+c-.005, 64).translate((0, 0, -c))
-        if j.group in ('光学','ファセット'):
+        if j.group in ('光学','ファセット','エンコーダー基板'):
             outer += g.prism(g.grow(void.slice(-1), w, True), -j.depth+.005, -.005)
             if j.group == 'ファセット':
                 # Include the sloping lead-in on both walls of the roof.
@@ -101,7 +107,8 @@ def wall_thickness(host, p, j):
 
 def measure(p, j, h):
     host, mate = j.local(h[j.host]), j.local(h[j.mate])
-    centre, radius = radial(host, -1.)
+    # The flat floor at the mouth of an ear pilot runs 1.61 deep; probe the round bore under it.
+    centre, radius = radial(host, -2. if j.group == 'エンコーダー基板' else -1.)
     offsets = []
     for frac in (.30, .66):
         q, r = radial(mate, j.grip * frac)
@@ -216,6 +223,9 @@ def inspect(rep, p, lay, h):
         common = objects[x] ^ objects[y]
         if {x, y} == {'switch_pins','sockets'}:
             common -= contacts
+        if {x, y} == {'wheel', 'encoder'}:
+            from .left_corner import rib_press
+            common -= rib_press(p, lay)  # crush ribs on the shaft (satellite_checks)
         v = abs(common.volume())
         maximum = max(maximum, v)
         count += 1

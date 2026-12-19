@@ -686,7 +686,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
 
 
 MATERIALS["caps_flat"] = MATERIALS["caps"]      # 印刷用のキャップ（角のある形）は面で分けて描く
-VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "parts", "sections", "trim")
+VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "parts", "sections", "trim", "ears")
 
 
 def compare_previous(p, stl, files, earlier, spp):
@@ -747,8 +747,9 @@ def main() -> None:
     ap.add_argument("--slope", type=float, help="この前後の傾きで出した傾斜台の形で描く")
     ap.add_argument("--out", type=Path, help="画像の出し先")
     ap.add_argument("--compare-stl", type=Path, help="A-5.7.0-35deg の背面または A-5.6.0-35deg の締結部と比較する")
+    ap.add_argument("--ears-before", type=Path, help="ears の比較図で左に描く A-5.7.7-35deg（cb372be）の STL の置き場")
     args = ap.parse_args()
-    wanted = args.views or list(VIEWS)
+    wanted = args.views or [view for view in VIEWS if view != "ears"]
     unknown = [v for v in wanted if v not in VIEWS]
     if unknown:
         ap.error(f"知らない図です: {' '.join(unknown)}")
@@ -800,6 +801,15 @@ def main() -> None:
             save(trim_view.render(), "rear_trim.png")
         elif name == "parts":
             save(parts_sheet(p, args.spp), "parts.jpg")
+        elif name == "ears":
+            if args.ears_before is None:
+                ap.error("ears には --ears-before で A-5.7.7-35deg の STL の置き場を指定してください")
+            from check import load_manifold
+            from omnis_a import encoder_views
+            sheets = encoder_views.render(p, stl, _files, args.ears_before.expanduser().resolve(), load_manifold,
+                                          shoot, args.spp or 256)
+            for file, img in sheets.items():
+                save(img, file)
 
 
 if __name__ == "__main__":
