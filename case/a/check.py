@@ -1914,6 +1914,9 @@ def main() -> None:
         joint_checks.boundaries(rep, p, lay, h)
         satellite_checks.inspect(rep, p, lay, h)
         rear_checks.inspect(rep, p, lay, h, stl, files, read)
+        if side == "left":
+            from omnis_a import encoder_tilt
+            encoder_tilt.inspect(rep, p, lay, h)
     if args.rear_gcode:
         from omnis_a import rear_roads, satellite_roads
 

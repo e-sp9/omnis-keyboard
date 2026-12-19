@@ -715,10 +715,12 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
 
         x0, y0 = rig(p)
         top = y0 + p.encoder_bridge_top
-        # The dial relief cuts into the front of the beam above layer 11.
-        # Count the first 1.20 mm of actual wall from the sliced STL edge.
+        # The dial relief cuts into the front of the beam above layer 11 of the beam.
+        # Count the first 1.20 mm of actual wall from the sliced STL edge. Since A-5.7.8 the beam
+        # starts on the back plate, encoder_back_z - (encoder_head_z - encoder_seat_gap) above the bed.
+        base = p.encoder_back_z - (p.encoder_head_z - p.encoder_seat_gap)
         counts = []
-        for z in np.arange(p.layer, 3.01, p.layer):
+        for z in np.arange(base + p.layer, base + 3.01, p.layer):
             h = z - p.layer/2
             for x in (x0+p.encoder_lead_x, x0, x0-p.encoder_lead_x):
                 face = shape.ray_cast((x, -top-.1, h), (x, -top+1., h))

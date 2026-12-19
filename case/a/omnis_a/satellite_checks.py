@@ -110,6 +110,22 @@ def corner(rep, p, lay, parts):
         offset = flat-outer_flat + inner_flat-inner + .001  # allow for polygon chords
         return np.degrees(np.arcsin((rise+offset)/np.hypot(run, rise)) - np.arctan2(rise, run))
 
+    # A-5.7.8: three crush ribs grip the round part of the shaft. Everything else must still clear it.
+    rib_zone = g.union_all(g.prism(g.rect(2.95 * np.cos(np.radians(a)), 2.95 * np.sin(np.radians(a)), .70, .80, a),
+                                   0., 20.) for a in c.RIB_ANGLES)
+    ribbed = volume(hub ^ rib_zone, shaft)
+    rib_tips = [hub_rib_tip(hub, a) for a in c.RIB_ANGLES]
+    hub = hub - rib_zone
+    interference = [(lim / 2 - p.dial_rib_tip_d / 2) for lim in (5.9, p.dial_axle_d, 6.1)]
+    rep.expect(ribbed > EPS and np.allclose(rib_tips, p.dial_rib_tip_d / 2, atol=.002) and interference[0] > 0,
+               "ハブのつぶしリブ3本と締め代")
+    force = [3 * RIB_FLOW * 2 * d * np.tan(np.radians(c.RIB_HALF)) * (p.dial_engagement - c.RIB_LEAD) * RIB_MU
+             for d in interference]
+    rep.expect(max(force) < ALPS_PUSH / 2, "ダイヤルの押し込み力の見積もり")
+    rep.add(f"- ハブのリブ先端の円 Ø{2 * np.mean(rib_tips):.3f} mm。片側の締め代は軸 Ø5.90／{p.dial_axle_d:.2f}／6.10 で "
+            + "／".join(f"{d:.3f}" for d in interference) + " mm。押し込み力の見積もり "
+            + "／".join(f"{f:.1f}" for f in force) + f" N（リブ先端がつぶれた幅×掛かり長×圧縮の流動応力 {RIB_FLOW:g} MPa×"
+            f"摩擦係数 {RIB_MU:g}、どちらも上限の仮定。Alps の押し引き強度 {ALPS_PUSH:g} N の半分未満）。")
     outer_y = hub.ray_cast([0., 1., 7.], [0., 4., 7.])[0].position[1]
     outer_r = hub.ray_cast([2., 0., 7.], [5., 0., 7.])[0].position[0]
     key_r, inner_y = key.bounding_box()[3:5]
@@ -160,6 +176,20 @@ def corner(rep, p, lay, parts):
     rep.add(f"- 軸先端に着座したときの押さえ／モジュールまでの距離 {near[0]:.3f}／{near[1]:.3f} mm。"
             f"傾き上限 {np.degrees(tilt):.3f}° の全方位包絡では {limits[0]:.3f}／{limits[1]:.3f} mm、"
             f"最大干渉 {collisions:.3f} mm³。")
+
+
+RIB_FLOW = 70.0   # MPa, assumed upper bound of the PLA flow stress at the crushed rib tips
+RIB_MU = 0.4      # assumed upper bound of the friction between PLA and the EC12E shaft
+ALPS_PUSH = 80.0  # N, push-pull strength of EC12E (Alps catalogue)
+
+
+def hub_rib_tip(hub, angle):
+    """Radius of the rib tip at mid-engagement, read along the rib azimuth."""
+    u = np.array([np.cos(np.radians(angle)), np.sin(np.radians(angle))])
+    z = 7.0
+    cut = hub.slice(z) ^ g.rect(*(u * 2.95), .70, .004, angle)
+    points = [q for poly in cut.to_polygons() for q in poly]
+    return min(np.dot(q, u) for q in points) if points else np.inf
 
 
 def valid_key(gap):
