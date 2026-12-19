@@ -58,6 +58,7 @@ def render(p, stl, files, before, read, shoot, spp):
     v.slice_scene(im, h, card_r @ [0.0, -8.0, 0.0] + card_o, (xs, zs), (740, 180, 1460, 760), (-16.0, -9.0, 16.0, 7.0), SECTION)
     v.words(im, (1100, 145), "B：左右の断面（後ろから見る）", 22, anchor="mt")
     v.legend(im, SECTION, 790)
+    v.words(im, (54, 878), "B の下端の薄い帯は背板（印刷の高さ方向に厚さ4.1 mm）の縁です。断面が背板を15°斜めに切るので薄く見えます。", 19)
     out["left_encoder_ears_section.png"] = im
 
     # 3. Assembly order: three steps on the bench, then the stack goes into the module.

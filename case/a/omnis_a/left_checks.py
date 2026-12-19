@@ -424,7 +424,11 @@ def encoder_loads(rep, p, rot, local):
     seat = np.pi * (p.encoder_ear_r**2 - (p.insert_hole_d / 2 + p.insert_chamfer) ** 2) / 2
     span = c.mount_span(p)
     reaction = force * (max(p.encoder_mount_x) + p.dial_d / 2) / span
-    bearing_stress = reaction / (np.pi * (1.75**2 - (p.m2_clear_d / 2)**2))
+    # Each M2 x 12 head (Ø3.8) sits in a counterbore under a one-layer slit bridge (left_corner.carrier):
+    # it bears only on the two caps of that layer beside the 2.30 mm slit.
+    caps = CrossSection.circle(1.9, 128) - CrossSection.circle(p.m2_clear_d / 2, 128)
+    caps -= geom.rect(0, 0, 4.0, p.m2_clear_d)
+    bearing_stress = reaction / caps.area()
     # Approximate the hollow shaft by an annulus. The dial seats on its end face.
     rad = p.dial_axle_d / 2
     shaft_w = np.pi * (rad**4 - (rad - skin) ** 4) / (4 * rad)
@@ -443,7 +447,7 @@ def encoder_loads(rep, p, rot, local):
     shaft_delta = force * shaft_lever**3 / (3 * E * shaft_w * rad)
     # For a deliberately blocked dial also include rim travel due to shaft torsion (Poisson ratio 0.35).
     twist = force * (p.dial_d / 2) ** 2 * shaft_lever / (2 * shaft_w * rad * (E / 2.7))
-    rep.add(f"- 15 Nで仮軸 {shaft_stress:.2f} MPa、M2×12 の座面 {bearing_stress:.2f} MPa。")
+    rep.add(f"- 15 Nで仮軸 {shaft_stress:.2f} MPa、M2×12 の座面 {bearing_stress:.2f} MPa（頭が当たるスリット橋の両側 {caps.area():.2f} mm²、1本 {reaction:.1f} N）。")
     rep.add(
         f"- 外周の接触幅4 mm、PLAのポアソン比0.35で、円盤の曲げ {disk_stress:.2f} MPa。仮軸を固定したときのねじれによる外周移動 {twist:.3f} mm。"
     )
