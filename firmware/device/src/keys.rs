@@ -1,10 +1,11 @@
-use crate::board::*;
+use crate::{board::*, light::Note};
 use core::sync::atomic::Ordering;
 use embassy_futures::select::{Either3, select3};
 use embassy_sync::{blocking_mutex::raw::ThreadModeRawMutex, channel::Channel};
 use embassy_time::Timer;
 use omnis_core::{
     input::{Dial, Edge, Layout, PROFILE, SERVICE, SHUTDOWN, ServiceKeys, TRANSPORT},
+    light::Key,
     pins::*,
 };
 use rmk::{
@@ -84,6 +85,12 @@ async fn resolve() {
         }
         layout.tick(now, &mut emit);
         for e in edges {
+            // The lamp shows a profile or output change only after its key.
+            match e.code {
+                PROFILE if e.down => crate::light::tell(Note::Key(Key::Profile)),
+                TRANSPORT if e.down => crate::light::tell(Note::Key(Key::Output)),
+                _ => false,
+            };
             publish_event_async(KeyboardEvent::key(4 + e.code / 16, e.code % 16, e.down)).await;
         }
     }

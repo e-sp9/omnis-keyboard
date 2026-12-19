@@ -216,6 +216,7 @@ pub fn watchdog(wdt: Peri<'static, peripherals::WDT>) -> embassy_nrf::wdt::Watch
 /// Enter only with the optical session closed. Wake on a new key or USB.
 pub fn system_off(right: bool) -> ! {
     emergency();
+    crate::light::kill();
     SAADC.enable().write(|w| w.set_enable(false));
     if !right {
         for pin in [ENC_PU_A, ENC_PU_B] {
@@ -268,6 +269,8 @@ impl Board {
         cortex_m::asm::dsb();
         cortex_m::asm::isb();
         assert!(NVMC.icachecnf().read().cacheen());
+        // Trace pins back to GPIO. The lamp uses P1.00 (SWO), so no image
+        // may log over SWO.
         CLOCK.traceconfig().write(|w| w.0 = 0);
         assert_eq!(CLOCK.traceconfig().read().0, 0);
         if right {
@@ -368,6 +371,7 @@ impl Board {
         // A DMA target may not go out of scope before STOPPED.
         if !until(40, || a.events_stopped().read() != 0) {
             emergency();
+            crate::light::kill();
             cortex_m::peripheral::SCB::sys_reset()
         }
         compiler_fence(Ordering::SeqCst);
@@ -625,6 +629,9 @@ impl Port for Board {
                 || (!status.vbusdetect() && GPIOTE.events_in(1).read() != 0),
             attached: !self.right && USBD.usbpullup().read().connect(),
         }
+    }
+    fn lamp_off(&mut self) -> u32 {
+        crate::light::dark_for()
     }
     fn load(&mut self, on: bool) {
         set(VBL_EN, on)

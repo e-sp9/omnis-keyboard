@@ -1,6 +1,7 @@
 //! One executor owns the port. Interrupts only latch requests. No async
 //! cancellation point exists between a decision and the corresponding edge.
 use crate::journal::{self, Boot, Flash, Rotation, Step};
+use crate::light::QUIET_US;
 use crate::power::{Channel, Channel::*, Source, Stop, StoreWindow, Supply};
 use crate::sensor::{self, Bus, Delta, Diagnostics, Fault};
 
@@ -18,6 +19,9 @@ pub trait Port: Bus + Flash {
     fn sample(&mut self, c: Channel) -> Option<u16>;
     fn supply(&self) -> Supply;
     fn battery(&mut self) -> Option<u16>;
+    /// Drive the status lamp's boost enable low if it is not, and return
+    /// the microseconds since it went low.
+    fn lamp_off(&mut self) -> u32;
     fn load(&mut self, on: bool);
     fn power_on(&mut self);
     fn off(&mut self);
@@ -498,6 +502,12 @@ impl<P: Port> Supervisor<P> {
         self.scan()
     }
     fn preflight(&mut self, s: Supply) -> Option<(Stop, u32)> {
+        // A lit lamp feeds charge from its input capacitor back into the
+        // rail. Take no stop sample until its enable has been low for 1 ms.
+        let dark = self.port.lamp_off();
+        if dark < QUIET_US {
+            self.port.delay(QUIET_US - dark)
+        }
         let before = self.sample(Usb)?;
         let first = self.sample(System)?;
         if first < 2731 || self.port.read(0) != 0x3e || sensor::status(&mut self.port).is_err() {
