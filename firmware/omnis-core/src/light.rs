@@ -32,18 +32,23 @@ pub struct Hardware {
 /// when a cue starts and falls once when it ends. It is also AIN7, which no
 /// SAADC channel selects.
 ///
-/// The LED passes about 1.55 mA and gives about 65 mcd at 100% duty. Level
-/// `FULL` is 50% duty, about 33 mcd. 2 kHz is within the 200 Hz to 5 kHz the
-/// switch allows, and 5 ms covers the inrush after the enable rises.
+/// The enable also closes a load switch at the input of the boost circuit.
+/// While it is low the input capacitor stays charged through a high
+/// resistance, which takes `CHARGE_MS` after power-up.
+///
+/// The LED passes about 1.07 mA and gives about 44 mcd at 100% duty. Level
+/// `FULL` is 75% duty, about 33 mcd. 2 kHz is within the 200 Hz to 5 kHz the
+/// switch allows. The inrush after the enable rises has a time constant of
+/// at most 1.6 ms, so the LED switch stays open for 10 ms.
 pub const LAMP: Hardware = Hardware {
     enable: pin(0, 31),
     pwm: pin(1, 0),
     enable_high: true,
     pwm_high: true,
-    startup_ms: 5,
+    startup_ms: 10,
     prescaler: 4,
     top: 500,
-    peak: 500,
+    peak: 750,
 };
 /// PIN_CNF of both lamp pins: output, input buffer off, no pull, standard
 /// drive (S0S1), no sense.
@@ -63,30 +68,41 @@ impl Hardware {
     }
 }
 
+/// No light this long after boot or a wake from System OFF. The input
+/// capacitor of the boost circuit charges through its resistor meanwhile.
+/// Enabling earlier would pull up to 81 mA from the system rail.
+pub const CHARGE_MS: u64 = 2_000;
+/// The stop check of the optical supply samples the system rail only after
+/// the enable has been low this long. A lit lamp ties its input capacitor
+/// to the rail, and the capacitor feeds charge back as the rail falls.
+pub const QUIET_US: u32 = 1_000;
 /// Longest time the boost converter stays enabled for one cue.
 pub const MAX_ON_MS: u64 = 5_000;
 /// Dark time between two cues.
 pub const GAP_MS: u64 = 400;
 pub const FULL: u16 = 1000;
-/// 49% of the standard duty: 24.5% duty, about 16 mcd.
-pub const SOFT: u16 = 700;
-/// 28% of the standard duty: 14% duty, about 9 mcd.
-pub const DIM: u16 = 530;
-/// No greeting below this cell voltage. The inrush after the enable rises is
-/// at most 27 mA from the system rail, about 100 mA at the cell (3.113 V
-/// rail, 1.2 V cell, 70% converter efficiency assumed). With an assumed
-/// 0.5 ohm cell that is a 50 mV sag, which must stay above the 1150 mV
-/// start gate.
+/// 48% of the standard duty: 36% duty, about 16 mcd.
+pub const SOFT: u16 = 693;
+/// 27% of the standard duty: 20% duty, about 9 mcd.
+pub const DIM: u16 = 516;
+/// No cue at all while the cell reads below this, the level at which the
+/// battery monitor asks for a new cell. With the largest inrush an old
+/// alkaline cell (0.6 ohm assumed) sags by up to about 85 mV. From 1150 mV
+/// that still ends above 1025 mV, the highest voltage at which the hardware
+/// may shut down.
+pub const FAINT_MV: u16 = 1150;
+/// No greeting below this cell voltage, 50 mV above `FAINT_MV`.
 pub const GREET_MV: u16 = 1200;
-/// No cue at all below this. A lit lamp draws at most 4 mA from the rail,
-/// about 16 mA at the cell, an 8 mV sag under the same assumptions. The
-/// 20 mV to the 1100 mV empty cutoff is more than twice that.
-pub const FAINT_MV: u16 = 1120;
+/// The own-cell warning shows while the cell reads from `FAINT_MV` up to
+/// this, on `WARN_SAMPLES` readings in a row. Below `FAINT_MV` the lamp
+/// must stay dark, so the warning has to come before that.
+pub const WARN_MV: u16 = 1200;
+pub const WARN_SAMPLES: u8 = 3;
 pub const WARN_EVERY_MS: u64 = 600_000;
 pub const SEEK_EVERY_MS: u64 = 60_000;
 /// A greeting starts no later than this after boot. One that a hold cut
 /// within `GREET_RETRY_MS` of its start is shown again from the beginning.
-pub const GREET_UNTIL_MS: u64 = 3_000;
+pub const GREET_UNTIL_MS: u64 = 5_000;
 pub const GREET_RETRY_MS: u64 = 300;
 /// A profile or output key explains a status change for this long.
 pub const ARMED_MS: u64 = 2_000;
@@ -277,6 +293,7 @@ pub struct Light {
     sought: Option<u64>,
     usb: bool,
     mv: Option<u16>,
+    near: u8,
     low: [bool; 2],
     warned: [Option<u64>; 2],
     held: bool,
@@ -301,6 +318,7 @@ impl Light {
             sought: None,
             usb: boot.usb,
             mv: boot.mv,
+            near: 0,
             low: [false; 2],
             warned: [None; 2],
             held: false,
@@ -311,10 +329,12 @@ impl Light {
     pub fn usb(&mut self, usb: bool) {
         self.usb = usb
     }
-    /// Own cell. `low` is the debounced warning of the battery monitor.
-    pub fn battery(&mut self, mv: Option<u16>, low: bool) {
+    /// Own cell, one reading a minute from the battery monitor.
+    pub fn battery(&mut self, mv: Option<u16>) {
         self.mv = mv;
-        self.low[0] = low
+        let near = mv.is_some_and(|mv| (FAINT_MV..WARN_MV).contains(&mv));
+        self.near = if near { self.near.saturating_add(1) } else { 0 };
+        self.low[0] = self.near >= WARN_SAMPLES
     }
     /// Right-hand cell as reported to the left over the split link.
     pub fn peer_battery(&mut self, low: bool) {
@@ -410,7 +430,9 @@ impl Light {
             return Some(Cue::Seeking);
         }
         for (i, cell) in [Cell::Own, Cell::Peer].into_iter().enumerate() {
+            // On USB the own cell carries no load and needs no warning.
             if self.low[i]
+                && !(self.usb && cell == Cell::Own)
                 && self.fit(Cue::Battery(cell))
                 && Self::due(self.warned[i], WARN_EVERY_MS, now)
             {
@@ -465,6 +487,13 @@ impl Light {
                 };
             }
             self.rested = None
+        }
+        if now < CHARGE_MS {
+            // Whatever was asked for so far waits for the input capacitor.
+            return Frame {
+                wake: Some(CHARGE_MS - now),
+                ..Frame::DARK
+            };
         }
         if let Some(cue) = self.next(now) {
             self.run = Some((cue, now));

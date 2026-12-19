@@ -468,10 +468,7 @@ pub async fn run(
             let cell = s.battery();
             let level = cell.and_then(|v| battery.update(v, host.usb));
             LEVEL.signal(level);
-            light::tell(Note::Battery(
-                cell,
-                !host.usb && level.is_some_and(|v| v <= 5),
-            ));
+            light::tell(Note::Battery(cell));
             if level == Some(0) && !s.supply().usb {
                 s.stop();
                 STOP.store(true, Release)
@@ -480,10 +477,14 @@ pub async fn run(
         }
         OMNIS_SLOT.store(stall.observe(w.job.as_ref().map(Job::kind), now()), Release);
         // No lamp once shutdown is requested, during the USB source test, nor
-        // on the right while the optics are powered, starting or rewriting
-        // their stop record.
+        // on the right while the optics are powered, about to start or
+        // rewriting their stop record. A key press after boot arms the
+        // optics, which start 2 s after boot, just when the lamp may first
+        // light. The optics go first, so the lamp stays dark from the press.
+        let armed = authorized && s.state() == State::Off && !STOP.load(Acquire);
         let optics = right
-            && (matches!(w.job, Some(Job::Start))
+            && (armed
+                || matches!(w.job, Some(Job::Start))
                 || !matches!(s.state(), State::Off | State::Locked | State::Uncalibrated));
         light::hold(STOP.load(Acquire) || yielding || host.yielding || optics);
         light::watch();

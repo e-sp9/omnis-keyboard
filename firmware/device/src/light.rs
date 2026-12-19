@@ -16,7 +16,8 @@ use embassy_sync::{
 };
 use embassy_time::{Instant, Timer};
 use omnis_core::light::{
-    Boot, Frame, Hardware, Key, LAMP, LIT_NOTE, Light, Link, MAX_ON_MS, PIN_CNF, Reset,
+    Boot, CHARGE_MS, Frame, Hardware, Key, LAMP, LIT_NOTE, Light, Link, MAX_ON_MS, PIN_CNF,
+    QUIET_US, Reset,
 };
 
 /// 0 dark, 1 lit, 2 held by the power task, 3 kept dark after a brownout
@@ -29,6 +30,10 @@ static HELD: AtomicBool = AtomicBool::new(false);
 static DEAD: AtomicBool = AtomicBool::new(false);
 /// RTC microseconds with bit 0 set while enabled, zero while dark.
 static SINCE: AtomicU32 = AtomicU32::new(0);
+/// RTC microseconds at which the enable last fell, until `SETTLED`.
+static FELL: AtomicU32 = AtomicU32::new(0);
+/// The enable has been low for at least `QUIET_US`.
+static SETTLED: AtomicBool = AtomicBool::new(true);
 /// The pins are outputs.
 static READY: AtomicBool = AtomicBool::new(false);
 /// PWM0 reads its single compare value from here by DMA.
@@ -39,7 +44,7 @@ static NOTES: Channel<CriticalSectionRawMutex, Note, 8> = Channel::new();
 pub enum Note {
     Link(Link),
     Key(Key),
-    Battery(Option<u16>, bool),
+    Battery(Option<u16>),
     Peer(bool),
 }
 /// False when the queue is full. A sender that must not lose a note retries.
@@ -88,14 +93,41 @@ pub fn kill() {
     mark(false);
     LIT.store(false, SeqCst)
 }
+fn fell() {
+    SETTLED.store(false, Release);
+    FELL.store(now(), Release)
+}
 /// Power task and bench loop. Independent check of the lamp task's cap.
 pub fn watch() {
     let since = SINCE.load(Acquire);
     if since != 0 && now().wrapping_sub(since) > (MAX_ON_MS as u32 + 500) * 1000 {
         kill();
         SINCE.store(0, Release);
+        fell();
         OMNIS_LIGHT.store(4, Release)
     }
+    // Retire the timestamp before the 32-bit clock can wrap past it.
+    if since == 0 && now().wrapping_sub(FELL.load(Acquire)) >= 2 * QUIET_US {
+        SETTLED.store(true, Release)
+    }
+}
+/// Power task, before the stop check of the optical supply samples the
+/// rail. Drives the enable low if it is high and returns the microseconds
+/// since it fell, less one RTC tick. The power task holds the lamp dark
+/// while the optics are powered, so the enable is normally long low.
+pub fn dark_for() -> u32 {
+    if SINCE.load(Acquire) != 0 {
+        if READY.load(Acquire) {
+            quench(&LAMP)
+        }
+        SINCE.store(0, Release);
+        fell();
+        return 0;
+    }
+    if SETTLED.load(Acquire) {
+        return u32::MAX;
+    }
+    now().wrapping_sub(FELL.load(Acquire)).saturating_sub(31)
 }
 
 pub struct Lamp {
@@ -146,6 +178,10 @@ impl Lamp {
             return !power;
         }
         if !self.on {
+            // The input capacitor of the boost circuit is still charging.
+            if Instant::now().as_millis() < CHARGE_MS {
+                return false;
+            }
             LIT.store(true, SeqCst);
             if HELD.load(SeqCst) || !self.kindle() {
                 LIT.store(false, SeqCst);
@@ -195,7 +231,10 @@ impl Lamp {
     fn dark(&mut self) {
         if self.on {
             self.on = false;
+            // `SINCE` clears last: until then `dark_for` treats the lamp
+            // as lit and starts the wait itself.
             quench(self.hw);
+            fell();
             SINCE.store(0, Release);
             mark(false);
             LIT.store(false, SeqCst)
@@ -218,7 +257,7 @@ pub async fn run(right: bool, mut lamp: Lamp, boot: Boot) {
             match note {
                 Note::Link(link) => light.link(link, ms),
                 Note::Key(key) => light.pressed(key, ms),
-                Note::Battery(mv, low) => light.battery(mv, low),
+                Note::Battery(mv) => light.battery(mv),
                 Note::Peer(low) => light.peer_battery(low),
             }
         }

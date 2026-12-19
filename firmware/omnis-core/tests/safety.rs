@@ -31,6 +31,10 @@ struct Stimulus {
     drop_at_start: Cell<bool>,
     load: Cell<bool>,
     samples: Cell<usize>,
+    lamp_high: Cell<bool>,
+    lamp_fell: Cell<Option<u32>>,
+    lamp_asked: Cell<bool>,
+    lamp_gap: Cell<Option<u32>>,
 }
 impl Stimulus {
     fn advance(&self, t: u32) {
@@ -158,6 +162,12 @@ impl Port for Fixture {
         self.reset
     }
     fn sample(&mut self, c: Channel) -> Option<u16> {
+        let s = &self.samples;
+        if s.lamp_asked.get() && s.lamp_gap.get().is_none() {
+            assert!(!s.lamp_high.get());
+            let gap = s.lamp_fell.get().map_or(u32::MAX, |t| s.time.get() - t);
+            s.lamp_gap.set(Some(gap))
+        }
         self.delay(10);
         match c {
             Channel::System if self.samples.drop_at_start.get() && self.words[4] == START => {
@@ -197,6 +207,14 @@ impl Port for Fixture {
     }
     fn battery(&mut self) -> Option<u16> {
         Some(1500)
+    }
+    fn lamp_off(&mut self) -> u32 {
+        let s = &self.samples;
+        if s.lamp_high.replace(false) {
+            s.lamp_fell.set(Some(s.time.get()))
+        }
+        s.lamp_asked.set(true);
+        s.lamp_fell.get().map_or(u32::MAX, |t| s.time.get() - t)
     }
     fn load(&mut self, on: bool) {
         assert!(!self.samples.enabled.get());
@@ -357,6 +375,45 @@ fn no_automatic_recovery_for_ambiguous_headers() {
     f.words[3] = u32::MAX;
     f.words.copy_within(0..4, WORDS);
     assert!(Rotation::begin(&f, true).is_none())
+}
+#[test]
+fn stop_samples_only_after_the_lamp_enable_has_been_low_for_1_ms() {
+    // (lamp lit at the stop, microseconds since it went dark) -> wait added.
+    for (lit, dark, wait) in [
+        (false, None, 0),
+        (true, None, 1_000),
+        (false, Some(0), 1_000),
+        (false, Some(400), 600),
+        (false, Some(999), 1),
+        (false, Some(1_000), 0),
+        (false, Some(50_000), 0),
+    ] {
+        let (mut s, h) = running();
+        h.lamp_high.set(lit);
+        if let Some(us) = dark {
+            h.lamp_fell.set(Some(h.time.get()));
+            h.advance(us)
+        }
+        let begun = h.time.get();
+        s.stop();
+        // The lamp is forced dark before the first sample of the check.
+        assert!(h.lamp_asked.get() && !h.lamp_high.get());
+        let gap = h.lamp_gap.get().unwrap();
+        assert!(gap >= 1_000, "sampled {gap} us after the enable fell");
+        let expected = match (lit, dark) {
+            (true, _) => 1_000,
+            (false, Some(us)) => us.max(1_000),
+            (false, None) => u32::MAX,
+        };
+        assert_eq!(gap, expected);
+        // The record still closes, later by exactly the wait.
+        assert_eq!(s.state(), State::Off);
+        assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
+        let (mut plain, base) = running();
+        let t = base.time.get();
+        plain.stop();
+        assert_eq!(h.time.get() - begun, base.time.get() - t + wait);
+    }
 }
 #[test]
 fn clean_close_requires_live_checks_then_cut_then_two_words() {

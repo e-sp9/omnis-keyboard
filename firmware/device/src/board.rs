@@ -630,6 +630,9 @@ impl Port for Board {
             attached: !self.right && USBD.usbpullup().read().connect(),
         }
     }
+    fn lamp_off(&mut self) -> u32 {
+        crate::light::dark_for()
+    }
     fn load(&mut self, on: bool) {
         set(VBL_EN, on)
     }
