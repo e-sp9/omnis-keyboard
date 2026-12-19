@@ -830,10 +830,12 @@ fn thresholds_follow_the_battery_monitor() {
     assert_eq!(after_three(1100), Some(0));
     assert_eq!(after_three(FAINT_MV - 1), Some(5));
     assert!(after_three(FAINT_MV).unwrap() > 5);
-    // The largest inrush sags an old cell by about 85 mV. The hardware may
+    // The largest inrush is 103 mA at a 1150 mV cell and 99 mA at 1200 mV.
+    // An old alkaline cell has 0.8195 ohm in series, and the hardware may
     // shut down at up to 1025 mV.
-    let survives = |reading: u16| reading - 85 > 1025;
-    assert!(survives(FAINT_MV));
+    let sagged = |reading: u16, cell_ma: f64| f64::from(reading) - cell_ma * 0.8195;
+    assert!(sagged(FAINT_MV, 103.2) > 1025.0 + 40.0);
+    assert!(sagged(GREET_MV, 98.9) > sagged(FAINT_MV, 103.2));
     assert_eq!((GREET_MV, WARN_MV), (FAINT_MV + 50, FAINT_MV + 50));
     assert_eq!((CHARGE_MS, QUIET_US, LAMP.startup_ms), (2_000, 1_000, 10));
     assert_eq!(LIT_NOTE[1], !LIT_NOTE[0]);

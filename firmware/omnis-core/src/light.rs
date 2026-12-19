@@ -86,12 +86,15 @@ pub const SOFT: u16 = 693;
 /// 27% of the standard duty: 20% duty, about 9 mcd.
 pub const DIM: u16 = 516;
 /// No cue at all while the cell reads below this, the level at which the
-/// battery monitor asks for a new cell. With the largest inrush an old
-/// alkaline cell (0.6 ohm assumed) sags by up to about 85 mV. From 1150 mV
-/// that still ends above 1025 mV, the highest voltage at which the hardware
-/// may shut down.
+/// battery monitor asks for a new cell. The largest inrush, 26.7 mA from
+/// the system rail, is about 103 mA at a 1150 mV cell when the converter
+/// that makes the rail runs at 70% efficiency. Through the 0.8195 ohm in
+/// series with an old alkaline cell that sags the terminal by about 85 mV,
+/// to about 1065 mV: above 1025 mV, the highest voltage at which the
+/// hardware may shut down.
 pub const FAINT_MV: u16 = 1150;
-/// No greeting below this cell voltage, 50 mV above `FAINT_MV`.
+/// No greeting below this cell voltage, 50 mV above `FAINT_MV`. The same
+/// inrush sags a 1200 mV cell by about 81 mV.
 pub const GREET_MV: u16 = 1200;
 /// The own-cell warning shows while the cell reads from `FAINT_MV` up to
 /// this, on `WARN_SAMPLES` readings in a row. Below `FAINT_MV` the lamp
