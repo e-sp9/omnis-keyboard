@@ -1,7 +1,9 @@
 //! Lamp outputs and the task that feeds `omnis_core::light`. The LED switch
 //! is driven by PWM0 alone: no interrupt, PPI, GPIOTE, EGU or timer. The
-//! boost enable is a plain GPIO. Both pins are inactive outside a cue.
-use crate::board::{Board, drive, now, set};
+//! boost enable is a plain GPIO at standard drive that changes level only
+//! in `kindle` and `quench`, once each per cue. Both pins are inactive
+//! outside a cue.
+use crate::board::{Board, mode, now, set};
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering::*};
 use embassy_futures::select::{Either3, select3};
 use embassy_nrf::{
@@ -14,7 +16,7 @@ use embassy_sync::{
 };
 use embassy_time::{Instant, Timer};
 use omnis_core::light::{
-    Boot, Frame, Hardware, Key, LAMP, LIT_NOTE, Light, Link, MAX_ON_MS, Reset,
+    Boot, Frame, Hardware, Key, LAMP, LIT_NOTE, Light, Link, MAX_ON_MS, PIN_CNF, Reset,
 };
 
 /// 0 dark, 1 lit, 2 held by the power task, 3 kept dark after a brownout
@@ -71,12 +73,10 @@ fn mark(lit: bool) {
 /// Both outputs inactive and PWM0 released. Safe from any context.
 fn quench(hw: &Hardware) {
     set(hw.enable, !hw.enable_high);
-    if let Some(pin) = hw.pwm {
-        // The pin falls back to its GPIO latch, which is always inactive.
-        PWM0.enable().write(|w| w.set_enable(false));
-        PWM0.psel().out(0).write(|w| w.0 = u32::MAX);
-        set(pin, !hw.pwm_high)
-    }
+    // The pin falls back to its GPIO latch, which is always inactive.
+    PWM0.enable().write(|w| w.set_enable(false));
+    PWM0.psel().out(0).write(|w| w.0 = u32::MAX);
+    set(hw.pwm, !hw.pwm_high)
 }
 /// Before System OFF, in the panic handlers and on an overrun. System OFF
 /// keeps GPIO outputs, so the pins are driven inactive, not left to float.
@@ -107,17 +107,17 @@ impl Lamp {
     /// Call once per boot, before any path into System OFF. Returns the
     /// reset reason and whether the last run ended with the lamp on.
     ///
-    /// The pins double as TRACECLK and SWO. `Board::new` has switched
-    /// TRACECONFIG back to GPIO and checked it, hence the board argument.
+    /// The PWM pin doubles as SWO. `Board::new` has switched TRACECONFIG
+    /// back to GPIO and checked it, hence the board argument.
     pub fn new(_: &Board, pwm: Peri<'static, peripherals::PWM0>) -> (Self, Reset, bool) {
         let hw = &LAMP;
         let reason = POWER.resetreas().read().0;
         POWER.resetreas().write(|w| w.0 = reason);
         let lit = NOTE.each_ref().map(|cell| cell.load(Acquire)) == LIT_NOTE;
         mark(false);
-        drive(hw.enable, !hw.enable_high, false);
-        if let Some(pin) = hw.pwm {
-            drive(pin, !hw.pwm_high, false)
+        for (pin, active) in [(hw.enable, hw.enable_high), (hw.pwm, hw.pwm_high)] {
+            set(pin, !active);
+            mode(pin, PIN_CNF)
         }
         READY.store(true, Release);
         let lamp = Self {
@@ -153,33 +153,30 @@ impl Lamp {
             }
             self.on = true
         }
-        if self.hw.pwm.is_some() {
-            // The static value is reloaded at the next period boundary.
-            DUTY.store(self.word(ticks), Release);
-            PWM0.tasks_dma().seq(0).start().write_value(1)
-        }
+        // The static value is reloaded at the next period boundary.
+        DUTY.store(self.word(ticks), Release);
+        PWM0.tasks_dma().seq(0).start().write_value(1);
         true
     }
     fn kindle(&mut self) -> bool {
         let hw = self.hw;
-        if let Some(pin) = hw.pwm {
-            let r = PWM0;
-            r.psel().out(0).write(|w| w.0 = u32::from(pin));
-            r.intenclr().write(|w| w.0 = u32::MAX);
-            r.shorts().write(|w| w.0 = 0);
-            r.enable().write(|w| w.set_enable(true));
-            r.mode().write(|w| w.0 = 0);
-            r.prescaler().write(|w| w.0 = u32::from(hw.prescaler));
-            r.countertop().write(|w| w.set_countertop(hw.top));
-            r.loop_().write(|w| w.0 = 0);
-            r.decoder().write(|w| w.0 = 0);
-            r.dma().seq(0).ptr().write_value(DUTY.as_ptr() as u32);
-            r.dma().seq(0).maxcnt().write(|w| w.0 = 1);
-            r.dma().seq(0).refresh().write(|w| w.0 = 0);
-            r.dma().seq(0).enddelay().write(|w| w.0 = 0);
-            DUTY.store(self.word(0), Release);
-            r.tasks_dma().seq(0).start().write_value(1)
-        }
+        // PWM0 gets the LED switch pin only. The enable is never routed to it.
+        let r = PWM0;
+        r.psel().out(0).write(|w| w.0 = u32::from(hw.pwm));
+        r.intenclr().write(|w| w.0 = u32::MAX);
+        r.shorts().write(|w| w.0 = 0);
+        r.enable().write(|w| w.set_enable(true));
+        r.mode().write(|w| w.0 = 0);
+        r.prescaler().write(|w| w.0 = u32::from(hw.prescaler));
+        r.countertop().write(|w| w.set_countertop(hw.top));
+        r.loop_().write(|w| w.0 = 0);
+        r.decoder().write(|w| w.0 = 0);
+        r.dma().seq(0).ptr().write_value(DUTY.as_ptr() as u32);
+        r.dma().seq(0).maxcnt().write(|w| w.0 = 1);
+        r.dma().seq(0).refresh().write(|w| w.0 = 0);
+        r.dma().seq(0).enddelay().write(|w| w.0 = 0);
+        DUTY.store(self.word(0), Release);
+        r.tasks_dma().seq(0).start().write_value(1);
         // `kill` may preempt this task. Never enable after it has run.
         let enabled = cortex_m::interrupt::free(|_| {
             if DEAD.load(SeqCst) {

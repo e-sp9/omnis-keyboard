@@ -6,7 +6,6 @@ const AWAKE: Boot = Boot {
     usb: false,
     mv: Some(1400),
 };
-const ENABLE_ONLY: Hardware = Hardware { pwm: None, ..LAMP };
 const LEAD: u64 = LAMP.startup_ms as u64;
 const ADVERTISING: Link = Link {
     radio: Radio::Advertising,
@@ -106,9 +105,7 @@ fn every_cue() -> Vec<Cue> {
 #[test]
 fn every_cue_ends_within_the_cap() {
     for cue in every_cue() {
-        for hw in [LAMP, ENABLE_ONLY] {
-            assert!(cue.duration() + u64::from(hw.startup_ms) <= MAX_ON_MS);
-        }
+        assert!(cue.duration() + LEAD <= MAX_ON_MS);
         assert_eq!(cue.sample(cue.duration()), None);
         assert_eq!(cue.sample(cue.duration() - 1).map(|s| s.1), Some(1));
     }
@@ -131,8 +128,8 @@ fn cap_cuts_a_cue_that_would_run_long() {
 
 #[test]
 fn random_events_never_break_the_cap_or_the_gap() {
-    for (right, hw) in [(false, LAMP), (true, LAMP), (false, ENABLE_ONLY)] {
-        let mut sim = Sim::new(right, &hw, AWAKE);
+    for right in [false, true] {
+        let mut sim = Sim::new(right, &LAMP, AWAKE);
         let mut seed = 0x2545_f491_4f6c_dd1du64;
         let mut random = |n: u64| {
             seed ^= seed << 13;
@@ -176,55 +173,51 @@ fn random_events_never_break_the_cap_or_the_gap() {
         let sessions = sim.sessions();
         assert!(sessions.len() >= if right { 2 } else { 50 });
         assert!(sessions.iter().all(|s| s.1 as u64 <= MAX_ON_MS));
-        if hw.pwm.is_some() {
-            for pair in sessions.windows(2) {
-                assert!((pair[1].0 - pair[0].0 - pair[0].1) as u64 >= GAP_MS);
-            }
+        for pair in sessions.windows(2) {
+            assert!((pair[1].0 - pair[0].0 - pair[0].1) as u64 >= GAP_MS);
         }
     }
 }
 
 #[test]
 fn wake_times_reproduce_the_millisecond_timeline() {
-    for hw in [LAMP, ENABLE_ONLY] {
-        let script = |sim: &mut Sim| match sim.now {
-            700 => sim.switch_to(Link {
-                profile: 2,
-                ..ADVERTISING
-            }),
-            2_600 => sim.light.battery(Some(1140), true),
-            9_000 => sim.light.link(CONNECTED, 9_000),
-            _ => (),
-        };
-        let mut fine = Sim::new(false, &hw, AWAKE);
-        let mut sparse = Light::new(false, &hw, AWAKE);
-        let (mut frame, mut due) = (Frame::DARK, 0);
-        for now in 0..700_000 {
-            script(&mut fine);
-            fine.run(1);
-            let event = matches!(now, 700 | 2_600 | 9_000);
-            if event {
-                let mut proxy = Sim {
-                    light: sparse,
-                    now,
-                    trace: vec![],
-                };
-                script(&mut proxy);
-                sparse = proxy.light
-            }
-            if event || now >= due {
-                frame = sparse.poll(now);
-                due = frame.wake.map_or(u64::MAX, |ms| now + ms);
-                assert_ne!(frame.wake, Some(0));
-            }
-            let (power, level) = fine.trace[now as usize];
-            assert_eq!(frame.power, power, "at {now} ms");
-            assert!(frame.level > 0 || level == 0, "at {now} ms");
+    let script = |sim: &mut Sim| match sim.now {
+        700 => sim.switch_to(Link {
+            profile: 2,
+            ..ADVERTISING
+        }),
+        2_600 => sim.light.battery(Some(1140), true),
+        9_000 => sim.light.link(CONNECTED, 9_000),
+        _ => (),
+    };
+    let mut fine = Sim::left(AWAKE);
+    let mut sparse = Light::new(false, &LAMP, AWAKE);
+    let (mut frame, mut due) = (Frame::DARK, 0);
+    for now in 0..700_000 {
+        script(&mut fine);
+        fine.run(1);
+        let event = matches!(now, 700 | 2_600 | 9_000);
+        if event {
+            let mut proxy = Sim {
+                light: sparse,
+                now,
+                trace: vec![],
+            };
+            script(&mut proxy);
+            sparse = proxy.light
         }
-        // Greeting, profile 3, seeking, then a warning every ten minutes.
-        // Without PWM the enable follows each of the eleven flashes.
-        assert_eq!(fine.sessions().len(), if hw.pwm.is_some() { 5 } else { 11 });
+        if event || now >= due {
+            frame = sparse.poll(now);
+            due = frame.wake.map_or(u64::MAX, |ms| now + ms);
+            assert_ne!(frame.wake, Some(0));
+        }
+        let (power, level) = fine.trace[now as usize];
+        assert_eq!(frame.power, power, "at {now} ms");
+        assert!(frame.level > 0 || level == 0, "at {now} ms");
     }
+    // Greeting, profile 3, seeking, then a warning every ten minutes.
+    assert_eq!(fine.sessions().len(), 5);
+    assert_eq!(fine.flashes().len(), 11);
 }
 
 #[test]
@@ -659,15 +652,45 @@ fn right_hand_ignores_host_events() {
 }
 
 #[test]
-fn enable_alone_can_blink_the_lamp() {
-    let mut sim = Sim::new(false, &ENABLE_ONLY, AWAKE);
+fn enable_rises_and_falls_once_per_cue_at_standard_drive() {
+    // The enable pin is next to the radio: standard drive, below 10 kHz.
+    assert_eq!(PIN_CNF & 0b11, 0b11, "output with the input buffer off");
+    assert_eq!(PIN_CNF >> 8 & 0b111, 0, "S0S1");
+    assert_eq!(PIN_CNF >> 2, 0, "no pull, no drive strength, no sense");
+    // Each cue is one enable pulse, however many times the LED flashes.
+    let mut sim = Sim::left(AWAKE);
     sim.run(3_000);
-    assert_eq!(sim.sessions(), [(0, 1_500)]);
-    sim.trace.clear();
-    sim.switch_profile(2);
-    sim.run(1_000);
-    assert_eq!(sim.sessions(), [(0, 120), (300, 120), (600, 120)]);
-    assert_eq!(sim.sessions(), sim.flashes());
+    sim.switch_to(Link {
+        profile: 2,
+        prefers: Output::Ble,
+        ..ADVERTISING
+    });
+    sim.run(10_000);
+    sim.light.pressed(Key::Output, sim.now);
+    sim.light.link(CONNECTED, sim.now);
+    sim.run(3_000);
+    sim.light.battery(Some(1140), true);
+    sim.light.peer_battery(true);
+    sim.run(3_000);
+    let flashes = [1, 3, 3, 1, 2, 3];
+    let sessions = sim.sessions();
+    assert_eq!(sessions.len(), flashes.len());
+    for (&(start, len), count) in sessions.iter().zip(flashes) {
+        let cue = &sim.trace[start..start + len];
+        assert!(cue.iter().all(|s| s.0));
+        assert_eq!(spans(cue, |s| s.1 > 0).len(), count);
+    }
+    // A user who hammers the profile key cannot speed the enable up.
+    let mut sim = Sim::settled();
+    for press in 0..400u32 {
+        sim.switch_profile(1 + (press % 2) as u8);
+        sim.run(25);
+    }
+    let sessions = sim.sessions();
+    assert!(sessions.len() > 10);
+    for pair in sessions.windows(2) {
+        assert!((pair[1].0 - pair[0].0) as u64 > GAP_MS, "under 2.5 Hz");
+    }
 }
 
 #[test]
@@ -705,13 +728,22 @@ fn lamp_pins_are_free_on_both_boards() {
         ADC_EN, PF_N, VBL_EN, ENC_A, ENC_B, ENC_PU_A, ENC_PU_B, SENS_MON, SCLK_MCU, SDIO_MCU,
         NCS_MCU, MOTION_MCU, SENS_EN, SDIO_DIR,
     ];
-    let pwm = LAMP.pwm.unwrap();
-    assert_eq!((LAMP.enable, pwm), (pin(0, 7), pin(1, 0)));
-    assert!(!used.contains(&LAMP.enable) && !used.contains(&pwm));
+    assert_eq!((LAMP.enable, LAMP.pwm), (pin(0, 31), pin(1, 0)));
+    assert!(!used.contains(&LAMP.enable) && !used.contains(&LAMP.pwm));
     assert_eq!(
         (LAMP.enable_high, LAMP.pwm_high, LAMP.startup_ms),
         (true, true, 5)
     );
+    // nRF52840 analog inputs AIN0..=AIN7. The enable is AIN7, and the three
+    // SAADC channels sit on other pins.
+    let analog = [2, 3, 4, 5, 28, 29, 30, 31].map(|bit| pin(0, bit));
+    let ain = |p: u8| analog.iter().position(|&a| a == p).map(|i| i as u8);
+    assert_eq!(ain(LAMP.enable), Some(7));
+    assert_eq!(ain(LAMP.pwm), None);
+    assert_eq!(ain(VBAT_SENSE), Some(VBAT_AIN));
+    assert_eq!(ain(VBUS_MON), Some(VBUS_AIN));
+    assert_eq!(ain(SENS_MON), Some(SENS_AIN));
+    assert!(![VBAT_AIN, VBUS_AIN, SENS_AIN].contains(&7));
 }
 
 #[test]

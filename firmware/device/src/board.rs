@@ -269,8 +269,8 @@ impl Board {
         cortex_m::asm::dsb();
         cortex_m::asm::isb();
         assert!(NVMC.icachecnf().read().cacheen());
-        // Trace pins back to GPIO. The lamp uses P0.07 (TRACECLK) and
-        // P1.00 (SWO), so no image may log over SWO.
+        // Trace pins back to GPIO. The lamp uses P1.00 (SWO), so no image
+        // may log over SWO.
         CLOCK.traceconfig().write(|w| w.0 = 0);
         assert_eq!(CLOCK.traceconfig().read().0, 0);
         if right {

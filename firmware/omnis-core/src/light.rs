@@ -10,8 +10,8 @@ use crate::pins::pin;
 pub struct Hardware {
     /// Enable input of the boost converter that feeds the LED.
     pub enable: u8,
-    /// Gate of the LED low-side switch. `None`: the enable alone switches.
-    pub pwm: Option<u8>,
+    /// Gate of the LED low-side switch, driven by PWM.
+    pub pwm: u8,
     /// Level that turns each output on. Pull resistors hold the opposite.
     pub enable_high: bool,
     pub pwm_high: bool,
@@ -24,15 +24,20 @@ pub struct Hardware {
     pub peak: u16,
 }
 /// Both hands use the same pins, so either image on either board drives
-/// only the lamp. P0.07 doubles as TRACECLK and P1.00 as SWO: TRACECONFIG
-/// must select GPIO first, which `Board::new` does and checks.
+/// only the lamp. P1.00 doubles as SWO: TRACECONFIG must select GPIO first,
+/// which `Board::new` does and checks.
+///
+/// P0.31 sits next to the radio. The module vendor allows it below 10 kHz
+/// at standard drive, so the enable is never a PWM output: it rises once
+/// when a cue starts and falls once when it ends. It is also AIN7, which no
+/// SAADC channel selects.
 ///
 /// The LED passes about 1.55 mA and gives about 65 mcd at 100% duty. Level
 /// `FULL` is 50% duty, about 33 mcd. 2 kHz is within the 200 Hz to 5 kHz the
 /// switch allows, and 5 ms covers the inrush after the enable rises.
 pub const LAMP: Hardware = Hardware {
-    enable: pin(0, 7),
-    pwm: Some(pin(1, 0)),
+    enable: pin(0, 31),
+    pwm: pin(1, 0),
     enable_high: true,
     pwm_high: true,
     startup_ms: 5,
@@ -40,6 +45,9 @@ pub const LAMP: Hardware = Hardware {
     top: 500,
     peak: 500,
 };
+/// PIN_CNF of both lamp pins: output, input buffer off, no pull, standard
+/// drive (S0S1), no sense.
+pub const PIN_CNF: u32 = 0b11;
 impl Hardware {
     /// Compare value for a duty cycle in permille.
     pub fn duty_ticks(&self, duty: u16) -> u16 {
@@ -162,7 +170,7 @@ impl Cue {
                 if s.from == s.to {
                     return Some((s.from, end - t));
                 }
-                // A fade never reads as dark, so the enable alone can show it.
+                // A fade is never fully dark between its two ends.
                 let span = i64::from(s.to) - i64::from(s.from);
                 let level = i64::from(s.from) + span * (t - start) as i64 / i64::from(s.ms);
                 return Some((level.max(1) as u16, RAMP_MS.min(end - t)));
@@ -258,7 +266,6 @@ impl Frame {
 
 pub struct Light {
     right: bool,
-    pwm: bool,
     startup: u64,
     run: Option<(Cue, u64)>,
     rested: Option<u64>,
@@ -283,7 +290,6 @@ impl Light {
         let locked = boot.reset == Reset::Supply && boot.lit;
         Self {
             right,
-            pwm: hw.pwm.is_some(),
             startup: u64::from(hw.startup_ms),
             run: None,
             rested: None,
@@ -418,14 +424,15 @@ impl Light {
         if t >= MAX_ON_MS {
             return None;
         }
-        let lead = if self.pwm { self.startup } else { 0 };
-        let (level, wake) = if t < lead {
-            (0, lead - t)
+        // The enable stays high from the start-up wait to the end of the
+        // cue. Blinks and fades are made by the LED switch alone.
+        let (level, wake) = if t < self.startup {
+            (0, self.startup - t)
         } else {
-            cue.sample(t - lead)?
+            cue.sample(t - self.startup)?
         };
         Some(Frame {
-            power: self.pwm || level > 0,
+            power: true,
             level,
             wake: Some(wake.min(MAX_ON_MS - t)),
         })
