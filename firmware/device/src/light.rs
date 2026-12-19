@@ -57,14 +57,15 @@ pub fn hold(on: bool) -> bool {
     !LIT.load(SeqCst)
 }
 
-// Not initialized at start-up, so a brownout that keeps RAM alive leaves the
-// previous run's note in place.
+// The start-up code skips this section, so a brownout that keeps RAM alive
+// leaves the previous run's note in place. The zeros here are never loaded.
 #[unsafe(link_section = ".uninit.omnis_light")]
-static mut NOTE: core::mem::MaybeUninit<[u32; 2]> = core::mem::MaybeUninit::uninit();
+static NOTE: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 fn mark(lit: bool) {
     let words = if lit { LIT_NOTE } else { [0; 2] };
-    // Plain words with a fixed address, read and written whole.
-    unsafe { (&raw mut NOTE).cast::<[u32; 2]>().write_volatile(words) }
+    for (cell, word) in NOTE.iter().zip(words) {
+        cell.store(word, Release)
+    }
 }
 
 /// Both outputs inactive and PWM0 released. Safe from any context.
@@ -110,7 +111,7 @@ impl Lamp {
         let hw = hardware(right);
         let reason = POWER.resetreas().read().0;
         POWER.resetreas().write(|w| w.0 = reason);
-        let lit = unsafe { (&raw const NOTE).cast::<[u32; 2]>().read_volatile() } == LIT_NOTE;
+        let lit = NOTE.each_ref().map(|cell| cell.load(Acquire)) == LIT_NOTE;
         mark(false);
         if board::foreign(right) {
             // The left lamp pins are the optical supply pins of a right

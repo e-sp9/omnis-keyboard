@@ -97,18 +97,18 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     let mut board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
     // The lamp pins are driven inactive before the first path to System OFF.
     let (lamp, reset, lit) = light::Lamp::new(RIGHT, p.PWM0);
-    let usb = || nrf::pac::POWER.usbregstatus().read().vbusdetect();
+    let powered = || nrf::pac::POWER.usbregstatus().read().vbusdetect();
     let mut cell = None;
-    if !usb() {
+    if !powered() {
         cell = board.battery();
-        if cell.is_none_or(|mv| mv < 1150) && !usb() {
+        if cell.is_none_or(|mv| mv < 1150) && !powered() {
             board::system_off(RIGHT)
         }
     }
     let boot = omnis_core::light::Boot {
         reset,
         lit,
-        usb: usb(),
+        usb: powered(),
         mv: cell,
     };
     let clock = mpsl::raw::mpsl_clock_lfclk_cfg_t {
