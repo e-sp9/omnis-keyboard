@@ -1,9 +1,13 @@
 //! SWD mailbox. No USB enumeration, radio or automatic test pulse.
-use crate::board::{Board, clear_edges, now};
+use crate::{
+    board::{Board, clear_edges, now},
+    light::{self, Lamp},
+};
 use core::sync::atomic::{AtomicU32, Ordering::*};
 use embassy_time::Timer;
 use omnis_core::{
     calibration::{Gains, recalibrate},
+    light::{FULL, Frame, MAX_ON_MS},
     power::Channel::*,
     sensor::Fault,
     supervisor::{State, Supervisor},
@@ -11,6 +15,9 @@ use omnis_core::{
 
 const TEST: u32 = 0x5445_5354;
 const MEASURE: u32 = 0x5450_3132;
+/// High half of a lamp command. The low half is 0 for dark, 0xffff for the
+/// boost enable alone, or a brightness of 1..=1000.
+const LAMP: u32 = 0x4c45;
 
 // Single-command protocol: command, status, system, USB, battery, optical,
 // peak, settled, elapsed-to-discharge, result, flags, sequence, then
@@ -85,8 +92,44 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
         _ => 16,
     }
 }
-pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::WatchdogHandle) {
+/// No USB needed, so the sag of a bench cell can be measured. Never with the
+/// optical rail up, and never longer than the cap from the first command.
+fn lamp_command(s: &mut Supervisor<Board>, right: bool, lamp: &mut Lamp, arg: u16) -> u32 {
+    let level = match arg {
+        0 => {
+            lamp.show(Frame::DARK);
+            return 8;
+        }
+        0xffff => 0,
+        1..=FULL => arg,
+        _ => {
+            lamp.show(Frame::DARK);
+            return 16;
+        }
+    };
+    let frame = Frame {
+        power: true,
+        level,
+        wake: None,
+    };
+    if s.supply().transition
+        || s.idle().is_none()
+        || (right && s.sample(Sensor).is_none_or(|v| v >= 100))
+        || !lamp.show(frame)
+    {
+        lamp.show(Frame::DARK);
+        return 19;
+    }
+    if level == 0 { 6 } else { 7 }
+}
+pub async fn run(
+    board: Board,
+    right: bool,
+    mut watchdog: embassy_nrf::wdt::WatchdogHandle,
+    mut lamp: Lamp,
+) {
     let mut s = Supervisor::new(board);
+    let mut glow = None;
     let out = |i: usize, v: u32| OMNIS_BENCH[i].store(v, Release);
     let mut discharge = None;
     let mut peak = 0;
@@ -107,7 +150,15 @@ pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::Watc
             }
             clear_edges()
         }
-        if command != 0 && !(active && s.state() == State::Locked) {
+        if command >> 16 == LAMP {
+            let code = lamp_command(&mut s, right, &mut lamp, command as u16);
+            glow = matches!(code, 6 | 7).then(|| glow.unwrap_or_else(now));
+            out(9, code)
+        } else if command != 0 && !(active && s.state() == State::Locked) {
+            // Every other command runs with the lamp dark.
+            if glow.take().is_some() {
+                lamp.show(Frame::DARK);
+            }
             let code = accept(&mut s, right, command);
             if matches!(command, TEST | MEASURE) && code == 0 {
                 out(15, u32::from(u16::MAX));
@@ -191,6 +242,14 @@ pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::Watc
                 }
             },
         );
+        if glow
+            .is_some_and(|t| supply.transition || now().wrapping_sub(t) >= MAX_ON_MS as u32 * 1000)
+        {
+            lamp.show(Frame::DARK);
+            glow = None;
+            out(9, 8)
+        }
+        light::watch();
         watchdog.pet();
         // Keep checking supply edges between the supervisor's 10 ms
         // calibration samples. No other task samples AIN1 during the hold.

@@ -1,5 +1,6 @@
 use crate::{
     board::*,
+    light::{self, Note},
     settings::{POINTER, REQUEST, Request},
     slot::{self, Job, Work},
 };
@@ -13,6 +14,7 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal}
 use embassy_time::{Duration, Timer, with_timeout};
 use omnis_core::{
     calibration::recalibrate,
+    light::{Output, Radio},
     power::{Battery, Channel, Link, Monitor, OpticalGate, Source},
     schedule::Stall,
     sensor::{Delta, Fault, MotionBuffer, Rotation},
@@ -22,7 +24,8 @@ use rmk::{
     event::*,
     types::{
         battery::{BatteryStatus, ChargeState},
-        connection::UsbState,
+        ble::BleState,
+        connection::{ConnectionType, UsbState},
     },
 };
 use static_cell::StaticCell;
@@ -91,6 +94,8 @@ pub async fn bridge(m: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>, ri
     let mut last = now().wrapping_sub(1_000_000);
     let mut split = right.then(SleepStateEvent::subscriber);
     let mut statuses = (!right).then(ConnectionStatusChangeEvent::subscriber);
+    let mut cells = (!right).then(PeripheralBatteryEvent::subscriber);
+    let mut link = None;
     let mut paused = false;
     loop {
         if !right && POWER.usbregstatus().read().vbusdetect() {
@@ -106,10 +111,36 @@ pub async fn bridge(m: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>, ri
         }
         if let Some(sub) = &mut statuses {
             while let Some(e) = sub.try_next_message_pure() {
-                ENUMERATED.store(
-                    matches!(e.0.usb, UsbState::Configured | UsbState::Suspended),
-                    Release,
-                )
+                let usb_ready = matches!(e.0.usb, UsbState::Configured | UsbState::Suspended);
+                ENUMERATED.store(usb_ready, Release);
+                link = Some(omnis_core::light::Link {
+                    radio: match e.0.ble.state {
+                        BleState::Advertising => Radio::Advertising,
+                        BleState::Connected => Radio::Connected,
+                        BleState::Inactive => Radio::Idle,
+                    },
+                    profile: e.0.ble.profile,
+                    prefers: match e.0.preferred {
+                        ConnectionType::Usb => Output::Usb,
+                        ConnectionType::Ble => Output::Ble,
+                    },
+                    usb_ready,
+                })
+            }
+        }
+        // Keep the latest report until the lamp task has room for it.
+        if let Some(latest) = link
+            && light::tell(Note::Link(latest))
+        {
+            link = None
+        }
+        if let Some(sub) = &mut cells {
+            while let Some(e) = sub.try_next_message_pure() {
+                let low = matches!(
+                    e.state.0,
+                    BatteryStatus::Available { level: Some(v), .. } if v <= 5
+                );
+                light::tell(Note::Peer(low));
             }
         }
         if let Some(sub) = &mut split {
@@ -162,10 +193,12 @@ struct Host {
     changed: u32,
     last_bus: u32,
     monitor: Monitor,
+    yielding: bool,
 }
 impl Host {
     fn update(&mut self, s: &mut Supervisor<Board>, right: bool, inserted: bool) {
         let supply = s.supply();
+        self.yielding = false;
         if inserted || supply.transition {
             if right && supply.usb && !supply.transition {
                 s.inserted()
@@ -212,6 +245,12 @@ impl Host {
             && !supply.suspended
             && s.idle().is_some()
         {
+            // The lamp's switched load would blur the comparison of VBUS
+            // with and without the test load. Wait one poll for it to go dark.
+            self.yielding = !light::hold(true);
+            if self.yielding {
+                return;
+            }
             let src = s.test_source();
             self.tested = true;
             if src != Source::Unknown
@@ -277,6 +316,7 @@ pub async fn run(
         changed: now(),
         last_bus: now(),
         monitor: Monitor::default(),
+        yielding: false,
     };
     let mut battery = Battery::default();
     let mut gate = OpticalGate::default();
@@ -294,6 +334,7 @@ pub async fn run(
         // START, page rotation and RMK writes run only inside MPSL slots.
         // The executor owns the same unique reference for all other work.
         let w = slot::take().unwrap();
+        let mut yielding = false;
         begin_window();
         let s = &mut w.s;
         if !right {
@@ -371,8 +412,14 @@ pub async fn run(
                 && !STOP.load(Acquire)
                 && now().wrapping_sub(last_io) > 2_000_000
             {
-                w.job = Some(Job::Start);
-                last_io = now()
+                // The lamp load must not overlap the optical supply checks.
+                // Ask for a dark lamp first and queue the start once it is.
+                if light::hold(true) {
+                    w.job = Some(Job::Start);
+                    last_io = now()
+                } else {
+                    yielding = true
+                }
             }
         }
         if let Some(d) = s.tick(MOTION.swap(false, AcqRel)) {
@@ -411,9 +458,18 @@ pub async fn run(
         {
             s.refresh_offset();
             baseline = temp
-        } else if now().wrapping_sub(next_battery) < 0x8000_0000 && !s.supply().suspended {
-            let level = s.battery().and_then(|v| battery.update(v, host.usb));
+        } else if now().wrapping_sub(next_battery) < 0x8000_0000
+            && !s.supply().suspended
+            && !light::lit()
+        {
+            // The cell is sampled with the lamp dark. A cue ends within 5 s.
+            let cell = s.battery();
+            let level = cell.and_then(|v| battery.update(v, host.usb));
             LEVEL.signal(level);
+            light::tell(Note::Battery(
+                cell,
+                !host.usb && level.is_some_and(|v| v <= 5),
+            ));
             if level == Some(0) && !s.supply().usb {
                 s.stop();
                 STOP.store(true, Release)
@@ -421,6 +477,14 @@ pub async fn run(
             next_battery = now().wrapping_add(60_000_000)
         }
         OMNIS_SLOT.store(stall.observe(w.job.as_ref().map(Job::kind), now()), Release);
+        // No lamp once shutdown is requested, during the USB source test, nor
+        // on the right while the optics are powered, starting or rewriting
+        // their stop record.
+        let optics = right
+            && (matches!(w.job, Some(Job::Start))
+                || !matches!(s.state(), State::Off | State::Locked | State::Uncalibrated));
+        light::hold(STOP.load(Acquire) || yielding || host.yielding || optics);
+        light::watch();
         let current = slot::THREAD_TICK.load(Acquire);
         if current != thread_tick {
             thread_tick = current;

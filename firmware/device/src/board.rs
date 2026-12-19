@@ -216,6 +216,7 @@ pub fn watchdog(wdt: Peri<'static, peripherals::WDT>) -> embassy_nrf::wdt::Watch
 /// Enter only with the optical session closed. Wake on a new key or USB.
 pub fn system_off(right: bool) -> ! {
     emergency();
+    crate::light::kill();
     SAADC.enable().write(|w| w.set_enable(false));
     if !right {
         for pin in [ENC_PU_A, ENC_PU_B] {
@@ -368,6 +369,7 @@ impl Board {
         // A DMA target may not go out of scope before STOPPED.
         if !until(40, || a.events_stopped().read() != 0) {
             emergency();
+            crate::light::kill();
             cortex_m::peripheral::SCB::sys_reset()
         }
         compiler_fence(Ordering::SeqCst);
@@ -740,6 +742,12 @@ fn read_gains(right: bool) -> Option<Gains> {
         right,
         core::array::from_fn(|i| read_word(CALIBRATION + 4 * i)),
     )
+}
+/// Flash written by the other hand's firmware: its calibration record, or
+/// a stop record, which only the right hand writes.
+pub fn foreign(right: bool) -> bool {
+    read_gains(!right).is_some()
+        || (!right && (0..2 * WORDS).any(|i| read_word(LOG + 4 * i) != u32::MAX))
 }
 impl Board {
     pub fn preview(&mut self, gains: Gains) {
