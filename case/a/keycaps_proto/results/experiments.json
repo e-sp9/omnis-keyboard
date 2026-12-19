@@ -1,0 +1,3707 @@
+{
+ "A": {
+  "down_0.20_dimple": {
+   "tag": "A_down_0.20_dimple",
+   "settings": {
+    "layer_height": "0.20"
+   },
+   "print_height": 5.599999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 577,
+   "grams": 0.63,
+   "layers": 28,
+   "z_first": 0.2,
+   "z_last": 5.6,
+   "floating": 0,
+   "features": {
+    "Inner wall": 521.2,
+    "Outer wall": 2230.3,
+    "Bottom surface": 311.6,
+    "Internal solid infill": 1853.9,
+    "Bridge": 54.0,
+    "Gap infill": 553.5,
+    "Top surface": 609.3
+   },
+   "socket": {
+    "layers": 19,
+    "closed_layers": 19,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 2.0,
+    "z_last": 5.6,
+    "full_layers": 19,
+    "tunnel_width_min": 1.3200000000000087,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.15104852582251,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 37,
+    "max_len": 4.832000000000008,
+    "z": [
+     0.6
+    ]
+   },
+   "homing": {
+    "open_layers": 2,
+    "depth": 0.4,
+    "d_max": 2.7948432974639554,
+    "d_min": 2.3968950642011135,
+    "rows": [
+     {
+      "z": 0.2,
+      "hole_d": 2.7948432974639554,
+      "hole_area": 6.134862123689329
+     },
+     {
+      "z": 0.4,
+      "hole_d": 2.3968950642011135,
+      "hole_area": 4.512195660704725
+     },
+     {
+      "z": 0.6,
+      "hole_d": 0.0,
+      "hole_area": 0.0
+     }
+    ]
+   },
+   "engrave": [
+    {
+     "z": 1.2,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9958490140049494,
+     "segments": 11
+    }
+   ],
+   "audit_support_roads": 0,
+   "audit_warning": "",
+   "top_face_cover": 0.9643209544820877,
+   "top_face_kind": "first layer on the textured PEI plate",
+   "edge": {
+    "max_step": 0.21050675695098423,
+    "rows": [
+     {
+      "z": 0.4,
+      "step": 0.21050675695098423
+     },
+     {
+      "z": 0.6,
+      "step": 0.2019924118183793
+     },
+     {
+      "z": 0.8,
+      "step": 0.1949521382109883
+     },
+     {
+      "z": 1.0,
+      "step": 0.16207692498238316
+     },
+     {
+      "z": 1.2,
+      "step": 0.12148420055302249
+     },
+     {
+      "z": 1.4,
+      "step": 0.09457117871772572
+     },
+     {
+      "z": 1.6,
+      "step": 0.07719545668363233
+     },
+     {
+      "z": 1.8,
+      "step": 0.05198881238157367
+     },
+     {
+      "z": 2.0,
+      "step": 0.03152726599659411
+     },
+     {
+      "z": 2.2,
+      "step": 0.008957791959785582
+     }
+    ]
+   },
+   "engagement": 3.8
+  },
+  "down_0.12_dimple": {
+   "tag": "A_down_0.12_dimple",
+   "settings": {
+    "layer_height": "0.12"
+   },
+   "print_height": 5.599999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 688,
+   "grams": 0.63,
+   "layers": 46,
+   "z_first": 0.2,
+   "z_last": 5.6,
+   "floating": 0,
+   "features": {
+    "Inner wall": 815.8,
+    "Outer wall": 3715.6,
+    "Bottom surface": 311.6,
+    "Internal solid infill": 3203.3,
+    "Bridge": 53.0,
+    "Gap infill": 838.8,
+    "Top surface": 578.1
+   },
+   "socket": {
+    "layers": 32,
+    "closed_layers": 32,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000087,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 1.88,
+    "z_last": 5.6,
+    "full_layers": 32,
+    "tunnel_width_min": 1.3200000000000087,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.15104852582251,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 35,
+    "max_len": 4.751999999999995,
+    "z": [
+     0.56
+    ]
+   },
+   "homing": {
+    "open_layers": 3,
+    "depth": 0.44,
+    "d_max": 2.7948432974639554,
+    "d_min": 2.2335242843259735,
+    "rows": [
+     {
+      "z": 0.2,
+      "hole_d": 2.7948432974639554,
+      "hole_area": 6.134862123689329
+     },
+     {
+      "z": 0.32,
+      "hole_d": 2.4765249695446645,
+      "hole_area": 4.816985107114245
+     },
+     {
+      "z": 0.44,
+      "hole_d": 2.2335242843259735,
+      "hole_area": 3.918061412168517
+     },
+     {
+      "z": 0.56,
+      "hole_d": 0.0,
+      "hole_area": 0.0
+     }
+    ]
+   },
+   "engrave": [
+    {
+     "z": 1.16,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9828638535185703,
+     "segments": 11
+    }
+   ],
+   "audit_support_roads": 0,
+   "audit_warning": "",
+   "top_face_cover": 0.9643208455851043,
+   "top_face_kind": "first layer on the textured PEI plate",
+   "edge": {
+    "max_step": 0.17059426625247642,
+    "rows": [
+     {
+      "z": 0.32,
+      "step": 0.17059426625247642
+     },
+     {
+      "z": 0.44,
+      "step": 0.1218447888728641
+     },
+     {
+      "z": 0.56,
+      "step": 0.12171342840640462
+     },
+     {
+      "z": 0.68,
+      "step": 0.12259675112389093
+     },
+     {
+      "z": 0.8,
+      "step": 0.1177027837890664
+     },
+     {
+      "z": 0.92,
+      "step": 0.09609008565283245
+     },
+     {
+      "z": 1.04,
+      "step": 0.08210391161516294
+     },
+     {
+      "z": 1.16,
+      "step": 0.07750069671112796
+     },
+     {
+      "z": 1.28,
+      "step": 0.06320521096603755
+     },
+     {
+      "z": 1.4,
+      "step": 0.05648953558721783
+     },
+     {
+      "z": 1.52,
+      "step": 0.048360683150286576
+     },
+     {
+      "z": 1.64,
+      "step": 0.034523481376657714
+     },
+     {
+      "z": 1.76,
+      "step": 0.026092864182811107
+     },
+     {
+      "z": 1.88,
+      "step": 0.02051360266346565
+     },
+     {
+      "z": 2.0,
+      "step": 0.00995269737439804
+     },
+     {
+      "z": 2.12,
+      "step": 0.005979278168594168
+     },
+     {
+      "z": 2.24,
+      "step": 0.0047400332794161285
+     }
+    ]
+   },
+   "engagement": 3.8
+  },
+  "up_0.20_iron_bar": {
+   "tag": "A_up_0.20_iron_bar",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 4.000000476837158,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 581,
+   "grams": 0.63,
+   "layers": 20,
+   "z_first": 0.2,
+   "z_last": 4.0,
+   "floating": 0,
+   "features": {
+    "Outer wall": 2005.3,
+    "Gap infill": 501.8,
+    "Inner wall": 515.4,
+    "Bridge": 570.9,
+    "Internal solid infill": 1945.6,
+    "Overhang wall": 39.8,
+    "Top surface": 476.4,
+    "Ironing": 1241.4
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.151003372930807,
+    "wall_min": 0.39740053118126184,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 246,
+    "max_len": 14.179999999999993,
+    "z": [
+     2.0,
+     2.6,
+     2.8
+    ]
+   },
+   "homing": {
+    "layers": 2,
+    "rows": [
+     {
+      "z": 3.8,
+      "size_x": 4.795797118804499,
+      "size_y": 0.8759999864136355,
+      "area": 4.031195563907495,
+      "parts": 1
+     },
+     {
+      "z": 4.0,
+      "size_x": 4.396356727243864,
+      "size_y": 0.6245119410834002,
+      "area": 2.6547881299829226,
+      "parts": 1
+     }
+    ],
+    "height": 0.39999990463256907,
+    "base_x": 4.795797118804499,
+    "base_y": 0.8759999864136355,
+    "top_x": 4.396356727243864,
+    "top_y": 0.6245119410834002,
+    "continuous": true
+   },
+   "engrave": [
+    {
+     "z": 2.6,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.999687434941955,
+     "segments": 11
+    }
+   ],
+   "audit_support_roads": 12001,
+   "audit_warning": "",
+   "top_face_cover": 0.939522173968422,
+   "ironing_cover": 0.9753986827156409,
+   "top_face_kind": "top skin at z=3.6",
+   "engagement": 1.8000000000000007
+  },
+  "up_0.12_iron_bar": {
+   "tag": "A_up_0.12_iron_bar",
+   "settings": {
+    "layer_height": "0.12",
+    "ironing_type": "top"
+   },
+   "print_height": 4.000000476837158,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 671,
+   "grams": 0.63,
+   "layers": 33,
+   "z_first": 0.2,
+   "z_last": 4.04,
+   "floating": 0,
+   "features": {
+    "Outer wall": 3248.2,
+    "Gap infill": 751.0,
+    "Inner wall": 863.3,
+    "Bridge": 551.7,
+    "Internal solid infill": 3724.6,
+    "Overhang wall": 39.8,
+    "Top surface": 454.5,
+    "Ironing": 1234.0
+   },
+   "socket": {
+    "layers": 14,
+    "closed_layers": 13,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.320000000000009,
+    "len_min": 4.151003372930807,
+    "len_max": 4.151003372930807,
+    "wall_min": 0.3974075659274609,
+    "z_first": 0.32,
+    "z_last": 1.76,
+    "full_layers": 13,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 267,
+    "max_len": 14.199999999999989,
+    "z": [
+     1.88,
+     2.48,
+     2.72
+    ]
+   },
+   "homing": {
+    "layers": 4,
+    "rows": [
+     {
+      "z": 3.68,
+      "size_x": 4.955865233417384,
+      "size_y": 0.9762100709725072,
+      "area": 4.623164565436955,
+      "parts": 1
+     },
+     {
+      "z": 3.8,
+      "size_x": 4.716311572822323,
+      "size_y": 0.825999986175582,
+      "area": 3.7438043158304,
+      "parts": 1
+     },
+     {
+      "z": 3.92,
+      "size_x": 4.4736369406158785,
+      "size_y": 0.6726239744452398,
+      "area": 2.9077207246426173,
+      "parts": 1
+     },
+     {
+      "z": 4.04,
+      "size_x": 4.237382982132523,
+      "size_y": 0.5246239729443818,
+      "area": 2.1557540020364203,
+      "parts": 1
+     }
+    ],
+    "height": 0.4399999046325691,
+    "base_x": 4.955865233417384,
+    "base_y": 0.9762100709725072,
+    "top_x": 4.237382982132523,
+    "top_y": 0.5246239729443818,
+    "continuous": true
+   },
+   "engrave": [
+    {
+     "z": 2.48,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9989510962567951,
+     "segments": 11
+    },
+    {
+     "z": 2.6,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9986566740443624,
+     "segments": 11
+    }
+   ],
+   "audit_support_roads": 23953,
+   "audit_warning": "",
+   "top_face_cover": 0.935134659402238,
+   "ironing_cover": 0.9729071579438076,
+   "top_face_kind": "top skin at z=3.56",
+   "engagement": 1.8000000000000007
+  },
+  "up_0.12_iron_dot": {
+   "tag": "A_up_0.12_iron_dot",
+   "settings": {
+    "layer_height": "0.12",
+    "ironing_type": "top"
+   },
+   "print_height": 4.000000476837158,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 671,
+   "grams": 0.63,
+   "layers": 33,
+   "z_first": 0.2,
+   "z_last": 4.04,
+   "floating": 0,
+   "features": {
+    "Outer wall": 3223.4,
+    "Gap infill": 747.0,
+    "Inner wall": 864.3,
+    "Bridge": 551.7,
+    "Internal solid infill": 3724.6,
+    "Overhang wall": 39.8,
+    "Top surface": 454.5,
+    "Ironing": 1253.1
+   },
+   "socket": {
+    "layers": 14,
+    "closed_layers": 13,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.320000000000009,
+    "len_min": 4.151003372930807,
+    "len_max": 4.151003372930807,
+    "wall_min": 0.3974075659274609,
+    "z_first": 0.32,
+    "z_last": 1.76,
+    "full_layers": 13,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 267,
+    "max_len": 14.199999999999989,
+    "z": [
+     1.88,
+     2.48,
+     2.72
+    ]
+   },
+   "homing": {
+    "layers": 4,
+    "rows": [
+     {
+      "z": 3.68,
+      "size_x": 1.558337085150636,
+      "size_y": 1.557614740237824,
+      "area": 1.906709118564296,
+      "parts": 1
+     },
+     {
+      "z": 3.8,
+      "size_x": 1.350621116473687,
+      "size_y": 1.3506169899730418,
+      "area": 1.227009350332617,
+      "parts": 1
+     },
+     {
+      "z": 3.92,
+      "size_x": 1.1358709703408727,
+      "size_y": 1.1359124488612884,
+      "area": 0.9438422859856517,
+      "parts": 1
+     },
+     {
+      "z": 4.04,
+      "size_x": 0.9303056147671008,
+      "size_y": 0.9319550821937479,
+      "area": 0.6802028311415214,
+      "parts": 1
+     }
+    ],
+    "height": 0.4399999046325691,
+    "base_x": 1.558337085150636,
+    "base_y": 1.557614740237824,
+    "top_x": 0.9303056147671008,
+    "top_y": 0.9319550821937479,
+    "continuous": true
+   },
+   "engrave": [
+    {
+     "z": 2.48,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9989510962567951,
+     "segments": 11
+    },
+    {
+     "z": 2.6,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9986566740443624,
+     "segments": 11
+    }
+   ],
+   "audit_support_roads": 23953,
+   "audit_warning": "",
+   "top_face_cover": 0.935134659402238,
+   "ironing_cover": 0.9828481910111867,
+   "top_face_kind": "top skin at z=3.56",
+   "engagement": 1.8000000000000007
+  },
+  "up_0.12_iron_dimple": {
+   "tag": "A_up_0.12_iron_dimple",
+   "settings": {
+    "layer_height": "0.12",
+    "ironing_type": "top"
+   },
+   "print_height": 3.5999999046325684,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 669,
+   "grams": 0.62,
+   "layers": 29,
+   "z_first": 0.2,
+   "z_last": 3.56,
+   "floating": 0,
+   "features": {
+    "Outer wall": 3241.1,
+    "Gap infill": 754.1,
+    "Inner wall": 900.4,
+    "Bridge": 569.5,
+    "Internal solid infill": 3604.5,
+    "Overhang wall": 39.8,
+    "Top surface": 458.8,
+    "Ironing": 1238.2
+   },
+   "socket": {
+    "layers": 14,
+    "closed_layers": 13,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.320000000000009,
+    "len_min": 4.151003372930807,
+    "len_max": 4.151003372930807,
+    "wall_min": 0.39980437893686904,
+    "z_first": 0.32,
+    "z_last": 1.76,
+    "full_layers": 13,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 229,
+    "max_len": 14.199999999999989,
+    "z": [
+     1.88,
+     2.48,
+     2.72
+    ]
+   },
+   "homing": {
+    "open_layers": 3,
+    "depth": 0.3599999999999999,
+    "d_max": 2.795010405632443,
+    "d_min": 2.3168248024337847,
+    "rows": [
+     {
+      "z": 2.96,
+      "hole_d": 0.0,
+      "hole_area": 0.0
+     },
+     {
+      "z": 3.08,
+      "hole_d": 0.0,
+      "hole_area": 0.0
+     },
+     {
+      "z": 3.2,
+      "hole_d": 0.0,
+      "hole_area": 0.0
+     },
+     {
+      "z": 3.32,
+      "hole_d": 2.3168248024337847,
+      "hole_area": 4.2157637872367815
+     },
+     {
+      "z": 3.44,
+      "hole_d": 2.5567681290113384,
+      "hole_area": 5.134197482758727
+     },
+     {
+      "z": 3.56,
+      "hole_d": 2.795010405632443,
+      "hole_area": 6.13559577213616
+     }
+    ]
+   },
+   "engrave": [
+    {
+     "z": 2.48,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9989510962567951,
+     "segments": 11
+    },
+    {
+     "z": 2.6,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9986566740443624,
+     "segments": 11
+    }
+   ],
+   "audit_support_roads": 23953,
+   "audit_warning": "",
+   "top_face_cover": 0.888796214249014,
+   "ironing_cover": 0.954306761887765,
+   "top_face_kind": "top skin at z=3.56",
+   "engagement": 1.8000000000000007
+  },
+  "up_0.12_noiron_bar": {
+   "tag": "A_up_0.12_noiron_bar",
+   "settings": {
+    "layer_height": "0.12"
+   },
+   "print_height": 4.000000476837158,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 630,
+   "grams": 0.63,
+   "layers": 33,
+   "z_first": 0.2,
+   "z_last": 4.04,
+   "floating": 0,
+   "features": {
+    "Outer wall": 3248.2,
+    "Gap infill": 751.0,
+    "Inner wall": 863.3,
+    "Bridge": 551.7,
+    "Internal solid infill": 3724.6,
+    "Overhang wall": 39.8,
+    "Top surface": 454.5
+   },
+   "socket": {
+    "layers": 14,
+    "closed_layers": 13,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.320000000000009,
+    "len_min": 4.151003372930807,
+    "len_max": 4.151003372930807,
+    "wall_min": 0.3974075659274609,
+    "z_first": 0.32,
+    "z_last": 1.76,
+    "full_layers": 13,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 267,
+    "max_len": 14.199999999999989,
+    "z": [
+     1.88,
+     2.48,
+     2.72
+    ]
+   },
+   "homing": {
+    "layers": 4,
+    "rows": [
+     {
+      "z": 3.68,
+      "size_x": 4.955865233417384,
+      "size_y": 0.9762100709725072,
+      "area": 4.623164565436955,
+      "parts": 1
+     },
+     {
+      "z": 3.8,
+      "size_x": 4.716311572822323,
+      "size_y": 0.825999986175582,
+      "area": 3.7438043158304,
+      "parts": 1
+     },
+     {
+      "z": 3.92,
+      "size_x": 4.4736369406158785,
+      "size_y": 0.6726239744452398,
+      "area": 2.9077207246426173,
+      "parts": 1
+     },
+     {
+      "z": 4.04,
+      "size_x": 4.237382982132523,
+      "size_y": 0.5246239729443818,
+      "area": 2.1557540020364203,
+      "parts": 1
+     }
+    ],
+    "height": 0.4399999046325691,
+    "base_x": 4.955865233417384,
+    "base_y": 0.9762100709725072,
+    "top_x": 4.237382982132523,
+    "top_y": 0.5246239729443818,
+    "continuous": true
+   },
+   "engrave": [
+    {
+     "z": 2.48,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9989510962567951,
+     "segments": 11
+    },
+    {
+     "z": 2.6,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9986566740443624,
+     "segments": 11
+    }
+   ],
+   "audit_support_roads": 23953,
+   "audit_warning": "",
+   "top_face_cover": 0.935134659402238,
+   "ironing_cover": 0.0,
+   "top_face_kind": "top skin at z=3.56",
+   "engagement": 1.8000000000000007
+  }
+ },
+ "B": {
+  "B_cyl_0.3_0.08": {
+   "tag": "B_cyl_0.3_0.08",
+   "settings": {
+    "layer_height": "0.08",
+    "ironing_type": "top"
+   },
+   "print_height": 3.9000000953674316,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 796,
+   "grams": 0.72,
+   "layers": 47,
+   "z_first": 0.2,
+   "z_last": 3.88,
+   "floating": 0,
+   "features": {
+    "Outer wall": 5227.6,
+    "Gap infill": 1338.5,
+    "Inner wall": 1577.8,
+    "Bridge": 548.1,
+    "Internal solid infill": 7170.4,
+    "Top surface": 579.7,
+    "Ironing": 1245.2
+   },
+   "socket": {
+    "layers": 21,
+    "closed_layers": 20,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.39735878657429624,
+    "z_first": 0.28,
+    "z_last": 1.8,
+    "full_layers": 20,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 233,
+    "max_len": 14.709000000000003,
+    "z": [
+     1.88,
+     2.52
+    ]
+   },
+   "dish": {
+    "top_layers": 4,
+    "step_heights": [
+     0.08
+    ],
+    "max_step": 0.08,
+    "band_min": 1.3477002748477211,
+    "band_max": 9.138006146209982,
+    "bands_on_axis": 4,
+    "rows": [
+     {
+      "z": 3.64,
+      "area": 133.79812685132305,
+      "band_width_on_axis": 9.138006146209982
+     },
+     {
+      "z": 3.72,
+      "area": 65.53963028324858,
+      "band_width_on_axis": 4.689475898109591
+     },
+     {
+      "z": 3.8,
+      "area": 51.25758624074646,
+      "band_width_on_axis": 3.6672842432274795
+     },
+     {
+      "z": 3.88,
+      "area": 19.06333521753543,
+      "band_width_on_axis": 1.3477002748477211
+     }
+    ]
+   }
+  },
+  "B_cyl_0.3_0.12": {
+   "tag": "B_cyl_0.3_0.12",
+   "settings": {
+    "layer_height": "0.12",
+    "ironing_type": "top"
+   },
+   "print_height": 3.9000000953674316,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 684,
+   "grams": 0.73,
+   "layers": 32,
+   "z_first": 0.2,
+   "z_last": 3.92,
+   "floating": 0,
+   "features": {
+    "Outer wall": 3516.6,
+    "Gap infill": 850.7,
+    "Inner wall": 1043.6,
+    "Bridge": 551.7,
+    "Internal solid infill": 4816.3,
+    "Top surface": 600.6,
+    "Ironing": 1317.2
+   },
+   "socket": {
+    "layers": 14,
+    "closed_layers": 13,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.320000000000009,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 0.32,
+    "z_last": 1.76,
+    "full_layers": 13,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 230,
+    "max_len": 14.736999999999995,
+    "z": [
+     1.88,
+     2.48
+    ]
+   },
+   "dish": {
+    "top_layers": 4,
+    "step_heights": [
+     0.12
+    ],
+    "max_step": 0.12,
+    "band_min": 0.8200222748477302,
+    "band_max": 8.010341910563586,
+    "bands_on_axis": 4,
+    "rows": [
+     {
+      "z": 3.56,
+      "area": 80.17993245070434,
+      "band_width_on_axis": 5.6119696961967005
+     },
+     {
+      "z": 3.68,
+      "area": 113.44037044060588,
+      "band_width_on_axis": 8.010341910563586
+     },
+     {
+      "z": 3.8,
+      "area": 61.411655192427624,
+      "band_width_on_axis": 4.348022274847722
+     },
+     {
+      "z": 3.92,
+      "area": 11.159564312917263,
+      "band_width_on_axis": 0.8200222748477302
+     }
+    ]
+   }
+  },
+  "B_cyl_0.3_0.20": {
+   "tag": "B_cyl_0.3_0.20",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 3.9000000953674316,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 585,
+   "grams": 0.71,
+   "layers": 19,
+   "z_first": 0.2,
+   "z_last": 3.8,
+   "floating": 0,
+   "features": {
+    "Outer wall": 2142.8,
+    "Gap infill": 528.4,
+    "Inner wall": 616.7,
+    "Bridge": 580.5,
+    "Internal solid infill": 2484.5,
+    "Top surface": 600.4,
+    "Ironing": 1373.0
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 220,
+    "max_len": 14.793000000000006,
+    "z": [
+     2.0,
+     2.6
+    ]
+   },
+   "dish": {
+    "top_layers": 2,
+    "step_heights": [
+     0.2
+    ],
+    "max_step": 0.2,
+    "band_min": 5.848666274847721,
+    "band_max": 10.305529659462696,
+    "bands_on_axis": 2,
+    "rows": [
+     {
+      "z": 3.6,
+      "area": 145.97274239846863,
+      "band_width_on_axis": 10.305529659462696
+     },
+     {
+      "z": 3.8,
+      "area": 83.60727553414209,
+      "band_width_on_axis": 5.848666274847721
+     }
+    ]
+   }
+  },
+  "B_cyl_0.3_adaptive": {
+   "tag": "B_cyl_0.3_adaptive",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 3.9000000953674316,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 654,
+   "grams": 0.72,
+   "layers": 29,
+   "z_first": 0.2,
+   "z_last": 3.88,
+   "floating": 0,
+   "features": {
+    "Outer wall": 2743.5,
+    "Gap infill": 581.1,
+    "Inner wall": 1129.3,
+    "Bridge": 580.5,
+    "Internal solid infill": 6520.4,
+    "Top surface": 579.7,
+    "Ironing": 1245.2
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 220,
+    "max_len": 14.793000000000006,
+    "z": [
+     2.0,
+     2.6
+    ]
+   },
+   "dish": {
+    "top_layers": 4,
+    "step_heights": [
+     0.08
+    ],
+    "max_step": 0.08,
+    "band_min": 1.3486662748477212,
+    "band_max": 9.138006146209982,
+    "bands_on_axis": 4,
+    "rows": [
+     {
+      "z": 3.64,
+      "area": 133.79812685132305,
+      "band_width_on_axis": 9.138006146209982
+     },
+     {
+      "z": 3.72,
+      "area": 65.5502002477902,
+      "band_width_on_axis": 4.690441898109591
+     },
+     {
+      "z": 3.8,
+      "area": 51.272151106697535,
+      "band_width_on_axis": 3.6682855660728215
+     },
+     {
+      "z": 3.88,
+      "area": 19.07805319918593,
+      "band_width_on_axis": 1.3486662748477212
+     }
+    ]
+   }
+  },
+  "B_cyl_0.5_0.08": {
+   "tag": "B_cyl_0.5_0.08",
+   "settings": {
+    "layer_height": "0.08",
+    "ironing_type": "top"
+   },
+   "print_height": 4.099999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 814,
+   "grams": 0.74,
+   "layers": 50,
+   "z_first": 0.2,
+   "z_last": 4.12,
+   "floating": 0,
+   "features": {
+    "Outer wall": 5427.8,
+    "Gap infill": 1309.6,
+    "Inner wall": 1706.0,
+    "Bridge": 548.1,
+    "Internal solid infill": 7307.9,
+    "Sparse infill": 72.6,
+    "Top surface": 659.4,
+    "Ironing": 1085.9
+   },
+   "socket": {
+    "layers": 21,
+    "closed_layers": 20,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.39735878657429624,
+    "z_first": 0.28,
+    "z_last": 1.8,
+    "full_layers": 20,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 231,
+    "max_len": 14.709000000000003,
+    "z": [
+     1.88,
+     2.52
+    ]
+   },
+   "dish": {
+    "top_layers": 6,
+    "step_heights": [
+     0.08
+    ],
+    "max_step": 0.08,
+    "band_min": 0.8012879999999996,
+    "band_max": 7.865812116311863,
+    "bands_on_axis": 6,
+    "rows": [
+     {
+      "z": 3.64,
+      "area": 110.0947557991006,
+      "band_width_on_axis": 7.865812116311863
+     },
+     {
+      "z": 3.72,
+      "area": 57.71372813093299,
+      "band_width_on_axis": 4.175983891960457
+     },
+     {
+      "z": 3.8,
+      "area": 51.90613519391084,
+      "band_width_on_axis": 3.650251140288498
+     },
+     {
+      "z": 3.88,
+      "area": 45.45015064549155,
+      "band_width_on_axis": 3.3403751051881834
+     },
+     {
+      "z": 3.96,
+      "area": 37.779480335204404,
+      "band_width_on_axis": 2.669284243227489
+     },
+     {
+      "z": 4.04,
+      "area": 11.443159366995497,
+      "band_width_on_axis": 0.8012879999999996
+     }
+    ]
+   }
+  },
+  "B_cyl_0.5_0.12": {
+   "tag": "B_cyl_0.5_0.12",
+   "settings": {
+    "layer_height": "0.12",
+    "ironing_type": "top"
+   },
+   "print_height": 4.099999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 691,
+   "grams": 0.75,
+   "layers": 33,
+   "z_first": 0.2,
+   "z_last": 4.04,
+   "floating": 0,
+   "features": {
+    "Outer wall": 3599.6,
+    "Gap infill": 907.6,
+    "Inner wall": 1114.5,
+    "Bridge": 551.7,
+    "Internal solid infill": 5001.3,
+    "Top surface": 633.2,
+    "Ironing": 1275.6
+   },
+   "socket": {
+    "layers": 14,
+    "closed_layers": 13,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.320000000000009,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 0.32,
+    "z_last": 1.76,
+    "full_layers": 13,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 231,
+    "max_len": 14.736999999999995,
+    "z": [
+     1.88,
+     2.48
+    ]
+   },
+   "dish": {
+    "top_layers": 5,
+    "step_heights": [
+     0.12
+    ],
+    "max_step": 0.12,
+    "band_min": 1.6480222748477047,
+    "band_max": 6.637061964872736,
+    "bands_on_axis": 5,
+    "rows": [
+     {
+      "z": 3.56,
+      "area": 69.14229552008214,
+      "band_width_on_axis": 4.497887729218556
+     },
+     {
+      "z": 3.68,
+      "area": 93.35365809110698,
+      "band_width_on_axis": 6.637061964872736
+     },
+     {
+      "z": 3.8,
+      "area": 63.43753143338952,
+      "band_width_on_axis": 4.4529561466039524
+     },
+     {
+      "z": 3.92,
+      "area": 53.34268238915706,
+      "band_width_on_axis": 3.7832137601708204
+     },
+     {
+      "z": 4.04,
+      "area": 23.458748255191544,
+      "band_width_on_axis": 1.6480222748477047
+     }
+    ]
+   }
+  },
+  "B_cyl_0.5_0.20": {
+   "tag": "B_cyl_0.5_0.20",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 4.099999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 594,
+   "grams": 0.74,
+   "layers": 20,
+   "z_first": 0.2,
+   "z_last": 4.0,
+   "floating": 0,
+   "features": {
+    "Outer wall": 2214.7,
+    "Gap infill": 556.0,
+    "Inner wall": 680.9,
+    "Bridge": 580.4,
+    "Internal solid infill": 2598.9,
+    "Top surface": 643.5,
+    "Ironing": 1395.4
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 220,
+    "max_len": 14.793000000000006,
+    "z": [
+     2.0,
+     2.6
+    ]
+   },
+   "dish": {
+    "top_layers": 3,
+    "step_heights": [
+     0.2
+    ],
+    "max_step": 0.2,
+    "band_min": 3.052666274847729,
+    "band_max": 8.515153904461894,
+    "bands_on_axis": 3,
+    "rows": [
+     {
+      "z": 3.6,
+      "area": 119.88334583998555,
+      "band_width_on_axis": 8.515153904461894
+     },
+     {
+      "z": 3.8,
+      "area": 91.6022110930325,
+      "band_width_on_axis": 6.211579696196708
+     },
+     {
+      "z": 4.0,
+      "area": 43.53136528941078,
+      "band_width_on_axis": 3.052666274847729
+     }
+    ]
+   }
+  },
+  "B_cyl_0.5_adaptive": {
+   "tag": "B_cyl_0.5_adaptive",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 4.099999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 663,
+   "grams": 0.75,
+   "layers": 30,
+   "z_first": 0.2,
+   "z_last": 4.08,
+   "floating": 0,
+   "features": {
+    "Outer wall": 2840.2,
+    "Gap infill": 578.5,
+    "Inner wall": 1208.5,
+    "Bridge": 580.4,
+    "Internal solid infill": 5964.9,
+    "Top surface": 641.4,
+    "Ironing": 1156.9
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 220,
+    "max_len": 14.793000000000006,
+    "z": [
+     2.0,
+     2.6
+    ]
+   },
+   "dish": {
+    "top_layers": 7,
+    "step_heights": [
+     0.08
+    ],
+    "max_step": 0.08,
+    "band_min": 0.7126662748477255,
+    "band_max": 5.720029177387504,
+    "bands_on_axis": 7,
+    "rows": [
+     {
+      "z": 3.6,
+      "area": 86.013804764592,
+      "band_width_on_axis": 5.720029177387504
+     },
+     {
+      "z": 3.68,
+      "area": 67.8756899528507,
+      "band_width_on_axis": 4.866654378088436
+     },
+     {
+      "z": 3.76,
+      "area": 55.13665226185696,
+      "band_width_on_axis": 4.012753106307134
+     },
+     {
+      "z": 3.84,
+      "area": 47.767659007344406,
+      "band_width_on_axis": 3.2095796961966983
+     },
+     {
+      "z": 3.92,
+      "area": 45.9242234318966,
+      "band_width_on_axis": 3.1652653615962247
+     },
+     {
+      "z": 4.0,
+      "area": 15.700967915652653,
+      "band_width_on_axis": 1.098195853315258
+     },
+     {
+      "z": 4.08,
+      "area": 9.685064978550642,
+      "band_width_on_axis": 0.7126662748477255
+     }
+    ]
+   }
+  },
+  "B_cyl_0.7_0.08": {
+   "tag": "B_cyl_0.7_0.08",
+   "settings": {
+    "layer_height": "0.08",
+    "ironing_type": "top"
+   },
+   "print_height": 4.299999713897705,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 828,
+   "grams": 0.76,
+   "layers": 52,
+   "z_first": 0.2,
+   "z_last": 4.28,
+   "floating": 0,
+   "features": {
+    "Outer wall": 5580.2,
+    "Gap infill": 1333.9,
+    "Inner wall": 1913.3,
+    "Bridge": 548.1,
+    "Internal solid infill": 7335.0,
+    "Sparse infill": 187.3,
+    "Top surface": 450.8,
+    "Ironing": 1014.5
+   },
+   "socket": {
+    "layers": 21,
+    "closed_layers": 20,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.39735878657429624,
+    "z_first": 0.28,
+    "z_last": 1.8,
+    "full_layers": 20,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 232,
+    "max_len": 14.709000000000003,
+    "z": [
+     1.88,
+     2.52
+    ]
+   },
+   "dish": {
+    "top_layers": 8,
+    "step_heights": [
+     0.08
+    ],
+    "max_step": 0.08,
+    "band_min": 0.45570027484772524,
+    "band_max": 6.859969696196691,
+    "bands_on_axis": 8,
+    "rows": [
+     {
+      "z": 3.64,
+      "area": 97.67539933120626,
+      "band_width_on_axis": 6.859969696196691
+     },
+     {
+      "z": 3.72,
+      "area": 52.77269931840002,
+      "band_width_on_axis": 3.8563235735928547
+     },
+     {
+      "z": 3.8,
+      "area": 47.964830159160485,
+      "band_width_on_axis": 3.2382609716850537
+     },
+     {
+      "z": 3.88,
+      "area": 15.745176510814241,
+      "band_width_on_axis": 1.1012879999999825
+     },
+     {
+      "z": 3.96,
+      "area": 17.262627138198106,
+      "band_width_on_axis": 1.186455936759554
+     },
+     {
+      "z": 4.04,
+      "area": 11.45605962836017,
+      "band_width_on_axis": 0.8012879999999996
+     },
+     {
+      "z": 4.12,
+      "area": 14.547343763847884,
+      "band_width_on_axis": 0.9964559367595562
+     },
+     {
+      "z": 4.28,
+      "area": 5.881977168525267,
+      "band_width_on_axis": 0.45570027484772524
+     }
+    ]
+   }
+  },
+  "B_cyl_0.7_0.12": {
+   "tag": "B_cyl_0.7_0.12",
+   "settings": {
+    "layer_height": "0.12",
+    "ironing_type": "top"
+   },
+   "print_height": 4.299999713897705,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 706,
+   "grams": 0.77,
+   "layers": 35,
+   "z_first": 0.2,
+   "z_last": 4.28,
+   "floating": 0,
+   "features": {
+    "Outer wall": 3736.6,
+    "Gap infill": 883.1,
+    "Inner wall": 1185.6,
+    "Bridge": 551.7,
+    "Internal solid infill": 5020.9,
+    "Sparse infill": 73.6,
+    "Top surface": 714.9,
+    "Ironing": 1193.1
+   },
+   "socket": {
+    "layers": 14,
+    "closed_layers": 13,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.320000000000009,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 0.32,
+    "z_last": 1.76,
+    "full_layers": 13,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 232,
+    "max_len": 14.736999999999995,
+    "z": [
+     1.88,
+     2.48
+    ]
+   },
+   "dish": {
+    "top_layers": 7,
+    "step_heights": [
+     0.12
+    ],
+    "max_step": 0.12,
+    "band_min": 0.44902227484772084,
+    "band_max": 5.909688450323136,
+    "bands_on_axis": 7,
+    "rows": [
+     {
+      "z": 3.56,
+      "area": 62.89494504154128,
+      "band_width_on_axis": 4.484248489681966
+     },
+     {
+      "z": 3.68,
+      "area": 83.18244804843542,
+      "band_width_on_axis": 5.909688450323136
+     },
+     {
+      "z": 3.8,
+      "area": 58.194316175594935,
+      "band_width_on_axis": 4.211833754579302
+     },
+     {
+      "z": 3.92,
+      "area": 51.95022277667676,
+      "band_width_on_axis": 3.382531438858253
+     },
+     {
+      "z": 4.04,
+      "area": 45.63682118387828,
+      "band_width_on_axis": 3.383692376130657
+     },
+     {
+      "z": 4.16,
+      "area": 28.344863194318187,
+      "band_width_on_axis": 2.0300222748477097
+     },
+     {
+      "z": 4.28,
+      "area": 6.124927460220544,
+      "band_width_on_axis": 0.44902227484772084
+     }
+    ]
+   }
+  },
+  "B_cyl_0.7_0.20": {
+   "tag": "B_cyl_0.7_0.20",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 4.299999713897705,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 600,
+   "grams": 0.77,
+   "layers": 21,
+   "z_first": 0.2,
+   "z_last": 4.2,
+   "floating": 0,
+   "features": {
+    "Outer wall": 2286.6,
+    "Gap infill": 557.5,
+    "Inner wall": 690.3,
+    "Bridge": 580.4,
+    "Internal solid infill": 2749.6,
+    "Top surface": 685.8,
+    "Ironing": 1352.7
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 221,
+    "max_len": 14.793000000000006,
+    "z": [
+     2.0,
+     2.6
+    ]
+   },
+   "dish": {
+    "top_layers": 4,
+    "step_heights": [
+     0.2
+    ],
+    "max_step": 0.2,
+    "band_min": 1.9486662748477155,
+    "band_max": 7.498355240005337,
+    "bands_on_axis": 4,
+    "rows": [
+     {
+      "z": 3.6,
+      "area": 105.83080586686256,
+      "band_width_on_axis": 7.498355240005337
+     },
+     {
+      "z": 3.8,
+      "area": 80.29536379439185,
+      "band_width_on_axis": 5.747385895218772
+     },
+     {
+      "z": 4.0,
+      "area": 64.64926452669795,
+      "band_width_on_axis": 4.359198987421813
+     },
+     {
+      "z": 4.2,
+      "area": 27.83533650675729,
+      "band_width_on_axis": 1.9486662748477155
+     }
+    ]
+   }
+  },
+  "B_cyl_0.7_adaptive": {
+   "tag": "B_cyl_0.7_adaptive",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 4.299999713897705,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 660,
+   "grams": 0.78,
+   "layers": 31,
+   "z_first": 0.2,
+   "z_last": 4.28,
+   "floating": 0,
+   "features": {
+    "Outer wall": 2914.7,
+    "Gap infill": 576.5,
+    "Inner wall": 1291.6,
+    "Bridge": 580.4,
+    "Internal solid infill": 5787.7,
+    "Top surface": 450.8,
+    "Ironing": 1043.3
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 221,
+    "max_len": 14.793000000000006,
+    "z": [
+     2.0,
+     2.6
+    ]
+   },
+   "dish": {
+    "top_layers": 9,
+    "step_heights": [
+     0.08
+    ],
+    "max_step": 0.08,
+    "band_min": 0.44966627484772026,
+    "band_max": 6.859969696196691,
+    "bands_on_axis": 9,
+    "rows": [
+     {
+      "z": 3.64,
+      "area": 97.67538955305426,
+      "band_width_on_axis": 6.859969696196691
+     },
+     {
+      "z": 3.72,
+      "area": 54.64628258485912,
+      "band_width_on_axis": 3.9769088648179944
+     },
+     {
+      "z": 3.8,
+      "area": 44.83230740393064,
+      "band_width_on_axis": 3.0296430033052797
+     },
+     {
+      "z": 3.88,
+      "area": 19.5208996935112,
+      "band_width_on_axis": 1.3444585824502155
+     },
+     {
+      "z": 3.96,
+      "area": 15.772798423537655,
+      "band_width_on_axis": 1.103220000000011
+     },
+     {
+      "z": 4.04,
+      "area": 15.660694499302553,
+      "band_width_on_axis": 1.0744585824502337
+     },
+     {
+      "z": 4.12,
+      "area": 11.483681541083177,
+      "band_width_on_axis": 0.8032199999999996
+     },
+     {
+      "z": 4.2,
+      "area": 13.527115888578857,
+      "band_width_on_axis": 0.9224585824502185
+     },
+     {
+      "z": 4.28,
+      "area": 6.09976317038813,
+      "band_width_on_axis": 0.44966627484772026
+     }
+    ]
+   }
+  },
+  "B_sph_0.3_0.08": {
+   "tag": "B_sph_0.3_0.08",
+   "settings": {
+    "layer_height": "0.08",
+    "ironing_type": "top"
+   },
+   "print_height": 3.9000000953674316,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 816,
+   "grams": 0.74,
+   "layers": 47,
+   "z_first": 0.2,
+   "z_last": 3.88,
+   "floating": 0,
+   "features": {
+    "Outer wall": 5302.1,
+    "Gap infill": 1365.0,
+    "Inner wall": 1687.4,
+    "Bridge": 548.1,
+    "Internal solid infill": 7067.6,
+    "Sparse infill": 57.0,
+    "Floating vertical shell": 256.9,
+    "Top surface": 590.0,
+    "Ironing": 1263.1
+   },
+   "socket": {
+    "layers": 21,
+    "closed_layers": 20,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.39735878657429624,
+    "z_first": 0.28,
+    "z_last": 1.8,
+    "full_layers": 20,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 233,
+    "max_len": 14.709000000000003,
+    "z": [
+     1.88,
+     2.52
+    ]
+   },
+   "dish": {
+    "top_layers": 4,
+    "step_heights": [
+     0.08
+    ],
+    "max_step": 0.08,
+    "band_min": 1.3477002748477211,
+    "band_max": 9.137969696196713,
+    "bands_on_axis": 4,
+    "rows": [
+     {
+      "z": 3.64,
+      "area": 65.85086384577181,
+      "band_width_on_axis": 9.137969696196713
+     },
+     {
+      "z": 3.72,
+      "area": 73.34024019193848,
+      "band_width_on_axis": 5.193853347454463
+     },
+     {
+      "z": 3.8,
+      "area": 80.64157174941676,
+      "band_width_on_axis": 3.77795107627439
+     },
+     {
+      "z": 3.88,
+      "area": 74.44091226584251,
+      "band_width_on_axis": 1.3477002748477211
+     }
+    ]
+   }
+  },
+  "B_sph_0.3_0.12": {
+   "tag": "B_sph_0.3_0.12",
+   "settings": {
+    "layer_height": "0.12",
+    "ironing_type": "top"
+   },
+   "print_height": 3.9000000953674316,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 692,
+   "grams": 0.75,
+   "layers": 32,
+   "z_first": 0.2,
+   "z_last": 3.92,
+   "floating": 0,
+   "features": {
+    "Outer wall": 3571.7,
+    "Gap infill": 877.4,
+    "Inner wall": 1121.3,
+    "Bridge": 551.7,
+    "Internal solid infill": 5123.6,
+    "Top surface": 591.8,
+    "Ironing": 1276.7
+   },
+   "socket": {
+    "layers": 14,
+    "closed_layers": 13,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.320000000000009,
+    "len_min": 4.151003372930807,
+    "len_max": 4.151003372930807,
+    "wall_min": 0.3974075659274609,
+    "z_first": 0.32,
+    "z_last": 1.76,
+    "full_layers": 13,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 230,
+    "max_len": 14.736999999999995,
+    "z": [
+     1.88,
+     2.48
+    ]
+   },
+   "dish": {
+    "top_layers": 4,
+    "step_heights": [
+     0.12
+    ],
+    "max_step": 0.12,
+    "band_min": 0.8890068087943268,
+    "band_max": 7.95591662397868,
+    "bands_on_axis": 4,
+    "rows": [
+     {
+      "z": 3.56,
+      "area": 21.78844365705858,
+      "band_width_on_axis": 5.598245513926054
+     },
+     {
+      "z": 3.68,
+      "area": 95.3566422524589,
+      "band_width_on_axis": 7.95591662397868
+     },
+     {
+      "z": 3.8,
+      "area": 99.10530968023559,
+      "band_width_on_axis": 4.348022274847722
+     },
+     {
+      "z": 3.92,
+      "area": 63.958663531414544,
+      "band_width_on_axis": 0.8890068087943268
+     }
+    ]
+   }
+  },
+  "B_sph_0.3_0.20": {
+   "tag": "B_sph_0.3_0.20",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 3.9000000953674316,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 596,
+   "grams": 0.75,
+   "layers": 20,
+   "z_first": 0.2,
+   "z_last": 4.0,
+   "floating": 0,
+   "features": {
+    "Outer wall": 2252.0,
+    "Gap infill": 556.6,
+    "Inner wall": 675.5,
+    "Bridge": 580.5,
+    "Internal solid infill": 2679.8,
+    "Top surface": 592.1,
+    "Ironing": 1288.1
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.151003372930807,
+    "wall_min": 0.3974075659274609,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 220,
+    "max_len": 14.793000000000006,
+    "z": [
+     2.0,
+     2.6
+    ]
+   },
+   "dish": {
+    "top_layers": 3,
+    "step_heights": [
+     0.2
+    ],
+    "max_step": 0.2,
+    "band_min": 6.060181394039857,
+    "band_max": 10.144344510551168,
+    "bands_on_axis": 2,
+    "rows": [
+     {
+      "z": 3.6,
+      "area": 78.91254555646682,
+      "band_width_on_axis": 10.144344510551168
+     },
+     {
+      "z": 3.8,
+      "area": 132.66711166561467,
+      "band_width_on_axis": 6.060181394039857
+     },
+     {
+      "z": 4.0,
+      "area": 41.90649466467209,
+      "band_width_on_axis": 0.0
+     }
+    ]
+   }
+  },
+  "B_sph_0.3_adaptive": {
+   "tag": "B_sph_0.3_adaptive",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 3.9000000953674316,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 673,
+   "grams": 0.74,
+   "layers": 29,
+   "z_first": 0.2,
+   "z_last": 3.88,
+   "floating": 0,
+   "features": {
+    "Outer wall": 2818.1,
+    "Gap infill": 607.5,
+    "Inner wall": 1238.9,
+    "Bridge": 580.5,
+    "Internal solid infill": 6836.1,
+    "Top surface": 590.0,
+    "Ironing": 1263.1
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.151003372930807,
+    "wall_min": 0.3974075659274609,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 220,
+    "max_len": 14.793000000000006,
+    "z": [
+     2.0,
+     2.6
+    ]
+   },
+   "dish": {
+    "top_layers": 4,
+    "step_heights": [
+     0.08
+    ],
+    "max_step": 0.08,
+    "band_min": 1.3486662748477212,
+    "band_max": 9.137969696196713,
+    "bands_on_axis": 4,
+    "rows": [
+     {
+      "z": 3.64,
+      "area": 65.85086384577181,
+      "band_width_on_axis": 9.137969696196713
+     },
+     {
+      "z": 3.72,
+      "area": 73.35180211320518,
+      "band_width_on_axis": 5.1948899931451455
+     },
+     {
+      "z": 3.8,
+      "area": 80.65802591123362,
+      "band_width_on_axis": 3.7789321595857546
+     },
+     {
+      "z": 3.88,
+      "area": 74.46202470937934,
+      "band_width_on_axis": 1.3486662748477212
+     }
+    ]
+   }
+  },
+  "B_sph_0.5_0.08": {
+   "tag": "B_sph_0.5_0.08",
+   "settings": {
+    "layer_height": "0.08",
+    "ironing_type": "top"
+   },
+   "print_height": 4.099999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 837,
+   "grams": 0.77,
+   "layers": 50,
+   "z_first": 0.2,
+   "z_last": 4.12,
+   "floating": 0,
+   "features": {
+    "Outer wall": 5583.9,
+    "Gap infill": 1383.0,
+    "Inner wall": 1943.4,
+    "Bridge": 548.1,
+    "Internal solid infill": 7278.3,
+    "Sparse infill": 200.6,
+    "Floating vertical shell": 148.3,
+    "Top surface": 614.2,
+    "Ironing": 1101.8
+   },
+   "socket": {
+    "layers": 21,
+    "closed_layers": 20,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.39735878657429624,
+    "z_first": 0.28,
+    "z_last": 1.8,
+    "full_layers": 20,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 231,
+    "max_len": 14.709000000000003,
+    "z": [
+     1.88,
+     2.52
+    ]
+   },
+   "dish": {
+    "top_layers": 7,
+    "step_heights": [
+     0.08
+    ],
+    "max_step": 0.08,
+    "band_min": 1.101288000000011,
+    "band_max": 7.857260510086861,
+    "bands_on_axis": 6,
+    "rows": [
+     {
+      "z": 3.64,
+      "area": 45.53321339940706,
+      "band_width_on_axis": 7.857260510086861
+     },
+     {
+      "z": 3.72,
+      "area": 51.95955798579611,
+      "band_width_on_axis": 4.446952140250895
+     },
+     {
+      "z": 3.8,
+      "area": 56.30241610008961,
+      "band_width_on_axis": 3.544790911905796
+     },
+     {
+      "z": 3.88,
+      "area": 60.7891121750894,
+      "band_width_on_axis": 3.6177976575414625
+     },
+     {
+      "z": 3.96,
+      "area": 63.56527220662544,
+      "band_width_on_axis": 2.7126666101022288
+     },
+     {
+      "z": 4.04,
+      "area": 27.124519691345995,
+      "band_width_on_axis": 1.101288000000011
+     },
+     {
+      "z": 4.12,
+      "area": 46.477202997625014,
+      "band_width_on_axis": 0.0
+     }
+    ]
+   }
+  },
+  "B_sph_0.5_0.12": {
+   "tag": "B_sph_0.5_0.12",
+   "settings": {
+    "layer_height": "0.12",
+    "ironing_type": "top"
+   },
+   "print_height": 4.099999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 707,
+   "grams": 0.79,
+   "layers": 33,
+   "z_first": 0.2,
+   "z_last": 4.04,
+   "floating": 0,
+   "features": {
+    "Outer wall": 3657.4,
+    "Gap infill": 900.5,
+    "Inner wall": 1230.1,
+    "Bridge": 551.7,
+    "Internal solid infill": 5106.0,
+    "Sparse infill": 76.5,
+    "Floating vertical shell": 263.4,
+    "Top surface": 634.2,
+    "Ironing": 1288.2
+   },
+   "socket": {
+    "layers": 14,
+    "closed_layers": 13,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.320000000000009,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.39660065401250466,
+    "z_first": 0.32,
+    "z_last": 1.76,
+    "full_layers": 13,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 231,
+    "max_len": 14.736999999999995,
+    "z": [
+     1.88,
+     2.48
+    ]
+   },
+   "dish": {
+    "top_layers": 5,
+    "step_heights": [
+     0.12
+    ],
+    "max_step": 0.12,
+    "band_min": 1.6480222748477047,
+    "band_max": 6.709589556253722,
+    "bands_on_axis": 5,
+    "rows": [
+     {
+      "z": 3.56,
+      "area": 16.08575669001934,
+      "band_width_on_axis": 4.495969696196687
+     },
+     {
+      "z": 3.68,
+      "area": 62.9094550088085,
+      "band_width_on_axis": 6.709589556253722
+     },
+     {
+      "z": 3.8,
+      "area": 70.9430562255304,
+      "band_width_on_axis": 4.63507735608367
+     },
+     {
+      "z": 3.92,
+      "area": 76.79275790045561,
+      "band_width_on_axis": 3.8241180937373676
+     },
+     {
+      "z": 4.04,
+      "area": 79.36620431776895,
+      "band_width_on_axis": 1.6480222748477047
+     }
+    ]
+   }
+  },
+  "B_sph_0.5_0.20": {
+   "tag": "B_sph_0.5_0.20",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 4.099999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 600,
+   "grams": 0.78,
+   "layers": 20,
+   "z_first": 0.2,
+   "z_last": 4.0,
+   "floating": 0,
+   "features": {
+    "Outer wall": 2247.9,
+    "Gap infill": 566.8,
+    "Inner wall": 734.5,
+    "Bridge": 580.4,
+    "Internal solid infill": 2913.6,
+    "Top surface": 622.2,
+    "Ironing": 1375.5
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.15104852582251,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.39660065401250466,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.15104852582251,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 220,
+    "max_len": 14.793000000000006,
+    "z": [
+     2.0,
+     2.6
+    ]
+   },
+   "dish": {
+    "top_layers": 3,
+    "step_heights": [
+     0.2
+    ],
+    "max_step": 0.2,
+    "band_min": 3.0435591820075825,
+    "band_max": 8.47357424015442,
+    "bands_on_axis": 3,
+    "rows": [
+     {
+      "z": 3.6,
+      "area": 52.77841666389798,
+      "band_width_on_axis": 8.47357424015442
+     },
+     {
+      "z": 3.8,
+      "area": 97.5247490341252,
+      "band_width_on_axis": 6.429535412256611
+     },
+     {
+      "z": 4.0,
+      "area": 105.6759648858728,
+      "band_width_on_axis": 3.0435591820075825
+     }
+    ]
+   }
+  },
+  "B_sph_0.5_adaptive": {
+   "tag": "B_sph_0.5_adaptive",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 4.099999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 679,
+   "grams": 0.79,
+   "layers": 30,
+   "z_first": 0.2,
+   "z_last": 4.08,
+   "floating": 0,
+   "features": {
+    "Outer wall": 2963.6,
+    "Gap infill": 653.6,
+    "Inner wall": 1408.8,
+    "Bridge": 580.4,
+    "Internal solid infill": 6646.4,
+    "Top surface": 575.5,
+    "Ironing": 1142.3
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.15104852582251,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.39660065401250466,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.15104852582251,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 220,
+    "max_len": 14.793000000000006,
+    "z": [
+     2.0,
+     2.6
+    ]
+   },
+   "dish": {
+    "top_layers": 7,
+    "step_heights": [
+     0.08
+    ],
+    "max_step": 0.08,
+    "band_min": 0.7301156872204038,
+    "band_max": 5.721969696196686,
+    "bands_on_axis": 7,
+    "rows": [
+     {
+      "z": 3.6,
+      "area": 25.42695182577449,
+      "band_width_on_axis": 5.721969696196686
+     },
+     {
+      "z": 3.68,
+      "area": 47.59033478968487,
+      "band_width_on_axis": 4.85629427088811
+     },
+     {
+      "z": 3.76,
+      "area": 54.356096146891005,
+      "band_width_on_axis": 4.029510318849535
+     },
+     {
+      "z": 3.84,
+      "area": 58.55947983599606,
+      "band_width_on_axis": 3.2431188605202452
+     },
+     {
+      "z": 3.92,
+      "area": 62.69979751374808,
+      "band_width_on_axis": 2.891893259412929
+     },
+     {
+      "z": 4.0,
+      "area": 27.37006596269555,
+      "band_width_on_axis": 1.103220000000011
+     },
+     {
+      "z": 4.08,
+      "area": 60.01904777721202,
+      "band_width_on_axis": 0.7301156872204038
+     }
+    ]
+   }
+  },
+  "B_sph_0.7_0.08": {
+   "tag": "B_sph_0.7_0.08",
+   "settings": {
+    "layer_height": "0.08",
+    "ironing_type": "top"
+   },
+   "print_height": 4.299999713897705,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 845,
+   "grams": 0.81,
+   "layers": 52,
+   "z_first": 0.2,
+   "z_last": 4.28,
+   "floating": 0,
+   "features": {
+    "Outer wall": 5763.1,
+    "Gap infill": 1377.9,
+    "Inner wall": 2166.1,
+    "Bridge": 772.6,
+    "Internal solid infill": 7136.1,
+    "Sparse infill": 378.6,
+    "Floating vertical shell": 165.5,
+    "Top surface": 374.1,
+    "Ironing": 1036.9
+   },
+   "socket": {
+    "layers": 21,
+    "closed_layers": 20,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3973116163725882,
+    "z_first": 0.28,
+    "z_last": 1.8,
+    "full_layers": 20,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 442,
+    "max_len": 14.709000000000003,
+    "z": [
+     1.88,
+     2.52,
+     3.16
+    ]
+   },
+   "dish": {
+    "top_layers": 9,
+    "step_heights": [
+     0.08
+    ],
+    "max_step": 0.08,
+    "band_min": 0.46523102350080237,
+    "band_max": 6.856156396334767,
+    "bands_on_axis": 9,
+    "rows": [
+     {
+      "z": 3.64,
+      "area": 35.77106754895886,
+      "band_width_on_axis": 6.856156396334767
+     },
+     {
+      "z": 3.72,
+      "area": 40.19933051710085,
+      "band_width_on_axis": 4.133767267772625
+     },
+     {
+      "z": 3.8,
+      "area": 44.30148896161018,
+      "band_width_on_axis": 3.264631009157231
+     },
+     {
+      "z": 3.88,
+      "area": 37.74365286410441,
+      "band_width_on_axis": 1.4012879999999939
+     },
+     {
+      "z": 3.96,
+      "area": 20.075439492434228,
+      "band_width_on_axis": 1.1792265475223909
+     },
+     {
+      "z": 4.04,
+      "area": 19.899034642798654,
+      "band_width_on_axis": 1.101288000000011
+     },
+     {
+      "z": 4.12,
+      "area": 19.66664918814709,
+      "band_width_on_axis": 1.0122954504988435
+     },
+     {
+      "z": 4.2,
+      "area": 19.746978593587613,
+      "band_width_on_axis": 0.8012879999999996
+     },
+     {
+      "z": 4.28,
+      "area": 53.95681791380545,
+      "band_width_on_axis": 0.46523102350080237
+     }
+    ]
+   }
+  },
+  "B_sph_0.7_0.12": {
+   "tag": "B_sph_0.7_0.12",
+   "settings": {
+    "layer_height": "0.12",
+    "ironing_type": "top"
+   },
+   "print_height": 4.299999713897705,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 730,
+   "grams": 0.82,
+   "layers": 35,
+   "z_first": 0.2,
+   "z_last": 4.28,
+   "floating": 0,
+   "features": {
+    "Outer wall": 3843.9,
+    "Gap infill": 929.9,
+    "Inner wall": 1377.2,
+    "Bridge": 551.7,
+    "Internal solid infill": 5128.7,
+    "Sparse infill": 166.1,
+    "Floating vertical shell": 250.4,
+    "Top surface": 704.1,
+    "Ironing": 1184.0
+   },
+   "socket": {
+    "layers": 14,
+    "closed_layers": 13,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.320000000000009,
+    "len_min": 4.15104852582251,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.39660065401250466,
+    "z_first": 0.32,
+    "z_last": 1.76,
+    "full_layers": 13,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.15104852582251,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 232,
+    "max_len": 14.736999999999995,
+    "z": [
+     1.88,
+     2.48
+    ]
+   },
+   "dish": {
+    "top_layers": 7,
+    "step_heights": [
+     0.12
+    ],
+    "max_step": 0.12,
+    "band_min": 0.749022274847718,
+    "band_max": 5.913148959385946,
+    "bands_on_axis": 7,
+    "rows": [
+     {
+      "z": 3.56,
+      "area": 14.284904240205718,
+      "band_width_on_axis": 4.480384129829898
+     },
+     {
+      "z": 3.68,
+      "area": 49.6060169941037,
+      "band_width_on_axis": 5.913148959385946
+     },
+     {
+      "z": 3.8,
+      "area": 55.49060336470775,
+      "band_width_on_axis": 4.189206337581345
+     },
+     {
+      "z": 3.92,
+      "area": 59.648159767060534,
+      "band_width_on_axis": 3.3978225629066277
+     },
+     {
+      "z": 4.04,
+      "area": 63.93020163594551,
+      "band_width_on_axis": 3.355839934917909
+     },
+     {
+      "z": 4.16,
+      "area": 59.413801591393565,
+      "band_width_on_axis": 2.0449805564542487
+     },
+     {
+      "z": 4.28,
+      "area": 58.677873968158764,
+      "band_width_on_axis": 0.749022274847718
+     }
+    ]
+   }
+  },
+  "B_sph_0.7_0.20": {
+   "tag": "B_sph_0.7_0.20",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 4.299999713897705,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 616,
+   "grams": 0.81,
+   "layers": 21,
+   "z_first": 0.2,
+   "z_last": 4.2,
+   "floating": 0,
+   "features": {
+    "Outer wall": 2339.3,
+    "Gap infill": 568.9,
+    "Inner wall": 817.3,
+    "Bridge": 580.4,
+    "Internal solid infill": 2771.0,
+    "Sparse infill": 88.5,
+    "Floating vertical shell": 189.3,
+    "Top surface": 664.4,
+    "Ironing": 1334.0
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.15104852582251,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.39660065401250466,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.15104852582251,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 221,
+    "max_len": 14.793000000000006,
+    "z": [
+     2.0,
+     2.6
+    ]
+   },
+   "dish": {
+    "top_layers": 4,
+    "step_heights": [
+     0.2
+    ],
+    "max_step": 0.2,
+    "band_min": 1.9486662748477155,
+    "band_max": 7.483884998522032,
+    "bands_on_axis": 4,
+    "rows": [
+     {
+      "z": 3.6,
+      "area": 41.80736498223659,
+      "band_width_on_axis": 7.483884998522032
+     },
+     {
+      "z": 3.8,
+      "area": 75.07668020429992,
+      "band_width_on_axis": 6.022134608828811
+     },
+     {
+      "z": 4.0,
+      "area": 82.97812946573029,
+      "band_width_on_axis": 4.376922797440527
+     },
+     {
+      "z": 4.2,
+      "area": 86.43386971313126,
+      "band_width_on_axis": 1.9486662748477155
+     }
+    ]
+   }
+  },
+  "B_sph_0.7_adaptive": {
+   "tag": "B_sph_0.7_adaptive",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 4.299999713897705,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 680,
+   "grams": 0.82,
+   "layers": 31,
+   "z_first": 0.2,
+   "z_last": 4.28,
+   "floating": 0,
+   "features": {
+    "Outer wall": 3097.6,
+    "Gap infill": 621.4,
+    "Inner wall": 1544.4,
+    "Bridge": 580.4,
+    "Internal solid infill": 6460.2,
+    "Sparse infill": 71.3,
+    "Floating vertical shell": 54.9,
+    "Top surface": 374.1,
+    "Ironing": 1036.9
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.15104852582251,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.39660065401250466,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.15104852582251,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 221,
+    "max_len": 14.793000000000006,
+    "z": [
+     2.0,
+     2.6
+    ]
+   },
+   "dish": {
+    "top_layers": 9,
+    "step_heights": [
+     0.08
+    ],
+    "max_step": 0.08,
+    "band_min": 0.44966627484772026,
+    "band_max": 6.856156396334767,
+    "bands_on_axis": 9,
+    "rows": [
+     {
+      "z": 3.64,
+      "area": 35.771067548958875,
+      "band_width_on_axis": 6.856156396334767
+     },
+     {
+      "z": 3.72,
+      "area": 40.20708942296606,
+      "band_width_on_axis": 3.993773623844705
+     },
+     {
+      "z": 3.8,
+      "area": 44.31243748278671,
+      "band_width_on_axis": 3.3296176271637465
+     },
+     {
+      "z": 3.88,
+      "area": 37.76326979907631,
+      "band_width_on_axis": 1.3566437423752262
+     },
+     {
+      "z": 3.96,
+      "area": 20.108629823603053,
+      "band_width_on_axis": 1.103220000000011
+     },
+     {
+      "z": 4.04,
+      "area": 19.934804516916472,
+      "band_width_on_axis": 1.090397754020593
+     },
+     {
+      "z": 4.12,
+      "area": 19.705908222729235,
+      "band_width_on_axis": 0.8032199999999996
+     },
+     {
+      "z": 4.2,
+      "area": 19.788225396613825,
+      "band_width_on_axis": 0.9076675006940054
+     },
+     {
+      "z": 4.28,
+      "area": 53.97910198283381,
+      "band_width_on_axis": 0.44966627484772026
+     }
+    ]
+   }
+  }
+ },
+ "C": {
+  "+0.0": {
+   "tag": "C_tilt_+0.0",
+   "settings": {
+    "layer_height": "0.12"
+   },
+   "print_height": 5.59999990463257,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 684,
+   "grams": 0.69,
+   "layers": 46,
+   "z_first": 0.2,
+   "z_last": 5.6,
+   "floating": 0,
+   "features": {
+    "Inner wall": 958.9,
+    "Outer wall": 3815.7,
+    "Bottom surface": 396.3,
+    "Internal solid infill": 3744.6,
+    "Gap infill": 972.2,
+    "Top surface": 604.6
+   },
+   "socket": {
+    "layers": 32,
+    "closed_layers": 32,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000087,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 1.88,
+    "z_last": 5.6,
+    "full_layers": 32,
+    "tunnel_width_min": 1.3200000000000087,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.15104852582251,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 0
+   },
+   "engrave": [
+    {
+     "z": 1.16,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9751099853655972,
+     "segments": 6
+    }
+   ],
+   "audit_support_roads": 0,
+   "audit_warning": "",
+   "hole_open_first_z": 1.64,
+   "hole_floor_design_z": 1.7999998092651381,
+   "top_centre": 8.2
+  },
+  "+4.0": {
+   "tag": "C_tilt_+4.0",
+   "settings": {
+    "layer_height": "0.12"
+   },
+   "print_height": 6.203139340129415,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 727,
+   "grams": 0.72,
+   "layers": 51,
+   "z_first": 0.2,
+   "z_last": 6.2,
+   "floating": 0,
+   "features": {
+    "Inner wall": 978.7,
+    "Outer wall": 4271.8,
+    "Bottom surface": 396.3,
+    "Internal solid infill": 3821.4,
+    "Gap infill": 988.5,
+    "Top surface": 618.7
+   },
+   "socket": {
+    "layers": 32,
+    "closed_layers": 30,
+    "arm_width_min": 0.0,
+    "arm_width_max": 1.324000000000014,
+    "arm_width_mean": 1.3106333333333378,
+    "len_min": 3.073508111079277,
+    "len_max": 4.162050662895905,
+    "wall_min": 0.3962634024022994,
+    "z_first": 2.36,
+    "z_last": 5.84,
+    "full_layers": 29,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3223033917654257,
+    "tunnel_len_x": 4.15100355509112,
+    "tunnel_len_y": 4.160723677176925
+   },
+   "bridges": {
+    "count": 0
+   },
+   "engrave": [
+    {
+     "z": 1.16,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9849984338233673,
+     "segments": 6
+    }
+   ],
+   "audit_support_roads": 0,
+   "audit_warning": "",
+   "hole_open_first_z": 1.28,
+   "hole_floor_design_z": 2.2310290289247305,
+   "top_centre": 8.636476511747171
+  },
+  "+5.5": {
+   "tag": "C_tilt_+5.5",
+   "settings": {
+    "layer_height": "0.12"
+   },
+   "print_height": 6.423186455601954,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 741,
+   "grams": 0.74,
+   "layers": 53,
+   "z_first": 0.2,
+   "z_last": 6.44,
+   "floating": 0,
+   "features": {
+    "Inner wall": 997.2,
+    "Outer wall": 4436.5,
+    "Bottom surface": 396.3,
+    "Internal solid infill": 3851.3,
+    "Top surface": 618.1,
+    "Gap infill": 1037.5
+   },
+   "socket": {
+    "layers": 31,
+    "closed_layers": 30,
+    "arm_width_min": 0.0,
+    "arm_width_max": 1.327,
+    "arm_width_mean": 1.3059833333333377,
+    "len_min": 2.3860134465563005,
+    "len_max": 4.171511326808339,
+    "wall_min": 0.3973360274261963,
+    "z_first": 2.48,
+    "z_last": 5.96,
+    "full_layers": 28,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3252030872415015,
+    "tunnel_len_x": 4.151002740255405,
+    "tunnel_len_y": 4.170333733311882
+   },
+   "bridges": {
+    "count": 0
+   },
+   "engrave": [
+    {
+     "z": 1.16,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9864327489814699,
+     "segments": 6
+    }
+   ],
+   "audit_support_roads": 0,
+   "audit_warning": "",
+   "hole_open_first_z": 1.28,
+   "hole_floor_design_z": 2.3914818594662766,
+   "top_centre": 8.802542212406092
+  },
+  "+8.0": {
+   "tag": "C_tilt_+8.0",
+   "settings": {
+    "layer_height": "0.12"
+   },
+   "print_height": 6.781903303586731,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 766,
+   "grams": 0.76,
+   "layers": 55,
+   "z_first": 0.2,
+   "z_last": 6.68,
+   "floating": 0,
+   "features": {
+    "Inner wall": 996.2,
+    "Outer wall": 4759.1,
+    "Bottom surface": 396.3,
+    "Internal solid infill": 3889.1,
+    "Top surface": 622.5,
+    "Gap infill": 1156.4
+   },
+   "socket": {
+    "layers": 31,
+    "closed_layers": 29,
+    "arm_width_min": 0.0,
+    "arm_width_max": 1.3330000000000002,
+    "arm_width_mean": 1.292620689655177,
+    "len_min": 2.117000000000006,
+    "len_max": 4.191000000000004,
+    "wall_min": 0.39849408074483955,
+    "z_first": 2.72,
+    "z_last": 6.08,
+    "full_layers": 26,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3319999999999954,
+    "tunnel_len_x": 4.151002533728126,
+    "tunnel_len_y": 4.189838402628595
+   },
+   "bridges": {
+    "count": 0
+   },
+   "engrave": [
+    {
+     "z": 1.16,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9889762197092263,
+     "segments": 6
+    }
+   ],
+   "audit_support_roads": 0,
+   "audit_warning": "",
+   "hole_open_first_z": 1.28,
+   "hole_floor_design_z": 2.657034498705851,
+   "top_centre": 9.083146262177168
+  },
+  "+10.0": {
+   "tag": "C_tilt_+10.0",
+   "settings": {
+    "layer_height": "0.12"
+   },
+   "print_height": 7.227611025080844,
+   "warning": "It seems object C_tilt_+10.0.stl has floating cantilever. Please re-orient the object or enable support generation.",
+   "support_roads": 0,
+   "seconds": 803,
+   "grams": 0.79,
+   "layers": 59,
+   "z_first": 0.2,
+   "z_last": 7.16,
+   "floating": 0,
+   "features": {
+    "Outer wall": 4944.1,
+    "Overhang wall": 111.6,
+    "Bridge": 466.8,
+    "Inner wall": 939.0,
+    "Internal solid infill": 4350.0,
+    "Gap infill": 1226.5,
+    "Top surface": 637.4
+   },
+   "socket": {
+    "layers": 31,
+    "closed_layers": 27,
+    "arm_width_min": 0.0,
+    "arm_width_max": 1.34100000000001,
+    "arm_width_mean": 1.3048148148148195,
+    "len_min": 2.727999999999996,
+    "len_max": 4.214,
+    "wall_min": 0.3989570644185601,
+    "z_first": 3.2,
+    "z_last": 6.32,
+    "full_layers": 25,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3394076231498457,
+    "tunnel_len_x": 4.15100241819375,
+    "tunnel_len_y": 4.130770672409787
+   },
+   "bridges": {
+    "count": 102,
+    "max_len": 13.367999999999995,
+    "z": [
+     0.32
+    ]
+   },
+   "engrave": [
+    {
+     "z": 1.28,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9975336480239895,
+     "segments": 6
+    },
+    {
+     "z": 1.4,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9883665885636527,
+     "segments": 6
+    }
+   ],
+   "audit_support_roads": 0,
+   "audit_warning": "Unsupported overhangs were detected.\nModel \"C_tilt_+10.0.stl\" has 1 overhang region(s) that could not get support. Try adjusting the support settings or re-orienting the object.",
+   "hole_open_first_z": 1.52,
+   "hole_floor_design_z": 3.0338562243422293,
+   "top_centre": 9.311739214655377
+  },
+  "-5.5": {
+   "tag": "C_tilt_-5.5",
+   "settings": {
+    "layer_height": "0.12"
+   },
+   "print_height": 6.4231864556019564,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 742,
+   "grams": 0.74,
+   "layers": 53,
+   "z_first": 0.2,
+   "z_last": 6.44,
+   "floating": 0,
+   "features": {
+    "Inner wall": 997.2,
+    "Outer wall": 4436.6,
+    "Bottom surface": 396.3,
+    "Internal solid infill": 3854.2,
+    "Gap infill": 1037.2,
+    "Top surface": 614.2
+   },
+   "socket": {
+    "layers": 31,
+    "closed_layers": 30,
+    "arm_width_min": 0.0,
+    "arm_width_max": 1.327,
+    "arm_width_mean": 1.3059833333333377,
+    "len_min": 2.383999999999988,
+    "len_max": 4.172014887205099,
+    "wall_min": 0.3973345097439105,
+    "z_first": 2.48,
+    "z_last": 5.96,
+    "full_layers": 28,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.325203087241502,
+    "tunnel_len_x": 4.151047588770937,
+    "tunnel_len_y": 4.170335173960664
+   },
+   "bridges": {
+    "count": 0
+   },
+   "engrave": [
+    {
+     "z": 1.16,
+     "empty_min": 1.0,
+     "empty_mean": 1.0,
+     "ink_around": 0.9782647900119595,
+     "segments": 6
+    }
+   ],
+   "audit_support_roads": 0,
+   "audit_warning": "",
+   "hole_open_first_z": 1.28,
+   "hole_floor_design_z": 2.3914818594662783,
+   "top_centre": 8.802542212406092
+  }
+ },
+ "D": {
+  "current_keycap_1u_0.20": {
+   "tag": "D_current_0.20",
+   "settings": {
+    "layer_height": "0.20"
+   },
+   "print_height": 9.399999618530273,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 686,
+   "grams": 0.83,
+   "layers": 47,
+   "z_first": 0.2,
+   "z_last": 9.4,
+   "floating": 0,
+   "features": {
+    "Inner wall": 500.6,
+    "Outer wall": 4272.4,
+    "Bottom surface": 179.1,
+    "Internal solid infill": 1926.5,
+    "Gap infill": 1559.0,
+    "Top surface": 365.7
+   },
+   "socket": {
+    "layers": 19,
+    "closed_layers": 19,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.149999999999993,
+    "len_max": 4.149999999999993,
+    "wall_min": 0.3936723184175737,
+    "z_first": 5.8,
+    "z_last": 9.4,
+    "full_layers": 19,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.149999999999993,
+    "tunnel_len_y": 4.149999999999993
+   },
+   "bridges": {
+    "count": 0
+   }
+  },
+  "current_keycap_1u_0.12": {
+   "tag": "D_current_0.12",
+   "settings": {
+    "layer_height": "0.12"
+   },
+   "print_height": 9.399999618530273,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 885,
+   "grams": 0.83,
+   "layers": 78,
+   "z_first": 0.2,
+   "z_last": 9.44,
+   "floating": 0,
+   "features": {
+    "Inner wall": 835.6,
+    "Outer wall": 7063.7,
+    "Bottom surface": 179.1,
+    "Internal solid infill": 3235.3,
+    "Gap infill": 2571.1,
+    "Top surface": 352.0
+   },
+   "socket": {
+    "layers": 31,
+    "closed_layers": 31,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.149999999999993,
+    "len_max": 4.149999999999993,
+    "wall_min": 0.39320309132694076,
+    "z_first": 5.72,
+    "z_last": 9.32,
+    "full_layers": 31,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.149999999999993,
+    "tunnel_len_y": 4.149999999999993
+   },
+   "bridges": {
+    "count": 0
+   }
+  },
+  "A_down_0.12": {
+   "tag": "D_A_down_0.12",
+   "settings": {
+    "layer_height": "0.12"
+   },
+   "print_height": 5.599999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 682,
+   "grams": 0.64,
+   "layers": 46,
+   "z_first": 0.2,
+   "z_last": 5.6,
+   "floating": 0,
+   "features": {
+    "Inner wall": 780.1,
+    "Outer wall": 3653.0,
+    "Bottom surface": 343.2,
+    "Internal solid infill": 3415.5,
+    "Gap infill": 836.7,
+    "Top surface": 539.1
+   },
+   "socket": {
+    "layers": 32,
+    "closed_layers": 32,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000087,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 1.88,
+    "z_last": 5.6,
+    "full_layers": 32,
+    "tunnel_width_min": 1.3200000000000087,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.15104852582251,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 0
+   }
+  },
+  "A_down_0.20": {
+   "tag": "D_A_down_0.20",
+   "settings": {
+    "layer_height": "0.20"
+   },
+   "print_height": 5.599999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 569,
+   "grams": 0.64,
+   "layers": 28,
+   "z_first": 0.2,
+   "z_last": 5.6,
+   "floating": 0,
+   "features": {
+    "Inner wall": 496.8,
+    "Outer wall": 2176.2,
+    "Bottom surface": 343.2,
+    "Internal solid infill": 2038.2,
+    "Gap infill": 550.7,
+    "Top surface": 570.8
+   },
+   "socket": {
+    "layers": 19,
+    "closed_layers": 19,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 2.0,
+    "z_last": 5.6,
+    "full_layers": 19,
+    "tunnel_width_min": 1.3200000000000087,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.15104852582251,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 0
+   }
+  },
+  "A_up_0.12": {
+   "tag": "D_A_up_0.12",
+   "settings": {
+    "layer_height": "0.12",
+    "ironing_type": "top"
+   },
+   "print_height": 3.5999999046325684,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 659,
+   "grams": 0.63,
+   "layers": 29,
+   "z_first": 0.2,
+   "z_last": 3.56,
+   "floating": 0,
+   "features": {
+    "Outer wall": 3172.4,
+    "Gap infill": 742.2,
+    "Inner wall": 833.1,
+    "Bridge": 534.1,
+    "Internal solid infill": 3901.1,
+    "Top surface": 454.2,
+    "Ironing": 1265.1
+   },
+   "socket": {
+    "layers": 14,
+    "closed_layers": 13,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.320000000000009,
+    "len_min": 4.151003372930807,
+    "len_max": 4.151003372930807,
+    "wall_min": 0.3974075659274609,
+    "z_first": 0.32,
+    "z_last": 1.76,
+    "full_layers": 13,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 231,
+    "max_len": 14.373000000000005,
+    "z": [
+     1.88,
+     2.48
+    ]
+   }
+  },
+  "B_up_adaptive": {
+   "tag": "D_B_up_adaptive",
+   "settings": {
+    "layer_height": "0.20",
+    "ironing_type": "top"
+   },
+   "print_height": 4.099999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 662,
+   "grams": 0.75,
+   "layers": 30,
+   "z_first": 0.2,
+   "z_last": 4.08,
+   "floating": 0,
+   "features": {
+    "Outer wall": 2840.2,
+    "Gap infill": 578.5,
+    "Inner wall": 1208.5,
+    "Bridge": 580.4,
+    "Internal solid infill": 5964.9,
+    "Top surface": 641.4,
+    "Ironing": 1156.9
+   },
+   "socket": {
+    "layers": 9,
+    "closed_layers": 8,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000092,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 0.4,
+    "z_last": 1.8,
+    "full_layers": 8,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.151003372930807,
+    "tunnel_len_y": 4.15104852582251
+   },
+   "bridges": {
+    "count": 220,
+    "max_len": 14.793000000000006,
+    "z": [
+     2.0,
+     2.6
+    ]
+   }
+  },
+  "C_R1_down_0.12": {
+   "tag": "D_C_R1_down_0.12",
+   "settings": {
+    "layer_height": "0.12"
+   },
+   "print_height": 6.423186455601954,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 736,
+   "grams": 0.74,
+   "layers": 53,
+   "z_first": 0.2,
+   "z_last": 6.44,
+   "floating": 0,
+   "features": {
+    "Inner wall": 997.2,
+    "Outer wall": 4412.4,
+    "Bottom surface": 396.3,
+    "Internal solid infill": 3958.2,
+    "Gap infill": 1035.5,
+    "Top surface": 554.4
+   },
+   "socket": {
+    "layers": 31,
+    "closed_layers": 30,
+    "arm_width_min": 0.0,
+    "arm_width_max": 1.327,
+    "arm_width_mean": 1.3059833333333377,
+    "len_min": 2.3860134465563005,
+    "len_max": 4.171579127295894,
+    "wall_min": 0.39621958899143045,
+    "z_first": 2.48,
+    "z_last": 5.96,
+    "full_layers": 28,
+    "tunnel_width_min": 1.3200000000000092,
+    "tunnel_width_max": 1.3252030872415015,
+    "tunnel_len_x": 4.151047605681319,
+    "tunnel_len_y": 4.170423982119864
+   },
+   "bridges": {
+    "count": 0
+   }
+  },
+  "C_T_down_0.12": {
+   "tag": "D_C_T_down_0.12",
+   "settings": {
+    "layer_height": "0.12"
+   },
+   "print_height": 5.599999904632568,
+   "warning": "",
+   "support_roads": 0,
+   "seconds": 689,
+   "grams": 0.78,
+   "layers": 46,
+   "z_first": 0.2,
+   "z_last": 5.6,
+   "floating": 0,
+   "features": {
+    "Inner wall": 943.1,
+    "Outer wall": 4178.3,
+    "Bottom surface": 484.4,
+    "Internal solid infill": 4627.8,
+    "Gap infill": 1066.5,
+    "Top surface": 695.0
+   },
+   "socket": {
+    "layers": 32,
+    "closed_layers": 32,
+    "arm_width_min": 1.3200000000000092,
+    "arm_width_max": 1.3200000000000092,
+    "arm_width_mean": 1.3200000000000087,
+    "len_min": 4.151003372930807,
+    "len_max": 4.15104852582251,
+    "wall_min": 0.3972997151703457,
+    "z_first": 1.88,
+    "z_last": 5.6,
+    "full_layers": 32,
+    "tunnel_width_min": 1.3200000000000087,
+    "tunnel_width_max": 1.3200000000000092,
+    "tunnel_len_x": 4.15104852582251,
+    "tunnel_len_y": 4.151003372930807
+   },
+   "bridges": {
+    "count": 0
+   }
+  }
+ }
+}

@@ -1,0 +1,3266 @@
+{
+ "keycaps_A1mini_all": {
+  "per_object": {
+   "A1": {
+    "position": "人差し指 上段",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7122420412349034,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.320000000000002,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000052,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151048525822511,
+     "wall_min": 0.397299715170337,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3200000000000087,
+     "tunnel_len_x": 4.151048525822511,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9809342207767628,
+      "segments": 8
+     }
+    ]
+   },
+   "A2": {
+    "position": "人差し指 中段（F/J、くぼみ）",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7111808895250243,
+    "bridges": {
+     "count": 35,
+     "max_len": 4.7520000000000095,
+     "z": [
+      0.56
+     ]
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000016,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151048525822506,
+     "wall_min": 0.3972997151703359,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.319999999999995,
+     "tunnel_width_max": 1.3200000000000087,
+     "tunnel_len_x": 4.151048525822506,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "rows": [
+      {
+       "z": 0.2,
+       "hole_d": 2.7948432974639865,
+       "hole_area": 6.134862123689467
+      },
+      {
+       "z": 0.32,
+       "hole_d": 2.476524969544679,
+       "hole_area": 4.816985107114303
+      },
+      {
+       "z": 0.44,
+       "hole_d": 2.2335628306710062,
+       "hole_area": 3.918196649784988
+      },
+      {
+       "z": 0.56,
+       "hole_d": 0.0,
+       "hole_area": 0.0
+      }
+     ],
+     "open_layers": 3,
+     "depth": 0.44,
+     "d_max": 2.7948432974639865,
+     "d_min": 2.2335628306710062,
+     "kind": "dimple"
+    },
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9828654242843152,
+      "segments": 11
+     }
+    ]
+   },
+   "A3": {
+    "position": "人差し指 下段",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.709934625748601,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000087,
+     "len_min": 4.151003372930807,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.3972997151703357,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.3200000000000087,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.15104852582251,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9828877010610821,
+      "segments": 11
+     }
+    ]
+   },
+   "A7": {
+    "position": "親指 1.25u（Space／Enter）",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.775239720633966,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000087,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151003372930807,
+     "wall_min": 0.40053304354005553,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.3200000000000087,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9793093739099821,
+      "segments": 9
+     }
+    ]
+   },
+   "A8": {
+    "position": "人差し指 中段の差し替え（横バー、正立）",
+    "layers": 33,
+    "z_top": 4.04,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.5439439684947533,
+    "bridges": {
+     "count": 258,
+     "max_len": 14.199999999999989,
+     "z": [
+      1.88,
+      2.48,
+      2.72
+     ]
+    },
+    "socket": {
+     "layers": 14,
+     "closed_layers": 13,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.320000000000009,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151003372930807,
+     "wall_min": 0.397407565927476,
+     "z_first": 0.32,
+     "z_last": 1.76,
+     "full_layers": 13,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "layers": 4,
+     "rows": [
+      {
+       "z": 3.68,
+       "size_x": 4.955865233417369,
+       "size_y": 0.9762100709724408,
+       "area": 4.623164565436919,
+       "parts": 1
+      },
+      {
+       "z": 3.8,
+       "size_x": 4.713198387527593,
+       "size_y": 0.825999986175582,
+       "area": 3.7436678643572514,
+       "parts": 1
+      },
+      {
+       "z": 3.92,
+       "size_x": 4.473973244076147,
+       "size_y": 0.6726239744452398,
+       "area": 2.9079420354752594,
+       "parts": 1
+      },
+      {
+       "z": 4.04,
+       "size_x": 4.2383954576331915,
+       "size_y": 0.5246239729444102,
+       "area": 2.155284775723197,
+       "parts": 1
+      }
+     ],
+     "height": 0.4399999046325691,
+     "base_x": 4.955865233417369,
+     "base_y": 0.9762100709724408,
+     "top_x": 4.2383954576331915,
+     "top_y": 0.5246239729444102,
+     "continuous": true,
+     "kind": "bar"
+    },
+    "engrave": [
+     {
+      "z": 2.48,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9989369413495359,
+      "segments": 13
+     },
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9986646939059151,
+      "segments": 13
+     }
+    ]
+   },
+   "A4": {
+    "position": "中指 上段",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7187777224238889,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.320000000000002,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000052,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151048525822511,
+     "wall_min": 0.397299715170337,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3200000000000087,
+     "tunnel_len_x": 4.151048525822511,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9667023922506573,
+      "segments": 10
+     }
+    ]
+   },
+   "A5": {
+    "position": "中指 中段",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7265112241374999,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000016,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151048525822506,
+     "wall_min": 0.3972997151703359,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.319999999999995,
+     "tunnel_width_max": 1.3200000000000087,
+     "tunnel_len_x": 4.151048525822506,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9828623295193168,
+      "segments": 11
+     }
+    ]
+   },
+   "A6": {
+    "position": "中指 下段",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7265123015750936,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000087,
+     "len_min": 4.151003372930807,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.3972997151703357,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.3200000000000087,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.15104852582251,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9827690235176222,
+      "segments": 12
+     }
+    ]
+   },
+   "A9": {
+    "position": "人差し指 中段の差し替え（丸ドット、正立）",
+    "layers": 33,
+    "z_top": 4.04,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.531267417928288,
+    "bridges": {
+     "count": 264,
+     "max_len": 14.199999999999989,
+     "z": [
+      1.88,
+      2.48,
+      2.72
+     ]
+    },
+    "socket": {
+     "layers": 14,
+     "closed_layers": 13,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.320000000000009,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151003372930807,
+     "wall_min": 0.397407565927476,
+     "z_first": 0.32,
+     "z_last": 1.76,
+     "full_layers": 13,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "layers": 4,
+     "rows": [
+      {
+       "z": 3.68,
+       "size_x": 1.5583370851506226,
+       "size_y": 1.5576147402378289,
+       "area": 1.9067091185642888,
+       "parts": 1
+      },
+      {
+       "z": 3.8,
+       "size_x": 1.352604609603006,
+       "size_y": 1.3530083476186894,
+       "area": 1.2299110738441217,
+       "parts": 1
+      },
+      {
+       "z": 3.92,
+       "size_x": 1.135483807548408,
+       "size_y": 1.1357028977976797,
+       "area": 0.9434027083168575,
+       "parts": 1
+      },
+      {
+       "z": 4.04,
+       "size_x": 0.9301789510681306,
+       "size_y": 0.9311871295412544,
+       "area": 0.6801723959041068,
+       "parts": 1
+      }
+     ],
+     "height": 0.4399999046325691,
+     "base_x": 1.5583370851506226,
+     "base_y": 1.5576147402378289,
+     "top_x": 0.9301789510681306,
+     "top_y": 0.9311871295412544,
+     "continuous": true,
+     "kind": "dot"
+    },
+    "engrave": [
+     {
+      "z": 2.48,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9989502631973293,
+      "segments": 12
+     },
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9986786116807114,
+      "segments": 12
+     }
+    ]
+   },
+   "b1": {
+    "position": "人差し指 上段",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.48217778645175846,
+    "bridges": {
+     "count": 332,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.320000000000002,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000056,
+     "len_min": 4.15104852582251,
+     "len_max": 4.151048525822511,
+     "wall_min": 0.3966006540125051,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151048525822511,
+     "tunnel_len_y": 4.15104852582251
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.999705735626096,
+      "segments": 7
+     }
+    ]
+   },
+   "b2": {
+    "position": "人差し指 中段（F/J、横バー）",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.49039182533207215,
+    "bridges": {
+     "count": 340,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.320000000000002,
+     "len_min": 4.151003372930804,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.39660065401250927,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.319999999999995,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930804,
+     "tunnel_len_y": 4.15104852582251
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "layers": 5,
+     "rows": [
+      {
+       "z": 3.68,
+       "size_x": 5.599678752485819,
+       "size_y": 1.5994047945147,
+       "area": 5.501980767913193,
+       "parts": 1
+      },
+      {
+       "z": 3.76,
+       "size_x": 4.755062142271932,
+       "size_y": 0.8499999862883916,
+       "area": 3.8462885866750445,
+       "parts": 1
+      },
+      {
+       "z": 3.84,
+       "size_x": 4.5945249562815285,
+       "size_y": 0.747999937453572,
+       "area": 3.310093396584763,
+       "parts": 1
+      },
+      {
+       "z": 3.92,
+       "size_x": 4.436842529174437,
+       "size_y": 0.6476789147013202,
+       "area": 2.7736991094005217,
+       "parts": 1
+      },
+      {
+       "z": 4.0,
+       "size_x": 4.277451533399292,
+       "size_y": 0.5496789732565424,
+       "area": 2.2774892049645925,
+       "parts": 1
+      }
+     ],
+     "height": 0.3999999046325655,
+     "base_x": 5.599678752485819,
+     "base_y": 1.5994047945147,
+     "top_x": 4.277451533399292,
+     "top_y": 0.5496789732565424,
+     "continuous": true,
+     "kind": "bar"
+    },
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9998028235258253,
+      "segments": 10
+     }
+    ]
+   },
+   "b3": {
+    "position": "人差し指 下段",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.4886287644699324,
+    "bridges": {
+     "count": 370,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000092,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151003372930807,
+     "wall_min": 0.39740053118126184,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9998030826493925,
+      "segments": 10
+     }
+    ]
+   },
+   "b7": {
+    "position": "親指 1.25u（Space／Enter）",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.593804175050175,
+    "bridges": {
+     "count": 289,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000092,
+     "len_min": 4.151003372930807,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.3972997151703457,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.15104852582251
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9996955245282644,
+      "segments": 8
+     }
+    ]
+   },
+   "b4": {
+    "position": "中指 上段",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.48873844209163003,
+    "bridges": {
+     "count": 278,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.320000000000002,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000056,
+     "len_min": 4.151003372930809,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.39729971517034607,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930809,
+     "tunnel_len_y": 4.15104852582251
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9996493162412459,
+      "segments": 9
+     }
+    ]
+   },
+   "b5": {
+    "position": "中指 中段（丸ドットの比較）",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.5153221979691806,
+    "bridges": {
+     "count": 360,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.320000000000002,
+     "len_min": 4.151048525822506,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.39660065401250927,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.319999999999995,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151048525822506,
+     "tunnel_len_y": 4.15104852582251
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "layers": 5,
+     "rows": [
+      {
+       "z": 3.68,
+       "size_x": 1.527448541898589,
+       "size_y": 1.5275257553475443,
+       "area": 1.8317752934516491,
+       "parts": 1
+      },
+      {
+       "z": 3.76,
+       "size_x": 1.3867699229061867,
+       "size_y": 1.3867399463315668,
+       "area": 1.2750231402376084,
+       "parts": 1
+      },
+      {
+       "z": 3.84,
+       "size_x": 1.2434910085978923,
+       "size_y": 1.24276920542406,
+       "area": 1.085935486141374,
+       "parts": 1
+      },
+      {
+       "z": 3.92,
+       "size_x": 1.100984817374819,
+       "size_y": 1.1006020696405545,
+       "area": 0.8978234520096575,
+       "parts": 1
+      },
+      {
+       "z": 4.0,
+       "size_x": 0.9659681799714267,
+       "size_y": 0.9658826977497366,
+       "area": 0.7319509514867736,
+       "parts": 1
+      }
+     ],
+     "height": 0.3999999046325655,
+     "base_x": 1.527448541898589,
+     "base_y": 1.5275257553475443,
+     "top_x": 0.9659681799714267,
+     "top_y": 0.9658826977497366,
+     "continuous": true,
+     "kind": "dot"
+    },
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9998058889905934,
+      "segments": 10
+     }
+    ]
+   },
+   "b6": {
+    "position": "中指 下段",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.505277330164757,
+    "bridges": {
+     "count": 344,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000092,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151003372930807,
+     "wall_min": 0.39980437893686904,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9998054872736539,
+      "segments": 11
+     }
+    ]
+   },
+   "C1": {
+    "position": "人差し指 上段（+5.5°）",
+    "layers": 53,
+    "z_top": 6.44,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7542955355735651,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 31,
+     "closed_layers": 30,
+     "arm_width_min": 0.0,
+     "arm_width_max": 1.327,
+     "arm_width_mean": 1.3059833333333342,
+     "len_min": 2.386013446556311,
+     "len_max": 4.171511326808339,
+     "wall_min": 0.39733602742619795,
+     "z_first": 2.48,
+     "z_last": 5.96,
+     "full_layers": 28,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3252030872415015,
+     "tunnel_len_x": 4.151002740255406,
+     "tunnel_len_y": 4.170333733311885
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9864327489814702,
+      "segments": 6
+     }
+    ]
+   },
+   "C2": {
+    "position": "人差し指 中段（F/J、くぼみ）",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6922110674148109,
+    "bridges": {
+     "count": 35,
+     "max_len": 4.7520000000000024,
+     "z": [
+      0.56
+     ]
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.319999999999995,
+     "arm_width_mean": 1.3199999999999945,
+     "len_min": 4.151003372930804,
+     "len_max": 4.151048525822506,
+     "wall_min": 0.3972997151703508,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.3199999999999945,
+     "tunnel_width_max": 1.319999999999995,
+     "tunnel_len_x": 4.151048525822506,
+     "tunnel_len_y": 4.151003372930804
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "rows": [
+      {
+       "z": 0.2,
+       "hole_d": 2.7940999681830028,
+       "hole_area": 6.1315992457838195
+      },
+      {
+       "z": 0.32,
+       "hole_d": 2.4765249695446685,
+       "hole_area": 4.816985107114261
+      },
+      {
+       "z": 0.44,
+       "hole_d": 2.2335242842282894,
+       "hole_area": 3.9180614118258013
+      },
+      {
+       "z": 0.56,
+       "hole_d": 0.0,
+       "hole_area": 0.0
+      }
+     ],
+     "open_layers": 3,
+     "depth": 0.44,
+     "d_max": 2.7940999681830028,
+     "d_min": 2.2335242842282894,
+     "kind": "dimple"
+    },
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9759818961498283,
+      "segments": 9
+     }
+    ]
+   },
+   "C3": {
+    "position": "人差し指 下段（−5.5°）",
+    "layers": 53,
+    "z_top": 6.44,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7652035966500128,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 31,
+     "closed_layers": 30,
+     "arm_width_min": 0.0,
+     "arm_width_max": 1.327,
+     "arm_width_mean": 1.3059833333333377,
+     "len_min": 2.384000000000002,
+     "len_max": 4.1720148872050915,
+     "wall_min": 0.3973345097439105,
+     "z_first": 2.48,
+     "z_last": 5.96,
+     "full_layers": 28,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.325203087241502,
+     "tunnel_len_x": 4.151047588770937,
+     "tunnel_len_y": 4.170335173960668
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9687815759009857,
+      "segments": 9
+     }
+    ]
+   },
+   "C7": {
+    "position": "親指 1.25u（Space／Enter）",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7279159955598885,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000016,
+     "len_min": 4.151003372930804,
+     "len_max": 4.151003372930807,
+     "wall_min": 0.4005330435400636,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.3199999999999945,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151003372930804
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.974511075143672,
+      "segments": 7
+     }
+    ]
+   },
+   "C8": {
+    "position": "人差し指 中段の差し替え（横バー、正立）",
+    "layers": 33,
+    "z_top": 4.04,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.5163703513614215,
+    "bridges": {
+     "count": 259,
+     "max_len": 14.562000000000005,
+     "z": [
+      1.88,
+      2.48,
+      2.72
+     ]
+    },
+    "socket": {
+     "layers": 14,
+     "closed_layers": 13,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000018,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151048525822506,
+     "wall_min": 0.3972997151703359,
+     "z_first": 0.32,
+     "z_last": 1.76,
+     "full_layers": 13,
+     "tunnel_width_min": 1.319999999999995,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151048525822506
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "layers": 4,
+     "rows": [
+      {
+       "z": 3.68,
+       "size_x": 4.955575424846032,
+       "size_y": 0.9762100709724929,
+       "area": 4.622626069892932,
+       "parts": 1
+      },
+      {
+       "z": 3.8,
+       "size_x": 4.7161436695471775,
+       "size_y": 0.825999986175582,
+       "area": 3.7440481121942777,
+       "parts": 1
+      },
+      {
+       "z": 3.92,
+       "size_x": 4.474507892315129,
+       "size_y": 0.672623974445254,
+       "area": 2.90842335798934,
+       "parts": 1
+      },
+      {
+       "z": 4.04,
+       "size_x": 4.238395457633191,
+       "size_y": 0.5246239729443818,
+       "area": 2.1559854828638505,
+       "parts": 1
+      }
+     ],
+     "height": 0.4399999046325691,
+     "base_x": 4.955575424846032,
+     "base_y": 0.9762100709724929,
+     "top_x": 4.238395457633191,
+     "top_y": 0.5246239729443818,
+     "continuous": true,
+     "kind": "bar"
+    },
+    "engrave": [
+     {
+      "z": 2.48,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9988975236780311,
+      "segments": 11
+     },
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9979768205425079,
+      "segments": 11
+     }
+    ]
+   },
+   "C4": {
+    "position": "中指 上段（+5.5°）",
+    "layers": 53,
+    "z_top": 6.44,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.753092756073349,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 31,
+     "closed_layers": 30,
+     "arm_width_min": 0.0,
+     "arm_width_max": 1.327,
+     "arm_width_mean": 1.305983333333334,
+     "len_min": 2.386013446556311,
+     "len_max": 4.171511326808336,
+     "wall_min": 0.397336027426201,
+     "z_first": 2.48,
+     "z_last": 5.96,
+     "full_layers": 28,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3252030872415015,
+     "tunnel_len_x": 4.151002885317721,
+     "tunnel_len_y": 4.17033373331188
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9769571495917639,
+      "segments": 8
+     }
+    ]
+   },
+   "C5": {
+    "position": "中指 中段",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6888983750271619,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.320000000000002,
+     "arm_width_mean": 1.319999999999998,
+     "len_min": 4.151003372930809,
+     "len_max": 4.151048525822506,
+     "wall_min": 0.3972997151703462,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.319999999999995,
+     "tunnel_width_max": 1.3200000000000016,
+     "tunnel_len_x": 4.151048525822506,
+     "tunnel_len_y": 4.151003372930809
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9759711363604547,
+      "segments": 9
+     }
+    ]
+   },
+   "C6": {
+    "position": "中指 下段（−5.5°）",
+    "layers": 53,
+    "z_top": 6.44,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7652059034715271,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 31,
+     "closed_layers": 30,
+     "arm_width_min": 0.0,
+     "arm_width_max": 1.327,
+     "arm_width_mean": 1.3059833333333377,
+     "len_min": 2.384000000000002,
+     "len_max": 4.172014887205093,
+     "wall_min": 0.3973345097439133,
+     "z_first": 2.48,
+     "z_last": 5.96,
+     "full_layers": 28,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.325203087241502,
+     "tunnel_len_x": 4.151047588770937,
+     "tunnel_len_y": 4.1703351739606624
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.968590095475948,
+      "segments": 10
+     }
+    ]
+   },
+   "C9": {
+    "position": "人差し指 中段の差し替え（丸ドット、正立）",
+    "layers": 33,
+    "z_top": 4.04,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.5168559856367387,
+    "bridges": {
+     "count": 263,
+     "max_len": 14.562000000000001,
+     "z": [
+      1.88,
+      2.48,
+      2.72
+     ]
+    },
+    "socket": {
+     "layers": 14,
+     "closed_layers": 13,
+     "arm_width_min": 1.320000000000002,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000058,
+     "len_min": 4.151003372930809,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.3966006540124993,
+     "z_first": 0.32,
+     "z_last": 1.76,
+     "full_layers": 13,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.15104852582251,
+     "tunnel_len_y": 4.151003372930809
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "layers": 4,
+     "rows": [
+      {
+       "z": 3.68,
+       "size_x": 1.5581661107079818,
+       "size_y": 1.5575468466710578,
+       "area": 1.9059076110298019,
+       "parts": 1
+      },
+      {
+       "z": 3.8,
+       "size_x": 1.3507918262846064,
+       "size_y": 1.350742898298862,
+       "area": 1.2273664271916838,
+       "parts": 1
+      },
+      {
+       "z": 3.92,
+       "size_x": 1.1354594899660568,
+       "size_y": 1.135674055899182,
+       "area": 0.9434144273324009,
+       "parts": 1
+      },
+      {
+       "z": 4.04,
+       "size_x": 0.9300735763266519,
+       "size_y": 0.9318200112808682,
+       "area": 0.6800533716076032,
+       "parts": 1
+      }
+     ],
+     "height": 0.4399999046325691,
+     "base_x": 1.5581661107079818,
+     "base_y": 1.5575468466710578,
+     "top_x": 0.9300735763266519,
+     "top_y": 0.9318200112808682,
+     "continuous": true,
+     "kind": "dot"
+    },
+    "engrave": [
+     {
+      "z": 2.48,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9989064607163823,
+      "segments": 10
+     },
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9979827050956994,
+      "segments": 10
+     }
+    ]
+   }
+  },
+  "plate": {
+   "seconds": 5285,
+   "grams": 15.9,
+   "outside": "false",
+   "support_used": "false",
+   "filament_m": 5.25,
+   "filament_g": 15.9
+  },
+  "other_features": {},
+  "warning_message": "",
+  "support_roads_total": 0,
+  "floating_total": 0,
+  "header": {
+   "printer_settings_id": "Bambu Lab A1 mini 0.4 nozzle",
+   "print_settings_id": "0.20mm Standard @BBL A1M",
+   "filament_settings_id": "\"Bambu PLA Basic @BBL A1M\"",
+   "nozzle_diameter": "0.4",
+   "curr_bed_type": "Textured PEI Plate",
+   "enable_support": "0",
+   "layer_height": "0.2",
+   "initial_layer_print_height": "0.2",
+   "printable_area": "0x0,180x0,180x180,0x180"
+  },
+  "kept_object_settings": true,
+  "entries": [
+   "3D/3dmodel.model",
+   "3D/Objects/object_1.model",
+   "3D/Objects/object_10.model",
+   "3D/Objects/object_11.model",
+   "3D/Objects/object_12.model",
+   "3D/Objects/object_13.model",
+   "3D/Objects/object_14.model",
+   "3D/Objects/object_15.model",
+   "3D/Objects/object_16.model",
+   "3D/Objects/object_17.model",
+   "3D/Objects/object_18.model",
+   "3D/Objects/object_19.model",
+   "3D/Objects/object_2.model",
+   "3D/Objects/object_20.model",
+   "3D/Objects/object_21.model",
+   "3D/Objects/object_22.model",
+   "3D/Objects/object_23.model",
+   "3D/Objects/object_24.model",
+   "3D/Objects/object_25.model",
+   "3D/Objects/object_3.model",
+   "3D/Objects/object_4.model",
+   "3D/Objects/object_5.model",
+   "3D/Objects/object_6.model",
+   "3D/Objects/object_7.model",
+   "3D/Objects/object_8.model",
+   "3D/Objects/object_9.model",
+   "3D/_rels/3dmodel.model.rels",
+   "Metadata/layer_heights_profile.txt",
+   "Metadata/model_settings.config",
+   "Metadata/project_settings.config",
+   "[Content_Types].xml",
+   "_rels/.rels"
+  ],
+  "objects": 25
+ },
+ "keycaps_A1mini_A": {
+  "per_object": {
+   "A1": {
+    "position": "人差し指 上段",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6067327854477844,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.320000000000002,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000052,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151048525822511,
+     "wall_min": 0.397299715170337,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3200000000000087,
+     "tunnel_len_x": 4.151048525822511,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 135.2,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9809342207767628,
+      "segments": 8
+     }
+    ]
+   },
+   "A2": {
+    "position": "人差し指 中段（F/J、くぼみ）",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6058288293549915,
+    "bridges": {
+     "count": 35,
+     "max_len": 4.7520000000000095,
+     "z": [
+      0.56
+     ]
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000016,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151048525822506,
+     "wall_min": 0.3972997151703359,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.319999999999995,
+     "tunnel_width_max": 1.3200000000000087,
+     "tunnel_len_x": 4.151048525822506,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 135.2,
+    "homing": {
+     "rows": [
+      {
+       "z": 0.2,
+       "hole_d": 2.7948432974639865,
+       "hole_area": 6.134862123689467
+      },
+      {
+       "z": 0.32,
+       "hole_d": 2.476524969544679,
+       "hole_area": 4.816985107114303
+      },
+      {
+       "z": 0.44,
+       "hole_d": 2.2335628306710062,
+       "hole_area": 3.918196649784988
+      },
+      {
+       "z": 0.56,
+       "hole_d": 0.0,
+       "hole_area": 0.0
+      }
+     ],
+     "open_layers": 3,
+     "depth": 0.44,
+     "d_max": 2.7948432974639865,
+     "d_min": 2.2335628306710062,
+     "kind": "dimple"
+    },
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9828654242843152,
+      "segments": 11
+     }
+    ]
+   },
+   "A3": {
+    "position": "人差し指 下段",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6047671831045665,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000087,
+     "len_min": 4.151003372930807,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.3972997151703357,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.3200000000000087,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.15104852582251,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 135.2,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9828877010610821,
+      "segments": 11
+     }
+    ]
+   },
+   "A7": {
+    "position": "親指 1.25u（Space／Enter）",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.660398190304072,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000087,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151003372930807,
+     "wall_min": 0.40053304354005553,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.3200000000000087,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 135.2,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9793093739099821,
+      "segments": 9
+     }
+    ]
+   },
+   "A8": {
+    "position": "人差し指 中段の差し替え（横バー、正立）",
+    "layers": 33,
+    "z_top": 4.04,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.4633937383013358,
+    "bridges": {
+     "count": 259,
+     "max_len": 14.199999999999989,
+     "z": [
+      1.88,
+      2.48,
+      2.72
+     ]
+    },
+    "socket": {
+     "layers": 14,
+     "closed_layers": 13,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.320000000000009,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151003372930807,
+     "wall_min": 0.397407565927476,
+     "z_first": 0.32,
+     "z_last": 1.76,
+     "full_layers": 13,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "layers": 4,
+     "rows": [
+      {
+       "z": 3.68,
+       "size_x": 4.955865233417369,
+       "size_y": 0.9762100709724408,
+       "area": 4.623164565436919,
+       "parts": 1
+      },
+      {
+       "z": 3.8,
+       "size_x": 4.713198387527593,
+       "size_y": 0.825999986175582,
+       "area": 3.7436678643572514,
+       "parts": 1
+      },
+      {
+       "z": 3.92,
+       "size_x": 4.473973244076147,
+       "size_y": 0.6726239744452398,
+       "area": 2.9079420354752594,
+       "parts": 1
+      },
+      {
+       "z": 4.04,
+       "size_x": 4.2383954576331915,
+       "size_y": 0.5246239729444102,
+       "area": 2.155284775723197,
+       "parts": 1
+      }
+     ],
+     "height": 0.4399999046325691,
+     "base_x": 4.955865233417369,
+     "base_y": 0.9762100709724408,
+     "top_x": 4.2383954576331915,
+     "top_y": 0.5246239729444102,
+     "continuous": true,
+     "kind": "bar"
+    },
+    "engrave": [
+     {
+      "z": 2.48,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9989369413495359,
+      "segments": 13
+     },
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9986646939059151,
+      "segments": 13
+     }
+    ]
+   },
+   "A4": {
+    "position": "中指 上段",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6019452929640965,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.320000000000002,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000052,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151048525822511,
+     "wall_min": 0.397299715170337,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3200000000000087,
+     "tunnel_len_x": 4.151048525822511,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 135.2,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9667023922506573,
+      "segments": 10
+     }
+    ]
+   },
+   "A5": {
+    "position": "中指 中段",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6188881772771484,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000016,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151048525822506,
+     "wall_min": 0.3972997151703359,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.319999999999995,
+     "tunnel_width_max": 1.3200000000000087,
+     "tunnel_len_x": 4.151048525822506,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 135.2,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9828623295193168,
+      "segments": 11
+     }
+    ]
+   },
+   "A6": {
+    "position": "中指 下段",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6188890951065863,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000087,
+     "len_min": 4.151003372930807,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.3972997151703357,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.3200000000000087,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.15104852582251,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 135.2,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9827690235176222,
+      "segments": 12
+     }
+    ]
+   },
+   "A9": {
+    "position": "人差し指 中段の差し替え（丸ドット、正立）",
+    "layers": 33,
+    "z_top": 4.04,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.45915670813941917,
+    "bridges": {
+     "count": 264,
+     "max_len": 14.199999999999989,
+     "z": [
+      1.88,
+      2.48,
+      2.72
+     ]
+    },
+    "socket": {
+     "layers": 14,
+     "closed_layers": 13,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.320000000000009,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151003372930807,
+     "wall_min": 0.397407565927476,
+     "z_first": 0.32,
+     "z_last": 1.76,
+     "full_layers": 13,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "layers": 4,
+     "rows": [
+      {
+       "z": 3.68,
+       "size_x": 1.5583370851506226,
+       "size_y": 1.5576147402378289,
+       "area": 1.9067091185642888,
+       "parts": 1
+      },
+      {
+       "z": 3.8,
+       "size_x": 1.352604609603006,
+       "size_y": 1.3530083476186894,
+       "area": 1.2299110738441217,
+       "parts": 1
+      },
+      {
+       "z": 3.92,
+       "size_x": 1.135483807548408,
+       "size_y": 1.1357028977976797,
+       "area": 0.9434027083168575,
+       "parts": 1
+      },
+      {
+       "z": 4.04,
+       "size_x": 0.9301789510681306,
+       "size_y": 0.9311871295412544,
+       "area": 0.6801723959041068,
+       "parts": 1
+      }
+     ],
+     "height": 0.4399999046325691,
+     "base_x": 1.5583370851506226,
+     "base_y": 1.5576147402378289,
+     "top_x": 0.9301789510681306,
+     "top_y": 0.9311871295412544,
+     "continuous": true,
+     "kind": "dot"
+    },
+    "engrave": [
+     {
+      "z": 2.48,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9989502631973293,
+      "segments": 12
+     },
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9986786116807114,
+      "segments": 12
+     }
+    ]
+   }
+  },
+  "plate": {
+   "seconds": 2073,
+   "grams": 5.24,
+   "outside": "false",
+   "support_used": "false",
+   "filament_m": 1.73,
+   "filament_g": 5.24
+  },
+  "other_features": {},
+  "warning_message": "",
+  "support_roads_total": 0,
+  "floating_total": 0,
+  "header": {
+   "printer_settings_id": "Bambu Lab A1 mini 0.4 nozzle",
+   "print_settings_id": "0.20mm Standard @BBL A1M",
+   "filament_settings_id": "\"Bambu PLA Basic @BBL A1M\"",
+   "nozzle_diameter": "0.4",
+   "curr_bed_type": "Textured PEI Plate",
+   "enable_support": "0",
+   "layer_height": "0.2",
+   "initial_layer_print_height": "0.2",
+   "printable_area": "0x0,180x0,180x180,0x180"
+  },
+  "kept_object_settings": true,
+  "entries": [
+   "3D/3dmodel.model",
+   "3D/Objects/object_1.model",
+   "3D/Objects/object_2.model",
+   "3D/Objects/object_3.model",
+   "3D/Objects/object_4.model",
+   "3D/Objects/object_5.model",
+   "3D/Objects/object_6.model",
+   "3D/Objects/object_7.model",
+   "3D/Objects/object_8.model",
+   "3D/Objects/object_9.model",
+   "3D/_rels/3dmodel.model.rels",
+   "Metadata/model_settings.config",
+   "Metadata/project_settings.config",
+   "[Content_Types].xml",
+   "_rels/.rels"
+  ],
+  "objects": 9
+ },
+ "keycaps_A1mini_B": {
+  "per_object": {
+   "b1": {
+    "position": "人差し指 上段",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6647768821091717,
+    "bridges": {
+     "count": 332,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.320000000000002,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000056,
+     "len_min": 4.15104852582251,
+     "len_max": 4.151048525822511,
+     "wall_min": 0.3966006540125051,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151048525822511,
+     "tunnel_len_y": 4.15104852582251
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.999705735626096,
+      "segments": 7
+     }
+    ]
+   },
+   "b2": {
+    "position": "人差し指 中段（F/J、横バー）",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6760781560609838,
+    "bridges": {
+     "count": 330,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.320000000000002,
+     "len_min": 4.151003372930804,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.39660065401250927,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.319999999999995,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930804,
+     "tunnel_len_y": 4.15104852582251
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "layers": 5,
+     "rows": [
+      {
+       "z": 3.68,
+       "size_x": 5.599678752485819,
+       "size_y": 1.5994047945147,
+       "area": 5.501980767913193,
+       "parts": 1
+      },
+      {
+       "z": 3.76,
+       "size_x": 4.755062142271932,
+       "size_y": 0.8499999862883916,
+       "area": 3.8462885866750445,
+       "parts": 1
+      },
+      {
+       "z": 3.84,
+       "size_x": 4.5945249562815285,
+       "size_y": 0.747999937453572,
+       "area": 3.310093396584763,
+       "parts": 1
+      },
+      {
+       "z": 3.92,
+       "size_x": 4.436842529174437,
+       "size_y": 0.6476789147013202,
+       "area": 2.7736991094005217,
+       "parts": 1
+      },
+      {
+       "z": 4.0,
+       "size_x": 4.277451533399292,
+       "size_y": 0.5496789732565424,
+       "area": 2.2774892049645925,
+       "parts": 1
+      }
+     ],
+     "height": 0.3999999046325655,
+     "base_x": 5.599678752485819,
+     "base_y": 1.5994047945147,
+     "top_x": 4.277451533399292,
+     "top_y": 0.5496789732565424,
+     "continuous": true,
+     "kind": "bar"
+    },
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9998028235258253,
+      "segments": 10
+     }
+    ]
+   },
+   "b3": {
+    "position": "人差し指 下段",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6736306645416597,
+    "bridges": {
+     "count": 370,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000092,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151003372930807,
+     "wall_min": 0.39740053118126184,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9998030826493925,
+      "segments": 10
+     }
+    ]
+   },
+   "b7": {
+    "position": "親指 1.25u（Space／Enter）",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.8247191950924088,
+    "bridges": {
+     "count": 289,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000092,
+     "len_min": 4.151003372930807,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.3972997151703457,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.15104852582251
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9996955245282644,
+      "segments": 8
+     }
+    ]
+   },
+   "b4": {
+    "position": "中指 上段",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6737818676933401,
+    "bridges": {
+     "count": 278,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.320000000000002,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000056,
+     "len_min": 4.151003372930809,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.39729971517034607,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930809,
+     "tunnel_len_y": 4.15104852582251
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9996493162412459,
+      "segments": 9
+     }
+    ]
+   },
+   "b5": {
+    "position": "中指 中段（丸ドットの比較）",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7104306170915339,
+    "bridges": {
+     "count": 360,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.320000000000002,
+     "len_min": 4.151048525822506,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.39660065401250927,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.319999999999995,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151048525822506,
+     "tunnel_len_y": 4.15104852582251
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "layers": 5,
+     "rows": [
+      {
+       "z": 3.68,
+       "size_x": 1.527448541898589,
+       "size_y": 1.5275257553475443,
+       "area": 1.8317752934516491,
+       "parts": 1
+      },
+      {
+       "z": 3.76,
+       "size_x": 1.3867699229061867,
+       "size_y": 1.3867399463315668,
+       "area": 1.2750231402376084,
+       "parts": 1
+      },
+      {
+       "z": 3.84,
+       "size_x": 1.2434910085978923,
+       "size_y": 1.24276920542406,
+       "area": 1.085935486141374,
+       "parts": 1
+      },
+      {
+       "z": 3.92,
+       "size_x": 1.100984817374819,
+       "size_y": 1.1006020696405545,
+       "area": 0.8978234520096575,
+       "parts": 1
+      },
+      {
+       "z": 4.0,
+       "size_x": 0.9659681799714267,
+       "size_y": 0.9658826977497366,
+       "area": 0.7319509514867736,
+       "parts": 1
+      }
+     ],
+     "height": 0.3999999046325655,
+     "base_x": 1.527448541898589,
+     "base_y": 1.5275257553475443,
+     "top_x": 0.9659681799714267,
+     "top_y": 0.9658826977497366,
+     "continuous": true,
+     "kind": "dot"
+    },
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9998058889905934,
+      "segments": 10
+     }
+    ]
+   },
+   "b6": {
+    "position": "中指 下段",
+    "layers": 30,
+    "z_top": 4.08,
+    "layer_heights": [
+     0.08,
+     0.2
+    ],
+    "settings": {
+     "layer_height": "0.2",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6965826174109024,
+    "bridges": {
+     "count": 344,
+     "max_len": 14.629999999999995,
+     "z": [
+      2.0,
+      2.6,
+      2.8
+     ]
+    },
+    "socket": {
+     "layers": 9,
+     "closed_layers": 8,
+     "arm_width_min": 1.3200000000000092,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000092,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151003372930807,
+     "wall_min": 0.39980437893686904,
+     "z_first": 0.4,
+     "z_last": 1.8,
+     "full_layers": 8,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151003372930807
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9998054872736539,
+      "segments": 11
+     }
+    ]
+   }
+  },
+  "plate": {
+   "seconds": 1907,
+   "grams": 4.92,
+   "outside": "false",
+   "support_used": "false",
+   "filament_m": 1.62,
+   "filament_g": 4.92
+  },
+  "other_features": {},
+  "warning_message": "",
+  "support_roads_total": 0,
+  "floating_total": 0,
+  "header": {
+   "printer_settings_id": "Bambu Lab A1 mini 0.4 nozzle",
+   "print_settings_id": "0.20mm Standard @BBL A1M",
+   "filament_settings_id": "\"Bambu PLA Basic @BBL A1M\"",
+   "nozzle_diameter": "0.4",
+   "curr_bed_type": "Textured PEI Plate",
+   "enable_support": "0",
+   "layer_height": "0.2",
+   "initial_layer_print_height": "0.2",
+   "printable_area": "0x0,180x0,180x180,0x180"
+  },
+  "kept_object_settings": true,
+  "entries": [
+   "3D/3dmodel.model",
+   "3D/Objects/object_1.model",
+   "3D/Objects/object_2.model",
+   "3D/Objects/object_3.model",
+   "3D/Objects/object_4.model",
+   "3D/Objects/object_5.model",
+   "3D/Objects/object_6.model",
+   "3D/Objects/object_7.model",
+   "3D/_rels/3dmodel.model.rels",
+   "Metadata/layer_heights_profile.txt",
+   "Metadata/model_settings.config",
+   "Metadata/project_settings.config",
+   "[Content_Types].xml",
+   "_rels/.rels"
+  ],
+  "objects": 7
+ },
+ "keycaps_A1mini_C": {
+  "per_object": {
+   "C1": {
+    "position": "人差し指 上段（+5.5°）",
+    "layers": 53,
+    "z_top": 6.44,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7166485169234238,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 31,
+     "closed_layers": 30,
+     "arm_width_min": 0.0,
+     "arm_width_max": 1.327,
+     "arm_width_mean": 1.3059833333333342,
+     "len_min": 2.386013446556311,
+     "len_max": 4.171511326808339,
+     "wall_min": 0.39733602742619795,
+     "z_first": 2.48,
+     "z_last": 5.96,
+     "full_layers": 28,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3252030872415015,
+     "tunnel_len_x": 4.151002740255406,
+     "tunnel_len_y": 4.170333733311885
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9864327489814702,
+      "segments": 6
+     }
+    ]
+   },
+   "C2": {
+    "position": "人差し指 中段（F/J、くぼみ）",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.657662695144539,
+    "bridges": {
+     "count": 35,
+     "max_len": 4.7520000000000024,
+     "z": [
+      0.56
+     ]
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.319999999999995,
+     "arm_width_mean": 1.3199999999999945,
+     "len_min": 4.151003372930804,
+     "len_max": 4.151048525822506,
+     "wall_min": 0.3972997151703508,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.3199999999999945,
+     "tunnel_width_max": 1.319999999999995,
+     "tunnel_len_x": 4.151048525822506,
+     "tunnel_len_y": 4.151003372930804
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "rows": [
+      {
+       "z": 0.2,
+       "hole_d": 2.7940999681830028,
+       "hole_area": 6.1315992457838195
+      },
+      {
+       "z": 0.32,
+       "hole_d": 2.4765249695446685,
+       "hole_area": 4.816985107114261
+      },
+      {
+       "z": 0.44,
+       "hole_d": 2.2335242842282894,
+       "hole_area": 3.9180614118258013
+      },
+      {
+       "z": 0.56,
+       "hole_d": 0.0,
+       "hole_area": 0.0
+      }
+     ],
+     "open_layers": 3,
+     "depth": 0.44,
+     "d_max": 2.7940999681830028,
+     "d_min": 2.2335242842282894,
+     "kind": "dimple"
+    },
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9759818961498283,
+      "segments": 9
+     }
+    ]
+   },
+   "C3": {
+    "position": "人差し指 下段（−5.5°）",
+    "layers": 53,
+    "z_top": 6.44,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7270121548137133,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 31,
+     "closed_layers": 30,
+     "arm_width_min": 0.0,
+     "arm_width_max": 1.327,
+     "arm_width_mean": 1.3059833333333377,
+     "len_min": 2.384000000000002,
+     "len_max": 4.1720148872050915,
+     "wall_min": 0.3973345097439105,
+     "z_first": 2.48,
+     "z_last": 5.96,
+     "full_layers": 28,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.325203087241502,
+     "tunnel_len_x": 4.151047588770937,
+     "tunnel_len_y": 4.170335173960668
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9687815759009857,
+      "segments": 9
+     }
+    ]
+   },
+   "C7": {
+    "position": "親指 1.25u（Space／Enter）",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6915855842447247,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000016,
+     "len_min": 4.151003372930804,
+     "len_max": 4.151003372930807,
+     "wall_min": 0.4005330435400636,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.3199999999999945,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151003372930804
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.974511075143672,
+      "segments": 7
+     }
+    ]
+   },
+   "C8": {
+    "position": "人差し指 中段の差し替え（横バー、正立）",
+    "layers": 33,
+    "z_top": 4.04,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.4905982191781103,
+    "bridges": {
+     "count": 259,
+     "max_len": 14.562000000000005,
+     "z": [
+      1.88,
+      2.48,
+      2.72
+     ]
+    },
+    "socket": {
+     "layers": 14,
+     "closed_layers": 13,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000018,
+     "len_min": 4.151003372930807,
+     "len_max": 4.151048525822506,
+     "wall_min": 0.3972997151703359,
+     "z_first": 0.32,
+     "z_last": 1.76,
+     "full_layers": 13,
+     "tunnel_width_min": 1.319999999999995,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.151003372930807,
+     "tunnel_len_y": 4.151048525822506
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "layers": 4,
+     "rows": [
+      {
+       "z": 3.68,
+       "size_x": 4.955575424846032,
+       "size_y": 0.9762100709724929,
+       "area": 4.622626069892932,
+       "parts": 1
+      },
+      {
+       "z": 3.8,
+       "size_x": 4.7161436695471775,
+       "size_y": 0.825999986175582,
+       "area": 3.7440481121942777,
+       "parts": 1
+      },
+      {
+       "z": 3.92,
+       "size_x": 4.474507892315129,
+       "size_y": 0.672623974445254,
+       "area": 2.90842335798934,
+       "parts": 1
+      },
+      {
+       "z": 4.04,
+       "size_x": 4.238395457633191,
+       "size_y": 0.5246239729443818,
+       "area": 2.1559854828638505,
+       "parts": 1
+      }
+     ],
+     "height": 0.4399999046325691,
+     "base_x": 4.955575424846032,
+     "base_y": 0.9762100709724929,
+     "top_x": 4.238395457633191,
+     "top_y": 0.5246239729443818,
+     "continuous": true,
+     "kind": "bar"
+    },
+    "engrave": [
+     {
+      "z": 2.48,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9988975236780311,
+      "segments": 11
+     },
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9979768205425079,
+      "segments": 11
+     }
+    ]
+   },
+   "C4": {
+    "position": "中指 上段（+5.5°）",
+    "layers": 53,
+    "z_top": 6.44,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7155057683529179,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 31,
+     "closed_layers": 30,
+     "arm_width_min": 0.0,
+     "arm_width_max": 1.327,
+     "arm_width_mean": 1.305983333333334,
+     "len_min": 2.386013446556311,
+     "len_max": 4.171511326808336,
+     "wall_min": 0.397336027426201,
+     "z_first": 2.48,
+     "z_last": 5.96,
+     "full_layers": 28,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3252030872415015,
+     "tunnel_len_x": 4.151002885317721,
+     "tunnel_len_y": 4.17033373331188
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9769571495917639,
+      "segments": 8
+     }
+    ]
+   },
+   "C5": {
+    "position": "中指 中段",
+    "layers": 46,
+    "z_top": 5.6,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.6545153397981668,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 32,
+     "closed_layers": 32,
+     "arm_width_min": 1.319999999999995,
+     "arm_width_max": 1.320000000000002,
+     "arm_width_mean": 1.319999999999998,
+     "len_min": 4.151003372930809,
+     "len_max": 4.151048525822506,
+     "wall_min": 0.3972997151703462,
+     "z_first": 1.88,
+     "z_last": 5.6,
+     "full_layers": 32,
+     "tunnel_width_min": 1.319999999999995,
+     "tunnel_width_max": 1.3200000000000016,
+     "tunnel_len_x": 4.151048525822506,
+     "tunnel_len_y": 4.151003372930809
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9759711363604547,
+      "segments": 9
+     }
+    ]
+   },
+   "C6": {
+    "position": "中指 下段（−5.5°）",
+    "layers": 53,
+    "z_top": 6.44,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.7270143465013729,
+    "bridges": {
+     "count": 0
+    },
+    "socket": {
+     "layers": 31,
+     "closed_layers": 30,
+     "arm_width_min": 0.0,
+     "arm_width_max": 1.327,
+     "arm_width_mean": 1.3059833333333377,
+     "len_min": 2.384000000000002,
+     "len_max": 4.172014887205093,
+     "wall_min": 0.3973345097439133,
+     "z_first": 2.48,
+     "z_last": 5.96,
+     "full_layers": 28,
+     "tunnel_width_min": 1.3200000000000092,
+     "tunnel_width_max": 1.325203087241502,
+     "tunnel_len_x": 4.151047588770937,
+     "tunnel_len_y": 4.1703351739606624
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "engrave": [
+     {
+      "z": 1.16,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.968590095475948,
+      "segments": 10
+     }
+    ]
+   },
+   "C9": {
+    "position": "人差し指 中段の差し替え（丸ドット、正立）",
+    "layers": 33,
+    "z_top": 4.04,
+    "layer_heights": [
+     0.12
+    ],
+    "settings": {
+     "layer_height": "0.12",
+     "ironing_type": "top"
+    },
+    "floating": 0,
+    "support_roads": 0,
+    "grams_share": 0.49945737504303167,
+    "bridges": {
+     "count": 263,
+     "max_len": 14.562000000000001,
+     "z": [
+      1.88,
+      2.48,
+      2.72
+     ]
+    },
+    "socket": {
+     "layers": 14,
+     "closed_layers": 13,
+     "arm_width_min": 1.320000000000002,
+     "arm_width_max": 1.3200000000000092,
+     "arm_width_mean": 1.3200000000000058,
+     "len_min": 4.151003372930809,
+     "len_max": 4.15104852582251,
+     "wall_min": 0.3966006540124993,
+     "z_first": 0.32,
+     "z_last": 1.76,
+     "full_layers": 13,
+     "tunnel_width_min": 1.320000000000002,
+     "tunnel_width_max": 1.3200000000000092,
+     "tunnel_len_x": 4.15104852582251,
+     "tunnel_len_y": 4.151003372930809
+    },
+    "post_outer_wall_feed_median": 200.0,
+    "homing": {
+     "layers": 4,
+     "rows": [
+      {
+       "z": 3.68,
+       "size_x": 1.5581661107079818,
+       "size_y": 1.5575468466710578,
+       "area": 1.9059076110298019,
+       "parts": 1
+      },
+      {
+       "z": 3.8,
+       "size_x": 1.3507918262846064,
+       "size_y": 1.350742898298862,
+       "area": 1.2273664271916838,
+       "parts": 1
+      },
+      {
+       "z": 3.92,
+       "size_x": 1.1354594899660568,
+       "size_y": 1.135674055899182,
+       "area": 0.9434144273324009,
+       "parts": 1
+      },
+      {
+       "z": 4.04,
+       "size_x": 0.9300735763266519,
+       "size_y": 0.9318200112808682,
+       "area": 0.6800533716076032,
+       "parts": 1
+      }
+     ],
+     "height": 0.4399999046325691,
+     "base_x": 1.5581661107079818,
+     "base_y": 1.5575468466710578,
+     "top_x": 0.9300735763266519,
+     "top_y": 0.9318200112808682,
+     "continuous": true,
+     "kind": "dot"
+    },
+    "engrave": [
+     {
+      "z": 2.48,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9989064607163823,
+      "segments": 10
+     },
+     {
+      "z": 2.6,
+      "empty_min": 1.0,
+      "empty_mean": 1.0,
+      "ink_around": 0.9979827050956994,
+      "segments": 10
+     }
+    ]
+   }
+  },
+  "plate": {
+   "seconds": 2148,
+   "grams": 5.88,
+   "outside": "false",
+   "support_used": "false",
+   "filament_m": 1.94,
+   "filament_g": 5.88
+  },
+  "other_features": {},
+  "warning_message": "",
+  "support_roads_total": 0,
+  "floating_total": 0,
+  "header": {
+   "printer_settings_id": "Bambu Lab A1 mini 0.4 nozzle",
+   "print_settings_id": "0.20mm Standard @BBL A1M",
+   "filament_settings_id": "\"Bambu PLA Basic @BBL A1M\"",
+   "nozzle_diameter": "0.4",
+   "curr_bed_type": "Textured PEI Plate",
+   "enable_support": "0",
+   "layer_height": "0.2",
+   "initial_layer_print_height": "0.2",
+   "printable_area": "0x0,180x0,180x180,0x180"
+  },
+  "kept_object_settings": true,
+  "entries": [
+   "3D/3dmodel.model",
+   "3D/Objects/object_1.model",
+   "3D/Objects/object_2.model",
+   "3D/Objects/object_3.model",
+   "3D/Objects/object_4.model",
+   "3D/Objects/object_5.model",
+   "3D/Objects/object_6.model",
+   "3D/Objects/object_7.model",
+   "3D/Objects/object_8.model",
+   "3D/Objects/object_9.model",
+   "3D/_rels/3dmodel.model.rels",
+   "Metadata/model_settings.config",
+   "Metadata/project_settings.config",
+   "[Content_Types].xml",
+   "_rels/.rels"
+  ],
+  "objects": 9
+ }
+}
