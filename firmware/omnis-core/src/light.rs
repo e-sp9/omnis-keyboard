@@ -1,10 +1,11 @@
 //! Status light under Space (left) and Enter (right). Dark unless an event
 //! asks for a cue. Times are milliseconds since boot, levels are permille of
-//! the full LED current. The device maps each `Frame` to the boost enable
-//! and the LED switch. All board facts and tunables are in this file.
+//! the standard cue brightness as the eye sees it. The device maps each
+//! `Frame` to the boost enable and the LED switch. All board facts and
+//! tunables are in this file.
 use crate::pins::pin;
 
-/// Board contract. Provisional until the PCB fixes pins, polarity and timing.
+/// Board contract, as fixed in the schematic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hardware {
     /// Enable input of the boost converter that feeds the LED.
@@ -19,23 +20,39 @@ pub struct Hardware {
     /// PWM clock is 16 MHz >> `prescaler`, one period is `top` ticks.
     pub prescaler: u8,
     pub top: u16,
+    /// Duty cycle of level `FULL`, in permille.
+    pub peak: u16,
 }
-pub const LEFT_LAMP: Hardware = Hardware {
-    enable: pin(0, 17),
-    pwm: Some(pin(0, 19)),
+/// Both hands use the same pins, so either image on either board drives
+/// only the lamp. P0.07 doubles as TRACECLK and P1.00 as SWO: TRACECONFIG
+/// must select GPIO first, which `Board::new` does and checks.
+///
+/// The LED passes about 1.55 mA and gives about 65 mcd at 100% duty. Level
+/// `FULL` is 50% duty, about 33 mcd. 2 kHz is within the 200 Hz to 5 kHz the
+/// switch allows, and 5 ms covers the inrush after the enable rises.
+pub const LAMP: Hardware = Hardware {
+    enable: pin(0, 7),
+    pwm: Some(pin(1, 0)),
     enable_high: true,
     pwm_high: true,
     startup_ms: 5,
     prescaler: 4,
     top: 500,
+    peak: 500,
 };
-pub const RIGHT_LAMP: Hardware = Hardware {
-    enable: pin(0, 12),
-    pwm: Some(pin(0, 7)),
-    ..LEFT_LAMP
-};
-pub const fn hardware(right: bool) -> &'static Hardware {
-    if right { &RIGHT_LAMP } else { &LEFT_LAMP }
+impl Hardware {
+    /// Compare value for a duty cycle in permille.
+    pub fn duty_ticks(&self, duty: u16) -> u16 {
+        ((u32::from(duty.min(1000)) * u32::from(self.top) + 500) / 1000) as u16
+    }
+    /// Compare value for a cue level. Perceived brightness is roughly the
+    /// square root of the duty cycle. Any level above zero gives light.
+    pub fn cue_ticks(&self, level: u16) -> u16 {
+        let level = u64::from(level.min(FULL));
+        let scale = u64::from(self.peak.min(1000)) * u64::from(self.top);
+        let ticks = (level * level * scale + 500_000_000) / 1_000_000_000;
+        ticks.max(u64::from(level != 0)) as u16
+    }
 }
 
 /// Longest time the boost converter stays enabled for one cue.
@@ -43,12 +60,19 @@ pub const MAX_ON_MS: u64 = 5_000;
 /// Dark time between two cues.
 pub const GAP_MS: u64 = 400;
 pub const FULL: u16 = 1000;
-pub const SOFT: u16 = 600;
-pub const DIM: u16 = 350;
-/// No greeting below this cell voltage: the 1150 mV start gate plus 50 mV
-/// for the sag when the boost converter starts.
+/// 49% of the standard duty: 24.5% duty, about 16 mcd.
+pub const SOFT: u16 = 700;
+/// 28% of the standard duty: 14% duty, about 9 mcd.
+pub const DIM: u16 = 530;
+/// No greeting below this cell voltage. The inrush after the enable rises is
+/// at most 27 mA from the system rail, about 100 mA at the cell (3.113 V
+/// rail, 1.2 V cell, 70% converter efficiency assumed). With an assumed
+/// 0.5 ohm cell that is a 50 mV sag, which must stay above the 1150 mV
+/// start gate.
 pub const GREET_MV: u16 = 1200;
-/// No cue at all below this: 20 mV above the 1100 mV empty cutoff.
+/// No cue at all below this. A lit lamp draws at most 4 mA from the rail,
+/// about 16 mA at the cell, an 8 mV sag under the same assumptions. The
+/// 20 mV to the 1100 mV empty cutoff is more than twice that.
 pub const FAINT_MV: u16 = 1120;
 pub const WARN_EVERY_MS: u64 = 600_000;
 pub const SEEK_EVERY_MS: u64 = 60_000;
@@ -147,13 +171,6 @@ impl Cue {
         }
         None
     }
-}
-
-/// Perceived brightness is roughly the square root of the duty cycle.
-pub fn duty(level: u16, top: u16) -> u16 {
-    let level = u64::from(level.min(FULL));
-    let ticks = (level * level * u64::from(top) + 500_000) / 1_000_000;
-    ticks.max(u64::from(level != 0)) as u16
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

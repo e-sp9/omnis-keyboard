@@ -269,6 +269,8 @@ impl Board {
         cortex_m::asm::dsb();
         cortex_m::asm::isb();
         assert!(NVMC.icachecnf().read().cacheen());
+        // Trace pins back to GPIO. The lamp uses P0.07 (TRACECLK) and
+        // P1.00 (SWO), so no image may log over SWO.
         CLOCK.traceconfig().write(|w| w.0 = 0);
         assert_eq!(CLOCK.traceconfig().read().0, 0);
         if right {
@@ -742,12 +744,6 @@ fn read_gains(right: bool) -> Option<Gains> {
         right,
         core::array::from_fn(|i| read_word(CALIBRATION + 4 * i)),
     )
-}
-/// Flash written by the other hand's firmware: its calibration record, or
-/// a stop record, which only the right hand writes.
-pub fn foreign(right: bool) -> bool {
-    read_gains(!right).is_some()
-        || (!right && (0..2 * WORDS).any(|i| read_word(LOG + 4 * i) != u32::MAX))
 }
 impl Board {
     pub fn preview(&mut self, gains: Gains) {

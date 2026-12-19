@@ -1,8 +1,8 @@
 //! Lamp outputs and the task that feeds `omnis_core::light`. The LED switch
 //! is driven by PWM0 alone: no interrupt, PPI, GPIOTE, EGU or timer. The
 //! boost enable is a plain GPIO. Both pins are inactive outside a cue.
-use crate::board::{self, drive, now, set};
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, Ordering::*};
+use crate::board::{Board, drive, now, set};
+use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering::*};
 use embassy_futures::select::{Either3, select3};
 use embassy_nrf::{
     Peri,
@@ -14,11 +14,11 @@ use embassy_sync::{
 };
 use embassy_time::{Instant, Timer};
 use omnis_core::light::{
-    Boot, Frame, Hardware, Key, LIT_NOTE, Light, Link, MAX_ON_MS, Reset, duty, hardware,
+    Boot, Frame, Hardware, Key, LAMP, LIT_NOTE, Light, Link, MAX_ON_MS, Reset,
 };
 
 /// 0 dark, 1 lit, 2 held by the power task, 3 kept dark after a brownout
-/// with the lamp on, 4 flash holds the other hand's records, 5 overrun.
+/// with the lamp on, 4 overrun.
 #[unsafe(no_mangle)]
 pub static OMNIS_LIGHT: AtomicU32 = AtomicU32::new(0);
 /// The boost converter is enabled, or the lamp task is about to enable it.
@@ -27,8 +27,8 @@ static HELD: AtomicBool = AtomicBool::new(false);
 static DEAD: AtomicBool = AtomicBool::new(false);
 /// RTC microseconds with bit 0 set while enabled, zero while dark.
 static SINCE: AtomicU32 = AtomicU32::new(0);
-/// 0 until the pins are outputs, then 1 for the left hand and 2 for the right.
-static SIDE: AtomicU8 = AtomicU8::new(0);
+/// The pins are outputs.
+static READY: AtomicBool = AtomicBool::new(false);
 /// PWM0 reads its single compare value from here by DMA.
 static DUTY: AtomicU16 = AtomicU16::new(0);
 static POKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -82,9 +82,8 @@ fn quench(hw: &Hardware) {
 /// keeps GPIO outputs, so the pins are driven inactive, not left to float.
 pub fn kill() {
     DEAD.store(true, SeqCst);
-    match SIDE.load(Acquire) {
-        0 => (),
-        side => quench(hardware(side == 2)),
+    if READY.load(Acquire) {
+        quench(&LAMP)
     }
     mark(false);
     LIT.store(false, SeqCst)
@@ -95,7 +94,7 @@ pub fn watch() {
     if since != 0 && now().wrapping_sub(since) > (MAX_ON_MS as u32 + 500) * 1000 {
         kill();
         SINCE.store(0, Release);
-        OMNIS_LIGHT.store(5, Release)
+        OMNIS_LIGHT.store(4, Release)
     }
 }
 
@@ -107,24 +106,20 @@ pub struct Lamp {
 impl Lamp {
     /// Call once per boot, before any path into System OFF. Returns the
     /// reset reason and whether the last run ended with the lamp on.
-    pub fn new(right: bool, pwm: Peri<'static, peripherals::PWM0>) -> (Self, Reset, bool) {
-        let hw = hardware(right);
+    ///
+    /// The pins double as TRACECLK and SWO. `Board::new` has switched
+    /// TRACECONFIG back to GPIO and checked it, hence the board argument.
+    pub fn new(_: &Board, pwm: Peri<'static, peripherals::PWM0>) -> (Self, Reset, bool) {
+        let hw = &LAMP;
         let reason = POWER.resetreas().read().0;
         POWER.resetreas().write(|w| w.0 = reason);
         let lit = NOTE.each_ref().map(|cell| cell.load(Acquire)) == LIT_NOTE;
         mark(false);
-        if board::foreign(right) {
-            // The left lamp pins are the optical supply pins of a right
-            // board. Leave them alone when the flash says "other hand".
-            DEAD.store(true, SeqCst);
-            OMNIS_LIGHT.store(4, Release)
-        } else {
-            drive(hw.enable, !hw.enable_high, false);
-            if let Some(pin) = hw.pwm {
-                drive(pin, !hw.pwm_high, false)
-            }
-            SIDE.store(1 + u8::from(right), Release)
+        drive(hw.enable, !hw.enable_high, false);
+        if let Some(pin) = hw.pwm {
+            drive(pin, !hw.pwm_high, false)
         }
+        READY.store(true, Release);
         let lamp = Self {
             hw,
             on: false,
@@ -132,9 +127,8 @@ impl Lamp {
         };
         (lamp, Reset::from_reason(reason), lit)
     }
-    fn word(&self, level: u16) -> u16 {
+    fn word(&self, ticks: u16) -> u16 {
         // Bit 15 set: high while the counter is below the value.
-        let ticks = duty(level, self.hw.top);
         if self.hw.pwm_high {
             0x8000 | ticks
         } else {
@@ -143,9 +137,13 @@ impl Lamp {
     }
     /// False when the frame asked for light and the lamp had to stay dark.
     pub fn show(&mut self, frame: Frame) -> bool {
-        if !frame.power || DEAD.load(SeqCst) {
+        self.set(frame.power, self.hw.cue_ticks(frame.level))
+    }
+    /// Boost enable and the raw PWM compare value. The bench sets a duty.
+    pub fn set(&mut self, power: bool, ticks: u16) -> bool {
+        if !power || DEAD.load(SeqCst) {
             self.dark();
-            return !frame.power;
+            return !power;
         }
         if !self.on {
             LIT.store(true, SeqCst);
@@ -157,7 +155,7 @@ impl Lamp {
         }
         if self.hw.pwm.is_some() {
             // The static value is reloaded at the next period boundary.
-            DUTY.store(self.word(frame.level), Release);
+            DUTY.store(self.word(ticks), Release);
             PWM0.tasks_dma().seq(0).start().write_value(1)
         }
         true
@@ -210,7 +208,7 @@ impl Lamp {
 
 #[embassy_executor::task]
 pub async fn run(right: bool, mut lamp: Lamp, boot: Boot) {
-    let mut light = Light::new(right, hardware(right), boot);
+    let mut light = Light::new(right, &LAMP, boot);
     let mut inbox = None;
     loop {
         let ms = Instant::now().as_millis();

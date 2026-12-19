@@ -6,11 +6,8 @@ const AWAKE: Boot = Boot {
     usb: false,
     mv: Some(1400),
 };
-const ENABLE_ONLY: Hardware = Hardware {
-    pwm: None,
-    ..LEFT_LAMP
-};
-const LEAD: u64 = LEFT_LAMP.startup_ms as u64;
+const ENABLE_ONLY: Hardware = Hardware { pwm: None, ..LAMP };
+const LEAD: u64 = LAMP.startup_ms as u64;
 const ADVERTISING: Link = Link {
     radio: Radio::Advertising,
     ..Link::START
@@ -35,7 +32,7 @@ impl Sim {
         }
     }
     fn left(boot: Boot) -> Self {
-        Self::new(false, &LEFT_LAMP, boot)
+        Self::new(false, &LAMP, boot)
     }
     /// A left hand whose greeting has finished.
     fn settled() -> Self {
@@ -109,7 +106,7 @@ fn every_cue() -> Vec<Cue> {
 #[test]
 fn every_cue_ends_within_the_cap() {
     for cue in every_cue() {
-        for hw in [LEFT_LAMP, RIGHT_LAMP, ENABLE_ONLY] {
+        for hw in [LAMP, ENABLE_ONLY] {
             assert!(cue.duration() + u64::from(hw.startup_ms) <= MAX_ON_MS);
         }
         assert_eq!(cue.sample(cue.duration()), None);
@@ -124,7 +121,7 @@ fn cap_cuts_a_cue_that_would_run_long() {
     // A misconfigured start-up time must not keep the converter enabled.
     let slow = Hardware {
         startup_ms: 6_000,
-        ..LEFT_LAMP
+        ..LAMP
     };
     let mut sim = Sim::new(false, &slow, AWAKE);
     sim.run(20_000);
@@ -134,7 +131,7 @@ fn cap_cuts_a_cue_that_would_run_long() {
 
 #[test]
 fn random_events_never_break_the_cap_or_the_gap() {
-    for (right, hw) in [(false, LEFT_LAMP), (true, RIGHT_LAMP), (false, ENABLE_ONLY)] {
+    for (right, hw) in [(false, LAMP), (true, LAMP), (false, ENABLE_ONLY)] {
         let mut sim = Sim::new(right, &hw, AWAKE);
         let mut seed = 0x2545_f491_4f6c_dd1du64;
         let mut random = |n: u64| {
@@ -189,7 +186,7 @@ fn random_events_never_break_the_cap_or_the_gap() {
 
 #[test]
 fn wake_times_reproduce_the_millisecond_timeline() {
-    for hw in [LEFT_LAMP, ENABLE_ONLY] {
+    for hw in [LAMP, ENABLE_ONLY] {
         let script = |sim: &mut Sim| match sim.now {
             700 => sim.switch_to(Link {
                 profile: 2,
@@ -439,7 +436,7 @@ fn battery_warning_is_dim_brief_and_ten_minutes_apart() {
 
 #[test]
 fn each_hand_warns_for_its_own_cell_and_left_for_both() {
-    let mut right = Sim::new(true, &RIGHT_LAMP, AWAKE);
+    let mut right = Sim::new(true, &LAMP, AWAKE);
     right.run(3_000);
     right.trace.clear();
     right.light.peer_battery(true);
@@ -647,7 +644,7 @@ fn seeking_follows_the_radio() {
 
 #[test]
 fn right_hand_ignores_host_events() {
-    let mut sim = Sim::new(true, &RIGHT_LAMP, AWAKE);
+    let mut sim = Sim::new(true, &LAMP, AWAKE);
     sim.run(3_000);
     assert_eq!(sim.sessions().len(), 1);
     sim.trace.clear();
@@ -674,41 +671,47 @@ fn enable_alone_can_blink_the_lamp() {
 }
 
 #[test]
-fn duty_is_monotonic_and_bounded() {
-    for top in [3, 500, 1_000, 32_767] {
-        assert_eq!(duty(0, top), 0);
-        assert_eq!(duty(FULL, top), top);
-        assert_eq!(duty(u16::MAX, top), top);
+fn duty_follows_the_level_squared_up_to_the_standard_brightness() {
+    for (top, peak) in [(3, 1000), (500, 500), (1_000, 140), (32_767, 1000)] {
+        let hw = Hardware { top, peak, ..LAMP };
+        let full = hw.duty_ticks(peak);
+        assert_eq!(hw.cue_ticks(0), 0);
+        assert_eq!(hw.cue_ticks(FULL), full);
+        assert_eq!(hw.cue_ticks(u16::MAX), full);
         let mut previous = 0;
         for level in 1..=FULL {
-            let ticks = duty(level, top);
-            assert!((1..=top).contains(&ticks) && ticks >= previous);
+            let ticks = hw.cue_ticks(level);
+            assert!((1..=full.max(1)).contains(&ticks) && ticks >= previous);
             previous = ticks
         }
+        assert_eq!(hw.duty_ticks(0), 0);
+        assert_eq!(hw.duty_ticks(1000), top);
+        assert_eq!(hw.duty_ticks(u16::MAX), top);
     }
-    assert_eq!(duty(500, 500), 125);
+    // 2 kHz: 1 MHz clock, 500 ticks. Standard 50%, soft 24.5%, dim 14%.
+    assert_eq!((LAMP.prescaler, LAMP.top), (4, 500));
+    assert_eq!(LAMP.cue_ticks(FULL), 250);
+    assert_eq!(LAMP.cue_ticks(SOFT), 123);
+    assert_eq!(LAMP.cue_ticks(DIM), 70);
+    assert_eq!(LAMP.duty_ticks(140), 70);
 }
 
 #[test]
-fn lamp_pins_are_free_on_their_own_board() {
-    let shared = [
-        R0, R1, R2, R3, C0_IO, C1_IO, C2_IO, C3_IO, C4_IO, RESET_N, VBAT_SENSE, VBUS_MON, ADC_EN,
-        PF_N, VBL_EN,
+fn lamp_pins_are_free_on_both_boards() {
+    // The same two pins on either hand: a left image on a right board, or
+    // the reverse, can only switch the lamp.
+    let used = [
+        R0, R1, R2, R3, C0_IO, C1_IO, C2_IO, C3_IO, C4_IO, C5_IO, RESET_N, VBAT_SENSE, VBUS_MON,
+        ADC_EN, PF_N, VBL_EN, ENC_A, ENC_B, ENC_PU_A, ENC_PU_B, SENS_MON, SCLK_MCU, SDIO_MCU,
+        NCS_MCU, MOTION_MCU, SENS_EN, SDIO_DIR,
     ];
-    let left = [C5_IO, ENC_A, ENC_B, ENC_PU_A, ENC_PU_B];
-    let right = [
-        SENS_MON, SCLK_MCU, SDIO_MCU, NCS_MCU, MOTION_MCU, SENS_EN, SDIO_DIR,
-    ];
-    for (hw, own) in [(LEFT_LAMP, &left[..]), (RIGHT_LAMP, &right[..])] {
-        let pwm = hw.pwm.unwrap();
-        assert_ne!(hw.enable, pwm);
-        for used in shared.iter().chain(own) {
-            assert!(*used != hw.enable && *used != pwm);
-        }
-        assert!((3..=32_767).contains(&hw.top) && hw.prescaler <= 7);
-    }
-    assert_eq!(hardware(false), &LEFT_LAMP);
-    assert_eq!(hardware(true), &RIGHT_LAMP);
+    let pwm = LAMP.pwm.unwrap();
+    assert_eq!((LAMP.enable, pwm), (pin(0, 7), pin(1, 0)));
+    assert!(!used.contains(&LAMP.enable) && !used.contains(&pwm));
+    assert_eq!(
+        (LAMP.enable_high, LAMP.pwm_high, LAMP.startup_ms),
+        (true, true, 5)
+    );
 }
 
 #[test]

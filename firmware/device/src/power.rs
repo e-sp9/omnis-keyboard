@@ -462,7 +462,9 @@ pub async fn run(
             && !s.supply().suspended
             && !light::lit()
         {
-            // The cell is sampled with the lamp dark. A cue ends within 5 s.
+            // The cell is sampled with the lamp dark, which also keeps the
+            // sample clear of the inrush after the boost enable rises. A cue
+            // ends within 5 s.
             let cell = s.battery();
             let level = cell.and_then(|v| battery.update(v, host.usb));
             LEVEL.signal(level);

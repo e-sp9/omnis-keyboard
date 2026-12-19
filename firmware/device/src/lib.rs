@@ -88,7 +88,7 @@ fn chip(bench: bool) -> nrf::Peripherals {
 pub async fn bringup<const RIGHT: bool>() {
     let p = chip(true);
     let board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
-    let (lamp, ..) = light::Lamp::new(RIGHT, p.PWM0);
+    let (lamp, ..) = light::Lamp::new(&board, p.PWM0);
     bench::run(board, RIGHT, board::watchdog(p.WDT), lamp).await
 }
 
@@ -96,7 +96,7 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     let p = chip(false);
     let mut board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
     // The lamp pins are driven inactive before the first path to System OFF.
-    let (lamp, reset, lit) = light::Lamp::new(RIGHT, p.PWM0);
+    let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0);
     let powered = || nrf::pac::POWER.usbregstatus().read().vbusdetect();
     let mut cell = None;
     if !powered() {
