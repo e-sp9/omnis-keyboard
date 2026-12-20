@@ -72,6 +72,9 @@ pub enum Fault {
     Simulated,
     NoBackup,
     MeasurementComplete,
+    /// The status lamp was lit when a stop check began, or lit at any time
+    /// since the optics rose.
+    Lamp,
 }
 #[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
 pub struct Delta {

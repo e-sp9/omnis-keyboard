@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Lets the normal images light the status lamp. Off until prototypes have
+# passed the board's qualification; the bench images light it either way.
+status-light-qualified = []
+
 [dependencies]
 omnis-core = { path = "../omnis-core" }
 rmk = { version = "=0.9.0", default-features = false, features = ["defmt", "nrf52840_ble", "split"] }

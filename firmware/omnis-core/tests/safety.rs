@@ -1,5 +1,6 @@
 use omnis_core::{
     journal::{self, Boot, CHECK, END, Flash, Rotation, START, Step, WORDS},
+    light::{Dark, OPTICAL_AFTER_LIGHT_US},
     power::{Channel, Source, Supply},
     sensor::{self, Bus, Clock, Delta, Diagnostics, Fault},
     supervisor::{Port, State, Supervisor},
@@ -31,10 +32,26 @@ struct Stimulus {
     drop_at_start: Cell<bool>,
     load: Cell<bool>,
     samples: Cell<usize>,
+    lamp_high: Cell<bool>,
+    lamp_rises: Cell<u32>,
+    lamp_fell: Cell<Option<u32>>,
+    lamp_asked: Cell<bool>,
+    lamp_gap: Cell<Option<u32>>,
 }
 impl Stimulus {
     fn advance(&self, t: u32) {
         self.time.set(self.time.get().wrapping_add(t))
+    }
+    /// The lamp's enable rises.
+    fn light(&self) {
+        self.lamp_high.set(true);
+        self.lamp_rises.set(self.lamp_rises.get().wrapping_add(1))
+    }
+    /// The lamp went dark `us` ago.
+    fn dark_for(&self, us: u32) {
+        self.lamp_high.set(false);
+        self.lamp_fell.set(Some(self.time.get()));
+        self.advance(us)
     }
 }
 struct Fixture {
@@ -158,6 +175,15 @@ impl Port for Fixture {
         self.reset
     }
     fn sample(&mut self, c: Channel) -> Option<u16> {
+        let s = &self.samples;
+        if s.lamp_asked.get() && s.lamp_gap.get().is_none() {
+            assert!(!s.lamp_high.get());
+            let gap = s
+                .lamp_fell
+                .get()
+                .map_or(u32::MAX, |t| s.time.get().wrapping_sub(t));
+            s.lamp_gap.set(Some(gap))
+        }
         self.delay(10);
         match c {
             Channel::System if self.samples.drop_at_start.get() && self.words[4] == START => {
@@ -198,6 +224,21 @@ impl Port for Fixture {
     fn battery(&mut self) -> Option<u16> {
         Some(1500)
     }
+    fn lamp_off(&mut self) -> Option<Dark> {
+        let s = &self.samples;
+        s.lamp_asked.set(true);
+        if s.lamp_high.replace(false) {
+            s.lamp_fell.set(Some(s.time.get()));
+            return None;
+        }
+        Some(Dark {
+            us: s
+                .lamp_fell
+                .get()
+                .map_or(u32::MAX, |t| s.time.get().wrapping_sub(t)),
+            rises: s.lamp_rises.get(),
+        })
+    }
     fn load(&mut self, on: bool) {
         assert!(!self.samples.enabled.get());
         self.samples.load.set(on)
@@ -205,6 +246,14 @@ impl Port for Fixture {
     fn power_on(&mut self) {
         assert!(self.words.contains(&START));
         assert!(!self.samples.load.get());
+        // The optics never rise with the lamp lit or under 350 ms after it.
+        let s = &self.samples;
+        assert!(!s.lamp_high.get());
+        assert!(
+            s.lamp_fell
+                .get()
+                .is_none_or(|t| s.time.get().wrapping_sub(t) >= 350_000)
+        );
         self.samples.enabled.set(true);
         self.samples.ever.set(true)
     }
@@ -270,6 +319,9 @@ fn running() -> (Supervisor<Fixture>, Rc<Stimulus>) {
     s.tick(false);
     assert_eq!(s.state(), State::Running);
     assert!(h.armed.get());
+    // Only the stop check's own lamp request counts from here.
+    h.lamp_asked.set(false);
+    h.lamp_gap.set(None);
     (s, h)
 }
 #[test]
@@ -357,6 +409,96 @@ fn no_automatic_recovery_for_ambiguous_headers() {
     f.words[3] = u32::MAX;
     f.words.copy_within(0..4, WORDS);
     assert!(Rotation::begin(&f, true).is_none())
+}
+#[test]
+fn stop_check_never_waits_for_the_lamp() {
+    // The lamp stayed dark through the session: the check runs at once.
+    let (mut s, h) = running();
+    let (mut plain, base) = running();
+    let (begun, t) = (h.time.get(), base.time.get());
+    h.lamp_fell
+        .set(Some(begun.wrapping_sub(OPTICAL_AFTER_LIGHT_US)));
+    s.stop();
+    plain.stop();
+    assert!(h.lamp_asked.get() && !h.lamp_high.get());
+    assert!(h.lamp_gap.get().unwrap() >= OPTICAL_AFTER_LIGHT_US);
+    assert_eq!(h.time.get() - begun, base.time.get() - t);
+    assert_eq!(s.state(), State::Off);
+    assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
+}
+#[test]
+fn lamp_lit_at_any_time_during_the_session_closes_the_record_as_abnormal() {
+    // Lit and dark again, long ago or just now: either breaks the rule.
+    for dark in [
+        0,
+        1,
+        OPTICAL_AFTER_LIGHT_US - 1,
+        OPTICAL_AFTER_LIGHT_US,
+        60_000_000,
+    ] {
+        let (mut s, h) = running();
+        h.light();
+        h.dark_for(dark);
+        let begun = h.time.get();
+        s.stop();
+        assert!(!h.lamp_high.get() && !h.enabled.get());
+        assert_eq!(h.lamp_gap.get(), None, "no stop sample");
+        assert!(h.time.get() - begun < 200);
+        assert_eq!((s.state(), s.fault), (State::Locked, Some(Fault::Lamp)));
+        let f = s.idle().unwrap();
+        let abnormal = 0xffff_0000 | (Fault::Lamp as u32 + 1);
+        assert_eq!(&f.words[4..7], &[START, abnormal, u32::MAX]);
+        assert_eq!(journal::boot(&*f, true), Boot::Locked);
+    }
+}
+#[test]
+fn lit_lamp_at_the_stop_check_closes_the_record_as_abnormal_without_waiting() {
+    let (mut s, h) = running();
+    h.light();
+    let begun = h.time.get();
+    s.stop();
+    // Dark and cut at once: no quiet wait and no stop sample.
+    assert!(!h.lamp_high.get() && !h.enabled.get());
+    assert_eq!(h.lamp_gap.get(), None);
+    assert!(h.time.get() - begun < 200);
+    assert_eq!((s.state(), s.fault), (State::Locked, Some(Fault::Lamp)));
+    let f = s.idle().unwrap();
+    let abnormal = 0xffff_0000 | (Fault::Lamp as u32 + 1);
+    assert_eq!(&f.words[4..7], &[START, abnormal, u32::MAX]);
+    // The next boot waits for the manual unlock.
+    assert_eq!(journal::boot(&*f, true), Boot::Locked);
+}
+#[test]
+fn optics_rise_only_after_the_lamp_has_been_dark_for_350_ms() {
+    // (lamp lit, microseconds since it went dark) -> starts now.
+    for (lit, dark, starts) in [
+        (true, None, false),
+        (false, Some(0), false),
+        (false, Some(1_000), false),
+        (false, Some(OPTICAL_AFTER_LIGHT_US - 1), false),
+        (false, Some(OPTICAL_AFTER_LIGHT_US), true),
+        (false, None, true),
+    ] {
+        let f = Fixture::new();
+        let h = f.samples.clone();
+        let mut s = Supervisor::new(f);
+        if lit {
+            h.light()
+        }
+        if let Some(us) = dark {
+            h.dark_for(us)
+        }
+        assert_eq!(s.start(false), starts);
+        assert!(!h.lamp_high.get());
+        assert_eq!(h.enabled.get(), starts);
+        if !starts {
+            // Nothing was written, so a later try starts.
+            assert_eq!(s.state(), State::Off);
+            assert_eq!(s.idle().unwrap().words[4], u32::MAX);
+            h.advance(OPTICAL_AFTER_LIGHT_US);
+            assert!(s.start(false) && h.enabled.get());
+        }
+    }
 }
 #[test]
 fn clean_close_requires_live_checks_then_cut_then_two_words() {

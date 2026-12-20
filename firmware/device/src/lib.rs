@@ -2,9 +2,11 @@
 mod bench;
 mod board;
 mod keys;
+mod light;
 mod power;
 mod settings;
 mod slot;
+mod tx;
 use embassy_nrf::interrupt::{self, InterruptExt};
 
 use defmt_rtt as _;
@@ -25,6 +27,8 @@ bind_interrupts!(struct Irqs {
     EGU1_SWI1 => SafetyIrq;
     GPIOTE => board::MotionIrq;
     TIMER2 => board::DeadlineIrq;
+    TIMER3 => light::EdgeIrq;
+    RTC2 => light::CutoffIrq;
     USBD => power::UsbIrq,usb::InterruptHandler<USBD>;
     RNG => rng::InterruptHandler<RNG>;
     EGU0_SWI0 => mpsl::LowPrioInterruptHandler;
@@ -46,12 +50,14 @@ impl interrupt::typelevel::Handler<interrupt::typelevel::EGU1_SWI1> for SafetyIr
 #[cortex_m_rt::exception]
 unsafe fn HardFault(_: &cortex_m_rt::ExceptionFrame) -> ! {
     board::emergency();
+    light::kill();
     cortex_m::peripheral::SCB::sys_reset()
 }
 
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     board::emergency();
+    light::kill();
     cortex_m::peripheral::SCB::sys_reset()
 }
 #[embassy_executor::task]
@@ -84,23 +90,37 @@ fn chip(bench: bool) -> nrf::Peripherals {
 }
 pub async fn bringup<const RIGHT: bool>() {
     let p = chip(true);
-    bench::run(
-        board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2),
-        RIGHT,
-        board::watchdog(p.WDT),
-    )
-    .await
+    let board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
+    let (lamp, ..) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3);
+    bench::run(board, RIGHT, board::watchdog(p.WDT), lamp).await
 }
 
 pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     let p = chip(false);
     let mut board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
-    if !nrf::pac::POWER.usbregstatus().read().vbusdetect()
-        && board.battery().is_none_or(|mv| mv < 1150)
-        && !nrf::pac::POWER.usbregstatus().read().vbusdetect()
-    {
-        board::system_off(RIGHT)
+    // The lamp pins are driven inactive before the first path to System OFF.
+    let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3);
+    let powered = || nrf::pac::POWER.usbregstatus().read().vbusdetect();
+    let mut cell = None;
+    if !powered() {
+        let rest = board.measure_cell(omnis_core::light::Measurement::Rest);
+        // M_rest authorizes boot only. Even the greeting runs after radio startup.
+        cell = cortex_m::interrupt::free(|_| {
+            use omnis_core::supervisor::Port;
+            let s = board.supply();
+            rest.mv
+                .filter(|_| !s.usb && s.usable() && rest.supply_gen == light::generation())
+        });
+        if cell.is_none_or(|mv| mv < 1150) && !powered() {
+            board::system_off(RIGHT)
+        }
     }
+    let boot = omnis_core::light::Boot {
+        reset,
+        lit,
+        usb: powered(),
+        mv: cell,
+    };
     let clock = mpsl::raw::mpsl_clock_lfclk_cfg_t {
         source: mpsl::raw::MPSL_CLOCK_LF_SRC_XTAL as u8,
         rc_ctiv: 0,
@@ -124,6 +144,11 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     spawner.spawn(radio(m).unwrap());
     spawner.spawn(slot::scheduler().unwrap());
     spawner.spawn(power::bridge(m, RIGHT).unwrap());
+    // Light only once prototypes have passed the board's qualification.
+    #[cfg(feature = "status-light-qualified")]
+    spawner.spawn(light::run(RIGHT, lamp, boot).unwrap());
+    #[cfg(not(feature = "status-light-qualified"))]
+    light::disabled(lamp, boot);
     let mut rng = rng::Rng::new(p.RNG, Irqs);
     let resources = sdc::Peripherals::new(
         p.PPI_CH17, p.PPI_CH18, p.PPI_CH20, p.PPI_CH21, p.PPI_CH22, p.PPI_CH23, p.PPI_CH24,
@@ -219,6 +244,17 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     };
     interrupt::EGU1_SWI1.set_priority(interrupt::Priority::P5);
     let safety = SAFETY.start(interrupt::EGU1_SWI1);
-    safety.spawn(power::run(board, RIGHT, vbus, board::watchdog(p.WDT)).unwrap());
+    let tx = (
+        p.TIMER4,
+        p.PPI_GROUP0,
+        p.PPI_GROUP1,
+        p.PPI_CH0,
+        p.PPI_CH1,
+        p.PPI_CH2,
+        p.PPI_CH3,
+        p.PPI_CH4,
+        p.PPI_CH5,
+    );
+    safety.spawn(power::run(board, RIGHT, vbus, board::watchdog(p.WDT), tx).unwrap());
     join(services, keys::matrix(RIGHT)).await;
 }

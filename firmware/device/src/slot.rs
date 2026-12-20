@@ -76,8 +76,9 @@ fn perform(w: &mut Work) {
             let supply = s.supply();
             // Re-check VBUS inside the granted timeslot, immediately before
             // the operation. A queued request never inherits a stale sample.
-            let good =
-                !supply.attached || s.sample(Channel::Usb).is_some_and(|mv| s.source.keep(mv));
+            // A settings write waits for a dark lamp rather than cut a cue.
+            let good = !crate::light::lit()
+                && (!supply.attached || s.sample(Channel::Usb).is_some_and(|mv| s.source.keep(mv)));
             if good
                 && let Some(board) = s.idle()
                 && let Some(result) = req.execute(board)

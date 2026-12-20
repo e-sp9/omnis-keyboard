@@ -1,9 +1,13 @@
 //! SWD mailbox. No USB enumeration, radio or automatic test pulse.
-use crate::board::{Board, clear_edges, now};
+use crate::{
+    board::{Board, clear_edges, now},
+    light::{self, Lamp},
+};
 use core::sync::atomic::{AtomicU32, Ordering::*};
 use embassy_time::Timer;
 use omnis_core::{
     calibration::{Gains, recalibrate},
+    light::{LAMP, Measurement, OPTICAL_AFTER_LIGHT_US},
     power::Channel::*,
     sensor::Fault,
     supervisor::{State, Supervisor},
@@ -11,6 +15,9 @@ use omnis_core::{
 
 const TEST: u32 = 0x5445_5354;
 const MEASURE: u32 = 0x5450_3132;
+/// High half of a lamp command. The low half is 0 for dark or a duty cycle
+/// of 10..=1000 permille. The enable never stays high at zero duty.
+const LIGHT: u32 = 0x4c45;
 
 // Single-command protocol: command, status, system, USB, battery, optical,
 // peak, settled, elapsed-to-discharge, result, flags, sequence, then
@@ -85,8 +92,58 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
         _ => 16,
     }
 }
-pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::WatchdogHandle) {
+fn measure(s: &mut Supervisor<Board>) -> (Option<u16>, bool) {
+    let before = s.supply();
+    let Some(board) = s.idle() else {
+        return (None, false);
+    };
+    light::guard(true);
+    let sample = board.measure_cell(Measurement::Bench);
+    light::guard(false);
+    let good = !before.usb
+        && before.pf_high
+        && s.supply().same_session(before)
+        && light::cell(sample, None);
+    (sample.mv, good)
+}
+
+/// On battery only, so the sag of a bench cell can be measured. This image
+/// never connects D+ or runs the USB test load, so the lamp stays dark on
+/// USB. Never with the optical rail up. Only after a reading of at least
+/// 1150 mV, taken just now with the enable low. Returns the result code
+/// and the wanted PWM compare value.
+fn lamp_command(
+    s: &mut Supervisor<Board>,
+    right: bool,
+    lamp: &Lamp,
+    arg: u16,
+) -> (u32, Option<u16>) {
+    let ticks = match arg {
+        0 => return (8, None),
+        10..=1000 => LAMP.duty_ticks(arg),
+        _ => return (16, None),
+    };
+    let supply = s.supply();
+    if supply.transition
+        || supply.usb
+        || s.idle().is_none()
+        || (right && s.sample(Sensor).is_none_or(|v| v >= 100))
+    {
+        return (19, None);
+    }
+    if !lamp.lit() && !measure(s).1 {
+        return (20, None);
+    }
+    (7, Some(ticks))
+}
+pub async fn run(
+    board: Board,
+    right: bool,
+    mut watchdog: embassy_nrf::wdt::WatchdogHandle,
+    mut lamp: Lamp,
+) {
     let mut s = Supervisor::new(board);
+    let mut want = None;
     let out = |i: usize, v: u32| OMNIS_BENCH[i].store(v, Release);
     let mut discharge = None;
     let mut peak = 0;
@@ -99,23 +156,46 @@ pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::Watc
             s.state(),
             State::Rising | State::Settling | State::Calibrating
         );
+        if supply.transition {
+            // Any supply change darkens the lamp at once. It then waits for
+            // a new reading on battery.
+            light::revoke();
+            if want.take().is_some() {
+                out(9, 20)
+            }
+        }
         if supply.transition || !supply.usb {
             s.stop();
             if active {
                 out(9, 2);
                 discharge = Some(now());
             }
-            clear_edges()
+            clear_edges();
         }
-        if command != 0 && !(active && s.state() == State::Locked) {
-            let code = accept(&mut s, right, command);
-            if matches!(command, TEST | MEASURE) && code == 0 {
-                out(15, u32::from(u16::MAX));
-                peak = 0;
-                out(7, 0);
-                out(8, u32::MAX)
-            }
+        if command >> 16 == LIGHT {
+            let (code, next) = lamp_command(&mut s, right, &lamp, command as u16);
+            want = next;
             out(9, code)
+        } else if command != 0 && !(active && s.state() == State::Locked) {
+            // Every other command runs with the lamp dark for 350 ms, as the
+            // optics need. Until then it stays in the mailbox, and the loop
+            // goes on feeding the watchdog.
+            if want.take().is_some() || lamp.lit() {
+                light::cut();
+                lamp.drive(false, 0);
+            }
+            if light::dark_for().is_none_or(|d| d.us < OPTICAL_AFTER_LIGHT_US) {
+                let _ = OMNIS_BENCH[0].compare_exchange(0, command, AcqRel, Acquire);
+            } else {
+                let code = accept(&mut s, right, command);
+                if matches!(command, TEST | MEASURE) && code == 0 {
+                    out(15, u32::from(u16::MAX));
+                    peak = 0;
+                    out(7, 0);
+                    out(8, u32::MAX)
+                }
+                out(9, code)
+            }
         }
         if s.state() == State::Servicing {
             s.advance();
@@ -152,6 +232,16 @@ pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::Watc
                 out(8, now().wrapping_sub(discharge.take().unwrap()))
             }
         }
+        // The two START checks run independently of periodic telemetry.
+        if !energized && lamp.lit() && light::need().is_some() {
+            let (cell, good) = measure(&mut s);
+            out(4, u32::from(cell.unwrap_or(u16::MAX)));
+            if !good {
+                light::cut();
+                want = None;
+                out(9, 20);
+            }
+        }
         if !energized && now().wrapping_sub(last) >= 100_000 {
             last = now();
             let temp = temperature();
@@ -161,7 +251,13 @@ pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::Watc
             }
             out(2, u32::from(s.sample(System).unwrap_or(u16::MAX)));
             out(3, u32::from(s.sample(Usb).unwrap_or(u16::MAX)));
-            out(4, u32::from(s.battery().unwrap_or(u16::MAX)));
+            let (cell, good) = measure(&mut s);
+            if lamp.lit() && !good {
+                light::cut();
+                want = None;
+                out(9, 20)
+            }
+            out(4, u32::from(cell.unwrap_or(u16::MAX)));
             if right {
                 out(5, u32::from(s.sample(Sensor).unwrap_or(u16::MAX)))
             }
@@ -191,6 +287,25 @@ pub async fn run(board: Board, right: bool, mut watchdog: embassy_nrf::wdt::Watc
                 }
             },
         );
+        // The same sequencer as the normal image: wait after the last
+        // turn-off, settling wait, floor, turn-off and the cap from the
+        // enable rising.
+        let step = lamp.drive(want.is_some(), want.unwrap_or(0));
+        if want.is_some() && !step.shown {
+            want = None;
+            out(
+                9,
+                if step.capped {
+                    8
+                } else if !s.supply().usb {
+                    20
+                } else {
+                    19
+                },
+            )
+        }
+        light::guard(want.is_some());
+        light::watch();
         watchdog.pet();
         // Keep checking supply edges between the supervisor's 10 ms
         // calibration samples. No other task samples AIN1 during the hold.
