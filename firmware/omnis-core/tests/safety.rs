@@ -43,6 +43,12 @@ struct Stimulus {
     exact: Cell<Option<Reading>>,
     offsets: Cell<u32>,
     offset_fails: Cell<bool>,
+    /// USB comes at 5,000 mV while the start checks the lamp.
+    insert_at_lamp_check: Cell<bool>,
+    /// The device's last check before the power edge refuses.
+    refuse_power: Cell<bool>,
+    /// USB comes at 5,000 mV while START is written.
+    insert_at_start_word: Cell<bool>,
 }
 impl Stimulus {
     fn advance(&self, t: u32) {
@@ -126,6 +132,10 @@ impl Flash for Fixture {
         }
         self.words[i] &= v;
         self.delay(43);
+        if v == START && self.samples.insert_at_start_word.replace(false) {
+            self.samples.inserted.set(true);
+            self.samples.bus.set(5000);
+        }
         if v == END {
             self.delay(self.samples.after_end.get());
             self.samples.removed.set(self.samples.lost.get())
@@ -204,11 +214,12 @@ impl Port for Fixture {
             attached: false,
         }
     }
-    fn battery(&mut self) -> Option<u16> {
-        Some(1500)
-    }
     fn lamp_off(&mut self) -> Option<Dark> {
         let s = &self.samples;
+        if s.insert_at_lamp_check.replace(false) {
+            s.inserted.set(true);
+            s.bus.set(5000);
+        }
         s.lamp_asked.set(true);
         if s.lamp_high.replace(false) {
             s.lamp_fell.set(Some(s.time.get()));
@@ -222,8 +233,14 @@ impl Port for Fixture {
             rises: s.lamp_rises.get(),
         })
     }
-    fn power_on(&mut self) {
+    fn power_on(&mut self, session: Supply) -> bool {
         assert!(self.words.contains(&START));
+        // The device compares the live supply once more, and on a normal
+        // start requires the battery alone.
+        assert_eq!(self.supply(), session);
+        if self.samples.refuse_power.get() {
+            return false;
+        }
         // The optics never rise with the lamp lit or under 350 ms after it.
         let s = &self.samples;
         assert!(!s.lamp_high.get());
@@ -233,7 +250,8 @@ impl Port for Fixture {
                 .is_none_or(|t| s.time.get().wrapping_sub(t) >= 350_000)
         );
         self.samples.enabled.set(true);
-        self.samples.ever.set(true)
+        self.samples.ever.set(true);
+        true
     }
     fn off(&mut self) {
         self.samples.armed.set(false);
@@ -300,7 +318,7 @@ impl Fixture {
                 (mv != u16::MAX).then_some(mv)
             }
             Channel::Sensor => Some(0),
-            Channel::Battery => self.battery(),
+            Channel::Battery => Some(1500),
             Channel::Usb => {
                 self.samples.samples.set(self.samples.samples.get() + 1);
                 Some(self.samples.bus.get())
@@ -1060,4 +1078,89 @@ fn d_plus_needs_a_sealed_calibration() {
     // but the calibration does.
     h.uncalibrated.set(true);
     assert_eq!(s.qualify_source(), Source::Unknown);
+}
+
+#[test]
+fn usb_inserted_during_the_lamp_check_never_starts_the_normal_optics() {
+    // The review's case: the start reads the supply, then checks the lamp,
+    // and USB comes at 5,000 mV in between. The right sees no transition
+    // and no D+, so only the snapshot itself can refuse the start.
+    let f = Fixture::new();
+    let h = f.samples.clone();
+    let mut s = Supervisor::new(f);
+    h.insert_at_lamp_check.set(true);
+    assert!(!s.start(false));
+    assert!(s.supply().usb);
+    assert!(!h.ever.get());
+    assert_eq!(s.state(), State::Off);
+    // Refused before START, so there is nothing to close.
+    assert_eq!(journal::boot(s.idle().unwrap(), true), Boot::Ready(4));
+    // The review's polling, for over a second: the optics stay down and no
+    // later normal start passes on USB.
+    for _ in 0..1100 {
+        h.advance(1000);
+        s.inserted();
+        s.finish_insertion(h.time.get());
+        s.tick(false);
+        assert!(!s.start(false));
+    }
+    assert!(!h.ever.get());
+    assert_eq!(s.state(), State::Off);
+}
+#[test]
+fn usb_inserted_while_start_is_written_cancels_the_edge() {
+    let f = Fixture::new();
+    f.samples.insert_at_start_word.set(true);
+    let h = f.samples.clone();
+    let mut s = Supervisor::new(f);
+    assert!(!s.start(false));
+    assert!(s.supply().usb);
+    assert!(!h.ever.get());
+    // A cancelled start: START, END and CHECK, ready for the next one.
+    assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
+    assert_eq!(s.state(), State::Off);
+}
+#[test]
+fn a_refused_power_edge_cancels_the_start() {
+    // The device's own check right before SENS_EN rises: USB detected, a
+    // USBDETECTED or PF_N event, or PF_N low on a normal start.
+    let f = Fixture::new();
+    f.samples.refuse_power.set(true);
+    let h = f.samples.clone();
+    let mut s = Supervisor::new(f);
+    assert!(!s.start(false));
+    assert!(!h.ever.get());
+    assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
+    assert_eq!(s.state(), State::Off);
+}
+#[test]
+fn a_normal_start_needs_pf_n_high_in_the_same_snapshot() {
+    let f = Fixture::new();
+    f.samples.pf_low.set(true);
+    let h = f.samples.clone();
+    let mut s = Supervisor::new(f);
+    assert!(!s.start(false));
+    assert!(!h.ever.get());
+    assert_eq!(journal::boot(s.idle().unwrap(), true), Boot::Ready(4));
+}
+#[test]
+fn battery_readings_wait_for_room_between_optical_checks() {
+    let mut s = Supervisor::new(Fixture::new());
+    assert!(!s.powered());
+    assert!(s.between_checks(u32::MAX).is_some());
+    assert!(s.start(false));
+    // Rising, settling, reset and the self-test are never interrupted.
+    assert!(s.powered());
+    assert!(s.between_checks(0).is_none());
+    let (mut s, h) = running();
+    assert!(s.powered());
+    assert!(s.between_checks(30_000).is_some());
+    h.advance(920_000);
+    assert!(s.between_checks(30_000).is_some());
+    h.advance(1);
+    assert!(s.between_checks(30_000).is_none());
+    h.advance(29_999);
+    s.tick(false);
+    assert!(s.running());
+    assert!(s.between_checks(30_000).is_some());
 }

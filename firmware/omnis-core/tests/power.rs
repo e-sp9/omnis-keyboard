@@ -849,3 +849,94 @@ fn gain_one_window_passes_every_good_rail_before_calibration() {
     // The sealed limits are narrower on both sides.
     assert!(SENSOR_MV.0 > lo && SENSOR_MV.1 < hi);
 }
+
+#[test]
+fn a_battery_permit_never_carries_over_to_usb() {
+    // The review's case: an unsealed right is permitted on battery at
+    // 3,000 mV with 0 mV of VBUS, then USB comes. The right sees no
+    // transition and the supply stays usable, so only the grant refuses.
+    let battery = supply(false);
+    assert!(battery.on_battery());
+    assert!(battery.flash_ok(r(3000), r(0), false));
+    let grant = Grant::new(battery, 7);
+    assert!(grant.holds(battery, 7));
+    let usb = supply(true);
+    assert!(usb.usable() && !usb.transition && !usb.on_battery());
+    assert!(!grant.holds(usb, 7));
+    // A new permit on USB is refused without a sealed record.
+    assert!(!usb.flash_ok(r(3250), r(5000), false));
+    // Any edge in between advances the generation, even if the supply
+    // looks the same again.
+    assert!(!grant.holds(battery, 8));
+    for changed in [
+        Supply {
+            pf_high: false,
+            ..battery
+        },
+        Supply {
+            transition: true,
+            ..battery
+        },
+        Supply {
+            suspended: true,
+            ..battery
+        },
+    ] {
+        assert!(!grant.holds(changed, 7));
+    }
+    // A permit on USB does not carry over to the battery either.
+    let on_usb = Grant::new(usb, 3);
+    assert!(on_usb.holds(usb, 3));
+    assert!(!on_usb.holds(battery, 3));
+}
+/// One periodic reading and, if a packet qualified, one M_load.
+fn judge(b: &mut Battery, rest: u16, load: Option<u16>) -> Option<u8> {
+    b.update(under_load(Some(rest), load, false).unwrap(), false)
+}
+#[test]
+fn warning_and_stop_judge_the_load_reading() {
+    // The review's case: 1,200 mV between bursts and 1,090 mV during one.
+    // The periodic value alone reads 40 %. The TX reading stops.
+    let mut b = Battery::default();
+    for _ in 0..2 {
+        assert_eq!(judge(&mut b, 1200, Some(1090)), Some(18));
+    }
+    assert_eq!(judge(&mut b, 1200, Some(1090)), Some(0));
+    // Under 1,150 mV under load warns after three.
+    let mut b = Battery::default();
+    for _ in 0..2 {
+        assert_eq!(judge(&mut b, 1250, Some(1149)), Some(29));
+    }
+    assert_eq!(judge(&mut b, 1250, Some(1149)), Some(5));
+}
+#[test]
+fn no_burst_in_the_window_never_hides_a_low_cell() {
+    // Idle or unconnected: no packet went out, or only short ones. The
+    // periodic value less the burst's drop stands in.
+    assert_eq!(under_load(Some(1200), None, false), Some(1200 - TX_SAG_MV));
+    // A cell at or below 1,100 mV at rest always counts as empty, and so
+    // does one that would reach it under a burst.
+    for rest in [0, 900, 1100, 1100 + TX_SAG_MV] {
+        let mut b = Battery::default();
+        for _ in 0..2 {
+            assert_ne!(judge(&mut b, rest, None), Some(0));
+        }
+        assert_eq!(judge(&mut b, rest, None), Some(0), "{rest}");
+    }
+    // One that would fall under 1,150 mV under a burst warns.
+    let mut b = Battery::default();
+    for _ in 0..2 {
+        judge(&mut b, 1150 + TX_SAG_MV - 1, None);
+    }
+    assert_eq!(judge(&mut b, 1150 + TX_SAG_MV - 1, None), Some(5));
+    // A TX reading above the periodic one cannot raise it.
+    assert_eq!(under_load(Some(1120), Some(1180), false), Some(1120));
+    // A failed periodic reading keeps a valid TX reading. Both failed is
+    // no reading.
+    assert_eq!(under_load(None, Some(1120), false), Some(1120));
+    assert_eq!(under_load(None, None, false), None);
+    // On USB the battery never stops the device and the periodic value
+    // alone warns.
+    assert_eq!(under_load(Some(1120), Some(1000), true), Some(1120));
+    assert_eq!(under_load(None, Some(1000), true), None);
+}

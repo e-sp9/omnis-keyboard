@@ -105,13 +105,14 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     let mut cell = None;
     if !powered() {
         let rest = board.measure_cell(omnis_core::light::Measurement::Rest);
-        // M_rest authorizes boot only. Even the greeting runs after radio startup.
+        // M_rest authorizes boot only. Even the greeting runs after radio
+        // startup. A supply edge during it leaves no reading.
         cell = cortex_m::interrupt::free(|_| {
             use omnis_core::supervisor::Port;
             let s = board.supply();
-            rest.mv
+            rest.filter(|r| !s.usb && s.usable() && r.supply_gen == light::generation())
+                .and_then(|r| r.mv)
                 .map(omnis_core::power::Reading::floor)
-                .filter(|_| !s.usb && s.usable() && rest.supply_gen == light::generation())
         });
         if cell.is_none_or(|mv| mv < 1150) && !powered() {
             board::system_off(RIGHT)

@@ -25,12 +25,14 @@ pub trait Port: Bus + Flash {
     fn refresh_offset(&mut self) -> bool;
     fn sample(&mut self, c: Channel) -> Option<Reading>;
     fn supply(&self) -> Supply;
-    fn battery(&mut self) -> Option<u16>;
     /// Drive the status lamp's PWM and then its enable low, without delay.
     /// `None` if either pin was high, else how long both have been low and
     /// how often the enable has risen since boot.
     fn lamp_off(&mut self) -> Option<Dark>;
-    fn power_on(&mut self);
+    /// Raise the optical supply, only if the live supply still is
+    /// `session`, and for a normal start still the battery alone. False
+    /// leaves the supply down.
+    fn power_on(&mut self, session: Supply) -> bool;
     fn off(&mut self);
     fn mask_motion(&mut self);
     fn connect_motion(&mut self);
@@ -200,9 +202,6 @@ impl<P: Port> Supervisor<P> {
     pub fn supply(&self) -> Supply {
         self.port.supply()
     }
-    pub fn battery(&mut self) -> Option<u16> {
-        self.port.battery()
-    }
     pub fn sample(&mut self, c: Channel) -> Option<Reading> {
         let v = self.port.sample(c);
         if c == Sensor {
@@ -217,6 +216,24 @@ impl<P: Port> Supervisor<P> {
     /// or rotation is in progress.
     pub fn idle(&mut self) -> Option<&mut P> {
         matches!(self.state, State::Locked | State::Off).then_some(&mut self.port)
+    }
+    /// The optical supply is up or rising.
+    pub fn powered(&self) -> bool {
+        !matches!(self.state, State::Locked | State::Off | State::Servicing)
+    }
+    /// The port for a battery reading that takes up to `room` µs: with the
+    /// optics off, or running with that long before the next 950 ms check.
+    /// Never while the optics rise, settle or test. The caller converts on
+    /// the SAADC only and leaves every other peripheral alone.
+    pub fn between_checks(&mut self, room: u32) -> Option<&mut P> {
+        let free = match self.state {
+            State::Locked | State::Off | State::Servicing => true,
+            State::Running => {
+                950_000u32.saturating_sub(self.now().wrapping_sub(self.phase)) >= room
+            }
+            _ => false,
+        };
+        free.then_some(&mut self.port)
     }
     /// Left, before D+: read VBUS_MON without load, every reading in the
     /// static window and the supply unchanged across the burst. Without a
@@ -269,7 +286,14 @@ impl<P: Port> Supervisor<P> {
         else {
             return false;
         };
+        // One snapshot decides the start, is compared at the power edge and
+        // becomes the session. USB can come during the lamp check above,
+        // and the right sees no transition then, so the battery check is
+        // repeated on this snapshot.
         let supply = self.supply();
+        if !bench && !supply.on_battery() {
+            return false;
+        }
         let Some(v) = self.sample(Usb) else {
             return false;
         };
@@ -297,15 +321,11 @@ impl<P: Port> Supervisor<P> {
         // word must not authorize the edge from the earlier reading.
         let voltage = self.sample(System);
         let energized = self.port.critical(|p| {
-            if voltage.is_none_or(|v| !v.at_least(supply.threshold()))
-                || p.supply() != supply
-                || p.interrupted()
-                || !p.reset_ok()
-            {
-                return false;
-            }
-            p.power_on();
-            true
+            voltage.is_some_and(|v| v.at_least(supply.threshold()))
+                && p.supply() == supply
+                && !p.interrupted()
+                && p.reset_ok()
+                && p.power_on(supply)
         });
         if !energized {
             // No power edge was issued. A partial close still locks at boot.

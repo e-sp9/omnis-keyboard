@@ -750,8 +750,22 @@ impl Sample {
     }
 }
 
+/// The TXREADY-triggered burst, from TXREADY to the SAADC END, in whole
+/// microseconds of a 1 MHz timer. Eight 10 µs acquisitions take 80 µs,
+/// one tick less after quantisation. Eight conversions of under 2 µs each
+/// and the event latency stay within 100 µs. Anything outside is not the
+/// configured burst.
+pub const TX_BURST_US: (u32, u32) = (79, 100);
+/// How long a periodic M_load waits for a usable packet after the 1 ms
+/// settling, about two to three connection events.
+pub const TX_WAIT_US: u64 = 20_000;
 /// One passive capture of a BLE packet and the TXREADY-triggered ADC
 /// burst, in microseconds from the same timer. Missing captures are MAX.
+/// The whole burst must lie inside the packet: it ends before END. For a
+/// 96 µs burst that takes 8 bytes after the access address at 1M
+/// (40 + 8 × 8 = 104 µs) and 19 at 2M (24 + 4 × 19 = 100 µs). Shorter
+/// packets, such as an empty PDU, are refused, and the periodic M_load
+/// falls back, see `power::under_load`.
 pub fn tx_window(ready: u32, address: u32, end: u32, adc_end: u32) -> bool {
     ready < address
         // At 2M and 1M, preamble and access address take 24 and
@@ -761,7 +775,7 @@ pub fn tx_window(ready: u32, address: u32, end: u32, adc_end: u32) -> bool {
         && ready < adc_end
         && adc_end < end
         && end != u32::MAX
-        && adc_end - ready <= 100
+        && (TX_BURST_US.0..=TX_BURST_US.1).contains(&(adc_end - ready))
 }
 
 /// What the device knows each time it drives the pins.

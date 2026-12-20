@@ -152,10 +152,11 @@ pub fn need() -> Option<Need> {
 
 pub fn cell(sample: Sample, request: Option<Need>) -> bool {
     let valid = free(|cs| {
+        // The left has no PF_N: the open P0.27 is never read.
         if !sample.current(micros(), generation())
             || edge()
             || POWER.usbregstatus().read().vbusdetect()
-            || !board::get(omnis_core::pins::PF_N)
+            || !board::pf_high()
         {
             return false;
         }
@@ -370,7 +371,7 @@ fn permit(cs: &CriticalSection) -> Permit {
             && board::monitored(),
         calibrated: CALIBRATED.load(Acquire),
         suspended: SLEEP.load(Acquire) || (usb && USBD.eventcause().read().suspend()),
-        pf_high: board::get(omnis_core::pins::PF_N),
+        pf_high: board::pf_high(),
         transition: edge(),
         sample: SAMPLE.borrow(cs).get(),
         supply_gen: generation(),

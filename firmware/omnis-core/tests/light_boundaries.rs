@@ -332,17 +332,53 @@ fn disconnect_ends_the_peer_flash_and_remaining_blinks() {
 
 #[test]
 fn require_tx_and_an_adc_burst_finishing_before_packet_end() {
-    assert!(tx_window(1000, 1040, 1080, 1042));
+    // A 1M packet with 12 bytes after the access address: END at +136 µs.
+    assert!(tx_window(1000, 1040, 1136, 1096));
     for (ready, addr, end, adc) in [
-        (1000, 1100, 1180, 1042),
-        (1000, 1040, 1080, 1080),
+        (1000, 1100, 1180, 1096),
+        (1000, 1040, 1096, 1096),
         (1000, 1024, 1044, 1045),
-        (1000, 1040, u32::MAX, 1042),
-        (1000, u32::MAX, 1080, 1042),
-        (1000, 1040, 1080, u32::MAX),
-        (1000, 1040, 1080, 995),
-        (u32::MAX, 40, 80, 42),
+        (1000, 1040, u32::MAX, 1096),
+        (1000, u32::MAX, 1136, 1096),
+        (1000, 1040, 1136, u32::MAX),
+        (1000, 1040, 1136, 995),
+        (u32::MAX, 40, 136, 96),
+        // Shorter than eight 10 µs acquisitions, or longer than eight
+        // conversions can take: not the configured burst.
+        (1000, 1040, 1136, 1042),
+        (1000, 1040, 1136, 1078),
+        (1000, 1040, 1136, 1101),
     ] {
         assert!(!tx_window(ready, addr, end, adc));
     }
+    assert!(tx_window(1000, 1040, 1136, 1079));
+    assert!(tx_window(1000, 1040, 1136, 1100));
+}
+#[test]
+fn burst_fits_long_packets_at_both_phys_and_never_an_empty_pdu() {
+    // (PHY, µs to the access address, µs per byte after it)
+    for (phy, address, byte) in [("1M", 40, 8), ("2M", 24, 4)] {
+        // From the PDU header to the CRC: 2 + payload + 3 bytes.
+        for payload in 0..=40u32 {
+            let end = 1000 + address + byte * (2 + payload + 3);
+            for burst in TX_BURST_US.0..=TX_BURST_US.1 {
+                let ok = tx_window(1000, 1000 + address, end, 1000 + burst);
+                assert_eq!(ok, 1000 + burst < end, "{phy} {payload} {burst}");
+            }
+        }
+        // An empty PDU ends no later than the eight acquisitions alone, so
+        // every real burst, which adds the conversions, ends after it.
+        let empty = address + byte * 5;
+        assert!(empty <= 8 * 10, "{phy}");
+        for burst in 8 * 10..=TX_BURST_US.1 {
+            assert!(!tx_window(1000, 1000 + address, 1000 + empty, 1000 + burst));
+        }
+        // A typical 96 µs burst fits from 8 bytes after the address at
+        // 1M and 19 at 2M.
+        let fits = (1..64).find(|n| address + byte * n > 96).unwrap();
+        assert_eq!(fits, if phy == "1M" { 8 } else { 19 });
+    }
+    // Eight 10 µs acquisitions and eight conversions under 2 µs each,
+    // with one timer tick either way.
+    assert_eq!(TX_BURST_US, (8 * 10 - 1, 8 * (10 + 2) + 4));
 }

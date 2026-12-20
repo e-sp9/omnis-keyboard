@@ -14,8 +14,8 @@ use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal}
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use omnis_core::{
     calibration::recalibrate,
-    light::{Measurement, Output, PLUG_MS, Radio, Sample, bus_ready, since},
-    power::{Battery, Channel, Link, Monitor, OpticalGate, Source},
+    light::{Measurement, Output, PLUG_MS, Radio, Sample, TX_WAIT_US, bus_ready, since},
+    power::{Battery, Channel, Link, Monitor, OpticalGate, Reading, Source, under_load},
     schedule::Stall,
     sensor::{Delta, Fault, MotionBuffer, Rotation},
     supervisor::{Port, State, Supervisor},
@@ -45,6 +45,15 @@ pub static OMNIS_SLOT: AtomicU32 = AtomicU32::new(0);
 pub fn notify() {
     WAKE.signal(())
 }
+/// Power task only: wait up to `us`, less if woken. A wake taken here is
+/// handed back with `notify` once the wait is over.
+pub async fn nap(us: u64) {
+    let _ = with_timeout(Duration::from_micros(us), WAKE.wait()).await;
+}
+/// A battery reading takes the 8 periodic conversions, about 1.1 ms, then
+/// up to `TX_WAIT_US` after the 1 ms settling for M_load. It starts only
+/// with this much time before the next 950 ms optical check.
+const BATTERY_ROOM_US: u32 = 30_000;
 pub struct UsbIrq;
 impl interrupt::typelevel::Handler<interrupt::typelevel::USBD> for UsbIrq {
     unsafe fn on_interrupt() {
@@ -336,10 +345,8 @@ pub async fn run(
     right: bool,
     vbus: &'static SoftwareVbusDetect,
     mut watchdog: embassy_nrf::wdt::WatchdogHandle,
-    _tx: crate::tx::Capture,
+    mut tx: crate::tx::Capture,
 ) {
-    #[cfg(feature = "status-light-qualified")]
-    let mut tx = _tx;
     static WORK: StaticCell<Work> = StaticCell::new();
     slot::release(WORK.init(Work {
         s: Supervisor::new(board),
@@ -525,34 +532,57 @@ pub async fn run(
             )
         }
         let temp = TEMP.load(Acquire);
+        // M_load uses the SAADC alone and only on battery, with nothing
+        // queued that needs the board.
+        let load_ok = !host.usb && w.job.is_none() && pending.is_none() && !STOP.load(Acquire);
         if temp != i32::MIN
             && (baseline == i32::MIN || recalibrate(baseline, temp))
             && !s.supply().suspended
+            && !s.powered()
         {
-            // A calibration that did not finish is tried again with the
-            // next temperature reading, about 1 s later.
+            // Only with the optical supply down: a change while the optics
+            // run waits for them to stop. A calibration that did not finish
+            // is tried again with the next temperature reading, about 1 s
+            // later.
             baseline = if s.refresh_offset() { temp } else { i32::MIN };
             TEMP.store(i32::MIN, Release)
         } else if now().wrapping_sub(next_battery) < 0x8000_0000
             && !s.supply().suspended
             && !light::lit()
+            && let Some(board) = s.between_checks(BATTERY_ROOM_US)
         {
-            // Periodic telemetry is never M_load. A low or failed reading
-            // still vetoes a pending light. No successful periodic reading
-            // can authorize a light or advance either START check.
-            let cell = s.battery();
-            let level = cell.and_then(|v| battery.update(v, host.usb));
-            LEVEL.signal(level);
-            light::reading(cell);
-            if !host.usb && cell.is_none_or(|v| v < omnis_core::light::FAINT_MV) {
-                light::cut()
+            // The periodic reading, then M_load from a packet. Neither
+            // authorizes a light or advances either START check, but a low
+            // or failed value still vetoes a pending light. A supply edge or
+            // stop request ends the reading without a value, and the loop
+            // deals with the cause first.
+            if let Some(rest) = board.measure_cell(Measurement::Periodic) {
+                let rest = rest.mv.map(Reading::floor);
+                let load = if load_ok && board.supply().on_battery() {
+                    let limit = Instant::now().as_micros() + crate::tx::SETTLE_US + TX_WAIT_US;
+                    crate::tx::capture(board, &mut tx, limit, || true)
+                        .await
+                        .mv
+                        .map(Reading::floor)
+                } else {
+                    None
+                };
+                let cell = under_load(rest, load, host.usb);
+                let level = cell.and_then(|v| battery.update(v, host.usb));
+                LEVEL.signal(level);
+                light::reading(cell);
+                if !host.usb && cell.is_none_or(|v| v < omnis_core::light::FAINT_MV) {
+                    light::cut()
+                }
+                last_cell = now();
+                if level == Some(0) && !s.supply().usb {
+                    s.stop();
+                    STOP.store(true, Release)
+                }
+                next_battery = now().wrapping_add(60_000_000)
+            } else {
+                next_battery = now().wrapping_add(100_000)
             }
-            last_cell = now();
-            if level == Some(0) && !s.supply().usb {
-                s.stop();
-                STOP.store(true, Release)
-            }
-            next_battery = now().wrapping_add(60_000_000)
         }
         OMNIS_SLOT.store(stall.observe(w.job.as_ref().map(Job::kind), now()), Release);
         // No lamp once shutdown is requested, during a USB suspend, nor on

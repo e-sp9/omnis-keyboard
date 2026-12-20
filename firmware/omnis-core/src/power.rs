@@ -169,6 +169,29 @@ impl Supply {
                 sys.at_least(2741) && !vbus.at_least(120)
             }
     }
+    /// On the cell alone: no USB and PF_N high. A normal optical start
+    /// needs this from its first check to the power edge.
+    pub fn on_battery(self) -> bool {
+        !self.usb && self.usable()
+    }
+}
+/// What a flash permit saw: the supply and the supply generation, which
+/// every edge advances. It covers one word or one erase pulse, and only
+/// while both are unchanged. The right sees no transition when USB comes,
+/// so a permit given on battery must not reach a write on USB, where the
+/// unsealed right may not write at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Grant {
+    supply: Supply,
+    generation: u32,
+}
+impl Grant {
+    pub const fn new(supply: Supply, generation: u32) -> Self {
+        Self { supply, generation }
+    }
+    pub fn holds(self, live: Supply, generation: u32) -> bool {
+        live == self.supply && generation == self.generation && live.usable()
+    }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
@@ -325,6 +348,26 @@ impl Suspend {
         false
     }
 }
+/// The cell's drop during a +8 dBm burst: about 40 mA through up to 1 Ω
+/// of cell, holder and wiring. A periodic reading that saw no usable burst
+/// counts this much lower.
+pub const TX_SAG_MV: u16 = 40;
+/// The value the warning and the stop judge, M_load. A TX-synchronised
+/// reading (`load`) is M_load. Without one, as when no packet went out in
+/// the window or none was long enough, the periodic reading less
+/// `TX_SAG_MV` stands in for it. A cell that reads 1,100 mV or less at
+/// rest therefore always counts as empty. With both, the lower one. On USB
+/// the periodic reading alone, as the board asks.
+pub fn under_load(rest: Option<u16>, load: Option<u16>, usb: bool) -> Option<u16> {
+    if usb {
+        return rest;
+    }
+    match (rest, load) {
+        (Some(r), Some(l)) => Some(r.min(l)),
+        (None, l) => l,
+        (Some(r), None) => Some(r.saturating_sub(TX_SAG_MV)),
+    }
+}
 #[derive(Default)]
 pub struct Battery {
     warn: u8,
@@ -332,7 +375,8 @@ pub struct Battery {
 }
 
 impl Battery {
-    /// Samples below 300 mV on USB denote an absent cell.
+    /// `mv` is M_load on battery, see `under_load`, and the periodic
+    /// reading on USB. Samples below 300 mV on USB denote an absent cell.
     pub fn update(&mut self, mv: u16, usb: bool) -> Option<u8> {
         self.warn = if mv < 1150 {
             self.warn.saturating_add(1)

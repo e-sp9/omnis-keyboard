@@ -106,6 +106,10 @@ fn measure(s: &mut Supervisor<Board>) -> (Option<u16>, bool) {
     light::guard(true);
     let sample = board.measure_cell(Measurement::Bench);
     light::guard(false);
+    // A supply edge during the reading leaves no reading at all.
+    let Some(sample) = sample else {
+        return (None, false);
+    };
     let good = !before.usb
         && before.pf_high
         && s.supply().same_session(before)
@@ -251,8 +255,11 @@ pub async fn run(
         if !energized && now().wrapping_sub(last) >= 100_000 {
             last = now();
             let temp = temperature();
-            // A calibration that did not finish runs again in 100 ms.
-            if recalibrate(baseline, temp) && s.refresh_offset() {
+            // The optical rail is down here. A calibration that did not
+            // finish, at boot, before TEST or MEASURE or here, runs again
+            // every 100 ms until one does, at any temperature.
+            let failed = s.idle().is_some_and(|b| !b.offset_ok());
+            if (failed || recalibrate(baseline, temp)) && s.refresh_offset() {
                 baseline = temp
             }
             out(
