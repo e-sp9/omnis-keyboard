@@ -43,8 +43,9 @@ class Joint:
         return g.move(m, self.rotation.T, -self.rotation.T @ self.origin)
 
     def screw(self):
+        head = 3.8 if self.group == "エンコーダー基板" else 4.
         return self.world(
-            shaft(2, self.grip - self.length, self.grip + 0.1) + shaft(4, self.grip, self.grip + 2)
+            shaft(2, self.grip - self.length, self.grip + 0.1) + shaft(head, self.grip, self.grip + 2)
         )
 
     def brass(self, p):
@@ -137,6 +138,11 @@ def joints(p, lay):
             12,
             depth=p.encoder_depth,
         )
+        # D-056: M2 x 5 from the F side through the ears into the retainer bosses.
+        from .left_corner import ear_sites, encoder_transform
+        card, origin = encoder_transform(p)
+        add("エンコーダー基板", "saddle", "encoder", ear_sites(p),
+            (face[0] @ card, face[1] + face[0] @ origin), 0.0, p.pcb_t, 5, depth=p.encoder_depth)
         add(
             "ファセット",
             "base",

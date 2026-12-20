@@ -28,6 +28,52 @@ def hub(lines, p, ceiling):
     return flats
 
 
+def press_fit(layers, name, p, rep):
+    """Measure both contact layers, all three pads and the intervening circular wall."""
+    from . import dial_fit as fit, left_corner as c
+
+    coupon = name == "dial_fit_test"
+    holes = fit.rib_stations() if coupon else [(1, 0., p.dial_rib_tip_d)]
+    y, base = (fit.RIB_Y, fit.BACK) if coupon else (0., p.dial_t)
+    wall = p.dial_axle_d + 2 * p.dial_radial_gap
+    results, samples = [], []
+    for n, x, target in holes:
+        pad_layers, values = [], []
+        for index in range(1, round(p.dial_engagement / p.layer) + 1):
+            z = round(base + index * p.layer, 3)
+            lines = layers[z]
+            material = ink(lines, np.array([x, y]), (x-5, y-5, x+5, y+5))
+            tips, walls = fit.diameters(material)
+            label = f"{name} 穴{n} z={z:g} mm"
+            require(np.max(abs(walls - wall)) < .020, label + " 丸面")
+            if not c.PAD_START < z - base - p.layer/2 < c.PAD_START + c.PAD_LENGTH:
+                require(np.max(abs(tips - wall)) < .025, label + " 接触帯の外")
+                continue
+            require(np.max(abs(tips - target)) < .015 and walls.min() - tips.max() > .07,
+                    f"{label} 圧入パッド Ø{target:.2f} {tips}")
+            for a in np.radians(c.RIB_ANGLES):
+                u = np.array([np.cos(a), np.sin(a)])
+                centre = np.array([x, y])
+                require(_walls(lines, centre+2.65*u, centre+4.7*u) >= 2, label + " 外周2本")
+            pad_layers.append(material)
+            values.extend(tips)
+        require(len(pad_layers) == 2, f"{name} 圧入帯の層数")
+        low, high = min(values), max(values)
+        if samples:
+            require(low - samples[-1][1] >= .025, f"{name} 隣の穴との径の差")
+        samples.append((low, high))
+        forces = [fit.insertion_force(pad_layers, d, p.layer) for d in fit.shaft_sizes(p)]
+        if not coupon:
+            require(high < min(fit.shaft_sizes(p)) and 0 < min(forces) and max(forces) < 40.,
+                    f"{name} 締め代または推定圧入力 {forces}")
+        results.append(dict(target=target, min_mm=round(float(low), 4), max_mm=round(float(high), 4),
+                            force_N=[round(float(load), 2) for load in forces]))
+        if rep is not None:
+            rep.add(f"- {name} 圧入パッド3か所×2層。設計 Ø{target:.2f}、造形線 Ø{low:.4f}〜{high:.4f} mm。"
+                    f"推定圧入力 {results[-1]['force_N']} N。")
+    return results
+
+
 def lens(lines, p):
     # Invert the print reflection and project onto the optical section.
     rot, org = fixtures.optical_frame(p)
@@ -54,6 +100,13 @@ def inspect(layers, name, p, rep=None):
         else:
             rep.expect(False, "造形線の改変を見逃し " + label)
 
+    if rep is not None and name in ("left_wheel", "dial_fit_test"):
+        from . import left_corner as c, dial_fit as fit
+        base = p.dial_t if name == "left_wheel" else fit.BACK
+        first = round(base + c.PAD_START + p.layer, 3)
+        erased = layers | {first: layers[round(first - p.layer, 3)]}
+        boundary("圧入パッドの1層を丸面に置換", lambda q: press_fit(q, name, p, None), erased)
+
     if name == "dial_fit_test":
         from .dial_fit import BACK, marked, profile, stations
 
@@ -75,7 +128,8 @@ def inspect(layers, name, p, rep=None):
             verify(layers[round(last-p.layer*i, 3)])
         boundary("先端の穴を埋める", verify, layers[BACK])
         boundary("刻印の層を置換", lambda q: verify(q, True), layers[p.layer])
-        return {"fit_hubs": len(list(stations())), "hub_layers": count}
+        return {"fit_hubs": len(list(stations())), "hub_layers": count,
+                "pads": press_fit(layers, name, p, rep)}
     if name == "left_wheel":
         last = round(p.dial_t + p.dial_engagement, 3)
         hub(layers[p.dial_t], p, True)
@@ -84,7 +138,8 @@ def inspect(layers, name, p, rep=None):
         require(max(layers) == last, "ハブの先端高さ")
         boundary("先端の空洞を天井層で埋める", lambda q: hub(q, p, False), layers[p.dial_t])
         boundary("天井を開口する", lambda q: hub(q, p, True), layers[last])
-        return {"dial_flats_mm": np.round(flats[-1], 3).tolist(), "hub_layers": len(flats)}
+        return {"dial_flats_mm": np.round(flats[-1], 3).tolist(), "hub_layers": len(flats),
+                "pads": press_fit(layers, name, p, rep)}
     if name not in ("left_foot", "right_foot"):
         return {}
     left = name.startswith("left")
@@ -116,7 +171,7 @@ def replay(rep, folder, p):
             layers, _ = _segments(archive, {round(i*p.layer,3) for i in range(1, 300)})
         values = inspect(layers, name, p, rep)
         if name == "dial_fit_test":
-            rep.add(f"- ダイヤル試験片は{values['fit_hubs']}穴。各{values['hub_layers']}層の丸面とD面、刻印の造形線を検査。")
+            rep.add(f"- ダイヤル試験片の手前は{values['fit_hubs']}穴。各{values['hub_layers']}層の丸面とD面、刻印の造形線を検査。")
         elif name == "left_wheel":
             inner, outer = values["dial_flats_mm"]
             rep.add(f"- ダイヤルのハブは{values['hub_layers']}層。内外のD面は y={inner:.3f}／{outer:.3f} mm。")

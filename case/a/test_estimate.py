@@ -36,3 +36,35 @@ class ReadmeEstimates(unittest.TestCase):
             self.verify("01:00:00", grams="13.63")
         with self.assertRaises(ValueError):
             self.verify("01:00:00", setting="Arachne")
+
+
+class PublishedGuides(unittest.TestCase):
+    def setUp(self):
+        self.case = (estimate.HERE / "README.md").read_text()
+        self.root = (estimate.HERE.parents[1] / "README.md").read_text()
+        _, _, files = estimate.manifest.load_intact_set(estimate.HERE / "stl", None, None)
+        self.mark = estimate.manifest.fingerprint(estimate.HERE / "stl", files)
+
+    def test_drift(self):
+        estimate.verify_guides(self.case, self.root, self.mark)
+        for old, new in (("（上下各7層）", ""), ("2列10穴", "5穴"), (self.mark, "stale"),
+                         ("left_encoder_retainer.stl`]", "wrong.stl`]")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                estimate.verify_guides(self.case, self.root.replace(old, new), self.mark)
+
+    def test_plate_times(self):
+        row = "| [03_black_corner.3mf](3mf/03_black_corner.3mf) | 1 | 5 | 01:00:00 | 22.17 |"
+        for sec, grams in ((3606, 22.17), (3600, 22.19)):
+            with self.subTest(seconds=sec, grams=grams), self.assertRaises(ValueError):
+                estimate.verify_plate_estimate("03_black_corner", dict(seconds=sec, grams=grams), row)
+
+    def test_small_infill_pockets_at_29(self):
+        import build_3mf
+
+        items = build_3mf.PLATES["03_black_corner"]
+        for d in (2.8, 2.9, 3.0, 3.1, 3.2):
+            profile = build_3mf.walls(items, d)
+            for name, _, _ in items:
+                self.assertEqual(profile, estimate.reinforcement(name, d))
+            self.assertEqual(profile.get("minimum_sparse_infill_area"), "50" if d == 2.9 else None)
+            self.assertEqual((profile["top_shell_layers"], profile["bottom_shell_layers"]), ("7", "7"))

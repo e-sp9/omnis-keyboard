@@ -110,6 +110,22 @@ def corner(rep, p, lay, parts):
         offset = flat-outer_flat + inner_flat-inner + .001  # allow for polygon chords
         return np.degrees(np.arcsin((rise+offset)/np.hypot(run, rise)) - np.arctan2(rise, run))
 
+    from . import dial_fit
+
+    # Read each land independently from the STL. Mask only the intentional pad/shaft contact.
+    pads = [hub.slice(seat - c.PAD_START - t) for t in np.arange(p.layer/2, c.PAD_LENGTH, p.layer)]
+    tips = [dial_fit.diameters(layer)[0] for layer in pads]
+    sizes = dial_fit.shaft_sizes(p)
+    force = [dial_fit.insertion_force(pads, d, p.layer) for d in sizes]
+    mask = c.crush_ribs(p, p.dial_rib_tip_d, 8.5 - p.dial_engagement, 8.5)
+    bite = volume(hub ^ mask, shaft)
+    hub -= mask
+    rep.expect(bite > EPS and np.allclose(tips, p.dial_rib_tip_d, atol=.002)
+               and np.max(tips) < min(sizes), "ハブの圧入パッド3か所と締め代")
+    rep.expect(0 < min(force) and max(force) < ALPS_PUSH / 2, "ダイヤルの押し込み力の見積もり")
+    rep.add(f"- 圧入パッドの内接円 Ø{np.mean(tips):.3f} mm。軸径、片側の締め代、推定圧入力は "
+            + "、".join(f"Ø{d:.2f} mmで {(d - np.mean(tips))/2:.3f} mm・{load:.1f} N"
+                        for d, load in zip(sizes, force)) + "。")
     outer_y = hub.ray_cast([0., 1., 7.], [0., 4., 7.])[0].position[1]
     outer_r = hub.ray_cast([2., 0., 7.], [5., 0., 7.])[0].position[0]
     key_r, inner_y = key.bounding_box()[3:5]
@@ -160,6 +176,9 @@ def corner(rep, p, lay, parts):
     rep.add(f"- 軸先端に着座したときの押さえ／モジュールまでの距離 {near[0]:.3f}／{near[1]:.3f} mm。"
             f"傾き上限 {np.degrees(tilt):.3f}° の全方位包絡では {limits[0]:.3f}／{limits[1]:.3f} mm、"
             f"最大干渉 {collisions:.3f} mm³。")
+
+
+ALPS_PUSH = 80.0  # N, push-pull strength of EC12E (Alps catalogue)
 
 
 def valid_key(gap):

@@ -107,8 +107,9 @@ def registered(folder: Path) -> list[str]:
     return sorted(_load(folder)["files"])
 
 
-# Fixed comparison set from cb372be2. A clean archive can build offline.
+# Fixed comparison set from e4f74d49 (A-5.8.0-35deg). A clean archive can build offline.
 PREVIOUS = {
+    "battery_fit_test.stl": "18336e75aad2166f5d393841ca4ae73a97463fbfefac6122475e677880a1810b",
     "cap_fit_test.stl": "9cf5dc03ff68a8d50f966ce9ce2146cb1319fb8a74d11e08974cda40e49c35e3",
     "dial_fit_test.stl": "840c9687bd5ab8f01d74ec16229286e72098cede3d46222e27e58e2aea94ab39",
     "fit_test.stl": "d675d13d4c621e6a23837c0cc160bb1d7f9fcd7c36af043b823cb51148017c85",
@@ -118,25 +119,31 @@ PREVIOUS = {
     "keycap_space.stl": "ee9a3175030faae20bc2773787df6b6b25116b3384e94d36a183d07f79c243d7",
     "keycap_voice.stl": "52f8a83adc1de93913fcba027731f75a1a5bea9a13dab8e78f45dda3f57518f7",
     "left_base.stl": "894e5b6d37e5db9b29d3bcbebeed9ac91f55c85c99d5a05f26a1b13dd17fc4a5",
+    "left_battery_cap.stl": "3f20e1e8bc3c53bea872327bb3c39bf42018ebe02242bc23b7c0c23d8b85fa8c",
+    "left_battery_leaf.stl": "66fbd55f3a98d7ec5f6993b03a04e33860cfab03e5e8ddde94cfeff311de465b",
+    "left_battery_roof.stl": "d0f041b3670c9c7d5a8aba7a5134891b0b0a71b63aa6e56dd5bb8978cb03f5e8",
     "left_corner_clamp.stl": "50e6e6bedcf873156e10b41635d6c2e8424cb586d1a833607e53b4a9d6877938",
     "left_corner_module.stl": "806a0830dce05905d949dc0dfe642e7e16361a2c481de4f58f362addb1371a21",
     "left_corner_pcb_mock.stl": "25abac4532e7fe654d168df62bccef06f9b94d65591fbcbd0c8fcf099a7bd33e",
     "left_corner_washer.stl": "af1364f95984d1c4f8d6f061e4ab171560fd5fbf60cb39bb3cddd384dadb14fe",
     "left_encoder_mock.stl": "e9664931c60c3abae23a26b872f3eefaa9f1637b18d8e3e3efcaad98b7ccb9d2",
     "left_encoder_retainer.stl": "50b696e7fc85c32230d093e77acef0fa0be29ce73d073d8f4f971bc064270424",
-    "left_foot.stl": "ffd0bb101e23fabfa35fb552fead207e4f5c3cfcb7ffc126b0a248cd9a5f0df4",
+    "left_foot.stl": "df4cb1a9d065a0274e956eadf5212b6370071d507af91b367f4689da6f7503ab",
     "left_main_pcb_mock.stl": "cd20f158040fc94957680c87764dd079282acd59a0702c250bf9fb0af0a721a3",
     "left_plate.stl": "2c8bb365b405d4f2ca816e0f8d328f3960a423e592b0385e4bfb16e6b3b4ec9f",
     "left_wheel.stl": "df829a71e046406630d5a2e3eb0c9ed9b00cf1b31243d6131e0c0384f47d4015",
     "plate_key.stl": "afe22cd2a37a7ab59dc2d15f3ecdea2bf1097b9550ad0109745ff639e5e5f83d",
-    "rear_fit_test.stl": "5e04542489a05b6733a7bf3cc43005655616988ef5b66444845f77034e77b30a",
+    "rear_fit_test.stl": "f6bcdaaf34a353771d08e666f93c4fe6feff66ed9511a54b7d961aab4b0284e0",
     "rear_switch_slider.stl": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f",
     "rear_usb_pcb_mock.stl": "4a066bdfaf938a30245cbda897d14fcf2ec1dd9e58ffb56e4132caf08af5ff60",
-    "right_aa_mock.stl": "7e4665495cc5ab925597b1b2f7313c193ca6e320b9a969f2fb65d0984370693c",
+    "right_aa_mock.stl": "b1b35c15c35d290255eedc2ff02214363ec8cf91609f59ae4915b8f07bd562bf",
     "right_ball_cup.stl": "91d3e172edca395b6f508693313f74115c445a80fd99177e025d47a3927a79c0",
     "right_ball_pcb_mock.stl": "abe20fb167e3b27d97f40c9d6fd3a7ee6feab79a3078c69a5de5c796b12e7277",
     "right_base.stl": "3cc9dba02eea53ac9ea1494c8bad5cb1fe76b0acb7ec530e6e60abcb5d610807",
-    "right_foot.stl": "4b37d5492b8305ff8e5f75616d48981883dcefb7c13308f2448ef1d6cef05c6e",
+    "right_battery_cap.stl": "6df6c02c1ab92238824e0c29032d89f04a8a19590cf6d5fadf97e43670e87e0c",
+    "right_battery_leaf.stl": "a065276a05934dd10f294cf42b9cf0e0c2925e0e4982905b090c23d5c0b94b8a",
+    "right_battery_roof.stl": "1d8b25668e2c251e6dae17176a45a7f4c3629ac127e41e3330e99320ed7850fe",
+    "right_foot.stl": "29fd0dd68433d490327a50555723bd16bd66ca7e17d0a36da573844674753858",
     "right_main_pcb_mock.stl": "6b8a6629452b483126f0da0eb0a3e8e1a6246a8205df398f7038c1baa93fdb0f",
     "right_plate.stl": "b8b5a90f1825913120caacbfa982079125729f556e1802ff2ce674deee84d533",
     "right_sensor_mock.stl": "c5d4762c40c6145107738b24c724d681961597c3762dda231c9e2716bfaa01b7",
@@ -162,7 +169,7 @@ def record(folder: Path, written: dict[str, Params]) -> None:
     sets = {key: value for key, value in sorted(doc["sets"].items()) if key in used}
     same = {name: sha for name, sha in PREVIOUS.items() if files.get(name, {}).get("sha256") == sha}
     out = {"format": FORMAT, "sets": sets, "files": files,
-           "unchanged_sha256_from_A-5.7.7-35deg": same}
+           "unchanged_sha256_from_A-5.8.0-35deg": same}
     (folder / NAME).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
 
 

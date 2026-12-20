@@ -3,7 +3,7 @@
 from functools import lru_cache
 
 import numpy as np
-from manifold3d import CrossSection, Manifold
+from manifold3d import CrossSection, JoinType, Manifold
 
 from . import fasteners, fixtures as f, geom, parts, shell
 from .layout import Key
@@ -75,7 +75,28 @@ def dial_print(p, solid):
     return solid.mirror((0, 0, 1)).translate((0, 0, p.dial_t))
 
 
-def dial(p):
+RIB_ANGLES = (-90.0, -30.0, -150.0)  # opposite the outer D flat, so the ribs press the flat onto the bore
+PAD_START = 0.8  # depth from the seating annulus, in print direction
+PAD_LENGTH = 0.4
+
+
+def crush_ribs(p, tip_d, z0, z1):
+    """Three broad pads on the bore wall. A short axial land limits the contact area."""
+    wall = p.dial_axle_d / 2 + p.dial_radial_gap
+    tip = tip_d / 2
+    high = min(z1, z0 + p.dial_engagement) - PAD_START
+    low = high - PAD_LENGTH
+    pad = geom.section([(tip, -.18), (wall+.08, -.51), (wall+.08, .51), (tip, .18)])
+    return geom.union_all(geom.prism(pad.rotate(a), low, high) for a in RIB_ANGLES)
+
+
+def rib_press(p, lay):
+    """World space the crush ribs share with the encoder shaft on purpose (the interference fit)."""
+    ribs = crush_ribs(p, p.dial_rib_tip_d, -p.dial_engagement, 0.01)
+    return geom.move(geom.move(ribs, *dial_frame(p)), *shell.ball_cup_frame(p, lay))
+
+
+def dial(p, ribs=True):
     angles = np.arange(p.dial_teeth * 2) * np.pi / p.dial_teeth
     radii = p.dial_d / 2 - (np.arange(len(angles)) % 2) * p.dial_knurl
     rim = geom.section(
@@ -88,17 +109,53 @@ def dial(p):
     skirt = CrossSection.circle(p.dial_hub_d / 2, 96)
     disk = geom.prism(rim, 0, p.dial_t) + geom.prism(skirt, low, 0.1)
     disk -= geom.prism(bore, low - 0.1, ceiling)
+    if ribs:
+        disk += crush_ribs(p, p.dial_rib_tip_d, low, ceiling + 0.01)
     return disk + geom.prism(shaft_key(p, p.dial_key_gap, p.dial_inner_flat_gap), low, ceiling + 0.05)
 
 
+def ear_sites(p):
+    """Centres of the two M2 holes in the rear ears (encoder frame, D-056)."""
+    x, y = p.encoder_ear_xy
+    return ((-x, y), (x, y))
+
+
+def card_outline(p, chamfer=2.0):
+    """The 16.8 x 16.0 card of the gauge (front corners chamfered clear of the click terminals)."""
+    bw, bd, _ = p.encoder_board
+    x, y, c = bw/2, p.encoder_front, chamfer
+    return geom.section([(-x,y-bd), (x,y-bd), (x,y-c), (x-c,y), (c-x,y), (-x,y-c)])
+
+
+def ear_outline(p):
+    """Card plus the rear ears. Concave corners get R1.0, as on the real left_encoder board."""
+    x, y = p.encoder_ear_xy
+    r, inner = p.encoder_ear_r, p.encoder_ear_inner
+    ears = [CrossSection.circle(r, 96).translate((s * x, y))
+            + geom.rect(s * (x + inner) / 2, y, x - inner, 2 * r) for s in (-1, 1)]
+    out = card_outline(p) + ears[0] + ears[1]
+    return out.offset(1.0, JoinType.Round, 2.0, 96).offset(-1.0, JoinType.Round, 2.0, 96)
+
+
+def ear_lobes(p):
+    """Only the parts of the outline outside the card."""
+    return ear_outline(p) - card_outline(p)
+
+
 def encoder(p):
+    """Printed gauge with the rear ears and their M2 clearance holes."""
+    t = p.encoder_board[2]
+    # Overlap the card by 0.3 so no ear edge lies on a card face.
+    ears = geom.prism(ear_lobes(p).offset(0.3, JoinType.Miter, 2.0) ^ ear_outline(p), 0, t)
+    holes = geom.union_all(fasteners.shaft(p.m2_clear_d, -1, t + 1, q) for q in ear_sites(p))
+    return encoder_core(p) + ears - holes
+
+
+def encoder_core(p, chamfer=2.0):
     """Separate upright printed gauge. Its horizontal daughterboard keys the pocket."""
     w, d, h = p.encoder_whd
-    bw, bd, t = p.encoder_board
-    # Chamfer the front two corners clear of the click terminals.
-    x, y, c = bw/2, p.encoder_front, 2.8
-    body = geom.prism(geom.section([(-x,y-bd), (x,y-bd), (x,y-c),
-                                    (x-c,y), (c-x,y), (-x,y-c)]), 0, t)
+    t = p.encoder_board[2]
+    body = geom.prism(card_outline(p, chamfer), 0, t)
     # Solid gauge fills the recess between the two feet, so its bottom
     # prints flat. Test the actual stepped package separately on the STL.
     body += f.patch(0, 0, w, d, t - 0.05, t + h)
@@ -188,7 +245,8 @@ def board_outline(p):
     hull += geom.rect(lead[-1][0] - 4.5, lead[-1][1] - 5.5, 9, 4)
     # The PCB outline clears the encoder even at the end of its measured seating play.
     # Under the daughterboard it also leaves 0.10 mm down the bezel for the loaded retainer.
-    enc = geom.move(encoder(p), *encoder_transform(p))
+    # Keep the released A-5.7.7 mock-board relief. Measure the real pair separately.
+    enc = geom.move(encoder_core(p, chamfer=2.8), *encoder_transform(p))
     near = enc ^ geom.box(
         -25, 25, -35, 40, p.corner_datum - 0.4, p.corner_datum + p.pcb_t + 0.4
     )
@@ -214,6 +272,18 @@ def board_print(p):
 
 
 def encoder_saddle(p):
+    """Retainer of A-5.8.1: the A-5.7.7 crossbar carries the two ear bosses (see carrier)."""
+    return carrier(p, retainer_a577(p))
+
+
+def encoder_cavity(p):
+    """Straight pocket of the gauge, open towards the front of the module (A-5.7.7)."""
+    room = encoder_core(p, chamfer=2.8).minkowski_sum(Manifold.cube((2 * p.encoder_seat_gap,) * 3, True))
+    clearance = geom.move(room, *encoder_transform(p))
+    return Manifold.batch_hull([clearance, clearance.translate((0, 0, -32))])
+
+
+def retainer_a577(p):
     """A removable crossbar with two broad seats under the daughterboard. Two socket screws load the side tabs."""
     # Drawn about the dial axis. The crossbar and shoes follow the card datum y0;
     # each lug follows its screw bearing surface.
@@ -240,8 +310,6 @@ def encoder_saddle(p):
         a, b = sorted((sign * 5.2, sign * 7.5))
         saddle -= geom.box(a, b, y0 - 3.3, y0 + 0.7, 0, 14.30)
     saddle = saddle.translate((x0, 0, 0))
-    room = encoder(p).minkowski_sum(Manifold.cube((2 * p.encoder_seat_gap,) * 3, True))
-    clearance = geom.move(room, *encoder_transform(p))
     for x, y in fasteners.saddle_sites(p):
         saddle -= fasteners.shaft(p.m2_clear_d, 10., z + .1, (x, y))
     # Clearance under the two banks of soldered leads, leaving the edges seated.
@@ -251,7 +319,7 @@ def encoder_saddle(p):
     saddle -= geom.move(f.patch(0,-7.5, 8., 2.6,-2.2,.05),r,o)
     dial_room = Manifold.cylinder(p.dial_t + 2*p.dial_room, p.dial_d / 2 + .47, p.dial_d / 2 + .47, 96)
     saddle -= geom.move(dial_room.translate((0, 0, -p.dial_room)), *dial_frame(p))
-    saddle -= Manifold.batch_hull([clearance, clearance.translate((0, 0, -32))])
+    saddle -= encoder_cavity(p)
     # Clear the solder banks through to the open end.
     for sign in (-1, 1):
         saddle -= f.patch(x0 + sign * 6.6, y0 - 6.2, 3.2, 9.5, 6.9, 16.0)
@@ -262,10 +330,164 @@ def encoder_saddle(p):
     return saddle - (tip - geom.convex([clip]))
 
 
+BOSS_R = 3.52     # ear bosses fill the ear clearance; the face is within the Ø7.0 keep-out of the board
+BOSS_FRONT = 3.8  # flat front of the ear bosses from the hole axis (1.25 mm over the pilot roof)
+BOSS_BACK = 3.62  # back of the ear bosses from the hole axis, past the rear edge of the ear clearance
+BOSS_TOP = 14.1   # module z of the flat print top of the ear bosses (print z 9.6 on the layer grid; 1.25 mm over a 3.2 pilot)
+TWEEZER_Y, TWEEZER_SLOPE = 17.47, 0.497  # lower edge of the plate behind the left lug (module y at z = head)
+
+
+def roof(r, peak=0.03):
+    """47-degree roof towards +y over a hole of radius r that prints almost sideways.
+
+    The corners sit just inside the circle (not on a polygon vertex), and the roof stays inside
+    fasteners.crown, which the joint and insert audits use as the reference void.
+    """
+    t = 0.97 * r / np.sqrt(2)
+    ridge = r * np.sqrt(2) + peak
+    roof = geom.section([(-t, t), (t, t), (0, ridge)])
+    # A Ø3.2 pilot would leave just 1.20 mm at the Ø7 seat rim.
+    # Cap its apex with a short flat (~0.14 mm), retaining both flanks.
+    if ridge > 2.22:
+        roof ^= geom.rect(0., 0., 5., 4.44)
+    return roof
+
+
+def ear_pilot(p, diameter=None):
+    """Blind hole of an ear insert in the frame of its joint (axis +z, seat at z = 0).
+
+    The pilot prints almost on its side; its axis rises 15 degrees towards the mouth. A roof covers
+    its top. At the bottom, the 45-degree lead-in sits lower than the bore for the first 1.3 mm, so
+    the layer under the mouth would close a 0.2 mm web over the bore. A flat floor at the lowest
+    point of the mouth runs into the bore until the bore passes below it.
+    """
+    d = diameter or p.insert_hole_d
+    r, c = d / 2, p.insert_chamfer
+    down = encoder_transform(p)[0][2]  # module z, the print down direction, in the card frame
+    side = np.hypot(down[0], down[1])
+    reach = c * side / abs(down[2]) + 0.3
+    lead = Manifold.batch_hull([fasteners.shaft(d + 2 * c, -0.001, 0.05), fasteners.shaft(d, -reach - 0.01, -reach)])
+    floor = lead ^ geom.convex([geom.Plane(down, (r + c) * side)])
+    return fasteners.pilot(p, p.encoder_depth, d) + geom.prism(roof(r), -p.encoder_depth, 0.02) + floor
+
+
+def ear_boss(p, site):
+    """Insert boss under one ear. Its flat front (the print top) leaves 1.25 mm of wall over the roof of
+    the sideways pilot; the face that carries the card is the part inside the ear (within Ø7.0)."""
+    x, y = site
+    low = -(p.encoder_depth + 1.2)
+    # Square, so its back and sides run past the ear clearance instead of crossing it.
+    face = geom.rect(x, y + (BOSS_FRONT - BOSS_BACK) / 2, 2 * BOSS_R, BOSS_FRONT + BOSS_BACK)
+    return geom.prism(face, low, 0.0)
+
+
+def carrier(p, saddle):
+    """D-056. The card is screwed to two bosses under its rear ears with M2 x 5 from the F side.
+
+    The bosses reach 3.0 mm behind the old print bed, so a back plate fills the shadow of the
+    retainer up to encoder_back_z (3.8 mm behind it, which also stiffens the mount). The M2 x 12
+    heads stay on the same bearing plane, sunk in it.
+    The bays over the ears are boxes in the module frame (the print frame), so they meet the
+    A-5.7.7 faces square and leave no sloping slivers in the print layers.
+    """
+    r, o = encoder_transform(p)
+    card = lambda m: geom.move(m, r, o)
+    gap = p.encoder_seat_gap
+    head = p.encoder_head_z - gap
+    x0, y0 = rig(p)
+    # The print top of each boss is flat (module z), so its last layers are not thin slivers, and
+    # the back corner of each boss stops at the print bed.
+    bosses = card(geom.union_all(ear_boss(p, q) for q in ear_sites(p)))
+    bosses -= geom.box(-40, 40, -40, 60, 0, BOSS_TOP) + geom.box(-40, 40, -40, 60, p.encoder_back_z, 60)
+    # Broad webs connect both lugs to the bosses. Step down to z=10.5
+    # near the posts and keep 0.3 above the module wall elsewhere.
+    arm = geom.box(x0 + 7.0, x0 + 22.45, 0.5, 13.15, 13.6, head)
+    arm += geom.box(x0 - 20.0, x0 - 8.8, 17.65, 24.1, 10.5, head)
+    arm += geom.box(x0 - 15.55, x0 - 8.8, 23., 25.0, 10.5, head)
+    arm += geom.box(x0 - 13.5, x0 - 7., 5.25, 23., 10.5, head)
+    arm += geom.box(x0 + 7.0, x0 + 22.45, 6.95, 13.15, 10.5, head)
+    arm += geom.box(x0 + 7., x0 + 14.5, 7.05, 16.8, 13.6, head)
+    arm += geom.box(x0 + 7., x0 + 12.0, 0.5, 9., 10.5, head)
+    body = saddle + bosses + arm
+    # Keep the plate sides 0.02 inside the faces above it, so no two faces coincide.
+    body += geom.prism(body.project().offset(-0.02, JoinType.Miter, 2.0), head - 0.3, p.encoder_back_z)
+
+    # Remove the old lips over the full insertion path, including the
+    # chamfered corners. Keep a 45° gusset outside the right ear.
+    above_seat = card(geom.box(-30, 30, -30, 20, -gap, 30))
+
+    def opening(lo, hi, zmax):
+        return geom.box(x0 + lo, x0 + hi, -10, 40, 6, zmax) ^ above_seat
+
+    gusset = geom.box(x0 + 8.95, x0 + 15., 5., 13.15, 10.5, 14.5)
+    gusset ^= geom.convex([geom.Plane.through((0, 1, 1), (0, 10.65, 14.1))])
+    body -= geom.box(x0 + 8.2, x0 + 10., 5., 18., 6., 10.5)
+    body -= geom.box(x0 - 5.3, x0 + 5.3, 8, 15, 14, 19.5)
+    body -= opening(-8.95, 8.95, 19.5)
+    # Follow the rising card edge in the left arm so the crossbar
+    # still transfers load around the wiring notch to the M2×12 lug.
+    body -= opening(-13.5, -5.25, 19.5)
+    body -= opening(-13.5, -5.25, 20.3) ^ geom.box(-25, 5, 0, 20.25, 0, 26)
+    body -= opening(-13.5, -5.25, 21.2) ^ geom.box(-25, 5, 0, 17.65, 0, 26)
+    body -= opening(5.25, 14.5, 21.5) - gusset
+    # Open the thin wall between the left lug bore and the card. Keep
+    # the last millimetre closed under the screw head and slit bridges.
+    body -= geom.box(x0 - 14.25, x0 - 13.3, 11., 40., 6., 18.9)
+    body -= geom.box(x0 - 15.5, x0 - 13., 19.1, 21.4, 6., 18.9)
+    # Leave the two EC12E mounting tabs and their solder fillets clear.
+    body -= geom.box(x0 - 8.3, x0 + 8.3, 8.7, 10.5, 6., 11.7)
+    # The 8-way harness moves past the back of the left ear when
+    # lifting the plate. Keep the full thickness behind the ear itself.
+    notch = geom.box(x0 - 13.5, x0 - 9.3, 14.4, 17.6, 21.1, 26.)
+    body -= notch ^ geom.convex([geom.Plane.through((1, -1.4, 0), (x0 - 10.65, 15., 21.1))])
+    body += bosses
+    # Under the body of the card the bosses touch only within the Ø7.0 keep-out round each hole
+    # (interface D-056); outside it they stay 0.10 below the card, like the A-5.7.7 seats.
+    keep = geom.union_all(CrossSection.circle(3.5, 96).translate(q) for q in ear_sites(p))
+    body -= card(geom.prism(geom.rect(0, -7.85, 29, 7.8) - keep, -gap, gap))
+    pilot = ear_pilot(p)
+    body -= card(geom.union_all(pilot.translate((x, y, 0)) for x, y in ear_sites(p)))
+    body -= geom.box(x0 - p.encoder_ear_inner, x0 + p.encoder_lead_x + 1.78,
+                     y0 - 20.3, y0 - 2.40 - p.dial_register_drop, 0, p.encoder_back_z + 1)
+    # 1.3 mm of wall round each sunk M2 x 12 head.
+    for x, y in fasteners.saddle_sites(p):
+        body += fasteners.shaft(p.m2_head_d + 2.6, head - 0.3, p.encoder_back_z, (x, y))
+    # Square off the corner between the head pocket and the tweezers
+    # ramp. The circular wall alone tapers to one bead near print z=3.5.
+    body += geom.box(x0 - 14., x0 - 12.25, 17.4, 20.25, head - .3, p.encoder_back_z)
+    # Keep two service paths of A-5.7.7 open past the deeper back: the module leaving the case with
+    # the plate and main board in place (left_checks.mechanics, near J4), and the straight tweezers
+    # path to the corner end of the 8-way harness (interfaces.APPROACH), near the left lug.
+    # A-5.7.7 chamfered the crossbar along the first. The plane, 0.12 further in, runs on through
+    # the back and keeps the 0.10 of A-5.7.7 to the path.
+    clip = geom.Plane.through((1, 1.2, 1.), (x0 + 9.2, y0 + 2.55, head)).shifted(-0.12)
+    body -= geom.box(x0 + 2, x0 + 10, y0, y0 + 8, 13, p.encoder_back_z + 1) - geom.convex([clip])
+    # The same path passes the far corner of the back under the right lug; bevel it at 45 degrees.
+    bevel = geom.Plane.through((1, 1, 1), (x0 + 21.6, y0 - 4.15, 22.65))
+    body -= geom.box(x0 + 17, x0 + 23, y0 - 8, y0, head, p.encoder_back_z + 1) - geom.convex([bevel])
+    # Stop the tweezer cut at y=12.35 so the back plate supports the left boss on every layer.
+    body -= (geom.box(x0 - 25, x0 - 12.25, 12.35, y0 + 2.45, head - 0.31, p.encoder_back_z + 1)
+             ^ geom.convex([geom.Plane.through((0, 1, -TWEEZER_SLOPE), (0, TWEEZER_Y, head - 0.3))])) - bosses
+    sink = p.encoder_back_z - head
+    for x, y in fasteners.saddle_sites(p):
+        body -= fasteners.shaft(p.m2_clear_d, 10., p.encoder_back_z + 1, (x, y))
+        # Two orthogonal one-layer slit bridges, as under the base screws, then flip to the module frame.
+        rr, a = p.m2_head_d / 2, p.m2_clear_d / 2
+        relief = fasteners.shaft(2 * rr, -1, sink)
+        if x < x0:
+            # The tweezers path takes the lower wall of the left pocket; open it fully downwards.
+            # Narrow the mouth by 0.1 per side to keep the rim printable.
+            mouth = fasteners.shaft(2 * (rr - .10), -1, sink, (0., 3.5))
+            relief = Manifold.batch_hull([relief, mouth])
+        relief += fasteners.shaft(2 * rr, sink - 0.1, sink + p.layer) ^ geom.box(-rr, rr, -a, a, 0, sink + 1)
+        relief += geom.box(-a, a, -a, a, sink - 0.1, sink + 2 * p.layer)
+        body -= relief.rotate((180, 0, 0)).translate((x, y, p.encoder_back_z))
+    # Merge coincident edges at the inclined seats before float32 STL export.
+    return body.simplify(1e-5)
+
+
 def saddle_print(p, shape):
-    return shape.rotate((180, 0, 0)).translate(
-        (0, 0, p.encoder_head_z - p.encoder_seat_gap)
-    )
+    return shape.rotate((180, 0, 0)).translate((0, 0, p.encoder_back_z))
 
 
 
@@ -341,7 +563,8 @@ def module(p, lay):
                         p.corner_datum, 45)
     # The body and daughterboard register on their front edges. Side walls locate x and y.
     r, o = encoder_transform(p)
-    enc = encoder(p)
+    # Preserve the released bezel cutout. The full module sweep checks the new card.
+    enc = encoder_core(p, chamfer=2.8)
     panel -= rear_channel(geom.move(enc, r, o), p.card_gap)
     w, d, height = p.encoder_whd
     t = p.encoder_board[2]

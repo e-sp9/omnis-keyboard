@@ -7,7 +7,7 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 
-from . import assembly, fixtures, parts, shell
+from . import assembly, fixtures, geom as g, parts, shell
 
 
 def _segments(archive, wanted, *, feeds=None, collect=None, travel=None):
@@ -715,17 +715,26 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
 
         x0, y0 = rig(p)
         top = y0 + p.encoder_bridge_top
-        # The dial relief cuts into the front of the beam above layer 11.
-        # Count the first 1.20 mm of actual wall from the sliced STL edge.
+        # Audit the rear beam through to its top skin. Its front ends at module z=19.5
+        # where the encoder-board insertion path now opens to the dial side.
         counts = []
-        for z in np.arange(p.layer, 3.01, p.layer):
+        end = p.encoder_back_z - 19.5
+        for z in np.arange(p.layer, end + .01, p.layer):
             h = z - p.layer/2
             for x in (x0+p.encoder_lead_x, x0, x0-p.encoder_lead_x):
-                face = shape.ray_cast((x, -top-.1, h), (x, -top+1., h))
+                face = shape.ray_cast((x, -top-.1, h), (x, -top+2., h))
                 if not face:
-                    raise ValueError("左押さえの横梁が1 mm以上欠けている")
+                    raise ValueError("左押さえの横梁が2 mm以上欠けている")
                 y = face[0].position[1]
-                counts.append(_walls(layers[round(z, 3)], (x, y-.08), (x, y+1.20), end_radius=.08))
+                roads = layers[round(z, 3)]
+                count = _walls(roads, (x, y-.08), (x, y+1.20), end_radius=.08)
+                if z < end - .01:
+                    counts.append(count)
+                else:
+                    # Bambu prints the exposed top as one perimeter and solid surface roads.
+                    patch = rear_roads.ink(roads, np.array([x, y]), (x-1, y-1, x+1, y+2))
+                    if not count or (g.rect(0., .60, .15, 1.0) - patch).area() > .005:
+                        raise ValueError("押さえの横梁の上面が欠けている")
         out["encoder_crossbar_perimeters"] = min(counts)
     if name == "right_foot":
         rot, orig = fixtures.optical_frame(p)
