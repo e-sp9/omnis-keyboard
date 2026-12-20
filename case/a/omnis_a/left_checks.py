@@ -206,14 +206,17 @@ def inspect(rep, p, stl, files, read):
             continue  # individual solids of the same purchased switch
         if {a, b} == {"switch_pins", "sockets"}:
             continue
-        v = abs((h[a] ^ h[b]).volume())
+        common = h[a] ^ h[b]
+        if {a, b} == {"wheel", "encoder"}:
+            common -= c.rib_press(p, lay)  # crush ribs on the shaft (satellite_checks)
+        v = abs(common.volume())
         worst = max(worst, v)
         rep.expect(v < 0.0005, f"左 {a} × {b} {v:.5f} mm³")
     rep.add(f"- 組み付けた全組合せの最大干渉 {worst:.3f} mm³。")
     corner_caps(rep, p, stl, files, read)
     module = local(h["corner_module"])
     room = local(h["base"])
-    encoder_loads(
+    stiffness = encoder_loads(
         rep,
         p,
         r,
@@ -321,7 +324,8 @@ def inspect(rep, p, stl, files, read):
     )
     rep.expect(residual >= 0.22, "ダイヤルの最悪偏心時の回転すき間")
     lead, _ = c.encoder_leads(p)
-    lead_gap, side_gap = lead_notch_gaps(h, r[:, 0])
+    ear_screws = geom.union_all(j.screw() for j in fasteners.joints(p, lay) if j.group == "エンコーダー基板")
+    lead_gap, side_gap = lead_notch_gaps(h, r[:, 0], ear_screws)
     rep.expect(lead_gap >= 0.30, "短いリードと押さえ切欠きのすき間")
     rep.expect(side_gap >= 0.24, "横遊び端でリードが押さえに触れない")
     rep.add(f"- リードと押さえ切欠きの最短距離は設計位置で {lead_gap:.3f} mm、横遊び端で {side_gap:.3f} mm。")
@@ -379,55 +383,63 @@ def inspect(rep, p, stl, files, read):
         )
     al.guide_strength(rep, p, lay, h)
     mechanics(rep, p, lay, h, stl, files, read)
+    return stiffness
 
 
-def lead_notch_gaps(h, lateral_axis):
+def lead_notch_gaps(h, lateral_axis, screws):
     """Displace the flexible lead with the encoder to either end of its lateral play."""
     lead, retainer = h["encoder_leads"], h["saddle"]
     gaps = []
     for sign in (-1, 1):
         axis = sign * lateral_axis
         move = lambda solid, t: solid.translate(t * axis)
-        travel = fc.first_hit(h["encoder"], h["corner_module"] + retainer, move, 1)
+        travel = fc.first_hit(h["encoder"], h["corner_module"] + retainer + screws, move, 1)
         gaps.append(move(lead, travel).min_gap(retainer, 2))
     return lead.min_gap(retainer, 2), min(gaps)
 
 
+EAR_PRY = 3.5  # effective head-to-seat couple, shorter than the 5.1 mm edge-to-edge span
+PRELOAD = 45.  # assumed residual clamping force per ear screw (N), verify on the bench
+
+
 def encoder_loads(rep, p, rot, local):
-    """Series clearances and conservative beam bounds for the load path in the delivered meshes."""
+    """D-056 load path: dial, the card screwed to the two ear bosses, the retainer and its two M2 x 12.
+
+    The elastic travel of the card mount is the FEM of encoder_tilt (retainer and module posts) at the
+    worst of sixteen points on the top face of the dial. The dial disk and shaft use beam bounds. Each
+    ear screw is pried about the far edge of its seat; the seat takes twice the screw tension on half
+    of its annulus.
+    """
+    from . import encoder_tilt as et
+
     enc, saddle = (local[k] for k in ("encoder", "saddle"))
     module, board = local["corner_module"], local["corner_pcb"]
     force, E = 15.0, p.compression_modulus
     skin = 0.8
-    # The clearance cuts leave a pentagonal beam. Project the void across
-    # both shoes to obtain the common section and credit three of five roads.
-    x0,y0=c.rig(p)
-    window=geom.box(x0-9,x0+9,y0-3.,y0+5.,14.,20.)
-    void=geom.move(window-saddle,np.eye(3)[[1,2,0]],np.zeros(3)).project()
-    sec=geom.rect(y0+1.,17.,8.,6.)-void
-    rep.expect(len(sec.decompose())==1 and sec.area()>25., "押さえの横梁の連続断面")
-    loops=(sec-geom.grow(sec,-1.20)).to_polygons()
-    a=np.vstack(loops)
-    b=np.vstack([np.roll(loop,-1,axis=0) for loop in loops])
-    cross=a[:,0]*b[:,1]-a[:,1]*b[:,0]
-    area=cross.sum()/2
-    centroid=((a+b)*cross[:,None]).sum(axis=0)/(6*area)
-    second=((a.T*cross)@a+(b.T*cross)@b)/12
-    mixed=(a.T*cross)@b/24
-    tensor=second+mixed+mixed.T-area*np.outer(centroid,centroid)
-    inertia=min(np.linalg.eigvalsh(tensor))
-    span=c.mount_span(p)
-    bar_stress=np.linalg.norm(np.linalg.solve(tensor,(a-centroid).T),axis=0).max()*force*span/4
-    bar_delta=force*span**3/(48*E*inertia)
+    re, oe = c.encoder_transform(p)
+    card = lambda m: geom.move(m, re.T, -re.T @ oe)
+    stiffness = et.elastic(p, card(saddle), et.module_bosses(p, card(module)))
+    (C, _), x0 = stiffness
+    rd, od = c.dial_frame(p)
+    top = float((re.T @ (od + rd @ [0.0, 0.0, p.dial_t] - oe))[2])
+    ring = [np.array([rad * np.cos(a), rad * np.sin(a), top])
+            for rad in (p.dial_d / 2, p.dial_d / 2 - 1.2) for a in np.radians(np.arange(0, 360, 45))]
+    ears = np.r_[np.asarray(c.ear_sites(p)).mean(axis=0), 0.0]
+    gap = abs(np.diff(np.asarray(c.ear_sites(p))[:, 0])[0])
+    seat = np.pi * (p.encoder_ear_r**2 - (p.insert_hole_d / 2 + p.insert_chamfer) ** 2) / 2
+    span = c.mount_span(p)
     reaction = force * (max(p.encoder_mount_x) + p.dial_d / 2) / span
-    bearing_stress = reaction / (np.pi * (1.75**2 - (p.m2_clear_d / 2)**2))
+    # Each M2 x 12 head (Ø3.8) sits in a counterbore under a one-layer slit bridge (left_corner.carrier):
+    # it bears only on the two caps of that layer beside the 2.30 mm slit.
+    caps = CrossSection.circle(1.9, 128) - CrossSection.circle(p.m2_clear_d / 2, 128)
+    caps -= geom.rect(0, 0, 4.0, p.m2_clear_d)
+    bearing_stress = reaction / caps.area()
     # Approximate the hollow shaft by an annulus. The dial seats on its end face.
     rad = p.dial_axle_d / 2
     shaft_w = np.pi * (rad**4 - (rad - skin) ** 4) / (4 * rad)
     bend = force * p.dial_t / 2 / shaft_w
     torsion = force * p.dial_d / 2 / (2 * shaft_w)
     shaft_stress = np.hypot(bend, np.sqrt(3) * torsion)
-    rep.add(f"- 15 Nで仮軸 {shaft_stress:.2f} MPa、横梁 {bar_stress:.2f} MPa、座面 {bearing_stress:.2f} MPa。")
     # A 4 mm thumb contact on the rim, with the two skins of the disk carrying bending.
     strip = 4.0
     disk_i = (
@@ -440,6 +452,7 @@ def encoder_loads(rep, p, rot, local):
     shaft_delta = force * shaft_lever**3 / (3 * E * shaft_w * rad)
     # For a deliberately blocked dial also include rim travel due to shaft torsion (Poisson ratio 0.35).
     twist = force * (p.dial_d / 2) ** 2 * shaft_lever / (2 * shaft_w * rad * (E / 2.7))
+    rep.add(f"- 15 Nで仮軸 {shaft_stress:.2f} MPa、M2×12 の座面 {bearing_stress:.2f} MPa（頭が当たるスリット橋の両側 {caps.area():.2f} mm²、1本 {reaction:.1f} N）。")
     rep.add(
         f"- 外周の接触幅4 mm、PLAのポアソン比0.35で、円盤の曲げ {disk_stress:.2f} MPa。仮軸を固定したときのねじれによる外周移動 {twist:.3f} mm。"
     )
@@ -453,58 +466,47 @@ def encoder_loads(rep, p, rot, local):
         ("接線負", np.array([-1.0, 0, 0])),
     ):
         motion = lambda m, t: m.translate(t * direction)
-        eplay = fc.first_hit(enc, saddle, motion)
-        play = min(fc.first_hit(enc, module, motion, 1), eplay)
-        rep.expect(play <= .55, "固定した押さえと小基板の遊び")
+        # Under preload the ear surfaces cannot slide freely to the hole stops.
+        # Check eccentric deflection of the board below and lift-off in encoder_tilt.
         board_play = fc.first_hit(enc, board, motion, 2)
-        bearing = abs((motion(enc, eplay + 0.03) ^ saddle).volume()) / 0.03
-        stress = max(
-            disk_stress,
-            shaft_stress,
-            bar_stress,
-            bearing_stress,
-            force / max(bearing, 1e-6),
-        )
-        delta = bar_delta + shaft_delta + disk_delta
+        push = re.T @ direction * force
+        mount = max(et.rim_response(C, x0, q, push)[0] for q in ring)
+        # Prying about the ear line (x) needs the head-to-seat couple; tipping about y is taken by the
+        # pair of screws; a pull along the axis is shared.
+        tension = max(abs(np.cross(q - ears, push)[0]) / (2 * EAR_PRY) + abs(np.cross(q - ears, push)[1]) / gap
+                      for q in ring) + max(push[2], 0.0) / 2
+        seat_stress = (2 * tension + PRELOAD/2) / seat
+        rep.expect(tension < PRELOAD, "耳のネジの残留軸力")
+        stress = max(disk_stress, shaft_stress, bearing_stress, seat_stress)
+        delta = mount + shaft_delta + disk_delta
         if label.startswith("接線"):
             delta += twist
-        if label in ("下", "接線正", "接線負"):
-            posts = []
-            for _, x, y in c.mounts(p):
-                post = module ^ geom.box(x - 3.45, x + 3.45, y - 7.35, y - .45, 1., 10.51)
-                posts.append(fc.section_stiffness(post, 10.45, [[0,1,0],[1,0,0]],
-                                                  force, E, 1.1, None))
-            delta += max(d for d, _ in posts)
-            stress = max(stress, E * max(v for _, v in posts))
         if label == "下":
-            seated = board_play - play
-            small_load = seated - delta * 3 / force
-            loaded = seated - delta
-            rep.expect(loaded >= 0.25, f"真下15 Nでコーナー基板まで {loaded:.4f} mm")
-            rep.add(f"- 小基板とコーナー基板の真下距離は設計位置 {board_play:.3f} mm、遊び消費後 {seated:.3f} mm、真下3 Nで {small_load:.3f} mm、15 Nで {loaded:.3f} mm。")
-            # Superpose the measured angular end stops about the encoder centre
-            # on the seated translation. Each angular extreme is tested separately.
-            centre = np.asarray(enc.bounding_box()).reshape(2, 3).mean(axis=0)
-            stops = module + saddle
-            for name, rotate in (("x", geom.rot_x), ("y", geom.rot_y), ("z", geom.rot_z)):
-                for sign in (-1, 1):
-                    def turn(solid, angle):
-                        rotation = rotate(sign * angle)
-                        return geom.move(solid, rotation, centre - rotation @ centre)
-                    angle = fc.first_hit(enc, stops, turn, 4)
-                    extreme = motion(turn(enc, angle), play)
-                    vertical = fc.first_hit(extreme, board, motion, 1)
-                    shortest = extreme.min_gap(board, 1)
-                    rep.expect(angle < 4 and min(vertical, shortest) >= 0.25,
-                               "遊び消費後に傾けた小基板とコーナー基板の距離")
-                    rep.add(f"- 遊び消費後、{name}軸 {sign*angle:+.3f}°の端で真下 {vertical:.3f} mm、最短 {shortest:.3f} mm。")
+            from scipy.spatial.transform import Rotation
+
+            for load in (3., 15.):
+                gaps = []
+                for point in ring:
+                    wrench = np.r_[push, np.cross(point - x0, push)]
+                    q = (load / force) * C @ wrench
+                    turn = Rotation.from_rotvec(q[3:]).as_matrix()
+                    shifted = geom.move(card(enc), turn, x0 + q[:3] - turn @ x0)
+                    gaps.append(geom.move(shifted, re, oe).min_gap(corner_relief(), 1))
+                vertical = board_play - delta * load / force
+                rep.expect(vertical >= .25 and min(gaps) > 0., f"真下{load:g} Nでコーナー基板と接触")
+                rep.add(f"- 真下{load:g} Nで仮基板まで下向きに {vertical:.3f} mm。"
+                        f"偏心荷重16点で並進と回転を合成すると実外形まで最短 {min(gaps):.3f} mm。")
         rep.add(
-            f"- ダイヤルを{label}へ押すと、保持遊び {play:.3f} mm、有効受け面 {bearing:.2f} mm²。5／15 Nの弾性変位上限 {delta / 3:.3f}／{delta:.3f} mm、最大応力 {stress / 3:.2f}／{stress:.2f} MPa。基板に当たるまで {board_play:.3f} mm以上。"
+            f"- ダイヤルを{label}へ押すと、耳のネジ1本の引張 {tension / 3:.1f}／{tension:.1f} N、"
+            f"耳の座面は初期軸力{PRELOAD:g} N込みで15 N時に {seat_stress:.2f} MPa。5／15 Nの弾性変位上限 {delta / 3:.3f}／{delta:.3f} mm"
+            f"（取付部の有限要素 {mount / 3:.3f}／{mount:.3f} mm）、最大応力 {stress / 3:.2f}／{stress:.2f} MPa。基板に当たるまで {board_play:.3f} mm以上。"
         )
         rep.expect(
-            stress <= 10 and delta < 0.25 and play + delta < board_play,
+            stress <= 10 and delta < 0.25 and delta < board_play,
             f"ダイヤル{label}の荷重経路・基板分離",
         )
+
+    return stiffness
 
 
 def operating_forces(rep, p, lay, support="pads"):
@@ -588,6 +590,55 @@ def min_slide(mass, directions, mu):
     # Horizontal force balances friction with the direction-dependent normal reaction.
     denom = np.linalg.norm(directions[:, :2], axis=1) + mu * directions[:, 2]
     return mu * mass * 9.81e-3 / max(denom)
+
+
+def corner_relief():
+    """PR #12 (941fb6a3) left_corner Edge.Cuts in module coordinates.
+
+    Only the top edge (y up to 9.50) can approach the encoder. Fill the rest of
+    the 49 mm board width conservatively. The two KiCad arcs are mirror images.
+    """
+    start, mid, end = np.array([[9.02, 7.34], [9.650328, 7.555414], [10.017037, 8.111509]])
+    centre = np.linalg.solve(2 * np.array([mid-start, end-start]),
+                             [mid@mid - start@start, end@end - start@start])
+    angles = np.arctan2(*((np.array([start, end]) - centre).T[::-1]))
+    t = np.linspace(*angles, 96)
+    arc = centre + np.linalg.norm(start-centre) * np.column_stack([np.cos(t), np.sin(t)])
+    edge = np.vstack([arc, [10.377016, 9.5], [24.8, 9.5]])
+    outline = np.vstack([[-23.8, -26.805], [24.8, -26.805], edge[::-1], edge * [-1, 1] + [5, 0]])
+    return geom.prism(geom.section(outline), 2.2, 3.8)
+
+
+def card_access(rep, p, enc, retainer, inserts):
+    """In E, remove the board vertically on the bench, without the lead, wheel or screws."""
+    from .rear_checks import travel
+
+    outline = c.ear_outline(p)
+    hole = geom.union_all(fasteners.disc(q, 2.3) for q in c.ear_sites(p))
+    card = outline - hole
+    actual = enc.slice(.8)
+    error = (actual - card).area() + (card - actual).area()
+    front = actual ^ geom.rect(0., 7., 24., .00004)
+    width = front.bounds()[2] - front.bounds()[0]
+    rep.expect(error < .001 and abs(width - 12.8) < .003
+               and np.allclose(outline.bounds(), [-13.9, -11.4, 13.9, 7.], atol=.001),
+               "小基板の耳・穴・前辺と面取り")
+    fixed = retainer + inserts
+    # A continuous prism for the bare card. Include the complete EC12E gauge
+    # (on F) separately, raising its datum by the extra laminate thickness.
+    populated = enc ^ geom.box(-15, 15, -12, 8, p.pcb_t, 20)
+    sweep = travel(populated, 2, 1.44 - p.pcb_t, 25 + 1.85 - p.pcb_t)
+    for label, body in (
+        ("板厚上限1.76 mm", geom.prism(card, 0, 1.76 + 25)),
+        ("板厚1.44〜1.85 mm・外形片側+0.30 mm・EC12E付き",
+         geom.prism(geom.grow(outline, .30, True), 0, 1.85 + 25) + sweep),
+    ):
+        hit = abs((body ^ fixed).volume())
+        rep.expect(hit < .0005, f"小基板の着脱 {label} {hit:.6f} mm³")
+        rep.add(f"- インサートを入れた押さえから小基板をEの+Zへ25 mm連続掃引（{label}）。干渉 {hit:.3f} mm³。")
+    gap = geom.move(enc, *c.encoder_transform(p)).min_gap(corner_relief(), 2.)
+    rep.expect(.25 <= gap < 2., f"実基板の外形間距離 {gap:.4f} mm")
+    rep.add(f"- 小基板の前辺 {width:.3f} mm（面取り2 mm）。基板 #12 のコーナー基板の外形まで最短 {gap:.3f} mm。")
 
 
 def mechanics(rep, p, lay, h, stl, files, read):
@@ -688,7 +739,10 @@ def mechanics(rep, p, lay, h, stl, files, read):
         "corner_switch",
         "corner_legs",
     )
-    attached = union(hardware)
+    ear_joints = [j for j in fasteners.joints(p, lay) if j.group == "エンコーダー基板"]
+    ears = geom.union_all(j.screw() for j in ear_joints)
+    inserts = geom.union_all(j.brass(p) for j in ear_joints)
+    attached = union(hardware) + ears + inserts
     rigid = geom.move(module - parts.ball_snap_detents(p, expand=0.30), r, o)
     exit_axis = shell.cup_exit_direction(p, lay, shell.CUP_TILT)
     # Lead with the bottom edge. The upper rim then clears the new J4
@@ -751,19 +805,26 @@ def mechanics(rep, p, lay, h, stl, files, read):
     electronics = local(union(("encoder", "encoder_leads", "wheel")))
     saddle = local(h["saddle"])
     back = np.array([0., 0., 1.])
-    path("押さえを外す", saddle, module + electronics + loose_board, back, 32)
-    path(
-        "基板と短いリード付きのエンコーダー・ダイヤルを抜く",
-        loose_board + electronics,
-        module,
-        back,
-        32,
-    )
+    # A-5.8.1: the card is screwed to the retainer, so they leave together (D-056).
+    from .rear_checks import travel
+    ears, inserts = local(ears), local(inserts)
+    re, oe = c.encoder_transform(p)
+    card = lambda m: geom.move(m, re.T, -re.T @ oe)
+    card_access(rep, p, card(local(h["encoder"])), card(saddle), card(inserts))
+    # Sweep the empty frame in reverse once. The keyed switches and the unplugged
+    # 8-way lead are off the bench. Both ends of the 3-way lead travel together.
+    fixed = travel(module, 2, -32, 0)
+    stack = saddle + inserts + ears + electronics + loose_board
+    hit = abs((stack ^ fixed).volume())
+    rep.expect(hit < .0005, f"左モジュールの一式の連続着脱 {hit:.6f} mm³")
+    rep.add(f"- 8極プラグ・線束とスイッチ3個、押さえのM2×12と基板押さえを外す。"
+            f"押さえ・インサート・M2×5・小基板・EC12E・ダイヤル・3芯・コーナー基板・ソケットを"
+            f"モジュールの+Zへ32 mm連続掃引。干渉 {hit:.3f} mm³。")
     old_board = max(
-        abs((loose_board.translate(t * back) ^ saddle).volume())
+        abs(((loose_board + electronics).translate(t * back) ^ saddle).volume())
         for t in np.arange(0, 32.01, 0.25)
     )
-    rep.add(f"- 旧分解順序：押さえを残して基板を抜くと最大 {old_board:.3f} mm³ 干渉。")
+    rep.add(f"- 旧分解順序：押さえを残して基板とエンコーダーだけを抜くと最大 {old_board:.3f} mm³ 干渉（耳の下のボス）。")
     rep.expect(old_board > 0.01, "旧順序の基板と押さえの衝突を検出")
 
     xy = np.array([p.ball_x, p.ball_y, p.foot_h])

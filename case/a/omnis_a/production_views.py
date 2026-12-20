@@ -99,8 +99,12 @@ def render(p, stl, files, out, read):
             caption(x, title)
             scene, lines = [], []
             for k, d in offsets.items():
-                scene.append((k, h[k].translate(axis * d)))
+                label = {"corner_sockets": "sockets", "encoder_leads": "wire"}.get(k, k)
+                scene.append((label, h[k].translate(axis * d)))
             for j in jobs:
+                if j.group == "エンコーダー基板" and "saddle" in offsets:
+                    move = axis * offsets["saddle"]
+                    scene += [("screws", j.screw().translate(move)), ("inserts", j.brass(p).translate(move))]
                 if j.group not in groups:
                     continue
                 gap = groups[j.group]
@@ -127,16 +131,19 @@ def render(p, stl, files, out, read):
         if left:
             explode(
                 1,
-                "コーナーの基板と押さえ",
+                "基板2枚と押さえを一緒に外す",
                 face[:, 2],
                 {
                     "corner_module": 0,
                     "frame": 0,
-                    "corner_pcb": 15,
-                    "encoder": 15,
-                    "saddle": 29,
-                    "washer": 29,
-                    "clamps": 29,
+                    "corner_pcb": 32,
+                    "corner_sockets": 32,
+                    "encoder": 32,
+                    "encoder_leads": 32,
+                    "wheel": 32,
+                    "saddle": 32,
+                    "washer": 46,
+                    "clamps": 46,
                 },
                 {"押さえ": 60, "コーナー基板": 60, "ファセット": 60},
                 face @ [0.74, 0.67, 0.22],
@@ -402,6 +409,8 @@ def render(p, stl, files, out, read):
                 for j in jobs:
                     if (rear and j.group == "背面") or (
                         focus and j.group in ("光学", "押さえ", "ファセット", "コーナー基板")
+                    ) or (
+                        "encoder" in keys and j.group == "エンコーダー基板"
                     ):
                         scene.append(("inserts", j.brass(p).translate((0, 0, 6 if rear else 0))))
                         shown.add("inserts")

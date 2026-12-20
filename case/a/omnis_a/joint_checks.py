@@ -20,6 +20,8 @@ def installed(j, h):
                      'encoder', 'encoder_leads', 'wheel'),
     }
     groups['押さえ'] = groups['コーナー基板'] + ('saddle',)
+    # Tightened on the bench, or again with the stack in the module (silver case off).
+    groups['エンコーダー基板'] = groups['押さえ']
     groups['ファセット'] = groups['押さえ'] + ('base', 'clamps')
     groups['プレート'] = groups['ファセット'] + groups['主基板'] + ('ball_cup', 'ball', 'wire')
     return [k for k in groups.get(j.group, h) if k in h]
@@ -76,12 +78,16 @@ def wall_thickness(host, p, j):
         void += b.crown(p,j.depth,2*r,b.facet_boss(p)[2] if j.group=='ファセット' else 1.)
         if j.group == '光学':
             void = void.mirror((0,1,0))
+    if j.group == 'エンコーダー基板':
+        # The sideways pilot of the ear boss, with its roof and the flat floor at its mouth.
+        from .left_corner import ear_pilot
+        void = ear_pilot(p, 2*r + .01) + ear_pilot(p, 2*r)
     def missing(w):
         # Include the full-depth cylindrical wall plus the flared entry.
         outer = b.shaft(2*(r+w), -j.depth+.005, -.005)
         c = p.insert_chamfer
         outer += g.Manifold.cylinder(c-.005, r+w, r+w+c-.005, 64).translate((0, 0, -c))
-        if j.group in ('光学','ファセット'):
+        if j.group in ('光学','ファセット','エンコーダー基板'):
             outer += g.prism(g.grow(void.slice(-1), w, True), -j.depth+.005, -.005)
             if j.group == 'ファセット':
                 # Include the sloping lead-in on both walls of the roof.
@@ -101,10 +107,30 @@ def wall_thickness(host, p, j):
 
 def measure(p, j, h):
     host, mate = j.local(h[j.host]), j.local(h[j.mate])
-    centre, radius = radial(host, -1.)
+    # The flat floor at the mouth of an ear pilot runs 1.61 deep; probe the round bore under it.
+    centre, radius = radial(host, -2. if j.group == 'エンコーダー基板' else -1.)
     offsets = []
-    for frac in (.30, .66):
-        q, r = radial(mate, j.grip * frac)
+    slot = j.group == "押さえ" and j.local(h["encoder"]).bounding_box()[0] > 0
+    for z in (.30*j.grip, .66*j.grip):
+        if slot:
+            # Left lug opens to +X. The end arc and parallel walls locate
+            # the shank. The complete upper bore locates the head.
+            rays = [mate.ray_cast([0, 0, z], [x, y, z]) for x, y in ((-2, 0), (0, 2), (0, -2))]
+            if not all(rays):
+                offsets.append(np.inf)
+                continue
+            end, top, bottom = (hits[0].position for hits in rays)
+            r = (top[1] - bottom[1]) / 2
+            q = np.array([end[0] + r, (top[1] + bottom[1])/2])
+        else:
+            q, r = radial(mate, z)
+        offsets.append(np.linalg.norm(centre - q) if abs(2*r - p.m2_clear_d) < .012 else np.inf)
+    if slot:
+        q, r = radial(mate, j.grip - .7)
+        opening = g.box(0, 1.55, -1.14, 1.14, .01, j.grip - 1.01)
+        seat = mate.slice(j.grip - .01) ^ b.disc((0, 0), 3.8)
+        if abs((opening ^ mate).volume()) > EPS or seat.area() < 3.1:
+            offsets.append(np.inf)
         offsets.append(np.linalg.norm(centre - q) if abs(2*r - p.m2_clear_d) < .012 else np.inf)
     floor, depth = blind_end(host, p, j)
     wall = wall_thickness(host, p, j)
@@ -216,6 +242,9 @@ def inspect(rep, p, lay, h):
         common = objects[x] ^ objects[y]
         if {x, y} == {'switch_pins','sockets'}:
             common -= contacts
+        if {x, y} == {'wheel', 'encoder'}:
+            from .left_corner import rib_press
+            common -= rib_press(p, lay)  # crush ribs on the shaft (satellite_checks)
         v = abs(common.volume())
         maximum = max(maximum, v)
         count += 1

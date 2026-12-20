@@ -1906,7 +1906,7 @@ def main() -> None:
     from omnis_a import fixture_checks
     fixture_checks.inspect(rep, p, stl, files, read, args.plate14)
     from omnis_a import left_checks
-    left_checks.inspect(rep, p, stl, files, read)
+    stiffness = left_checks.inspect(rep, p, stl, files, read)
     from omnis_a import dial_fit, joint_checks, pad_checks, rear_checks, satellite_checks
     halves = []
     for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
@@ -1918,6 +1918,9 @@ def main() -> None:
         joint_checks.boundaries(rep, p, lay, h)
         satellite_checks.inspect(rep, p, lay, h)
         rear_checks.inspect(rep, p, lay, h, stl, files, read)
+        if side == "left":
+            from omnis_a import encoder_tilt
+            encoder_tilt.inspect(rep, p, lay, h, stiffness)
     from omnis_a import battery_checks
     battery_checks.inspect(rep, p, halves)
     if args.rear_gcode:

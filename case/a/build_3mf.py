@@ -94,9 +94,9 @@ def profile(part):
     return f"object_id=1|0;0.2;{start};0.2;{start};0.12;{end};0.12\n".encode()
 
 
-def walls(items):
-    settings = estimate.reinforcement(items[0][0])
-    require(all(estimate.reinforcement(name) == settings for name, _, _ in items), "Mixed presets")
+def walls(items, pilot_d=3.0):
+    settings = estimate.reinforcement(items[0][0], pilot_d)
+    require(all(estimate.reinforcement(name, pilot_d) == settings for name, _, _ in items), "Mixed presets")
     part = items[0][0]
     if part in VARIABLE:
         settings.update(wall_generator="arachne", sparse_infill_pattern="crosshatch",
@@ -212,14 +212,14 @@ def write_project(path, entries):
             out.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 
 
-def generate(work, target, name, items, stl):
+def generate(work, target, name, items, stl, pilot_d):
     # Export each distinct STL once. Reuse its mesh for repeated build items.
     names = list(dict.fromkeys(part for part, _, _ in items))
     run_cli(work, "--load-settings", f"{work}/machine.json;{work}/process.json",
             "--load-filaments", work / "filament.json", "--orient", "0", "--arrange", "0",
             "--export-3mf", "raw.3mf", *(stl / f"{part}.stl" for part in names))
     with zipfile.ZipFile(work / "raw.3mf") as z:
-        entries = project_entries(z, name, items)
+        entries = project_entries(z, name, items, pilot_d)
     write_project(target / f"{name}.3mf", entries)
 
 
@@ -231,7 +231,7 @@ def relationships(paths):
     return xml(root)
 
 
-def project_entries(raw, name, items):
+def project_entries(raw, name, items, pilot_d):
     """Use the CLI's mesh and preset data, never its resource order, IDs or UUIDs."""
     names = list(dict.fromkeys(part for part, _, _ in items))
     types = ET.Element("Types", xmlns="http://schemas.openxmlformats.org/package/2006/content-types")
@@ -240,7 +240,7 @@ def project_entries(raw, name, items):
     ET.SubElement(types, "Default", Extension="model", ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml")
     entries = {"[Content_Types].xml": xml(types), "_rels/.rels": relationships([MODEL])}
     settings = json.loads(raw.read(SETTINGS))
-    values = walls(items)
+    values = walls(items, pilot_d)
     settings["different_settings_to_system"][0] = ";".join(k for k, v in values.items() if settings[k] != v)
     part = names[0]
     if part in VARIABLE:
@@ -336,7 +336,7 @@ def project_entries(raw, name, items):
     return entries
 
 
-def build(target, stl):
+def build(target, stl, pilot_d):
     target.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=workdir.scratch()) as folder:
         work = Path(folder).resolve()
@@ -347,7 +347,7 @@ def build(target, stl):
                 preset["enable_support"] = "0"
             (work / f"{kind}.json").write_text(json.dumps(preset))
         for name, items in PLATES.items():
-            generate(work, target, name, items, stl)
+            generate(work, target, name, items, stl, pilot_d)
             print(name, len(items), flush=True)
 
 
@@ -356,13 +356,13 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def check_project(path, items):
+def check_project(path, items, pilot_d=3.0):
     with zipfile.ZipFile(path) as z:
         entries = {key: z.read(key) for key in z.namelist()}
         require(len(entries) == len(z.namelist()), "Duplicate ZIP entries")
     check_entries(entries)
     settings = json.loads(entries[SETTINGS])
-    values = walls(items)
+    values = walls(items, pilot_d)
     for key, value in dict(values, printer_settings_id=estimate.MACHINE, print_settings_id=estimate.PROCESS,
                            filament_settings_id=[estimate.FILAMENT],
                            filament_colour=[COLORS[path.stem.split("_")[1]]]).items():
@@ -378,6 +378,8 @@ def check_project(path, items):
         require((key in different) == (values[key] != default), f"Preset difference: {key}")
     if part in VARIABLE:
         require(set(values) - {"support_on_build_plate_only"} <= set(different), "Missing process overrides")
+    if "minimum_sparse_infill_area" in values:
+        require("minimum_sparse_infill_area" in different, "Missing solid fill for small insert pockets")
     if "top_shell_layers" in values:
         require("top_shell_layers" in different, "Missing solid top override")
     require(settings["enable_support"] == values.get("enable_support", "0"), "Support mode")
@@ -518,12 +520,12 @@ def inspect_plate(z, items, offsets, p, stl):
         require(actual[0] == expected[0] and np.allclose(np.fromstring(actual[1], sep=";"),
                 np.fromstring(expected[1], sep=";"), atol=1e-6, rtol=0), "Lost layer profile")
         obj, = ET.fromstring(z.read(CONFIG)).findall("object")
-        require(walls(items).items() <= metadata(obj).items(), "Lost object settings on re-export")
+        require(walls(items, p.insert_hole_d).items() <= metadata(obj).items(), "Lost object settings on re-export")
         require([part.get("subtype") for part in obj.findall("part")] ==
                 ["normal_part"] + ["support_enforcer"] * len(boxes), "Lost support enforcers on re-export")
     supports = defaultdict(list)
     gcode = z.read("Metadata/plate_1.gcode").decode()
-    expected = walls(items) | machine_settings(host)
+    expected = walls(items, p.insert_hole_d) | machine_settings(host)
     if silver:
         expected["reduce_crossing_wall"] = "0"
     check_header(gcode, expected)
@@ -616,7 +618,7 @@ def inspect_plate(z, items, offsets, p, stl):
 def check_inserts(parts):
     bands = [values for _, values in parts if values.get("inserts")]
     holes = sum(row["inserts"] for row in bands)
-    require(holes == 47, f"Insert count: {holes}")
+    require(holes == 49, f"Insert count: {holes}")
     for key in ("sparse_mm2", "missing_road_mm2"):
         area = sum(row[key] for row in bands)
         require(area == 0, f"Insert {key}: {area:.5f}")
@@ -659,7 +661,7 @@ def verify_plate(args):
     items = PLATES[name]
     print(name, flush=True)
     path = folder / f"{name}.3mf"
-    offsets = check_project(path, items)
+    offsets = check_project(path, items, p.insert_hole_d)
     sliced = slice_project(path, workdir.scratch("roundtrip", name).resolve())
     with zipfile.ZipFile(sliced) as z:
         results, summary = inspect_plate(z, items, offsets, p, stl)
@@ -676,14 +678,16 @@ def verify_plate(args):
             print(name, part, lines["bridge_examples"], lines["single_zones"], flush=True)
         if "pad_bridge_ends" in lines:
             summary["pad_bridge_ends"] = lines["pad_bridge_ends"]
+    if p.insert_hole_d == 3.0 and name.startswith(("03_", "04_", "07c_", "08a_")):
+        estimate.verify_plate_estimate(name, summary, (HERE / "README.md").read_text())
     print(name, summary, flush=True)
     return name, results, summary
 
 
 def check_walls(parts, stl, *, strict):
-    # Reference measurements from the unmodified A-5.7.7 parts. Never
+    # Reference measurements from the unmodified A-5.8.0 parts. Never
     # grandfather a regenerated component on the strength of its name.
-    previous = {"left_base": 74, "right_base": 77, "left_encoder_retainer": 144, "web_fit_test": 62}
+    previous = {"left_base": 74, "right_base": 77, "web_fit_test": 62}
     for part, values in parts:
         count = values["single_3layers_samples"]
         if not count:
@@ -935,7 +939,7 @@ def negative_controls(path, items, offsets, p, original, stl):
     """Independently revert each nonstandard setting at both scopes and reslice."""
     if items[0][0] in COUPONS:
         return
-    expected = walls(items)
+    expected = walls(items, p.insert_hole_d)
     positive = wall_extrusion(original)
     if items[0][0] in estimate.SILVER:
         roof_controls(path, offsets, items[0][0], stl)
@@ -997,16 +1001,16 @@ def main():
     parser.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
     parser.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
     parser.add_argument("--strict-walls", action="store_true",
-                        help="fail even on single roads present in unchanged A-5.7.7 parts")
+                        help="fail even on single roads present in unchanged A-5.8.0 parts")
     parser.add_argument("--dir", type=Path, default=PROJECTS, help="project directory")
-    parser.add_argument("--stl-dir", type=Path, default=STL, help="complete A-5.8.0 STL set with build.json")
+    parser.add_argument("--stl-dir", type=Path, default=STL, help="complete A-5.8.1 STL set with build.json")
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "9d15ac45320f", 2.9: "ed96873b9e44", 3.0: "2da96cbecf2f",
-                    3.1: "546a731892df", 3.2: "91d66128e50d"}
+    fingerprints = {2.8: "a32dd9ef5cda", 2.9: "d14c649d36c5", 3.0: "c0bebb0b324e",
+                    3.1: "8ccfbb6a2c09", 3.2: "0738e53a0dc6"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
-            "Expected A-5.8.0 with 2.8 to 3.2 mm pilots")
+            "Expected A-5.8.1 with 2.8 to 3.2 mm pilots")
     if p.insert_hole_d != 3.0:
         require(args.dir.resolve() != PROJECTS and not args.render_preview,
                 "Use a separate --dir for non-default pilots. The preview uses the 3.0 mm table.")
@@ -1020,7 +1024,7 @@ def main():
 
         render(args.dir.resolve(), PLATES, HERE / "README.md", HERE / "preview/bambu_plates.png")
     elif not args.verify:
-        build(args.dir.resolve(), stl)
+        build(args.dir.resolve(), stl, p.insert_hole_d)
 
 
 if __name__ == "__main__":
