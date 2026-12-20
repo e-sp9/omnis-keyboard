@@ -117,18 +117,19 @@ pub const fn sensor_window(calibrated: bool) -> (u16, u16) {
 pub const SENSOR_REFERENCE_MV: (u16, u16) = (1838, 1962);
 
 /// VBUS_MON readings without a test load. Every reading of the connect
-/// burst and the readings that keep D+ must be at least `VBUS_KEEP_MV`,
-/// the board's 4,630.0053 mV with 0.25 Ω of common path inside the board
-/// at the 27.5 mA step, 4,636.88 mV, rounded up. USB flash work and the
-/// bench pulse use the same window.
-pub const VBUS_KEEP_MV: u16 = 4637;
+/// burst and the readings that keep D+ must be at least `VBUS_KEEP_MV`:
+/// the board's keep limit, 4,629.8503 mV, rounded up. The board's formula
+/// already holds a host and cable of up to 2.500 Ω and up to 0.590 Ω of
+/// board and harness. USB flash work, erase included, and the bench pulse
+/// use the same window, as the board asks.
+pub const VBUS_KEEP_MV: u16 = 4630;
 pub const VBUS_MAX_MV: u16 = 5214;
 /// Readings in one connect burst.
 pub const CONNECT_SAMPLES: usize = 8;
 /// A sensor start while D+ is attached needs this reading or more, the
-/// board's 4,838.845 mV with the same common path at 77.92 mA, rounded up.
-/// No image takes this path now: the right never connects D+.
-pub const SENSOR_START_MV: u16 = 4859;
+/// board's start limit under the same formula. No image takes this path
+/// now: the right never connects D+.
+pub const SENSOR_START_MV: u16 = 4839;
 pub fn vbus_ok(v: Reading) -> bool {
     v.within((VBUS_KEEP_MV, VBUS_MAX_MV))
 }

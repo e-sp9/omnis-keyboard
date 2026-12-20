@@ -91,7 +91,8 @@ fn chip(bench: bool) -> nrf::Peripherals {
 pub async fn bringup<const RIGHT: bool>() {
     let p = chip(true);
     let board = board::Board::new(RIGHT, true, p.SAADC, p.NVMC, p.TIMER2);
-    let (lamp, ..) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3);
+    // No radio in this image.
+    let (lamp, ..) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3, false);
     bench::run(board, RIGHT, board::watchdog(p.WDT), lamp).await
 }
 
@@ -99,7 +100,7 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     let p = chip(false);
     let mut board = board::Board::new(RIGHT, false, p.SAADC, p.NVMC, p.TIMER2);
     // The lamp pins are driven inactive before the first path to System OFF.
-    let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3);
+    let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3, true);
     let powered = || nrf::pac::POWER.usbregstatus().read().vbusdetect();
     let mut cell = None;
     if !powered() {

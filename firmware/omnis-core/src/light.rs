@@ -138,12 +138,12 @@ pub const DIM: u16 = 516;
 /// least this: the level at which the battery monitor asks for a new cell.
 /// Each cue, including the delayed greeting, needs a new TX reading.
 /// The boot reading at rest is only for the pre-radio boot check.
-/// On top of the reading, the board allows the 10 mA start of the lamp
-/// plus the CPU and a +8 dBm radio burst, about 18.3 mA typically. Through
-/// 0.8195 ohm in series with an old alkaline cell at 70% converter
-/// efficiency and with the 21.63 mV reading error, a 1150 mV reading then
-/// leaves the cell at about 1028 mV: above 1025 mV, the highest voltage at
-/// which the hardware may shut down.
+/// At this reading the board allows the 10 mA start of the lamp or a
+/// +8 dBm radio burst, but not both at once: a burst during the start
+/// leaves too little margin at the input of the 3.3 V converter. Once the
+/// lamp draws its steady 3 mA, bursts may come again. So on battery the
+/// enable rises only when no burst can come from the rise until the first
+/// full PWM period is over, see `Permit::quiet`.
 pub const FAINT_MV: u16 = 1150;
 /// No greeting below this cell voltage, 50 mV above `FAINT_MV`. The board
 /// asks for 1150 mV before the first light after boot.
@@ -404,6 +404,7 @@ pub struct Light {
     held: bool,
     locked: bool,
     dead: bool,
+    quiet: bool,
 }
 impl Light {
     pub fn new(right: bool, hw: &Hardware, boot: Boot) -> Self {
@@ -437,10 +438,16 @@ impl Light {
             held: false,
             locked,
             dead: false,
+            quiet: false,
         }
     }
     pub fn usb(&mut self, usb: bool) {
         self.usb = usb
+    }
+    /// See `Permit::quiet`. False until told: without it no cue starts on
+    /// battery, and none asks for a reading.
+    pub fn quiet(&mut self, quiet: bool) {
+        self.quiet = quiet
     }
     /// On USB, whether a cue may start: the plug-in checks are done and the
     /// lamp's VBUS watch runs with D+ connected.
@@ -546,7 +553,11 @@ impl Light {
     /// Eligibility to request a measurement is independent of the last
     /// reading. In particular a weak or missing cell can be replaced.
     fn eligible(&self) -> bool {
-        if self.usb { self.bus } else { !self.locked }
+        if self.usb {
+            self.bus
+        } else {
+            self.quiet && !self.locked
+        }
     }
     /// May a running cue go on? Checked on every poll.
     fn keep(&self) -> bool {
@@ -766,6 +777,13 @@ pub struct Permit {
     pub transition: bool,
     pub sample: Option<Sample>,
     pub supply_gen: u32,
+    /// On battery, no radio burst can come from the enable rising until the
+    /// lamp leaves its start limits, after the first full PWM period. The
+    /// normal images run MPSL and the SoftDevice Controller, which send on
+    /// their own schedule and cannot be held off for that long, so they
+    /// pass false and stay dark on battery. Only the bench images, which
+    /// have no radio, pass true. Not needed on USB.
+    pub quiet: bool,
 }
 /// Whether the enable may rise now, and whether a lit lamp may stay lit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -776,17 +794,23 @@ pub struct Gate {
     pub keep: bool,
     /// Acquisition start, never the time of the decision.
     pub sampled: u64,
+    /// No radio burst can overlap the lamp's start, see `Permit::quiet`.
+    /// Without it the enable never rises, and a lamp still under its start
+    /// limits goes dark at once. Always true on USB.
+    pub quiet: bool,
 }
 impl Gate {
     pub const OPEN: Self = Self {
         start: true,
         keep: true,
         sampled: u64::MAX,
+        quiet: true,
     };
     pub const SHUT: Self = Self {
         start: false,
         keep: false,
         sampled: 0,
+        quiet: false,
     };
 }
 impl Permit {
@@ -809,7 +833,7 @@ impl Permit {
             Measurement::Tx | Measurement::Bench
                 if !self.usb && self.pf_high && s.mv.is_some_and(|v| v.at_least(FAINT_MV)) =>
             {
-                true
+                self.quiet
             }
             _ => return Gate::SHUT,
         };
@@ -817,6 +841,7 @@ impl Permit {
             start,
             keep: true,
             sampled: s.sampled_start_us,
+            quiet: self.usb || self.quiet,
         }
     }
 }
@@ -853,13 +878,15 @@ pub struct UsbLimits {
     pub lows: u8,
 }
 /// Limits for a source the connect burst qualified, inclusive, on the
-/// exact calibrated value. Both stay above `power::VBUS_KEEP_MV`, so the
+/// exact calibrated value: the board's lamp limits, 4,670.8503 and
+/// 4,642.1503 mV, rounded up. Both stay above `power::VBUS_KEEP_MV`, so the
 /// lamp goes dark before D+ drops.
 pub const MEASURED: UsbLimits = UsbLimits {
-    start: 4_694,
-    keep: 4_653,
+    start: 4_671,
+    keep: 4_643,
     lows: 2,
 };
+const _: () = assert!(MEASURED.start > MEASURED.keep && MEASURED.keep > crate::power::VBUS_KEEP_MV);
 /// Limits for the source the connect burst found, `None` for no light. A
 /// qualified source always has a sealed calibration behind it.
 pub const fn usb_limits(source: Source) -> Option<UsbLimits> {
@@ -1058,7 +1085,7 @@ impl Sequencer {
             if !power {
                 return dark(true, false);
             }
-            if !gate.start {
+            if !gate.start || !gate.quiet {
                 return dark(false, false);
             }
             let quiet = now.saturating_sub(fell);
@@ -1078,6 +1105,7 @@ impl Sequencer {
         // step, or a turn-off with `shown` and `capped`.
         let next = match self.phase {
             _ if !gate.keep => Err((!power, false)),
+            Phase::Settle { .. } | Phase::Start { .. } if !gate.quiet => Err((false, false)),
             _ if on >= cap => Err((!power, true)),
             Phase::Settle { .. } if !power => Err((true, false)),
             Phase::Settle { .. } if on < settle => Ok((self.phase, 0, settle - on)),

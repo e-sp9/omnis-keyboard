@@ -32,6 +32,9 @@ impl Sim {
     fn new(right: bool, hw: &Hardware, boot: Boot) -> Self {
         let mut light = Light::new(right, hw, boot);
         light.bus(boot.usb);
+        // An image that keeps the radio quiet through every start, as the
+        // bench does. `radio_keeps_battery_cues_dark` covers the others.
+        light.quiet(true);
         Self {
             light,
             now: 0,
@@ -257,6 +260,7 @@ fn wake_times_reproduce_the_millisecond_timeline() {
     };
     let mut fine = Sim::left(AWAKE);
     let mut sparse = Light::new(false, &LAMP, AWAKE);
+    sparse.quiet(true);
     let (mut frame, mut due) = (Frame::DARK, 0);
     for now in 0..700_000 {
         script(&mut fine);
@@ -1118,4 +1122,38 @@ fn each_cue_on_battery_waits_for_a_reading_taken_after_it_was_asked_for() {
     sim.light.hold(false);
     sim.run(5_000);
     assert_eq!((sim.asked, sim.sessions().len()), (2, 2));
+}
+
+#[test]
+fn radio_keeps_battery_cues_dark() {
+    // A normal image runs the radio, which may send during a start. On
+    // battery no cue starts, not even the greeting, and none asks for a
+    // reading.
+    let mut sim = Sim::left(AWAKE);
+    sim.light.quiet(false);
+    sim.light.link(ADVERTISING, 0);
+    sim.run(3_000);
+    sim.switch_profile(1);
+    sim.low_cell();
+    sim.run(20_000);
+    assert!(sim.dark());
+    assert_eq!(sim.asked, 0);
+    // On USB the radio does not matter.
+    sim.usb(true);
+    sim.switch_profile(2);
+    sim.run(3_000);
+    assert_eq!(sim.flashes().len(), 3);
+    // Back on battery: dark again.
+    sim.usb(false);
+    sim.trace.clear();
+    sim.switch_profile(3);
+    sim.run(3_000);
+    assert!(sim.dark());
+    assert_eq!(sim.asked, 0);
+    // Light::new starts without the exclusion.
+    let mut fresh = Light::new(false, &LAMP, AWAKE);
+    for now in 0..10_000 {
+        assert!(!fresh.poll(now).power);
+        assert!(!fresh.wants_cell());
+    }
 }

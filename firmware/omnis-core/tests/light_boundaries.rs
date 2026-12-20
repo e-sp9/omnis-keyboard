@@ -26,6 +26,7 @@ fn permit(reading: Sample) -> Permit {
         usb: matches!(reading.kind, Measurement::Usb(_)),
         bus: true,
         calibrated: true,
+        quiet: true,
         ..Permit::default()
     }
 }
@@ -276,6 +277,7 @@ fn left(usb: bool) -> Light {
         },
     );
     l.bus(usb);
+    l.quiet(true);
     l
 }
 

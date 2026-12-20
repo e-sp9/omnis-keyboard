@@ -99,7 +99,7 @@ mod enabled {
             .write(|w| w.set_pselp(Psel::from_bits(VBAT_AIN + 1)));
         a.ch(0).config().write(|w| {
             w.set_gain(Gain::Gain1);
-            w.set_tacq(Tacq::_3us);
+            w.set_tacq(Tacq::_10us);
             w.set_burst(true)
         });
         a.oversample()

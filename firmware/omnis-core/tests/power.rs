@@ -105,7 +105,7 @@ fn static_gate_connects_and_holds_from_the_keep_limit() {
         b
     };
     let (keep, max) = (VBUS_KEEP_MV, VBUS_MAX_MV);
-    assert_eq!((keep, max, CONNECT_SAMPLES), (4637, 5214, 8));
+    assert_eq!((keep, max, CONNECT_SAMPLES), (4630, 5214, 8));
     let q = |b| Source::qualify(true, b);
     assert_eq!(q(burst(keep, Some(keep))), Source::Qualified);
     assert_eq!(q(burst(max, Some(max))), Source::Qualified);
@@ -141,25 +141,40 @@ fn static_gate_connects_and_holds_from_the_keep_limit() {
     }
 }
 #[test]
-fn keep_limit_covers_the_board_sum_and_the_common_path() {
-    // The board's keep sum in 0.1 µV: 4,350 + 103.5423 + 11.558
-    // + 22.4 × 1.01 + 5.1 × 11.01 + 27.5 × 3.132 = 4,630.0053 mV, then
-    // 0.25 Ω of common path inside the board at the same 27.5 mA step.
-    let board: u64 = 43_500_000 + 1_035_423 + 115_580 + 226_240 + 561_510 + 861_300;
-    assert_eq!(board, 46_300_053);
-    let with_path = board + 68_750;
-    assert_eq!(u64::from(VBUS_KEEP_MV), with_path.div_ceil(10_000));
-    assert!(u64::from(VBUS_KEEP_MV - 1) * 10_000 < with_path);
-    // The same for the attached optical start at 77.92 mA:
-    // 4,350 + 103.5423 + 11.558 + 77.92 × 4.142 + 5.1 × 10.
-    let start: u64 = 43_500_000 + 1_035_423 + 115_580 + 3_227_446 + 510_000;
-    assert_eq!(start, 48_388_449);
+fn usb_limits_follow_the_board_formula() {
+    // The board's limit for a step of `ma` in 0.1 µV: 4,350 mV, 103.5423
+    // mV of reading error after calibration, 11.558 mV of fall at 1 V/s,
+    // the step through 4.100 Ω (host and cable up to 2.500 Ω, board and
+    // harness up to 0.590 Ω, 1.010 Ω more on the board), 51 mV of further
+    // drop and 1 mV for rounding.
+    let limit = |ma_x100: u64| -> u64 {
+        43_500_000 + 1_035_423 + 115_580 + ma_x100 * 4_100 / 10 + 510_000 + 10_000
+    };
+    let mv = |v: u64| v.div_ceil(10_000);
+    // D+ keep at 27.5 mA: 4,629.8503 mV, so 4,630 mV.
+    assert_eq!(limit(2_750), 46_298_503);
+    assert_eq!(u64::from(VBUS_KEEP_MV), mv(limit(2_750)));
+    // A reading of 4,629.8503 mV, or anything else below 4,630 mV, fails.
+    assert!(u64::from(VBUS_KEEP_MV - 1) * 10_000 < limit(2_750));
+    // Optical start with D+ attached, 77.92 mA: 4,836.5723 mV. The board
+    // keeps 4,839 mV.
+    assert_eq!(limit(7_792), 48_365_723);
+    assert_eq!(SENSOR_START_MV, 4839);
+    assert!(u64::from(SENSOR_START_MV) >= mv(limit(7_792)));
+    // The lamp: 37.5 mA to start, 4,670.8503 mV, and 30.5 mA lit,
+    // 4,642.1503 mV.
+    let l = omnis_core::light::MEASURED;
+    assert_eq!((limit(3_750), limit(3_050)), (46_708_503, 46_421_503));
     assert_eq!(
-        u64::from(SENSOR_START_MV),
-        (start + 194_800).div_ceil(10_000)
+        (u64::from(l.start), u64::from(l.keep)),
+        (mv(limit(3_750)), mv(limit(3_050)))
     );
-    // The lamp's own limits stay above the keep limit.
+    assert_eq!((l.start, l.keep), (4671, 4643));
+    // The lamp's own limits stay above the keep limit, so it goes dark
+    // before D+ drops.
     const { assert!(omnis_core::light::MEASURED.keep > VBUS_KEEP_MV) };
+    // The stop window and the top of every window.
+    assert_eq!((STOP_VBUS_MV, VBUS_MAX_MV), ((4834, 5214), 5214));
 }
 #[test]
 fn usb_limits_compare_the_exact_value() {
@@ -227,16 +242,16 @@ fn readings_never_round_in_their_own_favour() {
     assert_eq!(u32::from(m.floor()), sum * 1802 / (4096 * 8));
 }
 #[test]
-fn sensor_start_on_attached_usb_needs_4859() {
+fn sensor_start_on_attached_usb_needs_4839() {
     let usb = Supply {
         attached: true,
         ..supply(true)
     };
-    assert_eq!(SENSOR_START_MV, 4859);
+    assert_eq!(SENSOR_START_MV, 4839);
     assert!(!Source::Unknown.start(usb, r(5100)));
     assert!(!Source::Detached.start(usb, r(5100)));
-    assert!(!Source::Qualified.start(usb, r(4858)));
-    assert!(Source::Qualified.start(usb, r(4859)));
+    assert!(!Source::Qualified.start(usb, r(4838)));
+    assert!(Source::Qualified.start(usb, r(4839)));
     assert!(Source::Qualified.start(usb, r(5214)));
     assert!(!Source::Qualified.start(usb, r(5215)));
     // Without D+ only the supply state matters.
