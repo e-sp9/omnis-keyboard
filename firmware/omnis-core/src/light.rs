@@ -136,8 +136,8 @@ pub const SOFT: u16 = 693;
 pub const DIM: u16 = 516;
 /// On battery, no cue at all unless the reading that permits light is at
 /// least this: the level at which the battery monitor asks for a new cell.
-/// Each cue needs a reading taken after it was asked for, except the first
-/// after boot, which may use the reading taken before the radio started.
+/// Each cue, including the delayed greeting, needs a new TX reading.
+/// The boot reading at rest is only for the pre-radio boot check.
 /// On top of the reading, the board allows the 10 mA start of the lamp
 /// plus the CPU and a +8 dBm radio burst, about 18.3 mA typically. Through
 /// 0.8195 ohm in series with an old alkaline cell at 70% converter
@@ -391,12 +391,11 @@ pub struct Light {
     usb: bool,
     bus: bool,
     cell: Option<u16>,
-    /// Sequence number of `cell`, and its value when the waiting cue was
-    /// asked for.
-    seq: u16,
-    asked: Option<u16>,
-    /// A cue has lit since boot.
-    used: bool,
+    /// Match the answer to the exact cue, even if a previous
+    /// conversion finished after the task last read its mailbox.
+    answer: Option<u32>,
+    asked: Option<Cue>,
+    ticket: u32,
     /// A cue waits for a new reading.
     want: bool,
     near: u8,
@@ -428,9 +427,9 @@ impl Light {
             usb: boot.usb,
             bus: false,
             cell: boot.mv,
-            seq: 0,
+            answer: None,
             asked: None,
-            used: false,
+            ticket: 0,
             want: false,
             near: 0,
             low: [false; 2],
@@ -454,17 +453,23 @@ impl Light {
         self.near = if near { self.near.saturating_add(1) } else { 0 };
         self.low[0] = self.near >= WARN_SAMPLES
     }
-    /// The reading that permits light on battery and its sequence number,
+    /// The reading that permits light on battery and the request it answers,
     /// `None` once the power task has revoked it. A cue on battery starts
-    /// only on a reading taken after it was asked for. Only the greeting
-    /// right after boot may use the reading taken before the radio started.
-    pub fn cell(&mut self, mv: Option<u16>, seq: u16) {
+    /// only on a TX reading taken after it was asked for.
+    pub fn cell(&mut self, mv: Option<u16>, answer: Option<u32>) {
         self.cell = mv;
-        self.seq = seq
+        self.answer = answer
     }
     /// A cue on battery waits for a new reading of the cell.
     pub fn wants_cell(&self) -> bool {
         self.want
+    }
+    /// A replacement request must not inherit an in-flight conversion.
+    pub fn request_id(&self) -> Option<u32> {
+        self.want.then_some(self.ticket)
+    }
+    pub fn showing_peer(&self) -> bool {
+        matches!(self.run, Some((Cue::Battery(Cell::Peer), _)))
     }
     /// Right-hand cell as reported to the left over the split link, false
     /// while the link is down.
@@ -504,6 +509,7 @@ impl Light {
     }
     /// The user's own action replaces whatever is showing.
     fn request(&mut self, cue: Cue, now: u64) {
+        self.asked = None;
         self.user = Some(cue);
         // Show the wait for the new host even if the reports were merged.
         self.sought = None;
@@ -537,18 +543,10 @@ impl Light {
         self.run = None;
         self.rested = Some(now)
     }
-    /// May the cue start now?
-    fn fit(&self, cue: Cue) -> bool {
-        if self.usb {
-            self.bus
-        } else {
-            let least = if cue == Cue::Greeting {
-                GREET_MV
-            } else {
-                FAINT_MV
-            };
-            !self.locked && self.cell.is_some_and(|mv| mv >= least)
-        }
+    /// Eligibility to request a measurement is independent of the last
+    /// reading. In particular a weak or missing cell can be replaced.
+    fn eligible(&self) -> bool {
+        if self.usb { self.bus } else { !self.locked }
     }
     /// May a running cue go on? Checked on every poll.
     fn keep(&self) -> bool {
@@ -559,15 +557,15 @@ impl Light {
     }
     fn next(&mut self, now: u64) -> Option<Cue> {
         // A request that cannot show now is dropped.
-        if self.greet && !(now <= GREET_UNTIL_MS && self.fit(Cue::Greeting)) {
+        if self.greet && !(now <= GREET_UNTIL_MS && self.eligible()) {
             self.greet = false
         }
-        if self.user.is_some_and(|cue| !self.fit(cue)) {
+        if !self.eligible() {
             self.user = None
         }
         if self.seek
             && !(self.link.seeking()
-                && self.fit(Cue::Seeking)
+                && self.eligible()
                 && Self::due(self.sought, SEEK_EVERY_MS, now))
         {
             self.seek = false
@@ -579,7 +577,7 @@ impl Light {
             .find(|&(i, cell)| {
                 self.low[i]
                     && !(self.usb && cell == Cell::Own)
-                    && self.fit(Cue::Battery(cell))
+                    && self.eligible()
                     && Self::due(self.warned[i], WARN_EVERY_MS, now)
             });
         let Some(cue) = (if self.greet {
@@ -594,15 +592,17 @@ impl Light {
             self.asked = None;
             return None;
         };
-        let boot = cue == Cue::Greeting && !self.used;
-        if !self.usb && !boot && self.asked.is_none_or(|at| at == self.seq) {
-            // Nothing is used up until a reading comes.
-            self.asked.get_or_insert(self.seq);
-            self.want = true;
-            return None;
+        if !self.usb {
+            if self.asked != Some(cue) {
+                self.ticket = self.ticket.wrapping_add(1);
+                self.asked = Some(cue);
+            }
+            if self.answer != Some(self.ticket) {
+                self.want = true;
+                return None;
+            }
         }
         self.asked = None;
-        self.used = true;
         if self.greet {
             self.greet = false
         } else if self.user.take().is_none() {
@@ -613,7 +613,12 @@ impl Light {
                 self.warned[i] = Some(now)
             }
         }
-        Some(cue)
+        let least = if cue == Cue::Greeting {
+            GREET_MV
+        } else {
+            FAINT_MV
+        };
+        (self.usb || self.cell.is_some_and(|mv| mv >= least)).then_some(cue)
     }
     fn frame(&self, cue: Cue, t: u64) -> Option<Frame> {
         if t >= CUE_MS {
@@ -652,7 +657,8 @@ impl Light {
             return Frame::DARK;
         }
         if let Some((cue, start)) = self.run {
-            if self.keep()
+            if (!self.showing_peer() || self.low[1])
+                && self.keep()
                 && let Some(frame) = self.frame(cue, now.saturating_sub(start))
             {
                 return frame;
@@ -683,6 +689,14 @@ impl Light {
             }
             self.finish(now)
         }
+        // A failed greeting can leave a user request or seeking cue
+        // pending. Ask for its own reading at the next poll.
+        if !self.want && (self.user.is_some() || self.seek) {
+            return Frame {
+                wake: Some(1),
+                ..Frame::DARK
+            };
+        }
         // Only a warning that could not be shown now is still outstanding.
         let wake = (0..2)
             .filter(|&i| self.low[i])
@@ -698,22 +712,60 @@ impl Light {
     }
 }
 
+/// The normal lamp never accepts the boot or periodic battery estimate.
+/// Only the bench has no radio. A missed USB sample counts as low.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Measurement {
+    Rest,
+    Periodic,
+    Tx,
+    Bench,
+    Usb(Source),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sample {
+    pub kind: Measurement,
+    pub mv: Option<u16>,
+    pub sampled_start_us: u64,
+    pub sampled_end_us: u64,
+    pub supply_gen: u32,
+}
+impl Sample {
+    pub fn current(self, now: u64, supply_gen: u32) -> bool {
+        self.supply_gen == supply_gen
+            && self.sampled_start_us <= self.sampled_end_us
+            && self.sampled_end_us <= now
+    }
+}
+
+/// One passive capture of a BLE packet and the TXREADY-triggered ADC
+/// burst, in microseconds from the same timer. Missing captures are MAX.
+pub fn tx_window(ready: u32, address: u32, end: u32, adc_end: u32) -> bool {
+    ready < address
+        // At 2M and 1M, preamble and access address take 24 and
+        // 40 us respectively. Reject delayed START or unrelated events.
+        && matches!(address-ready, 22..=26 | 38..=42)
+        && address < end
+        && ready < adc_end
+        && adc_end < end
+        && end != u32::MAX
+        && adc_end - ready <= 100
+}
+
 /// What the device knows each time it drives the pins.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Permit {
-    /// System OFF requested, or the cutoff fired. Never lit again.
     pub dead: bool,
-    /// The power task forbids light.
     pub held: bool,
     pub usb: bool,
-    /// See `Light::bus`.
     pub bus: bool,
-    /// On USB, the latest VBUS reading meets the start threshold.
-    pub vbus: bool,
-    /// USB suspended on this hand.
+    pub calibrated: bool,
     pub suspended: bool,
-    /// The reading that permits light on battery, if any.
-    pub cell: Option<u16>,
+    pub pf_high: bool,
+    pub transition: bool,
+    pub sample: Option<Sample>,
+    pub supply_gen: u32,
 }
 /// Whether the enable may rise now, and whether a lit lamp may stay lit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -722,9 +774,7 @@ pub struct Gate {
     /// excludes light.
     pub start: bool,
     pub keep: bool,
-    /// When the latest supply sample was taken, in the sequencer's
-    /// microseconds. The battery permit holds until revoked, so on battery
-    /// this is the present.
+    /// Acquisition start, never the time of the decision.
     pub sampled: u64,
 }
 impl Gate {
@@ -740,23 +790,46 @@ impl Gate {
     };
 }
 impl Permit {
-    /// `now` and `vbus_at` in the sequencer's microseconds. `vbus_at` is
-    /// when the latest VBUS reading was taken.
-    pub fn gate(self, now: u64, vbus_at: u64) -> Gate {
-        let keep = !self.dead
-            && !self.held
-            && !self.suspended
-            && if self.usb {
-                self.bus
-            } else {
-                self.cell.is_some_and(|mv| mv >= FAINT_MV)
-            };
+    pub fn gate(self, now: u64) -> Gate {
+        let Some(s) = self.sample.filter(|s| s.current(now, self.supply_gen)) else {
+            return Gate::SHUT;
+        };
+        if self.dead || self.held || self.suspended || self.transition {
+            return Gate::SHUT;
+        }
+        let start = match s.kind {
+            Measurement::Usb(source) if self.usb && self.calibrated && self.bus => {
+                let Some(limits) = usb_limits(source) else {
+                    return Gate::SHUT;
+                };
+                // BusWatch cuts on the required low count. One low on a
+                // bounded source can keep a running lamp but never start it.
+                s.mv.is_some_and(|mv| (limits.start..=5214).contains(&mv))
+            }
+            Measurement::Tx | Measurement::Bench
+                if !self.usb && self.pf_high && s.mv.is_some_and(|v| v >= FAINT_MV) =>
+            {
+                true
+            }
+            _ => return Gate::SHUT,
+        };
         Gate {
-            start: keep && (!self.usb || self.vbus),
-            keep,
-            sampled: if self.usb { vbus_at } else { now },
+            start,
+            keep: true,
+            sampled: s.sampled_start_us,
         }
     }
+}
+/// One full 32,768 Hz tick plus the configured 50 ppm fast-clock
+/// allowance. Timestamp differences can overstate elapsed time.
+pub const fn guarded(us: u64) -> u64 {
+    us + 31 + us.div_ceil(20_000)
+}
+pub fn dark_elapsed(now: u64, fell: u64) -> u32 {
+    let since = now.saturating_sub(fell);
+    since
+        .saturating_sub(guarded(RESTART_AFTER_LIGHT_US) - RESTART_AFTER_LIGHT_US)
+        .min(u64::from(u32::MAX)) as u32
 }
 /// USB path: may a cue start? `plugged`: `PLUG_MS` have passed since USB
 /// came. `tested`: the plug-in test with the test load passed. `connected`:
@@ -937,11 +1010,48 @@ impl Sequencer {
             Phase::Settle { rise } | Phase::Start { rise, .. } | Phase::Keep { rise } => Some(rise),
         }
     }
-    /// `now` in microseconds, never decreasing. `power` and `ticks` are the
-    /// wanted enable and PWM compare value.
-    pub fn step(&mut self, hw: &Hardware, now: u64, power: bool, ticks: u16, gate: Gate) -> Step {
-        let settle = u64::from(hw.settle_ms) * 1000;
-        let period = hw.period_us();
+    /// Earliest acquisition start that can advance the current phase.
+    pub fn sample_due(&self, hw: &Hardware) -> Option<u64> {
+        match self.phase {
+            Phase::Settle { rise } => Some(rise + guarded(u64::from(hw.settle_ms) * 1000)),
+            Phase::Start { pulse, .. } => Some(pulse + guarded(hw.period_us())),
+            _ => None,
+        }
+    }
+
+    /// Decide and write under one lock. Commit phase changes only with
+    /// the time returned AFTER the physical write (SEQSTARTED for PWM).
+    /// A failed write must leave both pins low and return its finish time.
+    pub fn drive(
+        &mut self,
+        hw: &Hardware,
+        now: u64,
+        power: bool,
+        ticks: u16,
+        gate: Gate,
+        write: impl FnOnce(Pins) -> (bool, u64),
+    ) -> Step {
+        let previous = self.phase;
+        let mut step = self.plan(hw, now, power, ticks, gate);
+        let (ok, done) = write(step.pins);
+        if !ok {
+            *self = Self::new(done);
+            step.pins = Pins::DARK;
+            step.shown = false;
+            step.wake = None;
+        } else if self.phase != previous {
+            match &mut self.phase {
+                Phase::Dark { fell } => *fell = done,
+                Phase::Settle { rise } => *rise = done,
+                Phase::Start { pulse, .. } => *pulse = done,
+                Phase::Keep { .. } => (),
+            }
+        }
+        step
+    }
+    fn plan(&mut self, hw: &Hardware, now: u64, power: bool, ticks: u16, gate: Gate) -> Step {
+        let settle = guarded(u64::from(hw.settle_ms) * 1000);
+        let period = guarded(hw.period_us());
         let cap = CAP_MS * 1000;
         let dark = |shown, capped| Step {
             pins: Pins::DARK,
@@ -957,9 +1067,9 @@ impl Sequencer {
                 return dark(false, false);
             }
             let quiet = now.saturating_sub(fell);
-            if quiet < RESTART_AFTER_LIGHT_US {
+            if quiet < guarded(RESTART_AFTER_LIGHT_US) {
                 return Step {
-                    wake: Some(RESTART_AFTER_LIGHT_US - quiet),
+                    wake: Some(guarded(RESTART_AFTER_LIGHT_US) - quiet),
                     ..dark(true, false)
                 };
             }

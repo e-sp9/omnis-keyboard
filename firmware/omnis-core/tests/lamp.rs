@@ -2,8 +2,20 @@
 //! the cutoff arithmetic.
 use omnis_core::{light::*, power::Source};
 
-const SETTLE: u64 = LAMP.settle_ms as u64 * 1000;
-const PERIOD: u64 = 1_000;
+const SETTLE: u64 = guarded(LAMP.settle_ms as u64 * 1000);
+const RESTART: u64 = guarded(RESTART_AFTER_LIGHT_US);
+
+// No write latency in the ideal trace. Hardware timing tests supply
+// delayed completion times to Sequencer::drive directly.
+trait InstantWrite {
+    fn step(&mut self, hw: &Hardware, t: u64, power: bool, ticks: u16, gate: Gate) -> Step;
+}
+impl InstantWrite for Sequencer {
+    fn step(&mut self, hw: &Hardware, t: u64, power: bool, ticks: u16, gate: Gate) -> Step {
+        self.drive(hw, t, power, ticks, gate, |_| (true, t))
+    }
+}
+const PERIOD: u64 = guarded(1_000);
 const CAP: u64 = CAP_MS * 1000;
 const FLOOR: u16 = 10;
 const LIT: Pins = Pins {
@@ -58,10 +70,7 @@ impl Trace {
         if p.enable && !self.enable {
             assert!(gate.start && power, "rose without a start at {t}");
             let quiet = t - self.fell;
-            assert!(
-                quiet >= RESTART_AFTER_LIGHT_US,
-                "rose {quiet} us after the fall"
-            );
+            assert!(quiet >= RESTART, "rose {quiet} us after the fall");
             self.rise = Some(t);
             self.pulse = None;
             self.rises += 1;
@@ -99,7 +108,7 @@ fn pwm_starts_40_ms_after_the_actual_rise_however_it_is_polled() {
     // The bench asks for a duty at once; the lamp task polls late or early.
     for seed in 1..=200u64 {
         let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ seed);
-        let start = RESTART_AFTER_LIGHT_US + rng.next(1 << 40);
+        let start = RESTART + rng.next(1 << 40);
         let mut seq = Sequencer::new(0);
         let mut pins = Trace::new(0);
         let mut t = start;
@@ -117,7 +126,7 @@ fn pwm_starts_40_ms_after_the_actual_rise_however_it_is_polled() {
         assert_eq!(pins.rises, 1);
     }
     // The wake hint lands exactly on the end of the settling wait.
-    let t0 = RESTART_AFTER_LIGHT_US + 7;
+    let t0 = RESTART + 7;
     let mut seq = Sequencer::new(0);
     let step = seq.step(&LAMP, t0, true, 375, Gate::OPEN);
     assert_eq!((step.pins, step.wake), (LIT, Some(SETTLE)));
@@ -150,7 +159,7 @@ fn duty_is_zero_or_at_least_one_percent_at_1_khz() {
     // a 1000 permille bench duty fill the period, a constant high.
     let hz = 16_000_000 >> LAMP.prescaler;
     assert_eq!(hz / u32::from(LAMP.top), 1_000);
-    assert_eq!((LAMP.period_us(), hz), (PERIOD, 1_000_000));
+    assert_eq!((LAMP.period_us(), hz), (1_000, 1_000_000));
     assert_eq!(LAMP.cue_ticks(FULL), LAMP.top);
     assert_eq!(LAMP.duty_ticks(1000), LAMP.top);
     assert_eq!(LAMP.duty_ticks(10), FLOOR);
@@ -227,38 +236,32 @@ fn every_turn_off_lowers_both_pins_at_once() {
 fn light_again_waits_350_ms_after_the_fall_and_settles_again() {
     // From reset: both pins low at 5 ms.
     let mut seq = Sequencer::new(5_000);
-    let early = seq.step(
-        &LAMP,
-        5_000 + RESTART_AFTER_LIGHT_US - 1,
-        true,
-        100,
-        Gate::OPEN,
-    );
+    let early = seq.step(&LAMP, 5_000 + RESTART - 1, true, 100, Gate::OPEN);
     assert_eq!(
         (early.pins, early.wake, early.shown),
         (Pins::DARK, Some(1), true)
     );
-    let t = 5_000 + RESTART_AFTER_LIGHT_US;
+    let t = 5_000 + RESTART;
     assert_eq!(seq.step(&LAMP, t, true, 100, Gate::OPEN).pins, LIT);
     seq.step(&LAMP, t + SETTLE, true, 100, Gate::OPEN);
     // Dark again, then asked at once: the wait comes back in full, and so
     // does the settling.
     let fall = t + SETTLE + 10_000;
     assert_eq!(seq.step(&LAMP, fall, false, 0, Gate::OPEN).pins, Pins::DARK);
-    for gap in [1, 100_000, RESTART_AFTER_LIGHT_US - 1] {
+    for gap in [1, 100_000, RESTART - 1] {
         let wait = seq.step(&LAMP, fall + gap, true, 100, Gate::OPEN);
         assert_eq!(wait.pins, Pins::DARK);
-        assert_eq!(wait.wake, Some(RESTART_AFTER_LIGHT_US - gap));
+        assert_eq!(wait.wake, Some(RESTART - gap));
         assert!(wait.shown);
     }
-    let again = fall + RESTART_AFTER_LIGHT_US;
+    let again = fall + RESTART;
     let fresh = seq.step(&LAMP, again, true, 100, Gate::OPEN);
     assert_eq!((fresh.pins, seq.rise()), (LIT, Some(again)));
     // An outside cut counts from when the lamp task saw it.
     seq.cut(again + 5);
     assert!(!seq.lit());
     let wait = seq.step(&LAMP, again + 6, true, 100, Gate::OPEN);
-    assert_eq!(wait.wake, Some(RESTART_AFTER_LIGHT_US - 1));
+    assert_eq!(wait.wake, Some(RESTART - 1));
 }
 
 #[test]
@@ -433,47 +436,47 @@ fn cutoff_layers_stay_inside_five_seconds() {
 #[test]
 fn gate_follows_the_supply() {
     let now = 9_000_000;
-    let battery = |cell| Permit {
-        cell,
+    let at = now - 3_000;
+    let sample = |kind, mv| {
+        Some(Sample {
+            kind,
+            mv,
+            sampled_start_us: at,
+            sampled_end_us: at + 100,
+            supply_gen: 0,
+        })
+    };
+    let battery = |mv| Permit {
+        pf_high: true,
+        sample: sample(Measurement::Tx, mv),
         ..Permit::default()
     };
     let open = Gate {
-        sampled: now,
+        sampled: at,
         ..Gate::OPEN
     };
-    let shut = |sampled| Gate {
-        sampled,
-        ..Gate::SHUT
-    };
-    assert_eq!(battery(None).gate(now, 0), shut(now));
-    assert_eq!(battery(Some(FAINT_MV - 1)).gate(now, 0), shut(now));
-    // On battery the permit stands until revoked: its sample is the present.
-    assert_eq!(battery(Some(FAINT_MV)).gate(now, 0), open);
-    // USB: light needs the plug-in checks, a start also a VBUS reading at
-    // the start limit, taken at `vbus_at`.
-    let usb = |bus, vbus| Permit {
+    assert_eq!(battery(None).gate(now), Gate::SHUT);
+    assert_eq!(battery(Some(FAINT_MV - 1)).gate(now), Gate::SHUT);
+    assert_eq!(battery(Some(FAINT_MV)).gate(now), open);
+    let usb = |bus, high| Permit {
         usb: true,
         bus,
-        vbus,
+        calibrated: true,
+        sample: sample(
+            Measurement::Usb(Source::Bounded),
+            Some(if high { 5000 } else { 4680 }),
+        ),
         ..Permit::default()
     };
-    let at = now - 3_000;
+    assert_eq!(usb(true, true).gate(now), open);
     assert_eq!(
-        usb(true, true).gate(now, at),
-        Gate {
-            sampled: at,
-            ..Gate::OPEN
-        }
-    );
-    assert_eq!(
-        usb(true, false).gate(now, at),
+        usb(true, false).gate(now),
         Gate {
             start: false,
-            keep: true,
-            sampled: at
+            ..open
         }
     );
-    assert_eq!(usb(false, true).gate(now, at), shut(at));
+    assert_eq!(usb(false, true).gate(now), Gate::SHUT);
     // Anything that forbids light closes both.
     for p in [
         Permit {
@@ -497,7 +500,7 @@ fn gate_follows_the_supply() {
             ..battery(Some(1500))
         },
     ] {
-        let g = p.gate(now, at);
+        let g = p.gate(now);
         assert!(!g.start && !g.keep, "{p:?}");
     }
 }
@@ -633,9 +636,9 @@ fn every_cue_on_the_pins_keeps_the_board_rules() {
         assert_eq!(pulses[0].0, start);
         assert!(pulses.iter().all(|(rise, fall)| fall - rise < 1_600_000));
         for pair in pulses.windows(2) {
-            assert!(pair[1].0 - pair[0].1 >= RESTART_AFTER_LIGHT_US);
+            assert!(pair[1].0 - pair[0].1 >= RESTART);
         }
         let end = pulses.last().unwrap().1 - start;
-        assert_eq!(end, SETTLE + cue.duration() * 1000, "{cue:?}");
+        assert_eq!(end, 40_000 + cue.duration() * 1000, "{cue:?}");
     }
 }

@@ -273,6 +273,9 @@ impl Monitor {
     /// The status lamp keeps its own count of the same readings, see
     /// `light::BusWatch`, and goes dark before D+ acts on them.
     pub fn observe(&mut self, source: Source, sample: Option<u16>, missed: bool) -> Link {
+        if source == Source::Regulated && (missed || sample.is_none_or(|v| v < 4786)) {
+            return Link::Retry;
+        }
         if missed || sample.is_some_and(|v| v > 5214) || source == Source::Unknown {
             return Link::Disconnect;
         }
@@ -281,8 +284,6 @@ impl Monitor {
         let previous = core::mem::replace(&mut self.low, low);
         if low && previous {
             Link::Disconnect
-        } else if !low && source == Source::Regulated && v < 4786 {
-            Link::Retry
         } else {
             Link::Keep
         }

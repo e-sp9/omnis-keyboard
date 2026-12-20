@@ -10,6 +10,7 @@ use embassy_nrf::{
 use omnis_core::{
     calibration::{Gains, WORDS as CAL_WORDS},
     journal::{Flash, WORDS},
+    light::{Measurement, Sample},
     pins::*,
     power::{Channel, StoreWindow, Supply, word_fits},
     sensor::{self, Bus, Clock, Wire},
@@ -100,7 +101,7 @@ fn fine() -> u32 {
     BASE.load(Ordering::Relaxed)
         .wrapping_add(TIMER2.cc(0).read())
 }
-fn timer() -> u32 {
+pub fn timer() -> u32 {
     TIMER2.tasks_capture(3).write_value(1);
     TIMER2.cc(3).read()
 }
@@ -135,7 +136,7 @@ pub fn wait(us: u32) {
         core::hint::spin_loop()
     }
 }
-fn until(us: u32, condition: impl Fn() -> bool) -> bool {
+pub fn until(us: u32, condition: impl Fn() -> bool) -> bool {
     let t = cycles();
     while !condition() {
         if cycles().wrapping_sub(t) > us * 70 {
@@ -170,10 +171,8 @@ impl interrupt::typelevel::Handler<interrupt::typelevel::GPIOTE> for MotionIrq {
         }
         if GPIOTE.events_in(1).read() != 0 {
             GPIOTE.intenclr(0).write(|w| w.0 = 2);
-            // PF_N moved on battery: the lamp goes dark until a new reading.
-            if !POWER.usbregstatus().read().vbusdetect() {
-                crate::light::revoke()
-            }
+            // Also invalidate in-flight samples on a swap under USB.
+            crate::light::cut();
             crate::power::notify();
         }
         if GPIOTE.events_in(0).read() != 0 {
@@ -188,6 +187,7 @@ impl interrupt::typelevel::Handler<interrupt::typelevel::TIMER2> for DeadlineIrq
     unsafe fn on_interrupt() {
         if TIMER2.events_compare(1).read() != 0 {
             TIMER2.events_compare(1).write_value(0);
+            crate::light::darken();
             MISSED.store(true, Ordering::Release);
             // Publish a missing sample even when the executor is busy.
             USBD.usbpullup().write(|w| w.set_connect(false));
@@ -250,6 +250,18 @@ pub fn take_battery_warning() -> bool {
         return true;
     }
     false
+}
+
+pub fn stop_adc() {
+    let a = SAADC;
+    a.tasks_stop().write_value(1);
+    // A DMA target may not go out of scope before STOPPED.
+    if !until(40, || a.events_stopped().read() != 0) {
+        emergency();
+        crate::light::kill();
+        cortex_m::peripheral::SCB::sys_reset()
+    }
+    compiler_fence(Ordering::SeqCst);
 }
 
 pub struct Board {
@@ -371,14 +383,7 @@ impl Board {
         } else {
             (false, 0)
         };
-        a.tasks_stop().write_value(1);
-        // A DMA target may not go out of scope before STOPPED.
-        if !until(40, || a.events_stopped().read() != 0) {
-            emergency();
-            crate::light::kill();
-            cortex_m::peripheral::SCB::sys_reset()
-        }
-        compiler_fence(Ordering::SeqCst);
+        stop_adc();
         if !valid || a.result().amount().read().0 != 1 {
             return None;
         }
@@ -386,18 +391,32 @@ impl Board {
         self.nominal[i] = u32::from(mv);
         Some((self.gains.map_or(mv, |g| g.apply(c, mv)), elapsed))
     }
-    pub fn battery(&mut self) -> Option<u16> {
+    #[cfg(feature = "status-light-qualified")]
+    pub fn battery_mv(&self, raw: i16) -> Option<u16> {
+        let mv = Channel::Battery.mv(raw)?;
+        Some(self.gains.map_or(mv, |g| g.apply(Channel::Battery, mv)))
+    }
+    pub fn measure_cell(&mut self, kind: Measurement) -> Sample {
+        let supply_gen = crate::light::generation();
         drive(ADC_EN, true, false);
         wait(1000);
+        let sampled_start_us = embassy_time::Instant::now().as_micros();
         let mut nominal = 0;
         let samples = (0..8).try_fold(0u32, |sum, _| {
             let mv = self.sample(Channel::Battery)?;
             nominal += self.nominal[2];
             Some(sum + u32::from(mv))
         });
+        let sampled_end_us = embassy_time::Instant::now().as_micros();
         set(ADC_EN, false);
         self.nominal[2] = samples.map_or(u32::from(u16::MAX), |_| (nominal + 4) / 8);
-        samples.map(|v| ((v + 4) / 8) as u16)
+        Sample {
+            kind,
+            mv: samples.map(|v| ((v + 4) / 8) as u16),
+            sampled_start_us,
+            sampled_end_us,
+            supply_gen,
+        }
     }
 }
 impl Clock for Board {
@@ -486,6 +505,23 @@ pub fn arm_deadline(on: bool) {
             TIMER2.intenset().write(|w| w.0 = 1 << 17);
         }
     })
+}
+// Replace CC only if there is room to write it before the old compare.
+// Re-read the event afterwards: a compare can latch even under PRIMASK.
+pub fn renew_deadline(sample_start: u32) -> bool {
+    if !monitored() || slack() < 20 || timer().wrapping_sub(sample_start) >= 4980 {
+        return false;
+    }
+    TIMER2.cc(1).write_value(sample_start.wrapping_add(5000));
+    cortex_m::asm::dsb();
+    FLASH_SLOTS.store(4, Ordering::Release);
+    monitored()
+}
+pub fn monitored() -> bool {
+    TIMER2.intenset().read().0 & (1 << 17) != 0
+        && !MISSED.load(Ordering::Acquire)
+        && TIMER2.events_compare(1).read() == 0
+        && slack() > 0
 }
 fn slack() -> u32 {
     if TIMER2.intenset().read().0 & (1 << 17) == 0 {
@@ -609,7 +645,7 @@ impl Flash for Board {
 }
 impl Port for Board {
     fn battery(&mut self) -> Option<u16> {
-        Board::battery(self)
+        self.measure_cell(Measurement::Periodic).mv
     }
     fn sample(&mut self, c: Channel) -> Option<u16> {
         self.convert(c, false).map(|s| s.0)

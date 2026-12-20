@@ -23,10 +23,8 @@ struct Sim {
     light: Light,
     now: u64,
     trace: Vec<(bool, u16)>,
-    /// The power task: the cell as the next reading finds it, the sequence
-    /// number of the last reading, and how many readings the lamp asked for.
+    /// The next reading and how many readings the lamp asked for.
     mv: Option<u16>,
-    seq: u16,
     asked: usize,
     answer: bool,
 }
@@ -39,12 +37,11 @@ impl Sim {
             now: 0,
             trace: vec![],
             mv: boot.mv,
-            seq: 0,
             asked: 0,
             answer: true,
         }
     }
-    /// A periodic reading: for the warning, and it permits light.
+    /// A periodic reading updates the warning.
     fn battery(&mut self, mv: Option<u16>) {
         self.light.battery(mv);
         self.reading(mv)
@@ -52,13 +49,12 @@ impl Sim {
     /// A new reading of the cell that permits light, `None` for a failed one.
     fn reading(&mut self, mv: Option<u16>) {
         self.mv = mv;
-        self.seq = self.seq.wrapping_add(1);
-        self.light.cell(mv, self.seq)
+        self.light.cell(mv, self.light.request_id())
     }
     /// The power task revokes the permit; later readings find `mv`.
     fn revoke(&mut self, mv: Option<u16>) {
         self.mv = mv;
-        self.light.cell(None, self.seq)
+        self.light.cell(None, None)
     }
     /// USB with its plug-in checks done.
     fn usb(&mut self, on: bool) {
@@ -261,7 +257,7 @@ fn wake_times_reproduce_the_millisecond_timeline() {
     };
     let mut fine = Sim::left(AWAKE);
     let mut sparse = Light::new(false, &LAMP, AWAKE);
-    let (mut frame, mut due, mut seq) = (Frame::DARK, 0, 0);
+    let (mut frame, mut due) = (Frame::DARK, 0);
     for now in 0..700_000 {
         script(&mut fine);
         fine.run(1);
@@ -272,7 +268,6 @@ fn wake_times_reproduce_the_millisecond_timeline() {
                 now,
                 trace: vec![],
                 mv: None,
-                seq: 0,
                 asked: 0,
                 answer: true,
             };
@@ -285,8 +280,7 @@ fn wake_times_reproduce_the_millisecond_timeline() {
             assert_ne!(frame.wake, Some(0));
             if sparse.wants_cell() {
                 // The power task's reading wakes the lamp task.
-                seq += 1;
-                sparse.cell(AWAKE.mv, seq);
+                sparse.cell(AWAKE.mv, sparse.request_id());
                 frame = sparse.poll(now);
                 due = frame.wake.map_or(u64::MAX, |ms| now + ms);
             }
@@ -490,7 +484,9 @@ fn nothing_lights_while_the_input_capacitor_charges() {
         sim.light.peer_battery(true);
         sim.run(20_000);
         assert!(sim.trace[..T0].iter().all(|s| !s.0 && s.1 == 0));
-        assert_eq!(sim.sessions()[0].0, T0);
+        // On battery the greeting fails its 1200 mV test. The next
+        // request needs a separate reading on the next poll.
+        assert_eq!(sim.sessions()[0].0, T0 + usize::from(!usb));
         assert!(sim.sessions().len() >= 3);
     }
     // A reset without a greeting waits just the same.
@@ -1068,18 +1064,18 @@ fn peer_warning_stops_while_the_right_hand_is_away() {
 
 #[test]
 fn each_cue_on_battery_waits_for_a_reading_taken_after_it_was_asked_for() {
-    // The greeting right after boot uses the reading from before the radio.
+    // Even the delayed greeting starts after the radio.
     let mut sim = Sim::settled();
-    assert_eq!(sim.asked, 0);
+    assert_eq!(sim.asked, 1);
     // Every later cue asks for one, even right after a periodic reading.
     sim.switch_profile(1);
     sim.run(3_000);
-    assert_eq!((sim.asked, sim.flashes().len()), (1, 2));
+    assert_eq!((sim.asked, sim.flashes().len()), (2, 2));
     sim.battery(Some(1400));
     sim.run(10);
     sim.switch_profile(2);
     sim.run(3_000);
-    assert_eq!((sim.asked, sim.flashes().len()), (2, 5));
+    assert_eq!((sim.asked, sim.flashes().len()), (3, 5));
     // Without an answer the cue waits, dark, and is not used up.
     sim.answer = false;
     sim.trace.clear();
@@ -1121,5 +1117,5 @@ fn each_cue_on_battery_waits_for_a_reading_taken_after_it_was_asked_for() {
     sim.run(3);
     sim.light.hold(false);
     sim.run(5_000);
-    assert_eq!((sim.asked, sim.sessions().len()), (1, 2));
+    assert_eq!((sim.asked, sim.sessions().len()), (2, 2));
 }

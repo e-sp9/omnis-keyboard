@@ -10,16 +10,16 @@
 //! `status-light-qualified` feature, once prototypes have passed the
 //! board's qualification. Without it the lamp task never runs and both pins
 //! stay low. The bench image always drives the lamp on command.
-use crate::board::{Board, SLEEP, mode, now, set};
+use crate::board::{self, Board, SLEEP, mode, now, set};
 use core::{
     cell::Cell,
     sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering::*},
 };
-use cortex_m::interrupt::{Mutex, free};
+use cortex_m::interrupt::{CriticalSection, Mutex, free};
 use embassy_nrf::{
     Peri,
     interrupt::{self, InterruptExt},
-    pac::{POWER, PWM0, RTC2},
+    pac::{GPIOTE, POWER, PWM0, RTC2, TIMER3, USBD},
     peripherals,
 };
 use embassy_sync::{
@@ -28,9 +28,8 @@ use embassy_sync::{
 use embassy_time::Instant;
 use omnis_core::{
     light::{
-        BusWatch, CUTOFF_TICKS, Dark, Gate, Hardware, Key, LAMP, LIT_NOTE, Link,
-        OPTICAL_AFTER_LIGHT_US, PIN_CNF, Permit, Pins, Reset, Sequencer, Step, overdue, since,
-        usb_limits,
+        BusWatch, CUTOFF_TICKS, Dark, FAINT_MV, Gate, Hardware, Key, LAMP, LIT_NOTE, Link, PIN_CNF,
+        Permit, Pins, Reset, Sample, Sequencer, Step, dark_elapsed, overdue, usb_limits,
     },
     power::Source,
 };
@@ -54,33 +53,27 @@ static HELD: AtomicBool = AtomicBool::new(false);
 static DEAD: AtomicBool = AtomicBool::new(false);
 /// The cutoff fired: dark until reset.
 static TRIPPED: AtomicBool = AtomicBool::new(false);
-/// Counts darkenings from outside the lamp's own sequence.
-static CUTS: AtomicU32 = AtomicU32::new(0);
-/// `now()` at which the enable last fell, or at which `Lamp::new` drove
-/// both pins low, until `SETTLED`.
-static FELL: AtomicU32 = AtomicU32::new(0);
-/// The enable has been low for at least `OPTICAL_AFTER_LIGHT_US`.
-static SETTLED: AtomicBool = AtomicBool::new(false);
+/// Invalidates even a conversion already in flight. All changes to
+/// eligibility, timestamps and pins serialize with this counter.
+static SUPPLY_GEN: AtomicU32 = AtomicU32::new(0);
+static FELL: Mutex<Cell<u64>> = Mutex::new(Cell::new(0));
 /// The pins are outputs.
 static READY: AtomicBool = AtomicBool::new(false);
 /// PWM0 reads its single compare value from here by DMA.
 static DUTY: AtomicU16 = AtomicU16::new(0);
-/// The reading that permits light on battery: a sequence number in the high
-/// half, the mV in the low half, 0 mV for none.
-static CELL: AtomicU32 = AtomicU32::new(0);
-/// A cue waits for a new cell reading.
-static WANT: AtomicBool = AtomicBool::new(false);
-/// See `omnis_core::light::Light::bus`.
+static SAMPLE: Mutex<Cell<Option<Sample>>> = Mutex::new(Cell::new(None));
+static ANSWER: Mutex<Cell<Option<u32>>> = Mutex::new(Cell::new(None));
+static REQUEST: Mutex<Cell<Option<u32>>> = Mutex::new(Cell::new(None));
+static CHECK: Mutex<Cell<Option<u64>>> = Mutex::new(Cell::new(None));
 static BUS: AtomicBool = AtomicBool::new(false);
-/// The latest VBUS reading meets the start limit, and `now()` when it was
-/// taken.
-static VBUS: AtomicBool = AtomicBool::new(false);
-static VBUS_AT: AtomicU32 = AtomicU32::new(0);
+static CALIBRATED: AtomicBool = AtomicBool::new(false);
+static PEER_CUE: AtomicBool = AtomicBool::new(false);
 static WATCH: Mutex<Cell<BusWatch>> = Mutex::new(Cell::new(BusWatch::new()));
 /// Latest own-cell reading: a sequence number in the high half, the mV in
 /// the low half, 0xffff for a failed reading.
 static READING: AtomicU32 = AtomicU32::new(0);
 static PEER_LOW: AtomicBool = AtomicBool::new(false);
+static PEER_LOST: AtomicBool = AtomicBool::new(false);
 static PEER_LINKED: AtomicBool = AtomicBool::new(false);
 static POKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static NOTES: Channel<CriticalSectionRawMutex, Note, 8> = Channel::new();
@@ -113,19 +106,77 @@ pub fn hold(on: bool) -> bool {
     }
     !LIT.load(Acquire)
 }
-/// Power task: the battery reading that permits light on battery. Only a
-/// reading taken on battery with the lamp dark counts. `None` revokes it.
-/// Each reading is new to the lamp task, even at the same voltage.
-pub fn cell(mv: Option<u16>) {
-    free(|_| {
-        let seq = (CELL.load(Acquire) >> 16).wrapping_add(1) & 0xffff;
-        CELL.store(mv.map_or(0, |mv| seq << 16 | u32::from(mv)), Release)
-    });
-    POKE.signal(())
+fn micros() -> u64 {
+    Instant::now().as_micros()
 }
-/// Power task: a cue on battery waits for a new reading.
-pub fn wants_cell() -> bool {
-    WANT.load(Acquire)
+
+pub fn generation() -> u32 {
+    SUPPLY_GEN.load(Acquire)
+}
+fn edge() -> bool {
+    POWER.events_usbdetected().read() != 0
+        || POWER.events_usbremoved().read() != 0
+        || GPIOTE.events_in(1).read() != 0
+}
+
+/// The safety task services user requests and then the two START checks.
+/// The latter bypass the periodic telemetry schedule, even with EN high.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Need {
+    Cue(u32),
+    Check(u64),
+}
+pub fn need() -> Option<Need> {
+    free(|cs| {
+        REQUEST.borrow(cs).get().map(Need::Cue).or_else(|| {
+            CHECK
+                .borrow(cs)
+                .get()
+                .filter(|&due| {
+                    micros() >= due
+                        && SAMPLE
+                            .borrow(cs)
+                            .get()
+                            .is_none_or(|v| v.sampled_start_us < due)
+                })
+                .map(Need::Check)
+        })
+    })
+}
+
+pub fn cell(sample: Sample, request: Option<Need>) -> bool {
+    let valid = free(|cs| {
+        if !sample.current(micros(), generation())
+            || edge()
+            || POWER.usbregstatus().read().vbusdetect()
+            || !board::get(omnis_core::pins::PF_N)
+        {
+            return false;
+        }
+        let good = sample.mv.is_some_and(|v| v >= FAINT_MV);
+        if request.is_some() && need() != request {
+            // A replacement request needs its own conversion. Never
+            // ignore a weak or failed reading while the lamp is on.
+            if !good && lit() {
+                darken()
+            }
+            return false;
+        }
+        if let Some(Need::Cue(id)) = request {
+            if good {
+                guard(true)
+            }
+            ANSWER.borrow(cs).set(Some(id));
+            REQUEST.borrow(cs).set(None);
+        }
+        SAMPLE.borrow(cs).set(Some(sample));
+        if !good && lit() {
+            darken()
+        }
+        good
+    });
+    POKE.signal(());
+    valid
 }
 /// Power task: a new own-cell reading, for the warning.
 pub fn reading(mv: Option<u16>) {
@@ -142,23 +193,25 @@ pub fn bus(ready: bool) {
 /// Power task, on every VBUS reading with D+ connected, before the D+
 /// monitor sees it. `None` for a missed reading. Darkens the lamp at once
 /// when its own count says so.
-pub fn vbus(source: Source, mv: Option<u16>) {
-    let strict = free(|cs| {
+pub fn vbus(sample: Sample, source: Source) {
+    free(|cs| {
+        if !sample.current(micros(), generation())
+            || edge()
+            || !POWER.usbregstatus().read().vbusdetect()
+        {
+            return;
+        }
         let cell = WATCH.borrow(cs);
         let mut watch = cell.get();
-        let lit = LIT.load(Acquire);
-        let strict = lit && STRICT.load(Acquire);
-        let verdict = watch.observe(usb_limits(source), mv, lit, strict);
+        let strict = lit() && STRICT.load(Acquire);
+        let verdict = watch.observe(usb_limits(source), sample.mv, lit(), strict);
         cell.set(watch);
-        VBUS.store(verdict.start, Release);
-        VBUS_AT.store(now(), Release);
+        SAMPLE.borrow(cs).set(Some(sample));
         if verdict.off {
             darken()
         }
-        strict
     });
-    // A lamp that still waits for a start sample steps again at once.
-    if strict || !LIT.load(Acquire) {
+    if STRICT.load(Acquire) || !lit() {
         POKE.signal(())
     }
 }
@@ -176,6 +229,12 @@ pub fn peer_low(low: bool) {
 }
 pub fn peer_linked(up: bool) {
     PEER_LINKED.store(up, Release);
+    if !up {
+        PEER_LOST.store(true, Release);
+        if PEER_CUE.load(Acquire) {
+            cut()
+        }
+    }
     POKE.signal(())
 }
 
@@ -214,37 +273,37 @@ fn quench(hw: &Hardware) {
     set(hw.enable, !hw.enable_high);
     disarm()
 }
-fn fell() {
-    FELL.store(now(), Release);
-    SETTLED.store(false, Release)
+fn fell(cs: &CriticalSection) -> u64 {
+    cortex_m::asm::dsb();
+    let t = micros();
+    FELL.borrow(cs).set(t);
+    t
 }
-/// Both pins low from outside the lamp task. Any context, also above the
-/// MPSL critical-section ceiling, so it never wakes a task.
-fn darken() {
-    free(|_| {
-        CUTS.fetch_add(1, AcqRel);
+/// No task wake here: may also run at MPSL callback priority.
+#[inline(never)]
+pub fn darken() {
+    free(|cs| {
         if READY.load(Acquire) {
             quench(&LAMP)
         }
         if LIT.swap(false, AcqRel) {
-            fell()
+            fell(cs);
         }
+        guard(false);
+        SUPPLY_GEN.fetch_add(1, AcqRel);
+        SAMPLE.borrow(cs).set(None);
+        ANSWER.borrow(cs).set(None);
+        CHECK.borrow(cs).set(None);
+        WATCH.borrow(cs).set(BusWatch::new());
         mark(false)
     })
 }
-/// Dark at once: USB suspend or a supply change, the optics, a weak USB.
 pub fn cut() {
     darken();
     POKE.signal(())
 }
-/// Dark at once, and no light until a new reading permits it: a battery
-/// reading, or on USB a VBUS reading after the plug-in checks.
 pub fn revoke() {
-    free(|_| {
-        CELL.fetch_and(0xffff_0000, AcqRel);
-        BUS.store(false, Release);
-        VBUS.store(false, Release)
-    });
+    BUS.store(false, Release);
     cut()
 }
 /// Before System OFF, in the panic handlers and when the ADC hangs. System
@@ -271,59 +330,77 @@ impl interrupt::typelevel::Handler<interrupt::typelevel::RTC2> for CutoffIrq {
 }
 /// Power task and bench loop. A second check of the cutoff after RTC2.
 pub fn watch() {
-    let t = now();
-    if LIT.load(Acquire) && overdue(t, RISE.load(Acquire)) {
-        trip()
-    }
-    // Retire the timestamp before the 32-bit clock can wrap past it.
-    if READY.load(Acquire)
-        && !LIT.load(Acquire)
-        && since(t, FELL.load(Acquire)).is_none_or(|d| d >= 2 * OPTICAL_AFTER_LIGHT_US)
-    {
-        SETTLED.store(true, Release)
-    }
-}
-/// Before the optics rise, before their stop check and on any abnormal
-/// end. Drives the lamp dark at once if it is not. `None` if either pin was
-/// high or the pins are not set up yet, else the microseconds since the
-/// enable fell, less one RTC tick, and the rises since boot.
-pub fn dark_for() -> Option<Dark> {
-    let lit = !READY.load(Acquire) || LIT.load(Acquire) || PWM0.enable().read().enable();
-    if lit {
-        darken();
-        return None;
-    }
-    let us = if SETTLED.load(Acquire) {
-        u32::MAX
-    } else {
-        since(now(), FELL.load(Acquire)).map_or(0, |d| d.saturating_sub(31))
-    };
-    Some(Dark {
-        us,
-        rises: RISES.load(Acquire),
+    free(|_| {
+        if lit() && overdue(now(), RISE.load(Acquire)) {
+            trip()
+        }
     })
 }
-fn permit() -> Permit {
-    let cell = CELL.load(Acquire) as u16;
+/// Keep the full RTC timestamp. No retired timestamp or independent
+/// "settled" flag can survive a later falling edge.
+pub fn dark_for() -> Option<Dark> {
+    free(|cs| {
+        if !READY.load(Acquire) || lit() || PWM0.enable().read().enable() {
+            darken();
+            return None;
+        }
+        Some(Dark {
+            us: dark_elapsed(micros(), FELL.borrow(cs).get()),
+            rises: RISES.load(Acquire),
+        })
+    })
+}
+fn permit(cs: &CriticalSection) -> Permit {
+    let supply = POWER.usbregstatus().read();
+    let usb = supply.vbusdetect();
     Permit {
-        dead: DEAD.load(Acquire) || TRIPPED.load(Acquire),
+        dead: DEAD.load(Acquire) || TRIPPED.load(Acquire) || board::STOP.load(Acquire),
         held: HELD.load(Acquire),
-        usb: POWER.usbregstatus().read().vbusdetect(),
-        bus: BUS.load(Acquire),
-        vbus: VBUS.load(Acquire),
-        suspended: SLEEP.load(Acquire),
-        cell: (cell != 0).then_some(cell),
+        usb,
+        bus: usb
+            && BUS.load(Acquire)
+            && supply.outputrdy()
+            && USBD.usbpullup().read().connect()
+            && board::monitored(),
+        calibrated: CALIBRATED.load(Acquire),
+        suspended: SLEEP.load(Acquire) || (usb && USBD.eventcause().read().suspend()),
+        pf_high: board::get(omnis_core::pins::PF_N),
+        transition: edge(),
+        sample: SAMPLE.borrow(cs).get(),
+        supply_gen: generation(),
     }
 }
-/// The gate at `t`, the sequencer's microseconds.
-fn gate(t: u64) -> Gate {
-    let age = (t as u32).wrapping_sub(VBUS_AT.load(Acquire));
-    let at = if age < 0x8000_0000 {
-        t.saturating_sub(u64::from(age))
-    } else {
-        0
-    };
-    permit().gate(t, at)
+
+// TIMER3 checks both POWER event latches and the live level. It does
+// not own or acknowledge the MPSL CLOCK_POWER interrupt. While idle the
+// latches stay armed and also veto publication and the next pin write.
+static USB: AtomicBool = AtomicBool::new(false);
+pub fn guard(on: bool) {
+    free(|_| {
+        if on {
+            USB.store(POWER.usbregstatus().read().vbusdetect(), Release);
+            TIMER3.tasks_start().write_value(1)
+        } else if !lit() {
+            TIMER3.tasks_stop().write_value(1)
+        }
+    })
+}
+pub struct EdgeIrq;
+impl interrupt::typelevel::Handler<interrupt::typelevel::TIMER3> for EdgeIrq {
+    unsafe fn on_interrupt() {
+        if TIMER3.events_compare(0).read() != 0 {
+            TIMER3.events_compare(0).write_value(0);
+            if POWER.events_usbdetected().read() != 0
+                || POWER.events_usbremoved().read() != 0
+                || USB.load(Acquire) != POWER.usbregstatus().read().vbusdetect()
+            {
+                darken();
+                BUS.store(false, Release);
+                TIMER3.tasks_stop().write_value(1);
+                crate::power::notify()
+            }
+        }
+    }
 }
 
 pub struct Lamp {
@@ -332,6 +409,7 @@ pub struct Lamp {
     cuts: u32,
     _pwm: Peri<'static, peripherals::PWM0>,
     _rtc: Peri<'static, peripherals::RTC2>,
+    _edges: Peri<'static, peripherals::TIMER3>,
 }
 impl Lamp {
     /// Call once per boot, before any path into System OFF. Returns the
@@ -341,9 +419,10 @@ impl Lamp {
     /// The PWM pin doubles as SWO. `Board::new` has switched TRACECONFIG
     /// back to GPIO and checked it, hence the board argument.
     pub fn new(
-        _: &Board,
+        board: &Board,
         pwm: Peri<'static, peripherals::PWM0>,
         rtc: Peri<'static, peripherals::RTC2>,
+        edges: Peri<'static, peripherals::TIMER3>,
     ) -> (Self, Reset, bool) {
         let hw = &LAMP;
         let reason = POWER.resetreas().read().0;
@@ -365,94 +444,95 @@ impl Lamp {
         unsafe { interrupt::RTC2.enable() }
         // How long the pins were low before reset is unknown, so the wait
         // before the next rise, and before the optics, counts from here.
-        let low = Instant::now().as_micros();
-        fell();
+        CALIBRATED.store(board.stored(), Release);
+        TIMER3.prescaler().write(|w| w.0 = 4);
+        TIMER3.cc(0).write_value(125);
+        TIMER3.shorts().write(|w| w.0 = 1);
+        TIMER3.events_compare(0).write_value(0);
+        TIMER3.intenset().write(|w| w.0 = 1 << 16);
+        interrupt::TIMER3.set_priority(interrupt::Priority::P2);
+        unsafe { interrupt::TIMER3.enable() }
+        let low = free(fell);
         READY.store(true, Release);
         let lamp = Self {
             hw,
             seq: Sequencer::new(low),
-            cuts: CUTS.load(Acquire),
+            cuts: generation(),
             _pwm: pwm,
             _rtc: rtc,
+            _edges: edges,
         };
         (lamp, Reset::from_reason(reason), lit)
     }
     pub fn lit(&self) -> bool {
         self.seq.lit()
     }
-    /// Microseconds at which the enable rose, while it is high.
-    pub fn rise(&self) -> Option<u64> {
-        self.seq.rise()
-    }
-    /// Ask for the enable and a PWM compare value, and drive both pins.
-    /// Call again after `wake` to finish the settling wait or a turn-off.
     pub fn drive(&mut self, power: bool, ticks: u16) -> Step {
-        let t = Instant::now().as_micros();
-        let cuts = CUTS.load(Acquire);
-        if cuts != self.cuts {
-            self.cuts = cuts;
-            self.seq.cut(t)
-        }
-        let step = self.seq.step(self.hw, t, power, ticks, gate(t));
-        if self.apply(step.pins, self.seq.strict()) {
-            return step;
-        }
-        self.seq.cut(t);
-        Step {
-            pins: Pins::DARK,
-            wake: None,
-            shown: !power,
-            capped: false,
-        }
-    }
-    fn apply(&mut self, pins: Pins, strict: bool) -> bool {
-        let hw = self.hw;
-        free(|_| {
-            let cuts = CUTS.load(Acquire);
-            let barred = DEAD.load(Acquire) || TRIPPED.load(Acquire) || HELD.load(Acquire);
-            if cuts != self.cuts || pins.enable && barred || !pins.enable && pins.ticks != 0 {
-                // Cut from elsewhere since the step was decided.
-                self.cuts = cuts;
-                quench(hw);
-                if LIT.swap(false, AcqRel) {
-                    fell()
-                }
-                mark(false);
-                return false;
+        // No snapshot from the cue task authorizes a pin write. The
+        // current sample, generation and live pins are read here.
+        free(|cs| {
+            let cut = self.cuts != generation() && self.seq.lit();
+            self.cuts = generation();
+            if cut {
+                self.seq.cut(FELL.borrow(cs).get())
             }
-            STRICT.store(strict, Release);
-            if pins.enable && !LIT.load(Acquire) {
-                arm();
-                RISE.store(now(), Release);
-                RISES.fetch_add(1, AcqRel);
-                mark(true);
-                LIT.store(true, Release);
-                set(hw.enable, hw.enable_high)
-            }
-            // PWM only ever behind a high enable.
-            self.pulse(if LIT.load(Acquire) { pins.ticks } else { 0 });
-            if !pins.enable && LIT.load(Acquire) {
-                set(hw.enable, !hw.enable_high);
-                disarm();
-                LIT.store(false, Release);
-                fell();
-                mark(false)
-            }
-            true
+            let gate = if cut {
+                Gate::SHUT
+            } else {
+                permit(cs).gate(micros())
+            };
+            let step = self
+                .seq
+                .drive(self.hw, micros(), power, ticks, gate, |pins| {
+                    Self::apply(cs, self.hw, pins)
+                });
+            STRICT.store(self.seq.strict(), Release);
+            CHECK.borrow(cs).set(self.seq.sample_due(self.hw));
+            step
         })
+    }
+    fn apply(cs: &CriticalSection, hw: &Hardware, pins: Pins) -> (bool, u64) {
+        if !pins.enable {
+            if LIT.swap(false, AcqRel) {
+                quench(hw);
+                let done = fell(cs);
+                mark(false);
+                return (true, done);
+            }
+            return (true, micros());
+        }
+        let rising = !lit();
+        if rising {
+            guard(true);
+            arm();
+            mark(true);
+        }
+        // External edges can latch even while interrupts are masked.
+        let latest = permit(cs).gate(micros());
+        if !latest.keep || (rising && !latest.start) {
+            darken();
+            return (false, micros());
+        }
+        if rising {
+            set(hw.enable, hw.enable_high);
+            cortex_m::asm::dsb();
+            LIT.store(true, Release);
+            RISE.store(now(), Release);
+            RISES.fetch_add(1, AcqRel);
+        }
+        if !Self::pulse(hw, pins.ticks) || edge() {
+            darken();
+            return (false, micros());
+        }
+        (true, micros())
     }
     /// Zero stops PWM0 with the pin low. Any other value starts or updates
     /// it, never below the floor.
-    fn pulse(&self, ticks: u16) {
-        let hw = self.hw;
+    fn pulse(hw: &Hardware, ticks: u16) -> bool {
         let r = PWM0;
         let running = r.enable().read().enable();
         if ticks == 0 {
-            if running {
-                r.enable().write(|w| w.set_enable(false));
-                r.psel().out(0).write(|w| w.0 = u32::MAX)
-            }
-            return;
+            return !running;
         }
         // Bit 15 set: high while the counter is below the value.
         let ticks = hw.pulse(ticks);
@@ -474,7 +554,11 @@ impl Lamp {
             r.dma().seq(0).enddelay().write(|w| w.0 = 0);
         }
         // The static value is reloaded at the next period boundary.
-        r.tasks_dma().seq(0).start().write_value(1)
+        if !running {
+            r.events_seqstarted(0).write_value(0)
+        }
+        r.tasks_dma().seq(0).start().write_value(1);
+        running || board::until(10, || r.events_seqstarted(0).read() != 0)
     }
 }
 
@@ -495,7 +579,7 @@ pub async fn run(right: bool, mut lamp: Lamp, boot: omnis_core::light::Boot) {
     let mut seen = READING.load(Acquire) >> 16;
     loop {
         let ms = Instant::now().as_millis();
-        let p = permit();
+        let (p, answer) = free(|cs| (permit(cs), ANSWER.borrow(cs).get()));
         light.usb(p.usb);
         light.bus(p.bus);
         let r = READING.load(Acquire);
@@ -503,8 +587,15 @@ pub async fn run(right: bool, mut lamp: Lamp, boot: omnis_core::light::Boot) {
             seen = r >> 16;
             light.battery(Some(r as u16).filter(|&mv| mv != u16::MAX))
         }
-        let c = CELL.load(Acquire);
-        light.cell(p.cell, (c >> 16) as u16);
+        light.cell(
+            p.sample
+                .filter(|s| s.kind == omnis_core::light::Measurement::Tx)
+                .and_then(|s| s.mv),
+            answer,
+        );
+        if PEER_LOST.swap(false, AcqRel) && light.showing_peer() {
+            light.cut(ms)
+        }
         light.peer_battery(PEER_LINKED.load(Acquire) && PEER_LOW.load(Acquire));
         light.hold(p.held || p.suspended);
         if p.dead {
@@ -517,12 +608,29 @@ pub async fn run(right: bool, mut lamp: Lamp, boot: omnis_core::light::Boot) {
             }
         }
         let frame = light.poll(ms);
-        WANT.store(light.wants_cell(), Release);
+        PEER_CUE.store(light.showing_peer(), Release);
+        free(|cs| {
+            let request = light
+                .request_id()
+                .filter(|&id| ANSWER.borrow(cs).get() != Some(id));
+            REQUEST.borrow(cs).set(request)
+        });
         let step = lamp.drive(frame.power, LAMP.cue_ticks(frame.level));
         if !step.shown {
             // Refused or cut: the cue is over.
             light.cut(ms)
         }
+        // Cover the dark pauses too. Do not run a high-frequency timer
+        // on idle battery or during USB suspend.
+        free(|cs| {
+            if !light.lit()
+                && !p.usb
+                && REQUEST.borrow(cs).get().is_none()
+                && ANSWER.borrow(cs).get() == answer
+            {
+                guard(false)
+            }
+        });
         if !p.dead {
             let state = if lamp.lit() {
                 1
@@ -530,7 +638,7 @@ pub async fn run(right: bool, mut lamp: Lamp, boot: omnis_core::light::Boot) {
                 2
             } else if light.locked() {
                 3
-            } else if !gate(Instant::now().as_micros()).start {
+            } else if !free(|cs| permit(cs).gate(micros()).start) {
                 5
             } else {
                 0

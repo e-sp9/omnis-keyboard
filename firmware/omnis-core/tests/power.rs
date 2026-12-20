@@ -226,7 +226,7 @@ fn usb_gate_waits_for_an_operation_after_removal() {
 #[test]
 fn consecutive_low_and_deadline_distinct_from_dropout() {
     let mut m = Monitor::default();
-    let src = Source::Regulated;
+    let src = Source::Bounded;
     assert_eq!(m.observe(src, None, false), Link::Keep);
     assert_eq!(m.observe(src, None, false), Link::Disconnect);
     let mut m = Monitor::default();
@@ -235,7 +235,7 @@ fn consecutive_low_and_deadline_distinct_from_dropout() {
     assert_eq!(m.observe(src, Some(4625), false), Link::Keep);
     assert_eq!(m.observe(src, Some(4625), false), Link::Disconnect);
     assert_eq!(m.observe(src, Some(5000), true), Link::Disconnect);
-    assert_eq!(m.observe(src, Some(4700), false), Link::Retry);
+    assert_eq!(m.observe(Source::Regulated, Some(4700), false), Link::Retry);
     assert_eq!(m.observe(Source::Bounded, Some(4626), false), Link::Keep);
 }
 

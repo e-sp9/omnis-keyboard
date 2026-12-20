@@ -6,6 +6,7 @@ mod light;
 mod power;
 mod settings;
 mod slot;
+mod tx;
 use embassy_nrf::interrupt::{self, InterruptExt};
 
 use defmt_rtt as _;
@@ -26,6 +27,7 @@ bind_interrupts!(struct Irqs {
     EGU1_SWI1 => SafetyIrq;
     GPIOTE => board::MotionIrq;
     TIMER2 => board::DeadlineIrq;
+    TIMER3 => light::EdgeIrq;
     RTC2 => light::CutoffIrq;
     USBD => power::UsbIrq,usb::InterruptHandler<USBD>;
     RNG => rng::InterruptHandler<RNG>;
@@ -89,7 +91,7 @@ fn chip(bench: bool) -> nrf::Peripherals {
 pub async fn bringup<const RIGHT: bool>() {
     let p = chip(true);
     let board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
-    let (lamp, ..) = light::Lamp::new(&board, p.PWM0, p.RTC2);
+    let (lamp, ..) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3);
     bench::run(board, RIGHT, board::watchdog(p.WDT), lamp).await
 }
 
@@ -97,11 +99,18 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     let p = chip(false);
     let mut board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
     // The lamp pins are driven inactive before the first path to System OFF.
-    let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0, p.RTC2);
+    let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3);
     let powered = || nrf::pac::POWER.usbregstatus().read().vbusdetect();
     let mut cell = None;
     if !powered() {
-        cell = board.battery();
+        let rest = board.measure_cell(omnis_core::light::Measurement::Rest);
+        // M_rest authorizes boot only. Even the greeting runs after radio startup.
+        cell = cortex_m::interrupt::free(|_| {
+            use omnis_core::supervisor::Port;
+            let s = board.supply();
+            rest.mv
+                .filter(|_| !s.usb && s.usable() && rest.supply_gen == light::generation())
+        });
         if cell.is_none_or(|mv| mv < 1150) && !powered() {
             board::system_off(RIGHT)
         }
@@ -112,11 +121,6 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
         usb: powered(),
         mv: cell,
     };
-    // The reading at rest, taken before the radio starts, permits the first
-    // light on battery. Every later cue waits for a reading of its own.
-    if !boot.usb {
-        light::cell(cell)
-    }
     let clock = mpsl::raw::mpsl_clock_lfclk_cfg_t {
         source: mpsl::raw::MPSL_CLOCK_LF_SRC_XTAL as u8,
         rc_ctiv: 0,
@@ -240,6 +244,17 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     };
     interrupt::EGU1_SWI1.set_priority(interrupt::Priority::P5);
     let safety = SAFETY.start(interrupt::EGU1_SWI1);
-    safety.spawn(power::run(board, RIGHT, vbus, board::watchdog(p.WDT)).unwrap());
+    let tx = (
+        p.TIMER4,
+        p.PPI_GROUP0,
+        p.PPI_GROUP1,
+        p.PPI_CH0,
+        p.PPI_CH1,
+        p.PPI_CH2,
+        p.PPI_CH3,
+        p.PPI_CH4,
+        p.PPI_CH5,
+    );
+    safety.spawn(power::run(board, RIGHT, vbus, board::watchdog(p.WDT), tx).unwrap());
     join(services, keys::matrix(RIGHT)).await;
 }

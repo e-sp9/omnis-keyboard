@@ -4,10 +4,10 @@ use crate::{
     light::{self, Lamp},
 };
 use core::sync::atomic::{AtomicU32, Ordering::*};
-use embassy_time::{Instant, Timer};
+use embassy_time::Timer;
 use omnis_core::{
     calibration::{Gains, recalibrate},
-    light::{FAINT_MV, LAMP, OPTICAL_AFTER_LIGHT_US},
+    light::{LAMP, Measurement, OPTICAL_AFTER_LIGHT_US},
     power::Channel::*,
     sensor::Fault,
     supervisor::{State, Supervisor},
@@ -92,6 +92,21 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
         _ => 16,
     }
 }
+fn measure(s: &mut Supervisor<Board>) -> (Option<u16>, bool) {
+    let before = s.supply();
+    let Some(board) = s.idle() else {
+        return (None, false);
+    };
+    light::guard(true);
+    let sample = board.measure_cell(Measurement::Bench);
+    light::guard(false);
+    let good = !before.usb
+        && before.pf_high
+        && s.supply().same_session(before)
+        && light::cell(sample, None);
+    (sample.mv, good)
+}
+
 /// On battery only, so the sag of a bench cell can be measured. This image
 /// never connects D+ or runs the USB test load, so the lamp stays dark on
 /// USB. Never with the optical rail up. Only after a reading of at least
@@ -116,13 +131,8 @@ fn lamp_command(
     {
         return (19, None);
     }
-    if !supply.usb && !lamp.lit() {
-        let cell = s.battery();
-        let valid = supply.pf_high && s.supply().same_session(supply);
-        light::cell(cell.filter(|_| valid));
-        if !valid || cell.is_none_or(|mv| mv < FAINT_MV) {
-            return (20, None);
-        }
+    if !lamp.lit() && !measure(s).1 {
+        return (20, None);
     }
     (7, Some(ticks))
 }
@@ -222,12 +232,17 @@ pub async fn run(
                 out(8, now().wrapping_sub(discharge.take().unwrap()))
             }
         }
-        // No cell sample while the lamp settles, nor in the first 10 ms of
-        // PWM.
-        let quiet = lamp.rise().is_none_or(|t| {
-            Instant::now().as_micros().saturating_sub(t) >= (u64::from(LAMP.settle_ms) + 10) * 1000
-        });
-        if !energized && quiet && now().wrapping_sub(last) >= 100_000 {
+        // The two START checks run independently of periodic telemetry.
+        if !energized && lamp.lit() && light::need().is_some() {
+            let (cell, good) = measure(&mut s);
+            out(4, u32::from(cell.unwrap_or(u16::MAX)));
+            if !good {
+                light::cut();
+                want = None;
+                out(9, 20);
+            }
+        }
+        if !energized && now().wrapping_sub(last) >= 100_000 {
             last = now();
             let temp = temperature();
             if recalibrate(baseline, temp) {
@@ -236,14 +251,9 @@ pub async fn run(
             }
             out(2, u32::from(s.sample(System).unwrap_or(u16::MAX)));
             out(3, u32::from(s.sample(Usb).unwrap_or(u16::MAX)));
-            let before = s.supply();
-            let cell = s.battery();
-            let on_battery = !before.usb && before.pf_high && s.supply().same_session(before);
-            if !lamp.lit() {
-                light::cell(cell.filter(|_| on_battery))
-            } else if !before.usb && cell.is_none_or(|mv| !on_battery || mv < FAINT_MV) {
-                // A lit lamp on a weak or unread cell goes dark at once.
-                light::revoke();
+            let (cell, good) = measure(&mut s);
+            if lamp.lit() && !good {
+                light::cut();
                 want = None;
                 out(9, 20)
             }
@@ -294,6 +304,7 @@ pub async fn run(
                 },
             )
         }
+        light::guard(want.is_some());
         light::watch();
         watchdog.pet();
         // Keep checking supply edges between the supervisor's 10 ms
