@@ -520,6 +520,8 @@ impl Board {
         if !word_fits(slack()) || read_word(addr) & v != v {
             return false;
         }
+        // No light during a flash write: a lit lamp goes dark first.
+        crate::light::flash();
         NVMC.config().write(|w| w.0 = 1);
         ready();
         // At the store boundary check the live peripheral flags once more.
@@ -556,6 +558,7 @@ impl Board {
         {
             return false;
         }
+        crate::light::flash();
         NVMC.erasepagepartialcfg().write(|w| w.0 = 2);
         NVMC.config().write(|w| w.0 = 2);
         ready();
@@ -634,7 +637,7 @@ impl Port for Board {
             attached: !self.right && USBD.usbpullup().read().connect(),
         }
     }
-    fn lamp_off(&mut self) -> Option<u32> {
+    fn lamp_off(&mut self) -> Option<omnis_core::light::Dark> {
         crate::light::dark_for()
     }
     fn load(&mut self, on: bool) {

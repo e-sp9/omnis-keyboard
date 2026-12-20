@@ -193,8 +193,6 @@ struct Host {
     /// `PLUG_MS` have passed since USB came.
     plugged: bool,
     connected: bool,
-    /// Last VBUS_MON reading while D+ is connected.
-    vbus_mv: Option<u16>,
     tested: bool,
     retest: bool,
     advertised: bool,
@@ -217,7 +215,6 @@ impl Host {
             clear_edges();
             self.usb = supply.usb;
             self.plugged = false;
-            self.vbus_mv = None;
             self.changed = now();
             self.tested = false;
             self.retest = false;
@@ -283,14 +280,14 @@ impl Host {
         // any battery conversion, offset calibration or other long work.
         let sample = s.sample(Channel::Usb);
         let late = MISSED.swap(false, AcqRel) || now().wrapping_sub(self.last_bus) > 5000;
-        let lit = light::lit();
-        let link = self.monitor.observe(s.source, sample, late, lit);
-        self.vbus_mv = if late { None } else { sample };
+        // The lamp judges the reading first, with its own count, and goes
+        // dark before D+ acts on the same reading.
+        light::vbus(s.source, if late { None } else { sample });
+        let link = self.monitor.observe(s.source, sample, late);
         if link == Link::Keep {
             arm_deadline(true);
         } else {
-            // The lamp goes dark before D+ does.
-            if lit {
+            if light::lit() {
                 light::cut()
             }
             USBD.usbpullup().write(|w| w.set_connect(false));
@@ -308,17 +305,11 @@ impl Host {
         s.monitor(if late { None } else { sample });
         self.last_bus = now()
     }
-    /// The USB path may start a light: the plug-in checks are done and,
-    /// with D+ connected, the last reading carries the charge of the input
-    /// capacitors.
-    fn bus(&self, right: bool) -> bool {
-        self.usb
-            && bus_ready(
-                self.plugged,
-                right || self.tested,
-                self.connected,
-                self.vbus_mv,
-            )
+    /// The USB path may light: the plug-in test passed and D+ is connected,
+    /// so the lamp's VBUS watch runs. Never on the right, which runs no test
+    /// and keeps D+ off.
+    fn bus(&self) -> bool {
+        self.usb && bus_ready(self.plugged, self.tested, self.connected)
     }
 }
 
@@ -340,7 +331,6 @@ pub async fn run(
         usb: false,
         plugged: false,
         connected: false,
-        vbus_mv: None,
         tested: false,
         retest: false,
         advertised: false,
@@ -401,7 +391,7 @@ pub async fn run(
             }
         }
         host.update(s, right, inserted);
-        light::bus(host.bus(right));
+        light::bus(host.bus());
         let activity = ACTIVITY.swap(false, AcqRel) && !inserted;
         let authorized = gate.update(host.usb, activity);
         if let Some(ok) = w.finished.take() {
@@ -504,6 +494,13 @@ pub async fn run(
             )
         }
         let temp = TEMP.load(Acquire);
+        // A cue on battery waits for a reading taken after it was asked for.
+        if light::wants_cell() {
+            let asap = soon(last_cell);
+            if since(next_battery, asap).is_some() {
+                next_battery = asap
+            }
+        }
         if temp != i32::MIN
             && (baseline == i32::MIN || recalibrate(baseline, temp))
             && !s.supply().suspended
@@ -515,8 +512,8 @@ pub async fn run(
             && !light::lit()
         {
             // The cell is sampled with the lamp dark, which also keeps the
-            // sample clear of the charge drawn after the enable rises. A cue
-            // ends within 4 s.
+            // sample clear of the charge drawn after the enable rises. The
+            // enable falls within 1.6 s.
             let before = s.supply();
             let cell = s.battery();
             let level = cell.and_then(|v| battery.update(v, host.usb));

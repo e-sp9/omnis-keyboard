@@ -227,19 +227,16 @@ fn usb_gate_waits_for_an_operation_after_removal() {
 fn consecutive_low_and_deadline_distinct_from_dropout() {
     let mut m = Monitor::default();
     let src = Source::Regulated;
-    assert_eq!(m.observe(src, None, false, false), Link::Keep);
-    assert_eq!(m.observe(src, None, false, false), Link::Disconnect);
+    assert_eq!(m.observe(src, None, false), Link::Keep);
+    assert_eq!(m.observe(src, None, false), Link::Disconnect);
     let mut m = Monitor::default();
-    assert_eq!(m.observe(src, Some(4625), false, false), Link::Keep);
-    assert_eq!(m.observe(src, Some(5000), false, false), Link::Keep);
-    assert_eq!(m.observe(src, Some(4625), false, false), Link::Keep);
-    assert_eq!(m.observe(src, Some(4625), false, false), Link::Disconnect);
-    assert_eq!(m.observe(src, Some(5000), true, false), Link::Disconnect);
-    assert_eq!(m.observe(src, Some(4700), false, false), Link::Retry);
-    assert_eq!(
-        m.observe(Source::Bounded, Some(4626), false, false),
-        Link::Keep
-    );
+    assert_eq!(m.observe(src, Some(4625), false), Link::Keep);
+    assert_eq!(m.observe(src, Some(5000), false), Link::Keep);
+    assert_eq!(m.observe(src, Some(4625), false), Link::Keep);
+    assert_eq!(m.observe(src, Some(4625), false), Link::Disconnect);
+    assert_eq!(m.observe(src, Some(5000), true), Link::Disconnect);
+    assert_eq!(m.observe(src, Some(4700), false), Link::Retry);
+    assert_eq!(m.observe(Source::Bounded, Some(4626), false), Link::Keep);
 }
 
 #[test]
@@ -356,36 +353,6 @@ fn inverted_deadline_matches_direct_voltage_budget() {
                     );
                 }
             }
-        }
-    }
-}
-#[test]
-fn lit_lamp_raises_the_d_plus_hold_threshold() {
-    use omnis_core::light::KEEP_LIT_MV;
-    for src in [Source::Bounded, Source::Regulated] {
-        let floor = if src == Source::Regulated { 4786 } else { 4626 };
-        let mut m = Monitor::default();
-        let below = KEEP_LIT_MV - 1;
-        assert_eq!(m.observe(src, Some(below), false, true), Link::Keep);
-        assert_eq!(m.observe(src, Some(below), false, true), Link::Disconnect);
-        // Dark, the same reading holds a bounded source.
-        let mut m = Monitor::default();
-        let dark = if below < floor {
-            Link::Retry
-        } else {
-            Link::Keep
-        };
-        assert_eq!(m.observe(src, Some(below), false, false), dark);
-        assert_eq!(m.observe(src, Some(below), false, false), dark);
-        let mut m = Monitor::default();
-        for _ in 0..4 {
-            let mv = Some(KEEP_LIT_MV);
-            let expected = if src == Source::Regulated {
-                Link::Retry
-            } else {
-                Link::Keep
-            };
-            assert_eq!(m.observe(src, mv, false, true), expected);
         }
     }
 }

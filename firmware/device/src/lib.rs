@@ -112,8 +112,8 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
         usb: powered(),
         mv: cell,
     };
-    // The reading at rest permits the first light on battery. The power
-    // task replaces it with readings under load.
+    // The reading at rest, taken before the radio starts, permits the first
+    // light on battery. Every later cue waits for a reading of its own.
     if !boot.usb {
         light::cell(cell)
     }
@@ -140,7 +140,11 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     spawner.spawn(radio(m).unwrap());
     spawner.spawn(slot::scheduler().unwrap());
     spawner.spawn(power::bridge(m, RIGHT).unwrap());
+    // Light only once prototypes have passed the board's qualification.
+    #[cfg(feature = "status-light-qualified")]
     spawner.spawn(light::run(RIGHT, lamp, boot).unwrap());
+    #[cfg(not(feature = "status-light-qualified"))]
+    light::disabled(lamp, boot);
     let mut rng = rng::Rng::new(p.RNG, Irqs);
     let resources = sdc::Peripherals::new(
         p.PPI_CH17, p.PPI_CH18, p.PPI_CH20, p.PPI_CH21, p.PPI_CH22, p.PPI_CH23, p.PPI_CH24,

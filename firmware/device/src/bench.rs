@@ -7,7 +7,7 @@ use core::sync::atomic::{AtomicU32, Ordering::*};
 use embassy_time::{Instant, Timer};
 use omnis_core::{
     calibration::{Gains, recalibrate},
-    light::{FAINT_MV, LAMP, PLUG_MS, QUIET_US},
+    light::{FAINT_MV, LAMP, OPTICAL_AFTER_LIGHT_US},
     power::Channel::*,
     sensor::Fault,
     supervisor::{State, Supervisor},
@@ -15,8 +15,8 @@ use omnis_core::{
 
 const TEST: u32 = 0x5445_5354;
 const MEASURE: u32 = 0x5450_3132;
-/// High half of a lamp command. The low half is 0 for dark, 0xffff for the
-/// enable alone, or a duty cycle of 50..=1000 permille.
+/// High half of a lamp command. The low half is 0 for dark or a duty cycle
+/// of 10..=1000 permille. The enable never stays high at zero duty.
 const LIGHT: u32 = 0x4c45;
 
 // Single-command protocol: command, status, system, USB, battery, optical,
@@ -92,10 +92,11 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
         _ => 16,
     }
 }
-/// No USB needed, so the sag of a bench cell can be measured. Never with the
-/// optical rail up. On battery only after a reading of at least 1150 mV,
-/// taken just now with the enable low. Returns the result code and the
-/// wanted PWM compare value, 0 for the enable alone.
+/// On battery only, so the sag of a bench cell can be measured. This image
+/// never connects D+ or runs the USB test load, so the lamp stays dark on
+/// USB. Never with the optical rail up. Only after a reading of at least
+/// 1150 mV, taken just now with the enable low. Returns the result code
+/// and the wanted PWM compare value.
 fn lamp_command(
     s: &mut Supervisor<Board>,
     right: bool,
@@ -104,12 +105,12 @@ fn lamp_command(
 ) -> (u32, Option<u16>) {
     let ticks = match arg {
         0 => return (8, None),
-        0xffff => 0,
-        50..=1000 => LAMP.duty_ticks(arg),
+        10..=1000 => LAMP.duty_ticks(arg),
         _ => return (16, None),
     };
     let supply = s.supply();
     if supply.transition
+        || supply.usb
         || s.idle().is_none()
         || (right && s.sample(Sensor).is_none_or(|v| v >= 100))
     {
@@ -123,7 +124,7 @@ fn lamp_command(
             return (20, None);
         }
     }
-    (if ticks == 0 { 6 } else { 7 }, Some(ticks))
+    (7, Some(ticks))
 }
 pub async fn run(
     board: Board,
@@ -138,8 +139,6 @@ pub async fn run(
     let mut peak = 0;
     let mut baseline = temperature();
     let mut last = now().wrapping_sub(100_000);
-    let mut plugged = None;
-    let mut ready = false;
     loop {
         let command = OMNIS_BENCH[0].swap(0, AcqRel);
         let supply = s.supply();
@@ -148,8 +147,8 @@ pub async fn run(
             State::Rising | State::Settling | State::Calibrating
         );
         if supply.transition {
-            // Any supply change darkens the lamp at once. On battery it then
-            // waits for a new reading, on USB for `PLUG_MS`.
+            // Any supply change darkens the lamp at once. It then waits for
+            // a new reading on battery.
             light::revoke();
             if want.take().is_some() {
                 out(9, 20)
@@ -162,32 +161,31 @@ pub async fn run(
                 discharge = Some(now());
             }
             clear_edges();
-            plugged = None;
-            ready = false
-        } else {
-            let t = *plugged.get_or_insert_with(now);
-            ready |= now().wrapping_sub(t) >= PLUG_MS as u32 * 1000
         }
-        light::bus(ready);
         if command >> 16 == LIGHT {
             let (code, next) = lamp_command(&mut s, right, &lamp, command as u16);
             want = next;
             out(9, code)
         } else if command != 0 && !(active && s.state() == State::Locked) {
-            // Every other command runs with the lamp dark for over 1 ms.
+            // Every other command runs with the lamp dark for 350 ms, as the
+            // optics need. Until then it stays in the mailbox, and the loop
+            // goes on feeding the watchdog.
             if want.take().is_some() || lamp.lit() {
                 light::cut();
                 lamp.drive(false, 0);
-                Timer::after_micros(u64::from(QUIET_US) + 100).await
             }
-            let code = accept(&mut s, right, command);
-            if matches!(command, TEST | MEASURE) && code == 0 {
-                out(15, u32::from(u16::MAX));
-                peak = 0;
-                out(7, 0);
-                out(8, u32::MAX)
+            if light::dark_for().is_none_or(|d| d.us < OPTICAL_AFTER_LIGHT_US) {
+                let _ = OMNIS_BENCH[0].compare_exchange(0, command, AcqRel, Acquire);
+            } else {
+                let code = accept(&mut s, right, command);
+                if matches!(command, TEST | MEASURE) && code == 0 {
+                    out(15, u32::from(u16::MAX));
+                    peak = 0;
+                    out(7, 0);
+                    out(8, u32::MAX)
+                }
+                out(9, code)
             }
-            out(9, code)
         }
         if s.state() == State::Servicing {
             s.advance();
@@ -224,8 +222,8 @@ pub async fn run(
                 out(8, now().wrapping_sub(discharge.take().unwrap()))
             }
         }
-        // No cell sample while the input capacitors charge, nor in the
-        // first 10 ms of PWM, when the converter starts.
+        // No cell sample while the lamp settles, nor in the first 10 ms of
+        // PWM.
         let quiet = lamp.rise().is_none_or(|t| {
             Instant::now().as_micros().saturating_sub(t) >= (u64::from(LAMP.settle_ms) + 10) * 1000
         });
@@ -279,8 +277,9 @@ pub async fn run(
                 }
             },
         );
-        // The same sequencer as the normal image: settling wait, floor,
-        // planned turn-off and the cap from the enable rising.
+        // The same sequencer as the normal image: wait after the last
+        // turn-off, settling wait, floor, turn-off and the cap from the
+        // enable rising.
         let step = lamp.drive(want.is_some(), want.unwrap_or(0));
         if want.is_some() && !step.shown {
             want = None;

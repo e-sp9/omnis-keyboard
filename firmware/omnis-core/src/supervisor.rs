@@ -1,7 +1,7 @@
 //! One executor owns the port. Interrupts only latch requests. No async
 //! cancellation point exists between a decision and the corresponding edge.
 use crate::journal::{self, Boot, Flash, Rotation, Step};
-use crate::light::QUIET_US;
+use crate::light::{Dark, OPTICAL_AFTER_LIGHT_US};
 use crate::power::{Channel, Channel::*, Source, Stop, StoreWindow, Supply};
 use crate::sensor::{self, Bus, Delta, Diagnostics, Fault};
 
@@ -19,9 +19,10 @@ pub trait Port: Bus + Flash {
     fn sample(&mut self, c: Channel) -> Option<u16>;
     fn supply(&self) -> Supply;
     fn battery(&mut self) -> Option<u16>;
-    /// Drive the status lamp's PWM and then its enable low. `None` if the
-    /// enable was high, else the microseconds it has been low for.
-    fn lamp_off(&mut self) -> Option<u32>;
+    /// Drive the status lamp's PWM and then its enable low, without delay.
+    /// `None` if either pin was high, else how long both have been low and
+    /// how often the enable has risen since boot.
+    fn lamp_off(&mut self) -> Option<Dark>;
     fn load(&mut self, on: bool);
     fn power_on(&mut self);
     fn off(&mut self);
@@ -66,6 +67,8 @@ pub struct Supervisor<P> {
     previous: Option<(u16, u32)>,
     bench: bool,
     measure: bool,
+    /// Lamp rises counted when the optics last rose.
+    lamp_rises: u32,
     last_calibration_sample: u32,
     pub fault: Option<Fault>,
     pub last_sensor: Option<u16>,
@@ -86,6 +89,7 @@ impl<P: Port> Supervisor<P> {
             previous: None,
             bench: false,
             measure: false,
+            lamp_rises: 0,
             last_calibration_sample: 0,
             fault: None,
             last_sensor: None,
@@ -260,15 +264,21 @@ impl<P: Port> Supervisor<P> {
         {
             return false;
         }
+        // The lamp and the optical supply never overlap. The power task
+        // keeps the lamp dark before it asks for a start. Should it still
+        // be lit, or have gone dark under 350 ms ago, try again later.
+        let Some(dark) = self
+            .port
+            .lamp_off()
+            .filter(|d| d.us >= OPTICAL_AFTER_LIGHT_US)
+        else {
+            return false;
+        };
         let supply = self.supply();
         let Some(v) = self.sample(Usb) else {
             return false;
         };
-        // The lamp and the optical supply never overlap. The power task
-        // keeps the lamp dark before it asks for a start. Should it still
-        // be lit, or have gone dark under 1 ms ago, try again later.
-        if self.port.lamp_off().is_none_or(|dark| dark < QUIET_US)
-            || !self.source.start(supply, v)
+        if !self.source.start(supply, v)
             || (!supply.usb && v >= 120)
             || (bench && (!supply.usb || supply.attached))
             || self.sample(System).is_none_or(|v| v < supply.threshold())
@@ -282,6 +292,7 @@ impl<P: Port> Supervisor<P> {
             return false;
         }
         self.active = supply;
+        self.lamp_rises = dark.rises;
         self.bench = bench;
         self.measure = false;
         self.diag = Diagnostics::default();
@@ -325,6 +336,8 @@ impl<P: Port> Supervisor<P> {
     }
     fn fail(&mut self, why: Fault) {
         self.port.off();
+        // Any abnormal end also drives the lamp dark, without delay.
+        self.port.lamp_off();
         self.state = State::Locked;
         self.fault = Some(why);
         if self.port.permit(false) {
@@ -458,13 +471,18 @@ impl<P: Port> Supervisor<P> {
                 return;
             }
         }
-        // The lamp must be dark whenever the optics are powered. A lit lamp
-        // here is a firmware fault: cut it, do not wait for it, and close
-        // the record as abnormal so that the next boot stays locked.
-        let Some(dark) = self.port.lamp_off() else {
+        // The lamp must be dark whenever the optics are powered. A lit lamp,
+        // or one that lit at all since the optics rose, is a firmware fault:
+        // cut it, do not wait for anything, and close the record as
+        // abnormal so that the next boot stays locked.
+        if self
+            .port
+            .lamp_off()
+            .is_none_or(|d| d.rises != self.lamp_rises || d.us < OPTICAL_AFTER_LIGHT_US)
+        {
             self.fail(Fault::Lamp);
             return;
-        };
+        }
         let t = self.now();
         self.port.mask_motion();
         if self.diag.expired(t) {
@@ -476,7 +494,7 @@ impl<P: Port> Supervisor<P> {
             self.fail(Fault::Interrupted);
             return;
         }
-        let Some((check, cut)) = self.preflight(s, dark) else {
+        let Some((check, cut)) = self.preflight(s) else {
             self.fail(Fault::Voltage);
             return;
         };
@@ -512,11 +530,7 @@ impl<P: Port> Supervisor<P> {
         }
         self.scan()
     }
-    fn preflight(&mut self, s: Supply, dark: u32) -> Option<(Stop, u32)> {
-        // Take no stop sample until the lamp enable has been low for 1 ms.
-        if dark < QUIET_US {
-            self.port.delay(QUIET_US - dark)
-        }
+    fn preflight(&mut self, s: Supply) -> Option<(Stop, u32)> {
         let before = self.sample(Usb)?;
         let first = self.sample(System)?;
         if first < 2731 || self.port.read(0) != 0x3e || sensor::status(&mut self.port).is_err() {
