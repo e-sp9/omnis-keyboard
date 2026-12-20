@@ -8,7 +8,7 @@ use embassy_time::Timer;
 use omnis_core::{
     calibration::{Gains, recalibrate},
     light::{LAMP, Measurement, OPTICAL_AFTER_LIGHT_US},
-    power::Channel::*,
+    power::{Channel::*, vbus_ok},
     sensor::Fault,
     supervisor::{State, Supervisor},
 };
@@ -78,7 +78,7 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
             if s.sample(System).is_none_or(|v| !(3211..=3333).contains(&v)) {
                 return 13;
             }
-            if s.sample(Usb).is_none_or(|v| !(4626..=5214).contains(&v)) {
+            if s.sample(Usb).is_none_or(|v| !vbus_ok(v)) {
                 return 14;
             }
             let started = if command == MEASURE {
@@ -268,7 +268,7 @@ pub async fn run(
                 out(
                     10,
                     u32::from(supply.usb)
-                        | u32::from(supply.pf_high) << 1
+                        | u32::from(right && supply.pf_high) << 1
                         | u32::from(b.stored()) << 2,
                 );
             }

@@ -12,7 +12,7 @@ use omnis_core::{
     journal::{Flash, WORDS},
     light::{Measurement, Sample},
     pins::*,
-    power::{Channel, StoreWindow, Supply, word_fits},
+    power::{Channel, StoreWindow, Supply, pofcon, word_fits},
     sensor::{self, Bus, Clock, Wire},
     supervisor::Port,
 };
@@ -157,7 +157,6 @@ pub fn emergency() {
         set(SENS_EN, false);
         mode(MOTION_MCU, 2);
     }
-    set(VBL_EN, false)
 }
 
 pub struct MotionIrq;
@@ -195,7 +194,10 @@ impl interrupt::typelevel::Handler<interrupt::typelevel::TIMER2> for DeadlineIrq
     }
 }
 pub fn consume_pf() {
-    if POWER.usbregstatus().read().vbusdetect() && GPIOTE.events_in(1).read() != 0 {
+    if RIGHT.load(Ordering::Relaxed)
+        && POWER.usbregstatus().read().vbusdetect()
+        && GPIOTE.events_in(1).read() != 0
+    {
         GPIOTE.events_in(1).write_value(0);
         GPIOTE.intenset(0).write(|w| w.0 = 2);
     }
@@ -203,8 +205,10 @@ pub fn consume_pf() {
 pub fn clear_edges() {
     POWER.events_usbdetected().write_value(0);
     POWER.events_usbremoved().write_value(0);
-    GPIOTE.events_in(1).write_value(0);
-    GPIOTE.intenset(0).write(|w| w.0 = 2);
+    if RIGHT.load(Ordering::Relaxed) {
+        GPIOTE.events_in(1).write_value(0);
+        GPIOTE.intenset(0).write(|w| w.0 = 2);
+    }
     cortex_m::asm::dsb()
 }
 
@@ -243,7 +247,11 @@ pub fn system_off(right: bool) -> ! {
 
 /// Consume a battery warning only. Leave both USB transition latches intact.
 pub fn take_battery_warning() -> bool {
-    if !get(PF_N) && !POWER.usbregstatus().read().vbusdetect() && GPIOTE.events_in(1).read() != 0 {
+    if RIGHT.load(Ordering::Relaxed)
+        && !get(PF_N)
+        && !POWER.usbregstatus().read().vbusdetect()
+        && GPIOTE.events_in(1).read() != 0
+    {
         GPIOTE.events_in(1).write_value(0);
         GPIOTE.intenset(0).write(|w| w.0 = 2);
         cortex_m::asm::dsb();
@@ -297,10 +305,16 @@ impl Board {
             }
             drive(SDIO_DIR, false, false);
             mode(SENS_MON, 2);
+            mode(PF_N, 0);
         }
-        drive(VBL_EN, false, false);
+        for &p in open(right) {
+            mode(p, DISCONNECTED)
+        }
+        // The left relies on the power-fail comparator to block NVMC writes
+        // below 2.5 V. The right keeps it off for its stop record.
+        POWER.pofcon().write(|w| w.0 = pofcon(right));
+        assert_eq!(POWER.pofcon().read().0, pofcon(right));
         drive(ADC_EN, false, false);
-        mode(PF_N, 0);
         mode(VBAT_SENSE, 2);
         mode(VBUS_MON, 2);
         // Only this module uses the cycle counter, used for short blocking
@@ -311,9 +325,7 @@ impl Board {
         TIMER2.bitmode().write(|w| w.0 = 3);
         TIMER2.prescaler().write(|w| w.0 = 4);
         begin_window();
-        GPIOTE
-            .config(1)
-            .write(|w| w.0 = 1 | (u32::from(PF_N) << 8) | (3 << 16));
+        GPIOTE.config(1).write(|w| w.0 = pf_event(right));
         clear_edges();
         interrupt::USBD.set_priority(interrupt::Priority::P5);
         interrupt::RNG.set_priority(interrupt::Priority::P5);
@@ -339,13 +351,17 @@ impl Board {
     }
     fn convert(&mut self, c: Channel, cut: bool) -> Option<(u16, u32)> {
         use saadc::vals::{Gain, Psel, Tacq};
-        let (source, gain, acq) = match c {
-            Channel::System => (Psel::Vdd, Gain::Gain16, Tacq::_3us),
-            Channel::Usb => (Psel::from_bits(VBUS_AIN + 1), Gain::Gain1, Tacq::_3us),
-            Channel::Battery => (Psel::from_bits(VBAT_AIN + 1), Gain::Gain1, Tacq::_3us),
-            Channel::Sensor if self.right => {
-                (Psel::from_bits(SENS_AIN + 1), Gain::Gain1, Tacq::_20us)
-            }
+        let (source, gain) = match c {
+            Channel::System => (Psel::Vdd, Gain::Gain16),
+            Channel::Usb => (Psel::from_bits(VBUS_AIN + 1), Gain::Gain1),
+            Channel::Battery => (Psel::from_bits(VBAT_AIN + 1), Gain::Gain1),
+            Channel::Sensor if self.right => (Psel::from_bits(SENS_AIN + 1), Gain::Gain1),
+            _ => return None,
+        };
+        let acq = match c.acquisition_us() {
+            3 => Tacq::_3us,
+            10 => Tacq::_10us,
+            20 => Tacq::_20us,
             _ => return None,
         };
         let i = match c {
@@ -562,8 +578,8 @@ impl Board {
         ready();
         // At the store boundary check the live peripheral flags once more.
         let ok = if let Some((supply, window)) = closing {
-            // Right only: no USBD monitoring or test load. All slow work,
-            // including NVMC setup, precedes the final timestamp check.
+            // Right only: no USBD monitoring. All slow work, including
+            // NVMC setup, precedes the final timestamp check.
             commit_close(supply, window, addr, v)
         } else {
             cortex_m::interrupt::free(|_| {
@@ -664,20 +680,17 @@ impl Port for Board {
         Supply {
             usb: status.vbusdetect(),
             ready: status.outputrdy(),
-            pf_high: get(PF_N),
+            pf_high: !self.right || get(PF_N),
             suspended: !self.right
                 && (SLEEP.load(Ordering::Acquire) || USBD.eventcause().read().suspend()),
             transition: POWER.events_usbremoved().read() != 0
                 || POWER.events_usbdetected().read() != 0 && !(self.right && status.vbusdetect())
-                || (!status.vbusdetect() && GPIOTE.events_in(1).read() != 0),
+                || (self.right && !status.vbusdetect() && GPIOTE.events_in(1).read() != 0),
             attached: !self.right && USBD.usbpullup().read().connect(),
         }
     }
     fn lamp_off(&mut self) -> Option<omnis_core::light::Dark> {
         crate::light::dark_for()
-    }
-    fn load(&mut self, on: bool) {
-        set(VBL_EN, on)
     }
     fn power_on(&mut self) {
         assert!(self.right);

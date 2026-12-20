@@ -60,7 +60,7 @@ fn each_boundary_uses_write_completion_and_start_of_next_acquisition() {
     for (kind, mv) in [
         (Measurement::Tx, 1150),
         (Measurement::Bench, 1150),
-        (Measurement::Usb(Source::Regulated), 4915),
+        (Measurement::Usb(Source::Qualified), 4915),
     ] {
         let at = |start| permit(sample(kind, mv, start));
         let mut seq = Sequencer::new(0);
@@ -130,7 +130,7 @@ fn renewed_eligibility_needs_a_complete_acquisition_in_one_generation() {
     for kind in [
         Measurement::Tx,
         Measurement::Bench,
-        Measurement::Usb(Source::Bounded),
+        Measurement::Usb(Source::Qualified),
     ] {
         let s = sample(kind, 5000, T);
         let fresh = permit(s);
@@ -196,14 +196,15 @@ fn renewed_eligibility_needs_a_complete_acquisition_in_one_generation() {
 
 #[test]
 fn last_vbus_sample_at_write_wins_without_an_intervening_cut() {
-    let kind = Measurement::Usb(Source::Regulated);
+    let kind = Measurement::Usb(Source::Qualified);
     let mut w = BusWatch::new();
     let before = permit(sample(kind, 5000, T));
-    let old = w.observe(Some(UNRESOLVED), Some(5000), false, false);
+    let old = w.observe(Some(MEASURED), Some(5000), false, false);
     assert!(old.start && before.gate(T + 100).start);
-    let update = w.observe(Some(UNRESOLVED), Some(4900), false, false);
+    let low = MEASURED.start - 1;
+    let update = w.observe(Some(MEASURED), Some(low), false, false);
     assert!(!update.start && !update.off);
-    let latest = permit(sample(kind, 4900, T + 100));
+    let latest = permit(sample(kind, low, T + 100));
     assert_eq!(latest.supply_gen, before.supply_gen);
     for p in [
         latest,
@@ -221,35 +222,31 @@ fn last_vbus_sample_at_write_wins_without_an_intervening_cut() {
 }
 
 #[test]
-fn first_unresolved_dropout_or_miss_retries_even_below_disconnect_limit() {
+fn qualified_source_drops_on_the_second_low_or_miss() {
+    // Without a test load there is no retry: the lamp and D+ each count
+    // two lows in a row, a missed reading counting as one.
     for (mv, late) in [
-        (Some(4785), false),
-        (Some(4626), false),
-        (Some(4625), false),
+        (Some(MEASURED.start - 1), false),
         (None, false),
         (Some(4950), true),
     ] {
         let reading = if late { None } else { mv };
-        assert!(
-            BusWatch::new()
-                .observe(Some(UNRESOLVED), reading, true, true)
-                .off
-        );
-        assert_eq!(
-            Monitor::default().observe(Source::Regulated, mv, late),
-            BusLink::Retry
-        );
+        let mut w = BusWatch::new();
+        assert!(!w.observe(Some(MEASURED), reading, true, true).off);
+        assert!(w.observe(Some(MEASURED), reading, true, true).off);
     }
-    assert_eq!(
-        Monitor::default().observe(Source::Regulated, Some(4786), false),
-        BusLink::Keep
-    );
     let mut m = Monitor::default();
-    assert_eq!(m.observe(Source::Bounded, None, false), BusLink::Keep);
+    assert_eq!(m.observe(Source::Qualified, None, false), BusLink::Keep);
     assert_eq!(
-        m.observe(Source::Bounded, Some(4625), false),
+        m.observe(Source::Qualified, Some(4625), false),
         BusLink::Disconnect
     );
+    for other in [Source::Unknown, Source::Detached] {
+        assert_eq!(
+            Monitor::default().observe(other, Some(5000), false),
+            BusLink::Disconnect
+        );
+    }
 }
 
 #[test]

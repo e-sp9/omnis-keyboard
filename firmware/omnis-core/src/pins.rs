@@ -19,8 +19,17 @@ pub const VBAT_SENSE: u8 = pin(0, 4);
 pub const VBUS_MON: u8 = pin(0, 5);
 pub const SENS_MON: u8 = pin(0, 3);
 pub const ADC_EN: u8 = pin(0, 6);
+/// Right only. The left board leaves P0.27 open.
 pub const PF_N: u8 = pin(0, 27);
-pub const VBL_EN: u8 = pin(0, 26);
+/// Open on both boards.
+pub const SPARE: u8 = pin(0, 26);
+/// Pins with nothing attached. They stay inputs with the buffer
+/// disconnected and no pull, which draws no current and raises no event.
+pub const fn open(right: bool) -> &'static [u8] {
+    if right { &[SPARE] } else { &[SPARE, PF_N] }
+}
+/// PIN_CNF for an open pin: input, buffer disconnected, no pull.
+pub const DISCONNECTED: u32 = 2;
 pub const ENC_A: u8 = pin(0, 23);
 pub const ENC_B: u8 = pin(0, 21);
 pub const ENC_PU_A: u8 = pin(0, 20);
@@ -36,6 +45,15 @@ pub const SDIO_DIR: u8 = pin(0, 19);
 pub const VBAT_AIN: u8 = 2;
 pub const VBUS_AIN: u8 = 3;
 pub const SENS_AIN: u8 = 1;
+/// GPIOTE CONFIG[1]: PF_N edges in both directions on the right. Off on
+/// the left, so the open pin can never raise an event.
+pub const fn pf_event(right: bool) -> u32 {
+    if right {
+        1 | (PF_N as u32) << 8 | 3 << 16
+    } else {
+        0
+    }
+}
 
 pub const LEFT: [[&str; 6]; 4] = [
     ["c0r0", "c1r0", "c2r0", "c3r0", "c4r0", ""],

@@ -1,6 +1,9 @@
 //! The pin sequence shared by the normal image and the bench, its gates and
 //! the cutoff arithmetic.
-use omnis_core::{light::*, power::Source};
+use omnis_core::{
+    light::*,
+    power::{Source, VBUS_KEEP_MV},
+};
 
 const SETTLE: u64 = guarded(LAMP.settle_ms as u64 * 1000);
 const RESTART: u64 = guarded(RESTART_AFTER_LIGHT_US);
@@ -463,7 +466,7 @@ fn gate_follows_the_supply() {
         bus,
         calibrated: true,
         sample: sample(
-            Measurement::Usb(Source::Bounded),
+            Measurement::Usb(Source::Qualified),
             Some(if high { 5000 } else { 4680 }),
         ),
         ..Permit::default()
@@ -517,28 +520,23 @@ fn usb_light_needs_the_plug_in_test_and_d_plus() {
         assert_eq!(bus_ready(plugged, tested, connected), ok);
     }
     assert_eq!(PLUG_MS, 1_000);
-    // Limits by what the test load found. No light from any other source.
-    assert_eq!(usb_limits(Source::Bounded), Some(MEASURED));
-    assert_eq!(usb_limits(Source::Regulated), Some(UNRESOLVED));
+    // Limits for a qualified source. No light from any other source.
+    assert_eq!(usb_limits(Source::Qualified), Some(MEASURED));
     assert_eq!(usb_limits(Source::Unknown), None);
     assert_eq!(usb_limits(Source::Detached), None);
     assert_eq!(
         (MEASURED.start, MEASURED.keep, MEASURED.lows),
         (4_694, 4_653, 2)
     );
-    assert_eq!(
-        (UNRESOLVED.start, UNRESOLVED.keep, UNRESOLVED.lows),
-        (4_915, 4_832, 1)
-    );
-    // Both stay above the D+ monitor's own limits, 4626 mV and, for an
-    // unresolved source, 4786 mV, so the lamp goes dark first.
-    const { assert!(MEASURED.keep > 4_626 && UNRESOLVED.keep > 4_786) };
+    // Both stay above the D+ monitor's own limit, so the lamp goes dark
+    // first.
+    const { assert!(MEASURED.keep > VBUS_KEEP_MV) };
 }
 
 #[test]
 fn vbus_watch_counts_its_own_lows() {
     let v = |start, off| Verdict { start, off };
-    for (limits, source) in [(MEASURED, Source::Bounded), (UNRESOLVED, Source::Regulated)] {
+    for (limits, source) in [(MEASURED, Source::Qualified)] {
         let l = usb_limits(source);
         let lows = usize::from(limits.lows);
         // Dark: a reading only decides whether a start may come.

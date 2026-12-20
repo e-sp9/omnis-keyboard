@@ -2,7 +2,7 @@
 //! cancellation point exists between a decision and the corresponding edge.
 use crate::journal::{self, Boot, Flash, Rotation, Step};
 use crate::light::{Dark, OPTICAL_AFTER_LIGHT_US};
-use crate::power::{Channel, Channel::*, Source, Stop, StoreWindow, Supply};
+use crate::power::{CONNECT_SAMPLES, Channel, Channel::*, Source, Stop, StoreWindow, Supply};
 use crate::sensor::{self, Bus, Delta, Diagnostics, Fault};
 
 fn verify_bench(mv: u16) -> Result<(), Fault> {
@@ -23,7 +23,6 @@ pub trait Port: Bus + Flash {
     /// `None` if either pin was high, else how long both have been low and
     /// how often the enable has risen since boot.
     fn lamp_off(&mut self) -> Option<Dark>;
-    fn load(&mut self, on: bool);
     fn power_on(&mut self);
     fn off(&mut self);
     fn mask_motion(&mut self);
@@ -76,7 +75,6 @@ pub struct Supervisor<P> {
 impl<P: Port> Supervisor<P> {
     pub fn new(mut port: P) -> Self {
         port.off();
-        port.load(false);
         let active = port.supply();
         let mut s = Self {
             port,
@@ -213,38 +211,19 @@ impl<P: Port> Supervisor<P> {
     pub fn idle(&mut self) -> Option<&mut P> {
         matches!(self.state, State::Locked | State::Off).then_some(&mut self.port)
     }
-    pub fn test_source(&mut self) -> Source {
+    /// Left, before D+: read VBUS_MON without load, every reading in the
+    /// static window and the supply unchanged across the burst.
+    pub fn qualify_source(&mut self) -> Source {
         let s = self.supply();
         if self.idle().is_none() || !s.usb || !s.usable() || s.attached {
             return Source::Unknown;
         }
-        self.previous = None;
-        let average = |p: &mut P| {
-            let mut n = 0u32;
-            for _ in 0..8 {
-                n += u32::from(p.sample(Usb)?);
-            }
-            Some(((n + 4) / 8) as u16)
-        };
-        let idle = average(&mut self.port);
-        if idle.is_none_or(|v| !(4500..=5214).contains(&v)) || self.supply() != s {
-            self.source = Source::Unknown;
-            return Source::Unknown;
-        }
-        self.port.load(true);
-        let t = self.now();
-        self.port.delay(800);
-        let loaded = average(&mut self.port);
-        self.port.load(false);
-        let on_time = self.now().wrapping_sub(t);
-        self.port.delay(200);
-        let after = average(&mut self.port);
-        self.monitor(after);
-        self.source = match (idle, loaded, after) {
-            (Some(a), Some(b), Some(c)) if self.supply() == s && on_time <= 1000 => {
-                Source::measure(a, b, c)
-            }
-            _ => Source::Unknown,
+        let readings = core::array::from_fn(|_| self.port.sample(Usb));
+        self.monitor(readings[CONNECT_SAMPLES - 1]);
+        self.source = if self.supply() == s {
+            Source::qualify(readings)
+        } else {
+            Source::Unknown
         };
         self.source
     }

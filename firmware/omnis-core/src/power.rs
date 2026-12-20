@@ -6,24 +6,58 @@ pub enum Channel {
     Sensor,
     Battery,
 }
+/// Sensor rail divider ratio as (lower, total).
+pub const SENSOR_DIVIDER: (u32, u32) = (143, 1143);
 impl Channel {
-    /// Nominal calibrated full scale for a 12-bit conversion.
+    /// Nominal full scale for a 12-bit conversion, as a fraction in mV.
+    /// The sensor input reads 0.6 V full scale through `SENSOR_DIVIDER`.
     pub fn mv(self, raw: i16) -> Option<u16> {
-        let scale: u32 = match self {
-            Self::System => 3600,
-            Self::Usb => 13366,
-            Self::Sensor => 4600,
-            Self::Battery => 1802,
+        let (num, den): (u32, u32) = match self {
+            Self::System => (3600, 1),
+            Self::Usb => (13366, 1),
+            Self::Sensor => (600 * SENSOR_DIVIDER.1, SENSOR_DIVIDER.0),
+            Self::Battery => (1802, 1),
         };
         (-32..4095)
             .contains(&raw)
-            .then(|| ((raw.max(0) as u32 * scale + 2048) / 4096) as u16)
+            .then(|| ((raw.max(0) as u32 * num + den * 2048) / (den * 4096)) as u16)
+    }
+    /// SAADC acquisition time in µs. The battery input has no buffer, so
+    /// its divider and series resistor, about 38.0 kΩ, need 10 µs.
+    pub const fn acquisition_us(self) -> u8 {
+        match self {
+            Self::System | Self::Usb => 3,
+            Self::Battery => 10,
+            Self::Sensor => 20,
+        }
     }
 }
+/// VBUS_MON readings without a test load. Every reading of the connect
+/// burst and the readings that keep D+ must be at least `VBUS_KEEP_MV`.
+/// USB flash work and the bench pulse use the same window.
+pub const VBUS_KEEP_MV: u16 = 4630;
+pub const VBUS_MAX_MV: u16 = 5214;
+/// Readings in one connect burst.
+pub const CONNECT_SAMPLES: usize = 8;
+/// A sensor start while D+ is attached needs this reading or more.
+pub const SENSOR_START_MV: u16 = 4839;
+pub fn vbus_ok(mv: u16) -> bool {
+    (VBUS_KEEP_MV..=VBUS_MAX_MV).contains(&mv)
+}
+
+/// POWER.POFCON per side. The left has no PF_N, so the 2.5 V comparator
+/// (`POF_MV`, ±5 %) stops NVMC writes below it. The right keeps it off:
+/// PF_N starts its stop, and the stop record may finish down to 2.360 V.
+pub const fn pofcon(right: bool) -> u32 {
+    if right { 0 } else { 1 | 12 << 1 }
+}
+pub const POF_MV: (u16, u16) = (2375, 2625);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Supply {
     pub usb: bool,
     pub ready: bool,
+    /// PF_N is high. Always true on the left, which has no PF_N.
     pub pf_high: bool,
     pub suspended: bool,
     pub transition: bool,
@@ -39,7 +73,7 @@ impl Supply {
     pub fn flash_ok(self, sys: u16, vbus: u16) -> bool {
         self.usable()
             && if self.usb {
-                sys >= 2781 && (4626..=5214).contains(&vbus)
+                sys >= 2781 && vbus_ok(vbus)
             } else {
                 sys >= 2741 && vbus < 120
             }
@@ -49,44 +83,29 @@ impl Supply {
 pub enum Source {
     #[default]
     Unknown,
-    Regulated,
-    Bounded,
-    // USB inserted while running on battery. No D+ and no test load.
+    /// Left: a full connect burst read inside the static window.
+    Qualified,
+    // USB inserted while running on battery. No D+.
     Detached,
 }
 impl Source {
-    /// Separate an acceptable USB attach test from proof of a dropout slope.
-    pub fn measure(idle: u16, loaded: u16, recovered: u16) -> Self {
-        if loaded < 4500
-            || recovered < 4626
-            || loaded > idle
-            || idle > 5214
-            || recovered > 5214
-            || u32::from(idle - loaded) * 1000 > u32::from(loaded) * 30
-        {
-            return Self::Unknown;
-        }
-        match (idle < 4786, loaded < 4786) {
-            (true, true) => Self::Bounded,
-            (false, false) => Self::Regulated,
-            _ => Self::Unknown,
+    /// One missing or out-of-window reading refuses D+.
+    pub fn qualify(readings: [Option<u16>; CONNECT_SAMPLES]) -> Self {
+        if readings.iter().all(|v| v.is_some_and(vbus_ok)) {
+            Self::Qualified
+        } else {
+            Self::Unknown
         }
     }
     pub fn keep(self, mv: u16) -> bool {
-        (4626..=5214).contains(&mv)
-            && match self {
-                Self::Bounded => true,
-                Self::Regulated => mv >= 4786,
-                Self::Unknown | Self::Detached => false,
-            }
+        self == Self::Qualified && vbus_ok(mv)
     }
     pub fn start(self, s: Supply, mv: u16) -> bool {
-        s.usable()
-            && (!s.attached || (s.usb && self == Self::Bounded && self.keep(mv) && mv >= 4919))
+        s.usable() && (!s.attached || (s.usb && self.keep(mv) && mv >= SENSOR_START_MV))
     }
 }
 
-/// Snapshot at stop acceptance. No sample from before a test-load release is eligible.
+/// Snapshot at stop acceptance.
 #[derive(Clone, Copy, Debug)]
 pub struct Stop {
     pub supply: Supply,
@@ -124,7 +143,7 @@ impl Stop {
             return false;
         }
         if self.supply.usb {
-            (matches!(self.source, Source::Regulated | Source::Bounded)
+            (self.source == Source::Qualified
                 || (self.source == Source::Detached
                     && !self.supply.attached
                     && self.supply.pf_high))
@@ -266,21 +285,18 @@ pub struct Monitor {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {
     Keep,
-    Retry,
     Disconnect,
 }
 impl Monitor {
-    /// The status lamp keeps its own count of the same readings, see
-    /// `light::BusWatch`, and goes dark before D+ acts on them.
+    /// Two readings in a row below `VBUS_KEEP_MV` drop D+. A missing
+    /// reading counts as low. The status lamp keeps its own count of the
+    /// same readings, see `light::BusWatch`, and goes dark before D+ acts
+    /// on them.
     pub fn observe(&mut self, source: Source, sample: Option<u16>, missed: bool) -> Link {
-        if source == Source::Regulated && (missed || sample.is_none_or(|v| v < 4786)) {
-            return Link::Retry;
-        }
-        if missed || sample.is_some_and(|v| v > 5214) || source == Source::Unknown {
+        if missed || sample.is_some_and(|v| v > VBUS_MAX_MV) || source != Source::Qualified {
             return Link::Disconnect;
         }
-        let v = sample.unwrap_or(0);
-        let low = v < 4626;
+        let low = sample.is_none_or(|v| v < VBUS_KEEP_MV);
         let previous = core::mem::replace(&mut self.low, low);
         if low && previous {
             Link::Disconnect

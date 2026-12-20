@@ -1,7 +1,7 @@
 use omnis_core::{
     journal::{self, Boot, CHECK, END, Flash, Rotation, START, Step, WORDS},
     light::{Dark, OPTICAL_AFTER_LIGHT_US},
-    power::{Channel, Source, Supply},
+    power::{CONNECT_SAMPLES, Channel, Source, Supply},
     sensor::{self, Bus, Clock, Delta, Diagnostics, Fault},
     supervisor::{Port, State, Supervisor},
 };
@@ -30,7 +30,6 @@ struct Stimulus {
     after_end: Cell<u32>,
     cut_rise: Cell<bool>,
     drop_at_start: Cell<bool>,
-    load: Cell<bool>,
     samples: Cell<usize>,
     lamp_high: Cell<bool>,
     lamp_rises: Cell<u32>,
@@ -203,11 +202,7 @@ impl Port for Fixture {
             Channel::Battery => self.battery(),
             Channel::Usb => {
                 self.samples.samples.set(self.samples.samples.get() + 1);
-                Some(if self.samples.load.get() {
-                    4700
-                } else {
-                    self.samples.bus.get()
-                })
+                Some(self.samples.bus.get())
             }
         }
     }
@@ -239,13 +234,8 @@ impl Port for Fixture {
             rises: s.lamp_rises.get(),
         })
     }
-    fn load(&mut self, on: bool) {
-        assert!(!self.samples.enabled.get());
-        self.samples.load.set(on)
-    }
     fn power_on(&mut self) {
         assert!(self.words.contains(&START));
-        assert!(!self.samples.load.get());
         // The optics never rise with the lamp lit or under 350 ms after it.
         let s = &self.samples;
         assert!(!s.lamp_high.get());
@@ -296,7 +286,11 @@ impl Port for Fixture {
 }
 
 fn running() -> (Supervisor<Fixture>, Rc<Stimulus>) {
+    running_at(1900)
+}
+fn running_at(rail: u16) -> (Supervisor<Fixture>, Rc<Stimulus>) {
     let f = Fixture::new();
+    f.samples.sensor.set(rail);
     let h = f.samples.clone();
     let mut s = Supervisor::new(f);
     assert!(s.start(false));
@@ -323,6 +317,20 @@ fn running() -> (Supervisor<Fixture>, Rc<Stimulus>) {
     h.lamp_asked.set(false);
     h.lamp_gap.set(None);
     (s, h)
+}
+#[test]
+fn regulator_tolerance_runs_and_closes() {
+    // The 1.9 V rail at either end of its tolerance passes the start, the
+    // periodic check and the stop.
+    for rail in [1842, 1958] {
+        let (mut s, h) = running_at(rail);
+        h.advance(950_000);
+        assert!(s.tick(false).is_some());
+        assert!(s.running(), "{rail}");
+        s.stop();
+        assert_eq!(s.state(), State::Off);
+        assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
+    }
 }
 #[test]
 fn never_energize_on_blank_partial_or_bad_reset() {
@@ -548,19 +556,23 @@ fn stop_before_first_motion_never_completes_record() {
     assert_eq!(s.idle().unwrap().words[6], u32::MAX)
 }
 #[test]
-fn load_is_exclusive_and_uses_post_release_samples() {
+fn connect_burst_reads_unloaded_usb_only_while_idle() {
     let mut f = Fixture::new();
     f.usb = true;
-    f.samples.bus.set(4770);
+    f.samples.bus.set(4630);
     let h = f.samples.clone();
     let mut s = Supervisor::new(f);
-    assert_eq!(s.test_source(), Source::Bounded);
-    assert!(!h.load.get());
-    assert_eq!(h.samples.get(), 24);
+    assert_eq!(s.qualify_source(), Source::Qualified);
+    assert_eq!(h.samples.get(), CONNECT_SAMPLES);
+    h.bus.set(4629);
+    assert_eq!(s.qualify_source(), Source::Unknown);
+    assert_eq!(s.source, Source::Unknown);
+    assert_eq!(h.samples.get(), 2 * CONNECT_SAMPLES);
+    h.bus.set(5000);
     assert!(!s.start(false));
     assert!(s.start(true));
     let count = h.samples.get();
-    assert_eq!(s.test_source(), Source::Unknown);
+    assert_eq!(s.qualify_source(), Source::Unknown);
     assert_eq!(h.samples.get(), count)
 }
 #[test]
@@ -579,6 +591,8 @@ fn trip_on_bad_status_or_overdue_period() {
 fn bench_pulse_trip_reboot_and_manual_service() {
     for (v, fault) in [
         (1801, Fault::Simulated),
+        (1842, Fault::Simulated),
+        (1958, Fault::Simulated),
         (1998, Fault::Simulated),
         (1800, Fault::Voltage),
         (1999, Fault::Voltage),

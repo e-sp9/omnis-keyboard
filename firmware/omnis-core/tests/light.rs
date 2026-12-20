@@ -884,7 +884,7 @@ fn lamp_pins_are_free_on_both_boards() {
     // the reverse, can only switch the lamp.
     let used = [
         R0, R1, R2, R3, C0_IO, C1_IO, C2_IO, C3_IO, C4_IO, C5_IO, RESET_N, VBAT_SENSE, VBUS_MON,
-        ADC_EN, PF_N, VBL_EN, ENC_A, ENC_B, ENC_PU_A, ENC_PU_B, SENS_MON, SCLK_MCU, SDIO_MCU,
+        ADC_EN, PF_N, SPARE, ENC_A, ENC_B, ENC_PU_A, ENC_PU_B, SENS_MON, SCLK_MCU, SDIO_MCU,
         NCS_MCU, MOTION_MCU, SENS_EN, SDIO_DIR,
     ];
     assert_eq!((LAMP.enable, LAMP.pwm), (pin(0, 31), pin(1, 0)));

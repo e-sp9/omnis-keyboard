@@ -645,9 +645,8 @@ impl Light {
         self.want = false;
         if self.dead || self.held {
             self.asked = None;
-            // A brief hold at boot, such as the USB source test, postpones
-            // a greeting that had only begun to fade in. Every other cue is
-            // stale once the hold ends.
+            // A brief hold at boot postpones a greeting that had only begun
+            // to fade in. Every other cue is stale once the hold ends.
             self.greet |= matches!(self.run, Some((Cue::Greeting, t)) if now < t + GREET_RETRY_MS);
             if self.run.is_some() {
                 self.finish(now)
@@ -832,9 +831,9 @@ pub fn dark_elapsed(now: u64, fell: u64) -> u32 {
         .min(u64::from(u32::MAX)) as u32
 }
 /// USB path: may a cue start? `plugged`: `PLUG_MS` have passed since USB
-/// came. `tested`: the plug-in test with the test load passed. `connected`:
-/// D+ is connected, so VBUS is read every 5 ms. Without all three the lamp
-/// stays dark on USB.
+/// came. `tested`: the connect burst read VBUS inside its static window.
+/// `connected`: D+ is connected, so VBUS is read every 5 ms. Without all
+/// three the lamp stays dark on USB.
 pub fn bus_ready(plugged: bool, tested: bool, connected: bool) -> bool {
     plugged && tested && connected
 }
@@ -851,25 +850,17 @@ pub struct UsbLimits {
     /// one, that turn the lamp off.
     pub lows: u8,
 }
-/// The test load showed the upstream resistance: VBUS read below 4786 mV
-/// under it.
+/// Limits for a source the connect burst qualified. The common path's
+/// resistance is the board's measured budget.
 pub const MEASURED: UsbLimits = UsbLimits {
     start: 4_694,
     keep: 4_653,
     lows: 2,
 };
-/// The test load left VBUS at 4786 mV or more, so the upstream resistance
-/// is not known.
-pub const UNRESOLVED: UsbLimits = UsbLimits {
-    start: 4_915,
-    keep: 4_832,
-    lows: 1,
-};
-/// Limits for the source the plug-in test found, `None` for no light.
+/// Limits for the source the connect burst found, `None` for no light.
 pub const fn usb_limits(source: Source) -> Option<UsbLimits> {
     match source {
-        Source::Bounded => Some(MEASURED),
-        Source::Regulated => Some(UNRESOLVED),
+        Source::Qualified => Some(MEASURED),
         Source::Unknown | Source::Detached => None,
     }
 }

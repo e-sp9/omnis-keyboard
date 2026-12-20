@@ -194,17 +194,14 @@ struct Host {
     plugged: bool,
     connected: bool,
     tested: bool,
-    retest: bool,
     advertised: bool,
     changed: u32,
     last_bus: u32,
     monitor: Monitor,
-    yielding: bool,
 }
 impl Host {
     fn update(&mut self, s: &mut Supervisor<Board>, right: bool, inserted: bool) {
         let supply = s.supply();
-        self.yielding = false;
         if inserted || supply.transition {
             if right && supply.usb && !supply.transition {
                 s.inserted()
@@ -217,7 +214,6 @@ impl Host {
             self.plugged = false;
             self.changed = now();
             self.tested = false;
-            self.retest = false;
             self.connected = false;
             self.advertised = false;
             self.monitor = Monitor::default();
@@ -253,17 +249,12 @@ impl Host {
             && !supply.suspended
             && s.idle().is_some()
         {
-            // The lamp's switched load would blur the comparison of VBUS
-            // with and without the test load. Wait one poll for it to go dark.
-            self.yielding = !light::hold(true);
-            if self.yielding {
-                return;
-            }
+            // One burst per insertion. A refused or dropped D+ stays off
+            // until the cable is plugged in again.
             let generation = light::generation();
-            let src = s.test_source();
+            let src = s.qualify_source();
             self.tested = true;
-            if src != Source::Unknown
-                && (!self.retest || src == Source::Bounded)
+            if src == Source::Qualified
                 && s.supply().ready
                 && !s.supply().transition
                 && generation == light::generation()
@@ -325,12 +316,6 @@ impl Host {
             self.vbus.detected(false);
             self.connected = false;
             s.source = Source::Unknown;
-            if link == Link::Retry && !self.retest {
-                self.tested = false;
-                self.retest = true;
-                self.advertised = false;
-                self.changed = now();
-            }
         }
         self.last_bus = sampled_start_us as u32
     }
@@ -364,12 +349,10 @@ pub async fn run(
         plugged: false,
         connected: false,
         tested: false,
-        retest: false,
         advertised: false,
         changed: now(),
         last_bus: now(),
         monitor: Monitor::default(),
-        yielding: false,
     };
     let mut battery = Battery::default();
     let mut gate = OpticalGate::default();
@@ -554,20 +537,18 @@ pub async fn run(
             next_battery = now().wrapping_add(60_000_000)
         }
         OMNIS_SLOT.store(stall.observe(w.job.as_ref().map(Job::kind), now()), Release);
-        // No lamp once shutdown is requested, during the USB source test or
-        // a USB suspend, nor on the right while the optics are powered,
-        // about to start or rewriting their stop record. A key press after
-        // boot arms the optics, which start 2 s after boot, just when the
-        // lamp may first light. The optics go first, so the lamp stays dark
-        // from the press. A hold darkens a lit lamp at once.
+        // No lamp once shutdown is requested, during a USB suspend, nor on
+        // the right while the optics are powered, about to start or
+        // rewriting their stop record. A key press after boot arms the
+        // optics, which start 2 s after boot, just when the lamp may first
+        // light. The optics go first, so the lamp stays dark from the press.
+        // A hold darkens a lit lamp at once.
         let armed = authorized && s.state() == State::Off && !STOP.load(Acquire);
         let optics = right
             && (armed
                 || matches!(w.job, Some(Job::Start))
                 || !matches!(s.state(), State::Off | State::Locked | State::Uncalibrated));
-        light::hold(
-            STOP.load(Acquire) || yielding || host.yielding || optics || s.supply().suspended,
-        );
+        light::hold(STOP.load(Acquire) || yielding || optics || s.supply().suspended);
         // During a TX capture keep the unique supervisor reference, so a
         // slot cannot repurpose SAADC. USB, optics, flash and calibration
         // all take precedence. Only idle battery operation reaches here.
