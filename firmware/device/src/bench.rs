@@ -4,10 +4,10 @@ use crate::{
     light::{self, Lamp},
 };
 use core::sync::atomic::{AtomicU32, Ordering::*};
-use embassy_time::Timer;
+use embassy_time::{Instant, Timer};
 use omnis_core::{
     calibration::{Gains, recalibrate},
-    light::{LAMP, MAX_ON_MS},
+    light::{FAINT_MV, LAMP, PLUG_MS, QUIET_US},
     power::Channel::*,
     sensor::Fault,
     supervisor::{State, Supervisor},
@@ -16,7 +16,7 @@ use omnis_core::{
 const TEST: u32 = 0x5445_5354;
 const MEASURE: u32 = 0x5450_3132;
 /// High half of a lamp command. The low half is 0 for dark, 0xffff for the
-/// boost enable alone, or a duty cycle of 1..=1000 permille.
+/// enable alone, or a duty cycle of 50..=1000 permille.
 const LIGHT: u32 = 0x4c45;
 
 // Single-command protocol: command, status, system, USB, battery, optical,
@@ -93,29 +93,37 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
     }
 }
 /// No USB needed, so the sag of a bench cell can be measured. Never with the
-/// optical rail up, and never longer than the cap from the first command.
-fn lamp_command(s: &mut Supervisor<Board>, right: bool, lamp: &mut Lamp, arg: u16) -> u32 {
-    let duty = match arg {
-        0 => {
-            lamp.set(false, 0);
-            return 8;
-        }
+/// optical rail up. On battery only after a reading of at least 1150 mV,
+/// taken just now with the enable low. Returns the result code and the
+/// wanted PWM compare value, 0 for the enable alone.
+fn lamp_command(
+    s: &mut Supervisor<Board>,
+    right: bool,
+    lamp: &Lamp,
+    arg: u16,
+) -> (u32, Option<u16>) {
+    let ticks = match arg {
+        0 => return (8, None),
         0xffff => 0,
-        1..=1000 => arg,
-        _ => {
-            lamp.set(false, 0);
-            return 16;
-        }
+        50..=1000 => LAMP.duty_ticks(arg),
+        _ => return (16, None),
     };
-    if s.supply().transition
+    let supply = s.supply();
+    if supply.transition
         || s.idle().is_none()
         || (right && s.sample(Sensor).is_none_or(|v| v >= 100))
-        || !lamp.set(true, LAMP.duty_ticks(duty))
     {
-        lamp.set(false, 0);
-        return 19;
+        return (19, None);
     }
-    if duty == 0 { 6 } else { 7 }
+    if !supply.usb && !lamp.lit() {
+        let cell = s.battery();
+        let valid = supply.pf_high && s.supply().same_session(supply);
+        light::cell(cell.filter(|_| valid));
+        if !valid || cell.is_none_or(|mv| mv < FAINT_MV) {
+            return (20, None);
+        }
+    }
+    (if ticks == 0 { 6 } else { 7 }, Some(ticks))
 }
 pub async fn run(
     board: Board,
@@ -124,12 +132,14 @@ pub async fn run(
     mut lamp: Lamp,
 ) {
     let mut s = Supervisor::new(board);
-    let mut glow = None;
+    let mut want = None;
     let out = |i: usize, v: u32| OMNIS_BENCH[i].store(v, Release);
     let mut discharge = None;
     let mut peak = 0;
     let mut baseline = temperature();
     let mut last = now().wrapping_sub(100_000);
+    let mut plugged = None;
+    let mut ready = false;
     loop {
         let command = OMNIS_BENCH[0].swap(0, AcqRel);
         let supply = s.supply();
@@ -137,22 +147,38 @@ pub async fn run(
             s.state(),
             State::Rising | State::Settling | State::Calibrating
         );
+        if supply.transition {
+            // Any supply change darkens the lamp at once. On battery it then
+            // waits for a new reading, on USB for `PLUG_MS`.
+            light::revoke();
+            if want.take().is_some() {
+                out(9, 20)
+            }
+        }
         if supply.transition || !supply.usb {
             s.stop();
             if active {
                 out(9, 2);
                 discharge = Some(now());
             }
-            clear_edges()
+            clear_edges();
+            plugged = None;
+            ready = false
+        } else {
+            let t = *plugged.get_or_insert_with(now);
+            ready |= now().wrapping_sub(t) >= PLUG_MS as u32 * 1000
         }
+        light::bus(ready);
         if command >> 16 == LIGHT {
-            let code = lamp_command(&mut s, right, &mut lamp, command as u16);
-            glow = matches!(code, 6 | 7).then(|| glow.unwrap_or_else(now));
+            let (code, next) = lamp_command(&mut s, right, &lamp, command as u16);
+            want = next;
             out(9, code)
         } else if command != 0 && !(active && s.state() == State::Locked) {
-            // Every other command runs with the lamp dark.
-            if glow.take().is_some() {
-                lamp.set(false, 0);
+            // Every other command runs with the lamp dark for over 1 ms.
+            if want.take().is_some() || lamp.lit() {
+                light::cut();
+                lamp.drive(false, 0);
+                Timer::after_micros(u64::from(QUIET_US) + 100).await
             }
             let code = accept(&mut s, right, command);
             if matches!(command, TEST | MEASURE) && code == 0 {
@@ -198,10 +224,12 @@ pub async fn run(
                 out(8, now().wrapping_sub(discharge.take().unwrap()))
             }
         }
-        // No cell sample while the boost converter draws its inrush.
-        let settled =
-            glow.is_none_or(|t: u32| now().wrapping_sub(t) >= u32::from(LAMP.startup_ms) * 1000);
-        if !energized && settled && now().wrapping_sub(last) >= 100_000 {
+        // No cell sample while the input capacitors charge, nor in the
+        // first 10 ms of PWM, when the converter starts.
+        let quiet = lamp.rise().is_none_or(|t| {
+            Instant::now().as_micros().saturating_sub(t) >= (u64::from(LAMP.settle_ms) + 10) * 1000
+        });
+        if !energized && quiet && now().wrapping_sub(last) >= 100_000 {
             last = now();
             let temp = temperature();
             if recalibrate(baseline, temp) {
@@ -210,7 +238,18 @@ pub async fn run(
             }
             out(2, u32::from(s.sample(System).unwrap_or(u16::MAX)));
             out(3, u32::from(s.sample(Usb).unwrap_or(u16::MAX)));
-            out(4, u32::from(s.battery().unwrap_or(u16::MAX)));
+            let before = s.supply();
+            let cell = s.battery();
+            let on_battery = !before.usb && before.pf_high && s.supply().same_session(before);
+            if !lamp.lit() {
+                light::cell(cell.filter(|_| on_battery))
+            } else if !before.usb && cell.is_none_or(|mv| !on_battery || mv < FAINT_MV) {
+                // A lit lamp on a weak or unread cell goes dark at once.
+                light::revoke();
+                want = None;
+                out(9, 20)
+            }
+            out(4, u32::from(cell.unwrap_or(u16::MAX)));
             if right {
                 out(5, u32::from(s.sample(Sensor).unwrap_or(u16::MAX)))
             }
@@ -240,12 +279,21 @@ pub async fn run(
                 }
             },
         );
-        if glow
-            .is_some_and(|t| supply.transition || now().wrapping_sub(t) >= MAX_ON_MS as u32 * 1000)
-        {
-            lamp.set(false, 0);
-            glow = None;
-            out(9, 8)
+        // The same sequencer as the normal image: settling wait, floor,
+        // planned turn-off and the cap from the enable rising.
+        let step = lamp.drive(want.is_some(), want.unwrap_or(0));
+        if want.is_some() && !step.shown {
+            want = None;
+            out(
+                9,
+                if step.capped {
+                    8
+                } else if !s.supply().usb {
+                    20
+                } else {
+                    19
+                },
+            )
         }
         light::watch();
         watchdog.pet();

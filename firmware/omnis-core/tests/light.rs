@@ -6,9 +6,9 @@ const AWAKE: Boot = Boot {
     usb: false,
     mv: Some(1400),
 };
-const LEAD: u64 = LAMP.startup_ms as u64;
+const LEAD: u64 = LAMP.settle_ms as u64;
 /// The first millisecond at which the lamp may light.
-const T0: usize = CHARGE_MS as usize;
+const T0: usize = BOOT_MS as usize;
 const ADVERTISING: Link = Link {
     radio: Radio::Advertising,
     ..Link::START
@@ -26,11 +26,18 @@ struct Sim {
 }
 impl Sim {
     fn new(right: bool, hw: &Hardware, boot: Boot) -> Self {
+        let mut light = Light::new(right, hw, boot);
+        light.bus(boot.usb);
         Self {
-            light: Light::new(right, hw, boot),
+            light,
             now: 0,
             trace: vec![],
         }
+    }
+    /// USB with its plug-in checks done.
+    fn usb(&mut self, on: bool) {
+        self.light.usb(on);
+        self.light.bus(on)
     }
     fn left(boot: Boot) -> Self {
         Self::new(false, &LAMP, boot)
@@ -113,8 +120,11 @@ fn every_cue() -> Vec<Cue> {
 
 #[test]
 fn every_cue_ends_within_the_cap() {
+    let release = u64::from(LAMP.release_ms);
     for cue in every_cue() {
-        assert!(cue.duration() + LEAD <= MAX_ON_MS);
+        // Settling wait, the cue, then the planned turn-off.
+        assert!(LEAD + cue.duration() < CUE_MS);
+        assert!(LEAD + cue.duration() + release <= 3_988);
         assert_eq!(cue.sample(cue.duration()), None);
         assert_eq!(cue.sample(cue.duration() - 1).map(|s| s.1), Some(1));
     }
@@ -124,14 +134,14 @@ fn every_cue_ends_within_the_cap() {
 
 #[test]
 fn cap_cuts_a_cue_that_would_run_long() {
-    // A misconfigured start-up time must not keep the converter enabled.
+    // A misconfigured settling time must not keep the enable high.
     let slow = Hardware {
-        startup_ms: 6_000,
+        settle_ms: 6_000,
         ..LAMP
     };
     let mut sim = Sim::new(false, &slow, AWAKE);
     sim.run(20_000);
-    assert_eq!(sim.sessions(), [(T0, MAX_ON_MS as usize)]);
+    assert_eq!(sim.sessions(), [(T0, CUE_MS as usize)]);
     assert_eq!(sim.peak(), 0);
 }
 
@@ -165,7 +175,7 @@ fn random_events_never_break_the_cap_or_the_gap() {
                     ),
                     4 => sim.light.battery(Some(1100 + random(200) as u16)),
                     5 => sim.light.peer_battery(random(2) == 0),
-                    6 => sim.light.usb(random(4) == 0),
+                    6 => sim.usb(random(4) == 0),
                     _ => {
                         held = random(4) == 0;
                         sim.light.hold(held)
@@ -174,12 +184,12 @@ fn random_events_never_break_the_cap_or_the_gap() {
             }
             sim.run(1);
             lit = if sim.light.lit() { lit + 1 } else { 0 };
-            assert!(lit <= MAX_ON_MS);
+            assert!(lit <= CUE_MS);
             assert!(!(held && sim.trace.last().unwrap().0));
         }
         let sessions = sim.sessions();
         assert!(sessions.len() >= if right { 1 } else { 50 });
-        assert!(sessions.iter().all(|s| s.1 as u64 <= MAX_ON_MS));
+        assert!(sessions.iter().all(|s| s.1 as u64 <= CUE_MS));
         for pair in sessions.windows(2) {
             assert!((pair[1].0 - pair[0].0 - pair[0].1) as u64 >= GAP_MS);
         }
@@ -230,7 +240,7 @@ fn wake_times_reproduce_the_millisecond_timeline() {
 #[test]
 fn shutdown_darkens_at_once_and_for_good() {
     let mut sim = Sim::left(AWAKE);
-    sim.run(CHARGE_MS + 500);
+    sim.run(BOOT_MS + 500);
     assert!(sim.light.lit() && sim.peak() == FULL);
     sim.light.shutdown();
     sim.trace.clear();
@@ -247,7 +257,7 @@ fn shutdown_darkens_at_once_and_for_good() {
 #[test]
 fn hold_darkens_and_drops_what_was_queued() {
     let mut sim = Sim::left(AWAKE);
-    sim.run(CHARGE_MS + 500);
+    sim.run(BOOT_MS + 500);
     sim.light.hold(true);
     sim.trace.clear();
     sim.run(1);
@@ -266,7 +276,7 @@ fn hold_darkens_and_drops_what_was_queued() {
 fn greeting_restarts_after_a_brief_hold_at_boot() {
     // The power task asks for a dark lamp a few milliseconds in.
     let mut sim = Sim::left(AWAKE);
-    sim.run(CHARGE_MS + 12);
+    sim.run(BOOT_MS + 12);
     sim.light.hold(true);
     sim.run(3);
     sim.light.hold(false);
@@ -278,7 +288,7 @@ fn greeting_restarts_after_a_brief_hold_at_boot() {
     );
     // A greeting that was already bright is not shown twice.
     let mut sim = Sim::left(AWAKE);
-    sim.run(CHARGE_MS + GREET_RETRY_MS);
+    sim.run(BOOT_MS + GREET_RETRY_MS);
     sim.light.hold(true);
     sim.run(3);
     sim.light.hold(false);
@@ -287,7 +297,7 @@ fn greeting_restarts_after_a_brief_hold_at_boot() {
     // A hold from the start only postpones it.
     let mut sim = Sim::left(AWAKE);
     sim.light.hold(true);
-    sim.run(CHARGE_MS + 700);
+    sim.run(BOOT_MS + 700);
     sim.light.hold(false);
     sim.run(10_000);
     assert_eq!(sim.sessions(), [(T0 + 700, lead + 1_500)]);
@@ -359,7 +369,10 @@ fn greeting_needs_a_clean_start_and_a_healthy_cell() {
 fn reset_reason_register_is_decoded() {
     assert_eq!(Reset::from_reason(0), Reset::Supply);
     assert_eq!(Reset::from_reason(1), Reset::Pin);
-    for wake in 16..=20 {
+    // OFF: a GPIO DETECT, that is a key, woke the chip from System OFF.
+    assert_eq!(Reset::from_reason(1 << 16), Reset::Key);
+    assert_eq!(Reset::from_reason(1 << 16 | 1 << 20 | 1), Reset::Key);
+    for wake in 17..=20 {
         assert_eq!(Reset::from_reason(1 << wake), Reset::Wake);
         assert_eq!(Reset::from_reason(1 << wake | 1), Reset::Wake);
     }
@@ -385,7 +398,7 @@ fn brownout_with_the_lamp_on_keeps_it_dark_on_battery() {
     assert!(sim.dark() && sim.light.locked());
     // USB carries the load, so the cell cannot sag.
     sim.light.peer_battery(false);
-    sim.light.usb(true);
+    sim.usb(true);
     sim.switch_profile(2);
     sim.run(3_000);
     assert_eq!(sim.flashes().len(), 3);
@@ -453,7 +466,7 @@ fn cell_below_the_replace_level_gets_no_cue_at_all() {
 fn own_cell_warning_comes_before_the_replace_level() {
     let warns = |readings: &[u16], usb: bool| {
         let mut sim = Sim::settled();
-        sim.light.usb(usb);
+        sim.usb(usb);
         for &mv in readings {
             sim.light.battery(Some(mv));
             sim.run(60_000)
@@ -608,24 +621,24 @@ fn output_switch_shows_usb_and_ble_differently() {
 #[test]
 fn user_action_cuts_the_running_cue() {
     let mut sim = Sim::left(AWAKE);
-    sim.run(CHARGE_MS + 500);
+    sim.run(BOOT_MS + 500);
     sim.switch_profile(1);
     sim.run(5_000);
     let sessions = sim.sessions();
     assert_eq!(sessions[0], (T0, 500));
-    assert_eq!(sessions[1].0 as u64, CHARGE_MS + 500 + GAP_MS);
+    assert_eq!(sessions[1].0 as u64, BOOT_MS + 500 + GAP_MS);
     assert_eq!(spans(&sim.trace[T0 + 900..], |s| s.1 > 0)[..2].len(), 2);
     // A second switch replaces the first before it is shown.
     let mut sim = Sim::settled();
     sim.switch_profile(1);
-    sim.run(100);
+    sim.run(LEAD + 40);
     sim.switch_profile(2);
     sim.run(100);
     sim.light.pressed(Key::Profile, sim.now);
     sim.light.link(CONNECTED, sim.now);
     sim.run(5_000);
     let flashes: Vec<_> = sim.flashes().iter().map(|f| f.1).collect();
-    assert_eq!(flashes, [100 - LEAD as usize, 120]);
+    assert_eq!(flashes, [40, 120]);
 }
 
 #[test]
@@ -776,9 +789,10 @@ fn duty_follows_the_level_squared_up_to_the_standard_brightness() {
         assert_eq!(hw.cue_ticks(FULL), full);
         assert_eq!(hw.cue_ticks(u16::MAX), full);
         let mut previous = 0;
+        let floor = hw.floor_ticks();
         for level in 1..=FULL {
             let ticks = hw.cue_ticks(level);
-            assert!((1..=full.max(1)).contains(&ticks) && ticks >= previous);
+            assert!((floor..=full.max(floor)).contains(&ticks) && ticks >= previous);
             previous = ticks
         }
         assert_eq!(hw.duty_ticks(0), 0);
@@ -805,8 +819,13 @@ fn lamp_pins_are_free_on_both_boards() {
     assert_eq!((LAMP.enable, LAMP.pwm), (pin(0, 31), pin(1, 0)));
     assert!(!used.contains(&LAMP.enable) && !used.contains(&LAMP.pwm));
     assert_eq!(
-        (LAMP.enable_high, LAMP.pwm_high, LAMP.startup_ms),
-        (true, true, 10)
+        (
+            LAMP.enable_high,
+            LAMP.pwm_high,
+            LAMP.settle_ms,
+            LAMP.release_ms
+        ),
+        (true, true, 160, 28)
     );
     // nRF52840 analog inputs AIN0..=AIN7. The enable is AIN7, and the three
     // SAADC channels sit on other pins.
@@ -830,13 +849,144 @@ fn thresholds_follow_the_battery_monitor() {
     assert_eq!(after_three(1100), Some(0));
     assert_eq!(after_three(FAINT_MV - 1), Some(5));
     assert!(after_three(FAINT_MV).unwrap() > 5);
-    // The largest inrush is 103 mA at a 1150 mV cell and 99 mA at 1200 mV.
-    // An old alkaline cell has 0.8195 ohm in series, and the hardware may
-    // shut down at up to 1025 mV.
-    let sagged = |reading: u16, cell_ma: f64| f64::from(reading) - cell_ma * 0.8195;
-    assert!(sagged(FAINT_MV, 103.2) > 1025.0 + 40.0);
-    assert!(sagged(GREET_MV, 98.9) > sagged(FAINT_MV, 103.2));
+    // The board draws at most 18.4 mA more from the 3.113 V system rail
+    // while the input capacitors charge, 11.5 mA while they refill after
+    // the converter starts and 2.97 mA lit. Each comes on top of a 4.9 mA
+    // radio burst, at 70% efficiency, through the 0.8195 ohm of an old
+    // alkaline cell, from a reading 21.63 mV too high. The hardware may shut
+    // down at up to 1025 mV.
+    let sagged = |reading: u16, extra_ma: f64| {
+        let open = f64::from(reading) / 1000.0 - 0.02163;
+        let watts = 3.113 * (extra_ma + 4.9) / 1000.0 / 0.70;
+        (open + (open * open - 4.0 * 0.8195 * watts).sqrt()) / 2.0 * 1000.0
+    };
+    for extra in [18.4, 11.5, 2.97] {
+        assert!(sagged(FAINT_MV, extra) >= 1025.0 + 20.0);
+        assert!(sagged(GREET_MV, extra) > sagged(FAINT_MV, extra));
+    }
+    assert!((sagged(FAINT_MV, 18.4) - 1047.3).abs() < 0.5);
+    // A lower gate would not keep that margin.
+    assert!(sagged(1100, 18.4) < 1025.0);
     assert_eq!((GREET_MV, WARN_MV), (FAINT_MV + 50, FAINT_MV + 50));
-    assert_eq!((CHARGE_MS, QUIET_US, LAMP.startup_ms), (2_000, 1_000, 10));
+    assert_eq!((BOOT_MS, QUIET_US, LAMP.settle_ms), (2_000, 1_000, 160));
+    assert_eq!((START_LIGHT_MV, KEEP_LIT_MV), (4_733, 4_643));
     assert_eq!(LIT_NOTE[1], !LIT_NOTE[0]);
+}
+
+#[test]
+fn usb_removal_mid_cue_goes_dark_and_waits_for_a_new_reading() {
+    // USB, then a 1100 mV cell takes over 20 ms into the greeting.
+    let mut sim = Sim::left(Boot {
+        usb: true,
+        mv: None,
+        ..AWAKE
+    });
+    sim.run(BOOT_MS + 20);
+    assert!(sim.trace.last().unwrap().0);
+    sim.light.usb(false);
+    sim.light.cell(None);
+    sim.run(1);
+    assert!(!sim.trace.last().unwrap().0 && !sim.light.lit());
+    // A low reading, then nothing new: still dark.
+    sim.light.battery(Some(1100));
+    sim.switch_profile(1);
+    sim.run(5_000);
+    assert_eq!(sim.sessions().len(), 1);
+    // Only a fresh reading at the replace level lets it light again.
+    sim.light.battery(Some(FAINT_MV));
+    sim.switch_profile(2);
+    sim.run(5_000);
+    assert_eq!(sim.sessions().len(), 2);
+}
+
+#[test]
+fn revoked_reading_stops_a_running_cue_on_battery() {
+    let mut sim = Sim::settled();
+    sim.switch_profile(2);
+    sim.run(LEAD + 50);
+    assert!(sim.light.lit());
+    sim.light.cell(None);
+    sim.run(1);
+    assert!(!sim.light.lit() && !sim.trace.last().unwrap().0);
+    sim.switch_profile(1);
+    sim.run(5_000);
+    assert_eq!(sim.sessions().len(), 1);
+    // A cell swapped under USB is not read on USB: no reading, no light.
+    sim.usb(true);
+    sim.light.cell(None);
+    sim.usb(false);
+    sim.switch_profile(2);
+    sim.run(5_000);
+    assert_eq!(sim.sessions().len(), 1);
+}
+
+#[test]
+fn usb_start_waits_for_the_plug_in_checks() {
+    let mut sim = Sim::left(Boot {
+        usb: true,
+        mv: None,
+        ..AWAKE
+    });
+    sim.light.bus(false);
+    sim.run(5_000);
+    assert!(sim.dark(), "no greeting before the checks");
+    sim.switch_profile(1);
+    sim.run(3_000);
+    assert!(sim.dark());
+    sim.light.bus(true);
+    sim.switch_profile(2);
+    sim.run(3_000);
+    assert_eq!(sim.flashes().len(), 3);
+    // A lit cue goes on when VBUS dips under the start level.
+    sim.trace.clear();
+    sim.switch_profile(1);
+    sim.run(LEAD + 10);
+    sim.light.bus(false);
+    sim.run(3_000);
+    assert_eq!(sim.sessions(), [(0, LEAD as usize + 420)]);
+}
+
+#[test]
+fn right_hand_woken_by_a_key_skips_the_greeting() {
+    let greets = |right, reset| {
+        let mut sim = Sim::new(right, &LAMP, Boot { reset, ..AWAKE });
+        sim.run(10_000);
+        !sim.dark()
+    };
+    // The key may be up before the matrix first looks at it.
+    assert!(!greets(true, Reset::Key));
+    assert!(greets(true, Reset::Wake), "USB woke it");
+    assert!(greets(true, Reset::Supply));
+    assert!(greets(false, Reset::Key));
+    // The right hand still warns for its own cell after such a wake.
+    let mut sim = Sim::new(
+        true,
+        &LAMP,
+        Boot {
+            reset: Reset::Key,
+            ..AWAKE
+        },
+    );
+    sim.run(3_000);
+    sim.low_cell();
+    sim.run(2_000);
+    assert_eq!(sim.flashes().len(), 2);
+}
+
+#[test]
+fn peer_warning_stops_while_the_right_hand_is_away() {
+    let mut sim = Sim::settled();
+    sim.light.peer_battery(true);
+    sim.run(1_000);
+    assert_eq!(sim.flashes().len(), 3);
+    // The link drops: no more warnings, however long it stays down.
+    sim.light.peer_battery(false);
+    sim.trace.clear();
+    sim.run(3 * WARN_EVERY_MS);
+    assert!(sim.dark());
+    // RMK repeats no unchanged level after a reconnect, so the last report
+    // comes back with the link, ten minutes after the last warning.
+    sim.light.peer_battery(true);
+    sim.run(1_000);
+    assert_eq!(sim.flashes().len(), 3);
 }

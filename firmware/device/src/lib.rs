@@ -26,6 +26,7 @@ bind_interrupts!(struct Irqs {
     EGU1_SWI1 => SafetyIrq;
     GPIOTE => board::MotionIrq;
     TIMER2 => board::DeadlineIrq;
+    RTC2 => light::CutoffIrq;
     USBD => power::UsbIrq,usb::InterruptHandler<USBD>;
     RNG => rng::InterruptHandler<RNG>;
     EGU0_SWI0 => mpsl::LowPrioInterruptHandler;
@@ -88,7 +89,7 @@ fn chip(bench: bool) -> nrf::Peripherals {
 pub async fn bringup<const RIGHT: bool>() {
     let p = chip(true);
     let board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
-    let (lamp, ..) = light::Lamp::new(&board, p.PWM0);
+    let (lamp, ..) = light::Lamp::new(&board, p.PWM0, p.RTC2);
     bench::run(board, RIGHT, board::watchdog(p.WDT), lamp).await
 }
 
@@ -96,7 +97,7 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     let p = chip(false);
     let mut board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
     // The lamp pins are driven inactive before the first path to System OFF.
-    let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0);
+    let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0, p.RTC2);
     let powered = || nrf::pac::POWER.usbregstatus().read().vbusdetect();
     let mut cell = None;
     if !powered() {
@@ -111,6 +112,11 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
         usb: powered(),
         mv: cell,
     };
+    // The reading at rest permits the first light on battery. The power
+    // task replaces it with readings under load.
+    if !boot.usb {
+        light::cell(cell)
+    }
     let clock = mpsl::raw::mpsl_clock_lfclk_cfg_t {
         source: mpsl::raw::MPSL_CLOCK_LF_SRC_XTAL as u8,
         rc_ctiv: 0,

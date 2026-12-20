@@ -270,12 +270,21 @@ pub enum Link {
     Disconnect,
 }
 impl Monitor {
-    pub fn observe(&mut self, source: Source, sample: Option<u16>, missed: bool) -> Link {
+    /// `lit`: the status lamp's enable is high, which raises the hold
+    /// threshold to `KEEP_LIT_MV`. The caller darkens the lamp before it
+    /// acts on anything but `Keep`.
+    pub fn observe(
+        &mut self,
+        source: Source,
+        sample: Option<u16>,
+        missed: bool,
+        lit: bool,
+    ) -> Link {
         if missed || sample.is_some_and(|v| v > 5214) || source == Source::Unknown {
             return Link::Disconnect;
         }
         let v = sample.unwrap_or(0);
-        let low = v < 4626;
+        let low = v < if lit { crate::light::KEEP_LIT_MV } else { 4626 };
         let previous = core::mem::replace(&mut self.low, low);
         if low && previous {
             Link::Disconnect

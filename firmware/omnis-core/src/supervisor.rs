@@ -19,9 +19,9 @@ pub trait Port: Bus + Flash {
     fn sample(&mut self, c: Channel) -> Option<u16>;
     fn supply(&self) -> Supply;
     fn battery(&mut self) -> Option<u16>;
-    /// Drive the status lamp's boost enable low if it is not, and return
-    /// the microseconds since it went low.
-    fn lamp_off(&mut self) -> u32;
+    /// Drive the status lamp's PWM and then its enable low. `None` if the
+    /// enable was high, else the microseconds it has been low for.
+    fn lamp_off(&mut self) -> Option<u32>;
     fn load(&mut self, on: bool);
     fn power_on(&mut self);
     fn off(&mut self);
@@ -264,7 +264,11 @@ impl<P: Port> Supervisor<P> {
         let Some(v) = self.sample(Usb) else {
             return false;
         };
-        if !self.source.start(supply, v)
+        // The lamp and the optical supply never overlap. The power task
+        // keeps the lamp dark before it asks for a start. Should it still
+        // be lit, or have gone dark under 1 ms ago, try again later.
+        if self.port.lamp_off().is_none_or(|dark| dark < QUIET_US)
+            || !self.source.start(supply, v)
             || (!supply.usb && v >= 120)
             || (bench && (!supply.usb || supply.attached))
             || self.sample(System).is_none_or(|v| v < supply.threshold())
@@ -454,6 +458,13 @@ impl<P: Port> Supervisor<P> {
                 return;
             }
         }
+        // The lamp must be dark whenever the optics are powered. A lit lamp
+        // here is a firmware fault: cut it, do not wait for it, and close
+        // the record as abnormal so that the next boot stays locked.
+        let Some(dark) = self.port.lamp_off() else {
+            self.fail(Fault::Lamp);
+            return;
+        };
         let t = self.now();
         self.port.mask_motion();
         if self.diag.expired(t) {
@@ -465,7 +476,7 @@ impl<P: Port> Supervisor<P> {
             self.fail(Fault::Interrupted);
             return;
         }
-        let Some((check, cut)) = self.preflight(s) else {
+        let Some((check, cut)) = self.preflight(s, dark) else {
             self.fail(Fault::Voltage);
             return;
         };
@@ -501,10 +512,8 @@ impl<P: Port> Supervisor<P> {
         }
         self.scan()
     }
-    fn preflight(&mut self, s: Supply) -> Option<(Stop, u32)> {
-        // A lit lamp feeds charge from its input capacitor back into the
-        // rail. Take no stop sample until its enable has been low for 1 ms.
-        let dark = self.port.lamp_off();
+    fn preflight(&mut self, s: Supply, dark: u32) -> Option<(Stop, u32)> {
+        // Take no stop sample until the lamp enable has been low for 1 ms.
         if dark < QUIET_US {
             self.port.delay(QUIET_US - dark)
         }

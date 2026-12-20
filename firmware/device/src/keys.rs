@@ -60,6 +60,8 @@ async fn incoming() {
                 INPUT.send(Input::Motion).await
             }
             Either3::Third(e) => {
+                // The right hand's battery warning shows only while linked.
+                crate::light::peer_linked(e.connected);
                 if !e.connected {
                     INPUT.send(Input::Disconnected).await
                 }

@@ -170,6 +170,10 @@ impl interrupt::typelevel::Handler<interrupt::typelevel::GPIOTE> for MotionIrq {
         }
         if GPIOTE.events_in(1).read() != 0 {
             GPIOTE.intenclr(0).write(|w| w.0 = 2);
+            // PF_N moved on battery: the lamp goes dark until a new reading.
+            if !POWER.usbregstatus().read().vbusdetect() {
+                crate::light::revoke()
+            }
             crate::power::notify();
         }
         if GPIOTE.events_in(0).read() != 0 {
@@ -630,7 +634,7 @@ impl Port for Board {
             attached: !self.right && USBD.usbpullup().read().connect(),
         }
     }
-    fn lamp_off(&mut self) -> u32 {
+    fn lamp_off(&mut self) -> Option<u32> {
         crate::light::dark_for()
     }
     fn load(&mut self, on: bool) {
