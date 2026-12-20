@@ -1659,8 +1659,7 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
     rep.add("「橋」は両側の支えの間に渡す天井で、支えから支えまでの間隔を測る。「張り出し」は片側にしか支えのない天井で、")
     rep.add(f"支えからの距離を測る。橋は {BRIDGE_MAX:g} mm、張り出しは {CANTILEVER_MAX:g} mm までを支えなしで印刷できるとした。")
     rep.add()
-    rep.add("例外は銀ケースの局所サポート、電池室の正極端子の溝（1.30 mm）、電池受け（橋11.39 mm、張り出し4.08 mm）。"
-            "電池室では試し刷りと同じ寸法を上限にし、造形線のつながりも3MFで調べる。")
+    rep.add("銀ケースの背面だけは専用サポートで支える。")
     rows, bases = [], []
     for name in PRINTED:
         mesh = meshes[name]
@@ -1679,32 +1678,12 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
                     "支持範囲は build_3mf.py で検査する。以下の表はこの面を除いた値。")
             mesh = mesh.copy()
             mesh.update_faces(~assisted)
-        frame = name.endswith("_foot") or name == "battery_fit_test"
-        if frame:
-            # Only the shoulder in the IT-3SP slot can exceed the usual
-            # 0.8 mm limit. Measure it separately from the rest of the foot.
-            x, y, z = mesh.triangles_center.T
-            shoulder = ((abs(z - 5.85) < 1e-4) & (abs(abs(x) - 15.55) < .651)
-                        & (y > 28.49) & (y < 30.22) & (mesh.face_normals[:, 2] < -.9999))
-            area = mesh.area_faces[shoulder].sum()
-            rest = mesh.copy()
-            rest.update_faces(~shoulder)
-            other = analysis.overhang(rest)
-            rep.expect(2.21 < area < 2.23 and other.cantilever <= CANTILEVER_MAX + 1e-6,
-                       f"{name} 正極の溝 {area:.3f} mm²、溝以外の張り出し {other.cantilever:.3f} mm")
         oh = analysis.overhang(mesh)
         rows.append([f"`{files[name]}`", f"{oh.steepest:.0f}°", f"{oh.over_limit:.0f}", f"{oh.ceiling:.0f}",
                      f"{oh.bridge:.1f}" if oh.bridge > 0 else "なし",
                      f"{oh.cantilever:.2f}" if oh.cantilever > 0 else "なし"])
-        # The receiver spans the spring opening on its negative end.
-        # Retain the measured bounds of the printed mechanism only on
-        # these parts. Verify actual bridge endpoints from sliced roads.
-        receiver = name.endswith("_battery_roof")
-        bridge_limit = 11.39 if receiver else BRIDGE_MAX
-        cantilever_limit = (4.081 if receiver else 1.301
-                            if frame else CANTILEVER_MAX)
-        rep.expect(oh.bridge <= bridge_limit + 1e-6, f"{files[name]} に {oh.bridge:.1f} mm の橋がある")
-        rep.expect(oh.cantilever <= cantilever_limit + 1e-6, f"{files[name]} に {oh.cantilever:.2f} mm の張り出しがある")
+        rep.expect(oh.bridge <= BRIDGE_MAX + 1e-6, f"{files[name]} に {oh.bridge:.1f} mm の橋がある")
+        rep.expect(oh.cantilever <= CANTILEVER_MAX + 1e-6, f"{files[name]} に {oh.cantilever:.2f} mm の張り出しがある")
         rep.expect(oh.over_limit <= 20.0, f"{files[name]} に 47.5° を超える斜面が {oh.over_limit:.0f} mm² ある")
         if name.endswith("_base"):
             rep.expect(oh.steepest <= BASE_SLOPE_MAX + 0.01, f"{files[name]} の下向きの斜面が {oh.steepest:.3f}°（{BASE_SLOPE_MAX:g}° まで）")

@@ -153,6 +153,8 @@ def slope_test():
 def door(frame):
     delta = catch()
     worst = peak = 0.0
+    gap = 5.0
+    legends = marks()
     seated = cell(14.5, 50.5)
     rigid = [frame, roof(), screws(), seated, *contacts().values()]
     for i in range(155 + 67):
@@ -160,11 +162,12 @@ def door(frame):
         travel = max(0, delta(angle) + 0.00005)
         blade = bent(travel) if travel else leaf()
         cap = flip(lid(), angle, 0, max(0, i - 154) * 0.1)
+        gap = min(gap, cap.min_gap(legends, 5))
         peak = max(peak, travel)
         worst = max(worst, *(hit(cap, m) for m in rigid + [blade]))
         if travel:
             worst = max(worst, *(hit(blade, m) for m in rigid))
-    return worst, peak
+    return worst, peak, gap
 
 
 def cell_path(frame, d, length):
@@ -189,10 +192,10 @@ def slide(m, host, distance=25):
     )
 
 
-def board_fit(foot):
+def board_fit(foot, side):
     # Retention must survive a missing wall test, including at the end
     # opposite the tab. The solder joint rises above the top of the rails.
-    board = lug()
+    board = lug(side)
     return (
         hit(board, foot) < EPS
         and all(
@@ -212,11 +215,12 @@ def assembled(rep, p, lay, h):
     joints = B(11, 14, 29.8, 31.2, 8, 11) + B(11, 14, -27.65, -26.25, 8, 11)
     leads = list(battery_wires.leads(p, lay))
     wires = {k: m for k, m, _ in leads}
-    shielding = join([lug(), joints, *wires.values()])
+    board = lug(lay.side)
+    shielding = join([board, joints, *wires.values()])
     terminals = contacts()
     pieces = dict(
         **terminals,
-        lug=lug(),
+        lug=board,
         screws=screws(),
         **wires,
         roof=roof(),
@@ -225,7 +229,7 @@ def assembled(rep, p, lay, h):
     )
     conductors = dict(
         **terminals,
-        lug=lug(),
+        lug=board,
         screws=screws(),
         **wires,
         coil=coil,
@@ -254,7 +258,7 @@ def assembled(rep, p, lay, h):
     )
     rep.expect(min(r for _, _, (_, r) in leads) >= 2.50, "電池線の曲げ半径")
     rep.expect(
-        board_fit(foot) and not board_fit(foot - guides()),
+        board_fit(foot, lay.side) and not board_fit(foot - guides(), lay.side),
         "小基板の保持とガイド壁の欠落",
     )
     rep.expect((marks() - roof()).volume() < EPS, "電池室の極性表示")
@@ -327,7 +331,7 @@ def assembled(rep, p, lay, h):
             f"{k} 挿入と抜け止め {load} {close}",
         )
         rep.add(f"- {k} 挿抜 {load:.3f} mm³、受け下降 {close:.3f} mm³。")
-    entry = slide(roof(), block + leaf() + lug() + joints, 50)
+    entry = slide(roof(), block + leaf() + board + joints + wires["fuse_in"], 50)
     blade = slide(leaf(), block)
     rep.expect(max(entry, blade) < EPS, f"受けと板ばねの組立 {entry} {blade}")
     rep.add(f"- 受け下降 {entry:.3f} mm³、板ばね挿入 {blade:.3f} mm³。")
@@ -350,12 +354,13 @@ def assembled(rep, p, lay, h):
 def inspect(rep, p, halves):
     surroundings = [assembled(rep, p, lay, h) for lay, h in halves]
     frame = coupon()
-    worst, peak = door(frame)
+    worst, peak, gap = door(frame)
+    rep.expect(gap >= 0.30, f"蓋と極性表示のすき間 {gap}")
     rep.expect(
         worst < EPS and 0.9 < peak < 1.3, f"蓋と板ばねの干渉 {worst}、たわみ {peak}"
     )
     rep.add(
-        f"- 蓋の回転155姿勢と引き上げ67姿勢。最大干渉 {worst:.3f} mm³、板ばねの最大たわみ {peak:.3f} mm。"
+        f"- 蓋の回転155姿勢と引き上げ67姿勢。最大干渉 {worst:.3f} mm³、板ばねの最大たわみ {peak:.3f} mm、極性表示との最小すき間 {gap:.3f} mm。"
     )
     rep.expect(hit(lid(), frame + B(16, 25, -5, 5, 0, 2)) > EPS, "蓋の閉鎖を妨げる異物")
     for d, length in product((13.7, 14.5), (49.5, 50.5)):

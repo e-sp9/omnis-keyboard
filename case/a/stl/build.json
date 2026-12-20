@@ -688,7 +688,7 @@
  "files": {
   "battery_fit_test.stl": {
    "set": "5361f6f508",
-   "sha256": "e5a7e4b51c173a19bf2c0cc94c3570c5d30de3934170a061aa21ad1e62d0c8a4"
+   "sha256": "18336e75aad2166f5d393841ca4ae73a97463fbfefac6122475e677880a1810b"
   },
   "cap_fit_test.stl": {
    "set": "5361f6f508",
@@ -736,7 +736,7 @@
   },
   "left_battery_roof.stl": {
    "set": "5361f6f508",
-   "sha256": "d131bbe5d5927566d9ada15e2c6734c36b0011a5d7f062fa020f97457b94b9c0"
+   "sha256": "d0f041b3670c9c7d5a8aba7a5134891b0b0a71b63aa6e56dd5bb8978cb03f5e8"
   },
   "left_corner_clamp.stl": {
    "set": "5361f6f508",
@@ -764,7 +764,7 @@
   },
   "left_foot.stl": {
    "set": "5361f6f508",
-   "sha256": "6f539cf37e7ba76be4190226d8f5197758c87bbb9ad5f077d318142f4e4e6a69"
+   "sha256": "df4cb1a9d065a0274e956eadf5212b6370071d507af91b367f4689da6f7503ab"
   },
   "left_main_pcb_mock.stl": {
    "set": "5361f6f508",
@@ -820,11 +820,11 @@
   },
   "right_battery_roof.stl": {
    "set": "5361f6f508",
-   "sha256": "0c1019ab71906a457bc6c60c6bfebfe99b8de68d028b37152aa6cb3d6f2530c8"
+   "sha256": "1d8b25668e2c251e6dae17176a45a7f4c3629ac127e41e3330e99320ed7850fe"
   },
   "right_foot.stl": {
    "set": "5361f6f508",
-   "sha256": "6486fc70d2587d86c0769273e445350105ac83e12f42fdf6e85336102b74e65d"
+   "sha256": "29fd0dd68433d490327a50555723bd16bd66ca7e17d0a36da573844674753858"
   },
   "right_main_pcb_mock.stl": {
    "set": "5361f6f508",

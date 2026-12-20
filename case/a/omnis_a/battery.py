@@ -163,15 +163,18 @@ def insert(p, lay, m):
 
     # Clearance behind the rear lip for the board, with a 0.20 mm tape seat.
     m -= B(14.0, 25.0, 36.4, 40.3, 5.60, 7.5)
+    # Square off the pointed end of the diagonal registration rib.
+    m -= B(7.0, 9.9, 35.95, 37.6, 5.6, 7.5)
     return frame(m) + guides()
 
 
 def guides():
     # Three rails and the back of the IT-3SP slot locate the board.
-    # Leave the outer edge open above 7.2 for solder and the incoming lead.
+    # The low rail clears the J1 lead across both face-up orientations.
+    # Extend it past the far edge of the right-hand pad at Y = 38.35.
     return join(
         [
-            B(14.15, 15.25, 32, 37.7, 5.5, 7.2),
+            B(14.15, 15.25, 32, 38.45, 5.5, 7.2),
             B(23.85, 24.95, 32, 40.25, 5.5, 10.2),
             B(17.6, 24.95, 39.15, 40.25, 5.5, 7.2),
             B(14.5, 21.0, -33.55, -32.55, 5.50, 10.6),
@@ -262,8 +265,25 @@ def frame(m):
             19.32, 23.1, *((28.05, 30.25) if sign > 0 else (-26.85, -23.9)), 3.27, 9.5
         )
 
-    m -= B(2.56, 16.20, 24.87, 30.21, 4.55, 5.85)
-    m -= B(10.25, 16.12, 24.87, 27.34, 3.16, 8.0)
+    m -= B(2.56, 16.56, 24.87, 30.21, 4.55, 5.85)
+    m -= B(10.25, 13.06, 24.87, 26.55, 3.16, 8.0)
+    # Follow the aperture bevel from the inside. The sloping end of the
+    # dam overlaps the matching ramp on the receiver in plan.
+    dam = yz(
+        [(25.36, 1.9), (28.64, 1.9), (28.64, 9.15), (28.15, 9.15), (25.36, 6.36)],
+        15.06,
+        16.36,
+    )
+    dam += B(13.06, 16.36, 25.36, 28.64, 1.9, 4.55)
+    edge = -11.60 / np.sqrt(2)
+    m += dam ^ xz(
+        [(edge - 4, 1.9), (edge, 1.9), (edge + 4, 5.9), (edge + 4, 10), (edge - 4, 10)],
+        20,
+        35,
+    ).rotate((0, 0, -45))
+    # Close the space behind the negative corbel from the fixed side of
+    # the terminal slot. The spring plate can still drop in from above.
+    m += xz([(16.7, 15.2), (30.88, 15.2), (30.88, 20.8), (21.4, 20.8)], -28.65, -27.1)
     return clean(m)
 
 
@@ -305,10 +325,13 @@ def arch():
 
 
 def marks():
+    def stroke(a, b, x, end):
+        return yz([(a, 4.22), (b - 0.33, 4.22), (b, 4.55), (b, 4.6), (a, 4.6)], x, end)
+
     return (
-        B(5.7, 10.1, 12.4, 13.6, 4.05, 4.6)
-        + B(7.3, 8.5, 10.8, 15.2, 4.05, 4.6)
-        + B(5.7, 10.1, -13.6, -12.4, 4.05, 4.6)
+        stroke(12.4, 13.6, 6.2, 10.6)
+        + stroke(10.8, 15.2, 7.8, 9)
+        + stroke(-13.6, -12.4, 6.2, 10.6)
     )
 
 
@@ -317,24 +340,54 @@ def roof():
     m = arch() - B(13, 16.4, 28.22, 30.5, 4, 9.55) - B(13, 16.4, -27, -24.97, 4, 9.55)
     # Upper end shields and positive polarisation stop. The halves close around unmodified tabs.
     m += B(15.55, 32, 28.5, 29.97, 9.55, 16.97)
-    m += xz(
-        [(15.75, 9.55), (32, 9.55), (32, 21.54), (22.4, 21.54), (15.75, 13.62)],
-        -26.57,
-        -25.2,
+    m -= relief(1, True)
+    # Carry the lance clearance through the whole guard. Closing it with
+    # a wafer here would start an unsupported spiral on the seventh layer.
+    m -= B(19.48, 22.97, 28.3, 30.2, 8.9, 15.63)
+    # Grow the spring guard inward from both walls and the roof.
+    m += g.prism(
+        CS([[(15.8, -22.45), (18.65, -25.3), (18.65, -27.1), (15.8, -27.1)]]),
+        9.55,
+        15.7,
     )
-    for sg in [1, -1]:
-        m -= relief(sg, True)
-    m -= B(18.65, 29.05, -26.85, -25.19, 8, 15.70)
+    m += g.prism(
+        CS([[(31.8, -22.45), (28.95, -25.3), (28.95, -27.1), (31.8, -27.1)]]),
+        9.55,
+        20.0,
+    )
+    m += yz(
+        [(-23.3, 20.2), (-27.1, 16.4), (-27.1, 22.1), (-23.3, 20.5)], 18.6, 31.8
+    ) ^ xz([(15, 12), (32, 12), (32, 23), (22.7, 23)], -28, -22)
+    m += g.prism(
+        CS([[(15.8, -21.8), (16.1, -21.8), (21.4, -27.1), (15.8, -27.1)]]), 13.4, 20.5
+    ) ^ xz(
+        [
+            (15.5, 13),
+            (18.65, 13),
+            (18.65, 15.63),
+            (22, 15.63),
+            (22, 21),
+            (21.5, 21),
+            (15.5, 13.65),
+        ],
+        -28,
+        -21,
+    )
+    # Trim all three slopes on one plane clear of the uncut spring tab.
+    m -= B(12, 35, -28, -26.55, 0, 25)
     # Hinge spine and left rail.
-    m += B(10.9, 15.95, -24.6, 24.6, 5.35, 8.6)
+    m += yz(
+        [(-24.6, 5.35), (24.6, 5.35), (24.6, 5.6), (21.6, 8.6), (-24.6, 8.6)],
+        10.9,
+        15.95,
+    )
     m += B(2.8, 15.95, -24.6, 29.97, 4.55, 5.60) - B(14.58, 16.5, 28.19, 30.2, 4, 7)
-    m += B(10.9, 15.95, 24.5, 28.21, 5.3, 7.40)
 
     m += xz(
         [(10.8, 4.7), (14, 1.6), (15.95, 1.6), (15.95, 5.6), (10.8, 5.6)], -16.8, 16.8
     ) ^ yz([(-17, 0), (12, 0), (17, 5), (17, 7), (-17, 7)], 10, 16)
-    m += B(10.9, 12.75, -24.55, 26.9, 2.84, 6.0) ^ yz(
-        [(-25, 2), (23.6, 2), (27, 5.4), (27, 7), (-25, 7)], 10, 16
+    m += B(10.9, 12.75, -24.55, 26.9, 2.84, 5.56) ^ yz(
+        [(-25, 2), (23.2, 2), (27, 5.8), (27, 7), (-25, 7)], 10, 16
     )
     for y in [-20, 20]:
         m -= B(12.75, 17.15, y - 3.04, y + 3.04, 1, 5.98)
@@ -346,7 +399,11 @@ def roof():
         m += B(10.9, 12.75, y - 2.85, y + 2.85, 2.75, 4.6)
     for x, y, z in BOLTS:
         if x < 10:
-            m += B(3.6, 10.75, y - 2.65, y + 2.65, 5.54, z)
+            m += yz(
+                [(y - 2.65, 5.54), (y + 3.6, 5.54), (y + 2.65, z), (y - 2.65, z)],
+                3.6,
+                10.75,
+            )
         else:
             m += B(31.55, 39.1, y - 2.52, y + 2.52, 5.6, z)
             if y < 0:
@@ -363,16 +420,63 @@ def roof():
                     B(31.55, 33.85, 29.91, 29.97, 5.6, z),
                 ]
             )
+        # Point the tops of transverse holes along the build axis (-Y).
         m -= bore(x, y, 3, 1.18, 9)
+        m -= g.prism(
+            CS([[(x - 0.95, y - 0.72), (x + 0.95, y - 0.72), (x, y - 1.92)]]), 3, 12
+        )
     for y in (-21.7, 21.7):
         m += B(31.22, 34.08, y - 2.9, y + 2.9, 5.60, 10.8)
-        m -= B(32.09, 33.20, y - 1.93, y + 1.93, 4.3, 9.82)
+        m -= g.prism(
+            CS(
+                [
+                    [
+                        (32.09, y + 1.93),
+                        (33.20, y + 1.93),
+                        (33.20, y - 1.93),
+                        (32.645, y - 2.485),
+                        (32.09, y - 1.93),
+                    ]
+                ]
+            ),
+            4.3,
+            9.82,
+        )
     m -= B(37.10, 40, -12.16, -8, 5.35, 5.96)
-    m -= B(34.17, 40, 28.17, 33, 4, 9)
+    m -= g.prism(
+        CS([[(34.17, 33), (34.17, 28.17), (35.55, 26.79), (40, 23.42), (40, 33)]]), 4, 9
+    )
     # Raised legends on the protected face, outside the contact patch.
     m += marks()
     # Pass the insulated positive solder joint during vertical installation.
-    m -= B(10.5, 14.9, 29.45, 30.2, 4, 6)
+    m -= g.prism(
+        CS([[(10.5, 30.2), (10.5, 29.56), (16.1, 23.96), (16.1, 30.2)]]), 4, 6.1
+    )
+    m += yz(
+        [(24.25, 5.35), (27.17, 5.35), (27.17, 5.6), (25.37, 7.4), (24.25, 7.4)],
+        10.9,
+        15.95,
+    ) ^ g.prism(CS([[(10.5, 29.56), (16.1, 23.96), (10.5, 23.96)]]), 5, 8)
+    m -= yz([(28.23, 9.57), (24.91, 6.25), (24.91, 5.6), (28.23, 5.6)], 14, 16.1)
+    m -= g.prism(
+        CS([[(13.6, 26.8), (16.1, 26.8), (16.1, 23.15), (13.6, 25.65)]]), 5.52, 7.8
+    )
+    m += yz(
+        [(23.96, 5.45), (28.35, 9.84), (28.35, 10.14), (23.96, 10.14)], 14.15, 16.05
+    )
+    # Chamfer the entering edges of the pivot ledges and their recesses.
+    for y in (-20, 20):
+        m -= g.prism(CS([[(12.75, y + 2.85), (14.6, y + 2.85), (14.6, y + 1.0)]]), 1, 4)
+        m -= yz(
+            [(y - 3.04, 5.98), (y - 7.55, 1.47), (y - 7.55, 1), (y - 3.04, 1)],
+            12.75,
+            16.1,
+        )
+        m -= yz(
+            [(y + 3.0, 2.99), (y + 2.3, 2.29), (y + 2.3, 1.8), (y + 3.0, 1.8)],
+            10.8,
+            14.5,
+        )
     # The supply and return loops run on the cell side of this fence.
     # Printed from +Y, its leading edge rises at 45 degrees.
     m += yz(
@@ -521,10 +625,19 @@ def contacts():
     return dict(plus=real_plate(1), minus=real_plate(-1))
 
 
-def lug():
+def lug_xy(side, ref):
+    # KiCad offsets relative to board centre, Y down. The common assembly
+    # frame is reflected in X at export on the right, cancelling the X
+    # sign change from the physical half turn of this face-up board.
+    dx, dy = {"J1": (-2, 1.175), "J2": (2.41, -1.985), "F1": (1.295, 0.77)}[ref]
+    return 19.55 + dx, 35.675 + {"left": -dy, "right": dy}[side]
+
+
+def lug(side):
     w, d, h = AA_LUG
+    x, y = lug_xy(side, "F1")
     return B(15.55, 15.55 + w, 32.5, 32.5 + d, 5.8, 5.8 + h) + B(
-        19.9, 21.65, 33, 36.35, 7.4, 8.55
+        x - 0.875, x + 0.875, y - 1.675, y + 1.675, 7.4, 8.55
     )
 
 

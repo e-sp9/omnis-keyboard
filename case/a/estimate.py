@@ -231,12 +231,10 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
 
 def failed_roads(lines, name):
     limit = {"left_base": 10, "left_plate": 8, "left_foot": 8}.get(name, 0)
-    # Allow only the tested dimple chord and the return around the contact shield.
+    # Allow only the tested dimple chord.
     if lines.get("unsupported_wall_feature") == "Overhang wall":
         if name.endswith("_battery_cap") and lines.get("unsupported_wall_z") == 0.6:
             limit = 3.10
-        if name.endswith("_battery_roof") and lines.get("unsupported_wall_z") == 55.4:
-            limit = 27.23
     return (
         lines.get("sparse_mm2", 0) or lines.get("missing_road_mm2", 0)
         or lines.get("unsupported_rib_roads", 0)

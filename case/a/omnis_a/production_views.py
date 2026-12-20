@@ -24,11 +24,11 @@ def render(p, stl, files, out, read):
         leads = {k: wire for k, wire, _ in battery_wires.leads(p, lay)}
         h["vbatt"] = leads["fuse_in"] + leads["fuse_out"]
         h["batn"] = leads["minus_out"]
-        h["lug"] = battery.lug()
+        h["lug"] = battery.lug(side)
         h["holder"] = battery.roof() + battery.leaf() + battery.lid()
         h["contact"] = geom.union_all(battery.contacts().values()) + battery.screws()
-        palette["lug"] = ("#d69512", "電池用小基板")
-        palette["holder"] = ("#177272", "電池受け・板ばね・蓋")
+        palette["lug"] = ("#41b5e5", "電池用小基板")
+        palette["holder"] = ("#9f784a", "電池受け・板ばね・蓋")
         palette["contact"] = ("#72706a", "電池端子・ネジ")
         palette["batn"] = ("#853e9d", "電池線（−）")
         palette["vbatt"] = ("#b93949", "電池線（＋）")
@@ -63,18 +63,35 @@ def render(p, stl, files, out, read):
         def caption(x, title):
             v.words(im, (x, 160), title, 23, anchor="mt")
 
-        if left:
-            im = v.sheet("電池用小基板と配線", "黒ベースを内側から見た図です。小基板を三方の壁に合わせ、電池線をウエイトから離します。")
-            keys = ["foot", "lug", "terminal", "vbatt", "batn", "weights"]
-            palette["terminal"] = ("#72706a", "電池端子")
-            h["terminal"] = geom.union_all(battery.contacts().values())
-            for j, (y, label) in enumerate(((34, "正極側の小基板と配線の出口"), (-30, "負極線を案内する壁"))):
-                mid = 380 + 730*j
-                caption(mid, label)
-                clip = geom.box(9, 38, y-9, y+9, 4.7, 17)
-                scene = [(k, h[k] ^ clip) for k in keys if not (h[k] ^ clip).is_empty()]
-                v.projection(im, scene, (mid-326, 220, mid+326, 738), (-.40, .58 if not j else -.58, 1), palette)
-            save(im, "battery_wiring", keys)
+        # Show the physical hand, including the half-turn of the same
+        # face-up board. Project the copper onto the component face.
+        orientation = "左手　J1は左手前、J2は右奥" if left else "右手　左手から180°回し、J1は右奥、J2は左手前"
+        im = v.sheet("電池用小基板と配線", "背面を奥にして黒ベースを内側から見た図です。小基板の部品面を上にし、正極端子をJ1に、主基板へ向かう線をJ2につなぎます。")
+        palette["terminal"] = ("#98958c", "電池端子")
+        palette["pads"] = ("#f7cc64", "J1・J2のパッド")
+        palette["fuse"] = ("#486444", "ヒューズ")
+        h["terminal"] = geom.union_all(battery.contacts().values())
+        h["fuse"] = h["lug"] ^ geom.box(15, 24, 32, 39, 7.4, 9)
+        h["lug"] -= h["fuse"]
+        h["pads"] = geom.union_all(
+            geom.prism(geom.rect(*battery.lug_xy(side, ref), w, d), 7.4, 7.435)
+            for ref, w, d in (("J1", 3.0, 3.0), ("J2", 2.0, 1.35))
+        )
+        keys = ["foot", "lug", "terminal", "vbatt", "batn", "pads", "fuse"]
+        shown = set()
+        for j, (y, label) in enumerate(((35, orientation), (-30, "負極線を案内する壁"))):
+            mid = 380 + 730*j
+            caption(mid, label)
+            clip = geom.box(9, 27 if not j else 38, y-8, y+8, 4.7, 14)
+            scene = []
+            for k in keys:
+                part = h[k] ^ clip
+                if not part.is_empty():
+                    scene.append((k, part if left else part.mirror((1, 0, 0))))
+            eye = (0, -.18, 1) if not j else (0, -.55, 1)
+            v.projection(im, scene, (mid-326, 220, mid+326, 738), eye, palette, shown)
+        save(im, "battery_wiring", shown)
+        h["lug"] += h["fuse"]
 
         def explode(col, title, axis, offsets, groups, eye):
             # Move parts, inserts and screws parallel to their true assembly axes.
@@ -356,7 +373,8 @@ def render(p, stl, files, out, read):
                 ],
             ),
         ]:
-            im = v.sheet(hand + title, sub)
+            physical_right = name == "wiring_weights" and not left
+            im = v.sheet(("右手" if physical_right else hand) + title, sub)
             shown = set()
             for i, (label, keys, eye) in enumerate(choices):
                 caption(380 + 730 * i, label)
@@ -373,6 +391,9 @@ def render(p, stl, files, out, read):
                     eye = face @ ([0.28, -0.32, 1.0] if left else [0.46, 0.3, -1.0])
                 for k in keys:
                     m = h[k] if clip is None else h[k] ^ clip
+                    if name == "wiring_weights" and i and k == "vbatt":
+                        # Only the lead from J2 reaches the main board.
+                        m = leads["fuse_out"]
                     if rear and k == "rear_pcb":
                         m = m.translate((0, 0, 13))
                     if not m.is_empty():
@@ -389,6 +410,9 @@ def render(p, stl, files, out, read):
                             if rear:
                                 lines.append([j.origin, j.origin + [0, 0, 26]])
                             shown.add("screws")
+                if physical_right:
+                    scene = [(k, m.mirror((1, 0, 0))) for k, m in scene]
+                    eye = np.asarray(eye) * [-1, 1, 1]
                 px = v.projection(im, scene, (57 + 714 * i, 218, 725 + 714 * i, 739), eye, palette, shown)
                 for line in lines:
                     v.dash(im, *px(line), "#c8812c")

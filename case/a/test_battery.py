@@ -8,6 +8,9 @@ from unittest.mock import patch
 import numpy as np
 
 import build_3mf
+import estimate
+from omnis_a import assembly, battery_wires
+from omnis_a.params import DEFAULT
 from omnis_a import battery as hatch
 from omnis_a import battery_checks as checks
 from omnis_a import layer_audit
@@ -44,6 +47,16 @@ class Slices(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Single extrusion"):
                     build_3mf.check_walls(old, build_3mf.STL, strict=False)
 
+    def test_no_free_wall_on_either_guard(self):
+        for hand in ("left", "right"):
+            for height in (1.4, 55.4):
+                roads = dict(
+                    unsupported_wall_z=height,
+                    unsupported_wall_feature="Overhang wall",
+                    unbraced_wall_mm=0.01,
+                )
+                self.assertTrue(estimate.failed_roads(roads, hand + "_battery_roof"))
+
     def test_bridge_cannot_support_itself(self):
         paths = {0.2: [line([0, -1], [0, 1])], 0.4: [line([0, 0], [10, 0], "Bridge")]}
         self.assertEqual(layer_audit.roads(paths)["unanchored_ends"], 1)
@@ -79,8 +92,33 @@ class Hatch(unittest.TestCase):
                 self.assertGreaterEqual(z - 5, 1.20)
 
     def test_board_wall(self):
-        self.assertTrue(checks.board_fit(hatch.coupon()))
-        self.assertFalse(checks.board_fit(hatch.coupon() - hatch.guides()))
+        for side in ("left", "right"):
+            self.assertTrue(checks.board_fit(hatch.coupon(), side))
+            self.assertFalse(checks.board_fit(hatch.coupon() - hatch.guides(), side))
+
+    def test_face_up_board_and_leads(self):
+        # Viewed from the component side, with the rear edge at the top.
+        for side, turn in (("left", 1), ("right", -1)):
+            lay = assembly.layout(DEFAULT, side)
+            with patch.object(
+                battery_wires, "curve", wraps=battery_wires.curve
+            ) as routes:
+                leads = list(battery_wires.leads(DEFAULT, lay))
+            j1 = routes.call_args_list[0].args[0][-1][:2]
+            j2 = routes.call_args_list[1].args[0][0][:2]
+            fuse = hatch.lug(side).slice(8).bounds()
+            centre = np.array([19.55, 35.675])
+            pads = np.array([j1, j2, np.mean(np.reshape(fuse, (2, 2)), axis=0)])
+            physical = (pads - centre) * [turn, 1]
+            np.testing.assert_allclose(
+                physical, turn * np.array([[-2, -1.175], [2.41, 1.985], [1.295, -0.77]])
+            )
+            for _, _, (_, radius) in leads:
+                self.assertGreaterEqual(radius, 2.5)
+
+    def test_no_spur_between_spine_and_contact(self):
+        gap = hatch.B(16.2, 16.56, 29.97, 30.21, 4.55, 5.85)
+        self.assertLess(checks.hit(gap, hatch.coupon()), checks.EPS)
 
     def test_exposed_wire(self):
         exposed = hatch.B(18, 20, 0, 2, 1, 3)
@@ -94,6 +132,9 @@ class Hatch(unittest.TestCase):
 
     def test_no_external_mark(self):
         self.assertGreater(hatch.marks().min_gap(hatch.lid(), 5), 0.5)
+        self.assertGreaterEqual(
+            hatch.marks().min_gap(hatch.flip(hatch.lid(), 15.4), 5), 0.30
+        )
 
 
 if __name__ == "__main__":

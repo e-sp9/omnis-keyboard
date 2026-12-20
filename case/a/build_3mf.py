@@ -1003,8 +1003,8 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "b9dbaef07a00", 2.9: "302a0d46fb8e", 3.0: "4f058d9c1a29",
-                    3.1: "9597f1e3ca1c", 3.2: "7d92c348a599"}
+    fingerprints = {2.8: "9d15ac45320f", 2.9: "ed96873b9e44", 3.0: "2da96cbecf2f",
+                    3.1: "546a731892df", 3.2: "91d66128e50d"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             "Expected A-5.8.0 with 2.8 to 3.2 mm pilots")
     if p.insert_hole_d != 3.0:
