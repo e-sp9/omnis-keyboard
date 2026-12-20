@@ -36,6 +36,11 @@ def row(part, count=1, y=90, pitch=24, x=90):
     return [(part, x + (i - (count - 1) / 2) * pitch, y) for i in range(count)]
 
 
+def battery_parts(side, x, y):
+    return [(f"{side}_battery_{part}", x + dx, y)
+            for part, dx in (("cap", 0), ("roof", 41), ("leaf", 76))]
+
+
 PLATES = {
     "01a_silver_left_base": row("left_base"),
     "01b_silver_right_base": row("right_base"),
@@ -43,6 +48,7 @@ PLATES = {
     "02b_black_right_plate": row("right_plate"),
     "02c_black_left_foot": row("left_foot"),
     "02d_black_right_foot": row("right_foot"),
+    "02e_black_battery_parts": battery_parts("left", 51, 58) + battery_parts("right", 51, 122),
     "03_black_corner": row("left_corner_module", y=106) + row("left_encoder_retainer", y=52),
     "04_black_small": (
         row("plate_key", 6, 56, 15) + row("rear_switch_slider", 4, 74, 21)
@@ -64,6 +70,7 @@ PLATES = {
     "07e_black_cap_fit": row("cap_fit_test"),
     "07f_silver_roof_fit": row("roof_fit_test"),
     "07g_silver_web_fit": row("web_fit_test"),
+    "07h_black_battery_fit": row("battery_fit_test", x=30) + battery_parts("left", 75, 90),
     "08a_black_left_mock": (
         row("left_main_pcb_mock", y=113) + row("left_corner_pcb_mock", y=42, x=55)
         + row("left_encoder_mock", y=42, x=111)
@@ -591,6 +598,8 @@ def inspect_plate(z, items, offsets, p, stl):
         require(np.all(low >= 5) and np.all(high <= 175), f"Bed margin: {part} {low}, {high}")
         boxes.append((low, high))
         lines = toolpaths.inspect(z, part, p, stl / f"{part}.stl", roads=(layers, feeds), variable=variable)
+        from omnis_a.layer_audit import roads as audit_layers
+        lines.update(audit_layers(layers))
         require(not estimate.failed_roads(lines, part), f"Road audit: {part} {lines}")
         if part == "cap_fit_test":
             require(lines["cap_fit_layers"]["count"] and len(lines["cap_fit_posts"]) == 12 and
@@ -660,14 +669,34 @@ def verify_plate(args):
     summary["warning_message"] = plate["warning_message"]
     summary["adhesion_layers"] = sum(r["adhesion_layers"] for _, r in results)
     summary["floating_islands"] = sum(r["floating_islands"] for _, r in results)
-    for _, lines in results:
+    for key in ("bridge_runs", "tied_later", "unanchored_ends", "wall_samples", "single_3layers_samples"):
+        summary[key] = sum(r[key] for _, r in results)
+    for part, lines in results:
+        if lines["unanchored_ends"] or lines["single_3layers_samples"]:
+            print(name, part, lines["bridge_examples"], lines["single_zones"], flush=True)
         if "pad_bridge_ends" in lines:
             summary["pad_bridge_ends"] = lines["pad_bridge_ends"]
     print(name, summary, flush=True)
     return name, results, summary
 
 
-def verify(folder, p, files, stl):
+def check_walls(parts, stl, *, strict):
+    # Reference measurements from the unmodified A-5.7.7 parts. Never
+    # grandfather a regenerated component on the strength of its name.
+    previous = {"left_base": 74, "right_base": 77, "left_encoder_retainer": 144, "web_fit_test": 62}
+    for part, values in parts:
+        count = values["single_3layers_samples"]
+        if not count:
+            continue
+        name = part + ".stl"
+        print(f"WARNING: {part} has {count} samples of single extrusion over 3+ layers",
+              values["single_examples"])
+        unchanged = manifest.digest(stl / name) == manifest.PREVIOUS.get(name)
+        require(not strict and unchanged and count <= previous.get(part, 0),
+                f"Single extrusion across 3 layers: {part} ({count} samples)")
+
+
+def verify(folder, p, files, stl, *, strict=False):
     require({path.stem for path in folder.glob("*.3mf")} == PLATES.keys(), "Project list")
     parts, report = [], {}
     from concurrent.futures import ProcessPoolExecutor
@@ -677,8 +706,11 @@ def verify(folder, p, files, stl):
             report[name] = summary
             parts.extend(results)
     audit_parts(parts, files, p)
+    for name, plate in report.items():
+        require(not plate["unanchored_ends"], f"Unsupported bridge end: {name} {plate}")
     compare_coupons(folder, report)
     workdir.scratch("plates.json").write_text(json.dumps(report, indent=2))
+    check_walls(parts, stl, strict=strict)
 
 
 def compare_coupons(folder, report):
@@ -771,7 +803,7 @@ def reject_control(z, key, items, offsets, p):
             if result["sparse_mm2"] or result["missing_road_mm2"]:
                 print(f"Rejected {key}: {result}")
                 return
-        elif key == "xy_contour_compensation" and name.endswith("_foot"):
+        elif key == "xy_contour_compensation" and name in estimate.BEZELS:
             # The thicker returns print without islands even with compensation off.
             # Measure the actual guide edge, where the -0.009 mm correction applies.
             front = rear_roads.bezel(layers, name, p)["guide_front"]
@@ -941,7 +973,6 @@ def negative_controls(path, items, offsets, p, original, stl):
         print(f"Negative control: {path.stem}, {key}={default}", flush=True)
         with zipfile.ZipFile(slice_project(control, work)) as z:
             gcode = z.read("Metadata/plate_1.gcode").decode()
-            name = items[0][0]
             check_header(gcode, {**expected, key: default})
             if key not in ("wall_loops", "wall_generator"):
                 reject_control(z, key, items, offsets, p)
@@ -963,29 +994,32 @@ def negative_controls(path, items, offsets, p, original, stl):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
-    mode.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
+    parser.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
+    parser.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
+    parser.add_argument("--strict-walls", action="store_true",
+                        help="fail even on single roads present in unchanged A-5.7.7 parts")
     parser.add_argument("--dir", type=Path, default=PROJECTS, help="project directory")
-    parser.add_argument("--stl-dir", type=Path, default=STL, help="complete A-5.7.7 STL set with build.json")
+    parser.add_argument("--stl-dir", type=Path, default=STL, help="complete A-5.8.0 STL set with build.json")
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "7931ba854c24", 2.9: "130c68446091", 3.0: "db1e075843dc",
-                    3.1: "edfeae598a86", 3.2: "a9033146d137"}
+    fingerprints = {2.8: "b9dbaef07a00", 2.9: "302a0d46fb8e", 3.0: "4f058d9c1a29",
+                    3.1: "9597f1e3ca1c", 3.2: "7d92c348a599"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
-            "Expected A-5.7.7 with 2.8 to 3.2 mm pilots")
+            "Expected A-5.8.0 with 2.8 to 3.2 mm pilots")
     if p.insert_hole_d != 3.0:
         require(args.dir.resolve() != PROJECTS and not args.render_preview,
                 "Use a separate --dir for non-default pilots. The preview uses the 3.0 mm table.")
     workdir.scratch().mkdir(parents=True, exist_ok=True)
+    if args.strict_walls and not args.verify:
+        parser.error("--strict-walls requires --verify")
     if args.verify:
-        verify(args.dir.resolve(), p, files, stl)
-    elif args.render_preview:
+        verify(args.dir.resolve(), p, files, stl, strict=args.strict_walls)
+    if args.render_preview:
         from omnis_a.bambu_preview import render
 
         render(args.dir.resolve(), PLATES, HERE / "README.md", HERE / "preview/bambu_plates.png")
-    else:
+    elif not args.verify:
         build(args.dir.resolve(), stl)
 
 

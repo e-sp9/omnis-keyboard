@@ -621,7 +621,7 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
         if not count or broken:
             raise ValueError(f"高い側の受けが内壁に続いていない層 {broken[:6]}、調べた層 {count}")
         out["shelf_layers"]=count
-    if left:
+    if left or name.endswith("_battery_roof"):
         from check import load_manifold
 
         shape = load_manifold(stl)[1] if stl is not None else archive_shape(archive)

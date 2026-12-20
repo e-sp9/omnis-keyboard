@@ -419,11 +419,13 @@ def socket_envelopes(p, lay):
 
 
 def aa_print(p):
-    return fasteners.battery(p)
+    from .battery import bore
+    return bore(0, 0, 0, 7.25, 49.5) + bore(0, 0, 49.5, 2.75, 1)
 
 
 def accessory_gauges(p, lay):
-    aa = aa_print(p).translate((*p.aa_xy, p.aa_floor))
+    from . import battery
+    aa = battery.gauge(aa_print(p))
     return aa, geom.move(fasteners.rear_board(p), *fasteners.rear_frame(p, lay))
 
 

@@ -156,47 +156,6 @@ def closing_case(case, card):
     return sweep.min_gap(case, 20)
 
 
-def battery_play(h, p=None):
-    from .params import DEFAULT
-    p = DEFAULT if p is None else p
-    box = h["battery"]
-    # Test the actual mesh at every height, including ribs above the wall
-    # and simultaneous movement towards two walls. Keep the four stop readings.
-    foot = h["foot"]
-    x0, _, z0, x1, _, z1 = box.bounding_box()
-    _, y0, _, y1 = box.slice(z1 - 0.5).bounds()
-    x = (x0+x1)/2-6.6
-    gaps = []
-    for u, v, dx, dy in [(x0, 0, -1, 0), (x1, 0, 1, 0), (x, y0, 0, -1), (x, y1, 0, 1)]:
-        hits = foot.ray_cast((u, v, z0+1), (u+dx*3, v+dy*3, z0+1))
-        if not hits:
-            raise ValueError("電池の受け壁がありません")
-        gaps.append(np.linalg.norm(np.array(hits[0].position[:2]) - [u, v]))
-    play = p.aa_play
-    envelope = box.minkowski_sum(g.box(-play, play, -play, play, -.00001, .00001))
-    if abs((envelope ^ foot).volume()) > EPS:
-        raise ValueError("電池箱の全周で遊び0.38 mmを確保できません")
-    return gaps, envelope
-
-
-def battery_distances(h, jobs, body):
-    heads = g.union_all(j.world(b.shaft(4.0, j.grip, j.grip + 2)) for j in jobs)
-    return {
-        k: body.min_gap(m, 50)
-        for k, m in [
-            ("ネジ頭", heads),
-            ("ソケット", h["sockets"]),
-            ("主基板", h["main_pcb"]),
-            ("銀ケース", h["base"]),
-            ("背面基板", h["rear_pcb"]),
-        ]
-    }
-
-
-def clear_battery(distances):
-    return all(d >= (1.0 if k == "ネジ頭" else 0.8) - 1e-5 for k, d in distances.items())
-
-
 def pad_stiffness(p, lay, case, n):
     """Integrate beam bending, transverse shear and axial compliance in mm/N.
 
@@ -420,6 +379,15 @@ def connectors(rep, p, lay, h, jobs):
             # and external parts separately from the plug passing its own sockets.
             if mate == "main_pcb":
                 u, v, w, d, t, angle = f.main_ports(p, lay.side == "left")[index]
+                # Mate J3 before lowering the deck. Its withdrawal stroke
+                # is accessible with the deck lifted. The closed clearance
+                # includes the projecting 1.30 mm lip of the seated plug.
+                from . import battery
+                seated = f.sh_space(replace(p, sh_stroke=0.), (u,v,w,d,t,angle),
+                                    -p.seat_t - p.pcb_t, main=True)
+                opening = solid if lift else g.move(seated, *frame)
+                rep.expect(opening.min_gap(battery.roof(), 3) >= .60 - 1e-5,
+                           f"{label} と電池受けのすき間 {lift} mm")
                 header = f.patch(0, 0, w, d, -p.seat_t-p.pcb_t-t, -p.seat_t-p.pcb_t)
                 header = header.rotate((0, 0, angle)).translate((u, v, 0))
                 fixed = at_height(mate, g.move(header, *frame), lift)
@@ -458,7 +426,7 @@ def service_parts(h, jobs, lift):
 APPROACH = {
     "left": (
         ((-0.8278164, 0.5242561, 0.1996888), (0.4834703, 0.3674563, -0.7945013)),
-        ((-0.713789, -0.471708, 0.517684), (0.7449506, -0.4639431, -0.4793802)),
+        ((-0.713789, -0.461708, 0.635184), (0.7449506, -0.4639431, -0.4793802)),
         ((-0.791756, -0.248749, 0.557895), (0.4928462, -0.3869935, -0.7793194)),
     ),
     "right": (
@@ -479,29 +447,7 @@ def tweezers(pt, t, approach):
     return g.move(arm.translate((1.35, 0, 0)) + arm.translate((-1.35, 0, 0)), r, pt + t * 0.42)
 
 
-def cell_sweep(p):
-    from manifold3d import Manifold
-
-    x, y = p.aa_xy
-    cell = (
-        Manifold.cylinder(50.5, 7.25, 7.25, 64, True).rotate((90, 0, 0)).translate((x, y, p.aa_floor + 7.9))
-    )
-    up = cell.translate((0, 0, 17))
-    fingers = g.box(x - 58, x + 8, y - 12, y + 12, 15.5, 43)
-    return Manifold.batch_hull([cell, up]) + Manifold.batch_hull([up, up.translate((-50, 0, 0))]) + fingers
-
-
-def service_overlap(p, obstacles):
-    motion = cell_sweep(p)
-    return max((abs((motion ^ m).volume()), k) for k, m in obstacles.items() if k != "battery")
-
-
 def service_access(rep, p, lay, h, jobs, obstacles, routes):
-    # The box mock is a filled gauge. Remove that envelope for the cell
-    # operation only. After the vertical stroke the cell clears its top.
-    worst, name = service_overlap(p, obstacles)
-    rep.expect(worst < EPS, f"電池と指の通り道 {name} {worst:.5f}")
-    rep.add(f"- 開口 {harness.OPEN:g} mm、電池と指の掃引で最大干渉 {worst:.3f} mm³。")
     for k, ends in enumerate(routes):
         for idx, direction in enumerate(APPROACH[lay.side][k]):
             tool = tweezers(*ends[idx * 2 : idx * 2 + 2], direction)
@@ -541,12 +487,12 @@ def service_access(rep, p, lay, h, jobs, obstacles, routes):
 
 def harness_checks(rep, p, lay, h, jobs):
     from .left_checks import wire_metrics
-    from . import satellite_checks, pcb
+    from . import pcb
 
     for lift in (0, harness.OPEN):
         obstacles = service_parts(h, jobs, lift)
         from . import battery
-        obstacles["結束ひも"] = g.union_all(loop for neg in (False, True) for loop in battery.laces(p, lay, neg))
+        obstacles["電池受け"] = battery.roof()
         obstacles["実装部品"] = pcb.components(p, lay).translate((0, 0, lift))
         routes = []
         for idx, length in enumerate(harness.LENGTHS[lay.side]):
@@ -588,7 +534,6 @@ def harness_checks(rep, p, lay, h, jobs):
                 f"主基板のソケットまで {gap:.3f} mm、最大干渉 {worst:.3f} mm³。"
             )
             obstacles[label] = wire
-        satellite_checks.wiring(rep, p, lay, lift, obstacles)
         if lift:
             service_access(rep, p, lay, h, jobs, obstacles, routes)
 
@@ -653,23 +598,6 @@ def inspect(rep, p, lay, h, jobs):
         clear > 0 and np.allclose(dimensions(radio), [10, 15, 2.499], atol=0.002), "無線モジュールの空間"
     )
     rep.add(f"- 無線モジュールから周囲まで {clear:.3f} mm。")
-    play, envelope = battery_play(h, p)
-    box = h["battery"]
-    lo, hi = np.array(box.bounding_box()).reshape(2, 3)
-    _, front, _, y = box.slice(hi[2] - 0.5).bounds()
-    lug = box ^ g.box(-200, 200, y + p.lug_setback + 0.001, hi[1] + 0.1, 0, 25)
-    rep.expect(
-        np.allclose([hi[0] - lo[0], y - front, hi[2] - lo[2]], (17, 57, 14), atol=0.002)
-        and np.allclose(dimensions(lug), (8, 6.35, 1.6), atol=0.002),
-        "電池ボックスとラグの寸法",
-    )
-    d = battery_distances(h, jobs, envelope)
-    rep.expect(np.allclose(play, .38, atol=.00001) and clear_battery(d), f"電池の最大変位 {d}")
-    rep.add(
-        f"- 電池の片側すき間 {min(play):.3f}〜{max(play):.3f} mm。最悪位置で"
-        + "、".join(f"{k} {v:.3f} mm" for k, v in d.items())
-        + "。"
-    )
     for k in (
         "battery",
         "rear_pcb",
@@ -684,7 +612,7 @@ def inspect(rep, p, lay, h, jobs):
     ):
         if k not in h:
             continue
-        body = envelope if k == "battery" else h[k]
+        body = h[k]
         gap = body.min_gap(h["weights"], 100.0)
         rep.expect(isolation(body, h["weights"]), f"{k} とウエイトの絶縁 {gap:.3f}")
         rep.add(f"- {k} とウエイトの最短距離 {gap:.3f} mm。")
@@ -782,11 +710,6 @@ def boundaries(rep, p, lay, h):
         detects("くぼみ入口の造形線が張り出す", True)
     else:
         detects("くぼみ入口の造形線が張り出す", False)
-    blocked = service_parts(h, jobs, harness.OPEN)
-    blocked["foot"] += g.box(3, 5, -3, 3, 0, 28)
-    detects("電池の取り出し口を塞ぐ", service_overlap(p, blocked)[0] > EPS)
-    bad = h["battery"].translate((-1.6, 0, 0))
-    detects("電池をソケット側に寄せる", not clear_battery(battery_distances(h, jobs, bad)))
     detects("光学基板にウエイトを追加", not isolation(h["ball_pcb"], h["weights"] + h["ball_pcb"]))
     # Faults in the pressure zone must fail even if sparse roads fill it.
     from .insert_audit import section_audit

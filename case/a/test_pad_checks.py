@@ -74,10 +74,10 @@ class Pads(unittest.TestCase):
             self.assertEqual("背面下穴の平面投影" in errors, diameter == 3.0)
 
     def test_floor(self):
-        for c, label in ((P.aa_xy, "電池室"), ((41, 10), "ウエイト室")):
+        for c, label in (((20, 31), "電池室"), ((41, 10), "ウエイト室")):
             self.assertIn(label + "の重なり", self.inspect(self.foot - fasteners.shaft(2, -1, .6, c)))
         for h in (1.20, 1.19):
-            errors = self.inspect(self.foot - fasteners.shaft(1, h, 10, P.aa_xy))
+            errors = self.inspect(self.foot - fasteners.shaft(1, h, 10, (20, 31)))
             self.assertEqual("床厚" in errors, h < 1.20)
         deeper = P.with_(insert_depth=7.5, insert_hole_d=3.2)
         self.assertIn("背面下穴の干渉", self.inspect(self.foot, deeper))

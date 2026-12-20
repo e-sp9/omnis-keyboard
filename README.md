@@ -1,9 +1,9 @@
 # Omnis
 
-**旧版から更新する場合は、銀ケース（01a・01b）と黒ベース（02c・02d）の4点を必ずセットで刷り直してください。** 新しい銀ケースに旧黒ベースを合わせると、背面の目地から内部が見えます。
+**A-5.7.7から更新する場合は、左右の黒ベース（02c・02d）と電池交換用の6点（02e）を刷ってください。** 同じ下穴径なら銀ケースを流用できます。A-5.7.6以前からの更新には、背面の窓が合う銀ケース（01a・01b）も必要です。
 
 > [!NOTE]
-> 開発中のプロジェクトです。A-5.5.2-35degのモックを実物で確かめたあと、A-5.6.0で親指キーを左右3個ずつに増やし、A-5.7.0でケースと基板の固定をM2ネジに変えました。A-5.7.1では背面の開口を小さくしました。新しい配列、締結部、背面、ゴム足は実物で未確認です。回路図と基板のデータはこのリポジトリに含めていません。[ファームウェアの試作版](firmware/) はビルドと単体テストを終え、実機での確認を残しています。
+> 開発中のプロジェクトです。A-5.5.2-35degのモックを実物で確かめたあと、A-5.6.0で親指キーを左右3個ずつに増やし、A-5.7.0でケースと基板の固定をM2ネジに変えました。A-5.7.1では背面の開口を小さくしました。A-5.8.0では底面から工具なしで電池を交換できるようにしました。新しい配列、締結部、背面、ゴム足は実物で未確認です。回路図と基板のデータはこのリポジトリに含めていません。[ファームウェアの試作版](firmware/) はビルドと単体テストを終え、実機での確認を残しています。
 
 <img src="docs/images/hero_yoru.jpg" alt="濃いチャコールの配色で描いた左右のケース。左手の角に円盤ダイヤル、横長のクリックキー2個、音声入力キー、右手の角に光沢のあるグレーのトラックボールがある" width="100%">
 
@@ -34,7 +34,7 @@ Omnis（オムニス）はこれ一台あれば何でもできる、自分にと
 
 ## 主な特徴
 
-「目指す姿」にはコンセプトの要件を、「現在の3Dモデル」には[A-5.7.7-35deg](case/a/README.md)の[設計値](case/a/omnis_a/params.py)を示します。
+「目指す姿」にはコンセプトの要件を、「現在の3Dモデル」には[A-5.8.0-35deg](case/a/README.md)の[設計値](case/a/omnis_a/params.py)を示します。
 
 | 項目 | 目指す姿 | 現在の3Dモデル |
 | --- | --- | --- |
@@ -46,16 +46,24 @@ Omnis（オムニス）はこれ一台あれば何でもできる、自分にと
 | トラックボール | 大きめの球で、無理のない姿勢のまま数文字を狙って選び、目的の位置へドラッグする | 直径55 mmの球を右手の手前内側の角に置く。左右の角の面は左右対称で、外向きの法線は、上から見て各ケースの内側の向きから手前へ35°、水平から上へ15°。球はこの面から15.0 mm出ていて、中心は机から43.5 mm |
 | スクロールホイール | Logicool MX Master のようなスクロールホイールで、左手からすぐに縦スクロールする。横スクロールの頻度は低い | 左手の角の上段に、机に水平な円盤ダイヤル（刻みの山を含む外径20.4 mm、谷の径19.52 mm、厚さ5.6 mm、刻み48本）を置く。縦軸のエンコーダーを想定した印刷の仮部品で、回し心地を左右するエンコーダーなどの実部品は未選定 |
 | 音声入力キー | 銅色の独立したキー。膝の上から左手を伸ばし、指一本で押す。短押しで開始・終了、長押しで押している間だけ入力する。各自が使うアプリのショートカットを割り当てる | 左手の角の上の段で、1.75uのクリックキーの奥側に14 mm角で置く。キャップは `keycap_voice.stl`。ソケットを下に逃がすため、スイッチとソケットを180°回している |
-| 電源 | 交換式の単三電池が候補。毎日仕事で使い、電池交換が月1回程度で済むのが理想。消費電力とサイズが許せばボタン電池も試す。電池の種類と実際の持ちは未確定 | 左右とも黒ベースに57 × 17 × 14 mmの単三電池ボックスと、プラス側の8 × 6 × 1.6 mmのラグ基板が入る |
+| 電源 | 交換式の単三電池を使う。毎日仕事で使い、交換が月1回程度で済むのが理想。実際の持ちは未確認 | 左右に単三電池を各1本収納。底面のくぼみを押すと蓋が外れ、工具なしで交換できる |
 | 無線と接続先 | Bluetooth などで、机にケーブルを出さない。自宅はMac、オフィスではMacとWindowsを頻繁に切り替えるので、接続先を手元で切り替える。コピーなどはどちらでも同じ位置で押し、記号はUS配列どおりに打つ | メイン基板の裏に無線モジュールの空間を設けた。USB-Cと電源スイッチは左右共通の背面基板に載せる想定 |
-| 質感と安定 | アルミの重みと、机に置いて眺めたくなる外観。打鍵で揺れたり角度が変わったりせず、持ち運んでも壊れにくい | PLAの3Dプリント。黒ベースに5 gのウエイトを右20枚（100 g）、左35枚（175 g）積める。仮基板、ウエイト、スイッチを含む推定質量は右413.70 g（球を含む）、左391.27 g。締結金具、ひも、ゴム足の重さは含まない |
+| 質感と安定 | アルミの重みと、机に置いて眺めたくなる外観。打鍵で揺れたり角度が変わったりせず、持ち運んでも壊れにくい | PLAの3Dプリント。黒ベースに5 gのウエイトを右20枚（100 g）、左35枚（175 g）積める。仮基板、ウエイト、スイッチを含む推定質量は右425.67 g（球を含む）、左401.75 g。電池と交換機構、締結金具、ゴム足の重さは除く |
 | スイッチ | ZENAIM のような軽い押し始め。打鍵音はほどよく、押した感覚が残ればよい | Kailh Choc V2。プレートと左手の角のモジュールの穴は、試刷りで決めた14.0 × 14.0 mm。仮基板は、ホットスワップソケット（Kailh CPG135001S30）の外形が収まる形にしている |
 
 ## 現在の3Dモデル
 
-[BambuStudio用の3MFを選ぶ](#bambustudioで印刷する) ・ [全21枚の配置図](case/a/preview/bambu_plates.png) ・ [STLの一覧](#stl)
+[BambuStudio用の3MFを選ぶ](#bambustudioで印刷する) ・ [全23枚の配置図](case/a/preview/bambu_plates.png) ・ [STLの一覧](#stl)
 
-A案ケースの現行版は **A-5.7.7-35deg** です。既定下穴径3.0 mmのSTLは33種類で、一式の指紋は `db1e075843dc` です。左右とも角の向きは35°で、右手には直径55 mmの球、左手には水平ダイヤルと1.75uのクリックキー2個、14 mm角の音声入力キーがあります。
+A案ケースの現行版は **A-5.8.0-35deg** です。既定下穴径3.0 mmのSTLは40種類で、一式の指紋は `4f058d9c1a29` です。左右とも角の向きは35°で、右手には直径55 mmの球、左手には水平ダイヤルと1.75uのクリックキー2個、14 mm角の音声入力キーがあります。
+
+**[底面の蓋から単三電池を交換](case/a/README.md#電池を交換する)できます。** 丸いくぼみを押し、反対側の縁を持って蓋を外します。電池を負極のばね側へ少し寄せて負極側を押すと、正極側が浮く仕組みです。
+
+![左手の電池蓋の開け方と単三電池の取り出し方](case/a/preview/battery_exchange.jpg)
+
+原寸の試作品では蓋の開閉と電池の押し起こしを実物で確かめました。今回追加した小基板の受けと配線ガイドは、はんだ付けした実部品と合わせて確認します。
+
+初回は片手ごとに正極端子IT-3SP、負極端子IT-3SM、電池用小基板を各1個と、受けを固定するUC-0205（M2×5）を4本使います。左右合わせてM2×5は計24本です。[部品表](case/a/README.md#用意する部品)と[取り付け方](case/a/README.md#組み立てる)を確認してください。
 
 [角窓の小さい屋根が造形中に折れ、背面の薄い壁がサポートと一緒に外れた問題](https://github.com/e-sp9/omnis-keyboard/issues/44)に対応しました。角窓の内側には垂直から約41°の斜面を残し、小さい屋根の下に格子柱を追加しました。移動前にノズルを上げる設定は Normal Lift です。
 
@@ -65,19 +73,19 @@ A案ケースの現行版は **A-5.7.7-35deg** です。既定下穴径3.0 mmの
 
 07gで再現するのはリブ横の柱の上端3.96 mmだけです。07fには小さい屋根の格子柱がありません。リブ横の柱（高さ59.44 mm）と屋根下の格子柱（高さ72.88 mm）が倒れないかは01a・01bで確認してください。
 
-07bは背面の共通部分を試すための部品です。新しい遮光段とスライダーガイド上端の形状は02c・02dで確認してください。実機での造形と取り外しは未確認です。
+07bで背面の開口、遮光段、スライダーガイドを試せます。銀ケースとの目地は02c・02dと組み合わせて確認してください。
 
 [左右の黒ベース](case/a/preview/feet.jpg)（02c・02d）の底面には直径8.6 mm、深さ0.6 mmのくぼみが各6か所あります。3M バンポン `SJ-5302`（直径7.9 mm、高さ2.2 mm）などのドーム形の粘着ゴム足を計12個貼ります。
 
-底面のM2×6は左右各3本です。座面が平らで頭径3.8〜4.0 mm、頭高2.0 mm以下のネジを座金なしで使ってください。ばね座金を挟むと頭が底面から出るおそれがあります。ゴム足を貼ったまま3本とも外して[単三電池を交換](case/a/README.md#電池を交換する)できます。
+底面のM2×6は左右各3本です。座面が平らで頭径3.8〜4.0 mm、頭高2.0 mm以下のネジを座金なしで使ってください。ばね座金を挟むと頭が底面から出るおそれがあります。電池交換のときは底ネジを外す必要がありません。
 
-ドームの頂点だけが机に触れると仮定すると、キーの中央を押して倒れ始める力は最小で左6.19 N、右5.73 Nです。キーキャップを囲む長方形の角まで含めると左4.45 N、右4.04 Nに下がります。右は想定打鍵力の上限4 Nとの差が約0.04 Nです。ゴム足が圧縮されて全面で支えると仮定した場合は、同じ角で左5.23 N、右4.81 Nです。[計算の前提と実物での確認事項](case/a/README.md#ゴム足の接触範囲と倒れ始める力)
+ゴム足の頂点だけが机に触れ、電池と交換機構の重さを除いた場合でも、キーキャップの外接矩形の角を押して倒れ始める力は左4.45 N、右4.07 Nです。右は想定する打鍵力の上限4 Nに近いため、実物でも確認します。[計算の前提と確認事項](case/a/README.md#ゴム足の接触範囲と倒れ始める力)
 
 [背面の黒いベゼル](case/a/preview/rear.jpg)を黒ベースと一体にし、銀ケースとの目地を0.18 mmにそろえました。USB-Cのシェルは基板端から1.30 mm出し、9.60 × 4.00 mmの長丸穴に通します。USB-C直下の基板端を短くし、開口の下に厚さ1.00 mmの壁を残しました。
 
 電源スイッチの上面の突起を黒いスライダーで挟み、背面から左右に動かします。通常はスイッチ内部のストッパーで突起が止まり、中心からの移動量は左右各1.00 mmです。幅5.10 mmのスリットはつまみの抜け止めと移動範囲の制限を兼ねます。ガイドの中でつまみが傾いても、突起を片側1.05 mm押せる設計です。
 
-黒ベースを刷る前に、[背面試験片](case/a/stl/rear_fit_test.stl)（16分33秒、2.51 g）と[スライダー](case/a/stl/rear_switch_slider.stl)（1個7分41秒、0.16 g）を刷ります。スライダーを内側から先に入れてください。つまみに軽く指を添え、上下の中央か少し上に保つと、背面基板を奥まで滑らせやすくなります。基板をピンに下ろし、M2×5を2本締めます。実部品を載せてケーブルを抜き挿しし、スリットの奥が見えないか確認してください。つまみの先端の片側だけを爪で横に押しても、両端でカチッと切り替わることを確かめます。[試刷りの手順](case/a/README.md#黒ベースを刷る前に背面を試す)
+黒ベースを刷る前に、[背面試験片](case/a/stl/rear_fit_test.stl)（17分20秒、2.64 g）と[スライダー](case/a/stl/rear_switch_slider.stl)（1個7分41秒、0.16 g）を刷ります。スライダーを内側から先に入れてください。つまみに軽く指を添え、上下の中央か少し上に保つと、背面基板を奥まで滑らせやすくなります。基板をピンに下ろし、M2×5を2本締めます。実部品を載せてケーブルを抜き挿しし、スリットの奥が見えないか確認してください。つまみの先端の片側だけを爪で横に押しても、両端でカチッと切り替わることを確かめます。[試刷りの手順](case/a/README.md#黒ベースを刷る前に背面を試す)
 
 A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enterと左Spaceを1.25uに縮めました。仮メイン基板は左右とも18キー用です。キャップ4種はA-5.5.2の試し刷りで決めた柱外径5.20 mm、十字穴の幅1.32 mmを引き継ぎました。設計の詳細、組み立て方、試刷りの見積もりは [case/a/README.md](case/a/README.md) にあります。
 
@@ -110,7 +118,7 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 
 プレート裏の段を削り、基板の上面を従来より1.15 mm上げました。スイッチの載せ面から基板までの距離は2.20 mmです。左のコーナー基板は音声入力キーの側でも支え、右の光学基板にはレンズの抜け止めを設けました。
 
-仮基板は外形を確かめるための模型です。実物を使ってインサートの保持力、スイッチの挿抜、エンコーダーの脚と端子、レンズの位置、電池ボックスとソケットのすき間を確かめる必要があります。USB-Cを挿したまま電源を切り替えられるかも確認します。[組み立て方と検査結果](case/a/README.md)
+仮基板は外形を確かめるための模型です。実物を使ってインサートの保持力、スイッチの挿抜、エンコーダーの脚と端子、レンズの位置、電池線とウエイトのすき間を確かめる必要があります。USB-Cを挿したまま電源を切り替えられるかも確認します。[組み立て方と検査結果](case/a/README.md)
 
 <table>
   <tr>
@@ -131,17 +139,17 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
   </tr>
   <tr>
     <td width="50%"><img src="case/a/preview/left_wiring_weights.png" alt="左手の想定した配線の経路とウエイト"></td>
-    <td width="50%"><img src="case/a/preview/parts.jpg" alt="A-5.7.7-35degのSTL全33種類"></td>
+    <td width="50%"><img src="case/a/preview/parts.jpg" alt="A-5.8.0-35degのSTL全40種類"></td>
   </tr>
   <tr>
     <td>左手の配線とウエイト、メイン基板の部品面。</td>
-    <td>仮基板と試験片を含む33種類を印刷する向きに並べた図。</td>
+    <td>仮基板と試験片を含む40種類を印刷する向きに並べた図。</td>
   </tr>
 </table>
 
 ### BambuStudioで印刷する
 
-[設定済みの3MF一式](case/a/3mf/)と[全21枚の配置図](case/a/preview/bambu_plates.png)を用意しました。まず[試し刷りの手順](case/a/README.md#変更箇所の試し刷り)に沿って下穴径とダイヤルのはまり具合を確かめてください。
+[設定済みの3MF一式](case/a/3mf/)と[全23枚の配置図](case/a/preview/bambu_plates.png)を用意しました。まず[試し刷りの手順](case/a/README.md#変更箇所の試し刷り)に沿って下穴径とダイヤルのはまり具合を確かめてください。
 
 必要な `.3mf` をダウンロードしてダブルクリックし、BambuStudioで「プロジェクトとして開く」を選びます。「準備」で手元のPLAの色とスロットを選び、スライスします。向き、個数、配置は保存済みです。壁ループ5やArachneを手で設定する必要はありません。形状だけを読み込むと設定が引き継がれません。
 
@@ -152,6 +160,8 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | 01a・01b・07f・07g | Zホップ `z_hop = 0.6` mm |
 | 01a・01b | Zホップ方式 `z_hop_types = Normal Lift`、引き戻しの最小移動距離 `retraction_minimum_travel = 0` mm |
 | 01a・01b | 充填時の引き戻しの抑制 `reduce_infill_retraction_mode = Disabled`、壁の横断回避 `reduce_crossing_wall = 0` |
+| 02c・02d | 底面28層、壁ループ5、Arachne |
+| 02e・07h | 壁ループ4、Arachne、サポートなし |
 | 07g | 最小層時間 2 秒（`slow_down_layer_time = 2`） |
 
 01a・01bは高さ54 mmまで0.20 mm、その上は0.12 mmで積層します。疎充填はCross Hatch、外周ブリムは幅8 mm、すき間0.15 mmです。サポートは `normal(manual)`、基本パターンは `rectilinear-grid` のままにしてください。自動に切り替えるとケース上部にもサポートが付きます。
@@ -167,19 +177,19 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 
 下穴径を変えるときは、[変更したSTLから3MFを作り直してください](case/a/README.md#下穴径を変えて銀ケースを刷る)。同じ下穴径で黒ベースも作り直します。
 
-**キャップやカップを流用する場合も、旧版の銀ケースと黒ベースは流用できません。01a・01bと02c・02dを一緒に刷り直してください。**
+**A-5.7.7から更新する場合は、左右の黒ベース（02c・02d）と電池交換用の6点（02e）を刷ってください。** 同じ下穴径なら銀ケースを流用できます。A-5.7.6以前からの更新には、背面の窓が合う銀ケース（01a・01b）も必要です。
 
-- **A-5.5.2-35degのキャップ35個とトラックボールカップを流用する場合は、01a〜05の9ファイルだけ**を各1回刷ります。1uを32個、1.75uを2個、音声入力用を1個残し、05で親指用の4個を刷ります。
+- **A-5.5.2-35degのキャップ35個とトラックボールカップを流用する場合は、01a〜05の10ファイルだけ**を各1回刷ります。1uを32個、1.75uを2個、音声入力用を1個残し、05で親指用の4個を刷ります。
 - **キャップ39個を新しく刷る場合**は、01a〜04と06a・06bを各1回刷ります。05の4個は06aに含まれます。
 
 カップ（`right_ball_cup.stl`）はA-5.5.2-35degから変わっていません。どちらの場合も、カップが手元にないときや別の色で刷り直すときだけ **06c** を追加してください。
 
-04には段付きキーと電源スライダーの予備が各2個入っています。07a〜07gは試験片、08a・08bは仮組み用の模型です。
+04には段付きキーと電源スライダーの予備が各2個入っています。07a〜07hは試験片、08a・08bは仮組み用の模型です。
 
 1ファイルに造形プレート1枚を収めました。表はBambuStudio 02.09.02.65で、`Bambu Lab A1 mini 0.4 nozzle`（180 × 180 mm）、`0.20mm Standard @BBL A1M`、`Bambu PLA Basic @BBL A1M` を使った見積もりです。時間には準備も含みます。環境により時間は数秒、重さは0.01 g程度変わることがあります。プリンターを変えるときは機種とノズルに合うプリセットに切り替え、表の壁設定とベッド内の配置を確認してから再スライスしてください。
 
 <details>
-<summary>全21ファイルの部品、設定、時間、重さ</summary>
+<summary>全23ファイルの部品、設定、時間、重さ</summary>
 
 | ファイル | 収録部品と個数 | 壁ループ・壁ジェネレーター | 時間（時:分:秒） | 重さ（g） |
 | --- | --- | --- | ---: | ---: |
@@ -187,8 +197,9 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | [01b_silver_right_base.3mf](case/a/3mf/01b_silver_right_base.3mf) | 右銀ケース×1（局所サポート付き） | 5・Arachne | 02:24:44 | 50.75 |
 | [02a_black_left_plate.3mf](case/a/3mf/02a_black_left_plate.3mf) | 左プレート×1 | 5・Arachne | 00:51:19 | 19.92 |
 | [02b_black_right_plate.3mf](case/a/3mf/02b_black_right_plate.3mf) | 右プレート×1 | 5・Arachne | 00:51:11 | 19.92 |
-| [02c_black_left_foot.3mf](case/a/3mf/02c_black_left_foot.3mf) | 左黒ベース×1 | 5・Arachne | 01:48:18 | 50.05 |
-| [02d_black_right_foot.3mf](case/a/3mf/02d_black_right_foot.3mf) | 右黒ベース×1 | 5・Arachne | 02:01:10 | 53.92 |
+| [02c_black_left_foot.3mf](case/a/3mf/02c_black_left_foot.3mf) | 左黒ベース×1 | 5・Arachne | 02:02:38 | 65.41 |
+| [02d_black_right_foot.3mf](case/a/3mf/02d_black_right_foot.3mf) | 右黒ベース×1 | 5・Arachne | 02:17:17 | 70.85 |
+| [02e_black_battery_parts.3mf](case/a/3mf/02e_black_battery_parts.3mf) | 左右の蓋、受け、板ばねを各1個 | 4・Arachne | 01:07:11 | 21.67 |
 | [03_black_corner.3mf](case/a/3mf/03_black_corner.3mf) | 左の操作モジュール、エンコーダー押さえ各1 | 5・Classic | 01:01:58 | 19.73 |
 | [04_black_small.3mf](case/a/3mf/04_black_small.3mf) | 段付きキー×6、電源スライダー×4、窓枠押さえと左基板押さえ各2、ダイヤル×1 | 2・Classic | 00:17:44 | 2.77 |
 | [05_black_cap_delta.3mf](case/a/3mf/05_black_cap_delta.3mf) | 親指用の1.25uと1u各2 | 2・Classic | 00:17:27 | 3.37 |
@@ -196,14 +207,15 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | [06b_copper_voice.3mf](case/a/3mf/06b_copper_voice.3mf) | 音声入力キー×1 | 2・Classic | 00:09:36 | 0.51 |
 | [06c_black_ball_cup.3mf](case/a/3mf/06c_black_ball_cup.3mf) | 右の球のカップ×1 | 2・Classic | 00:34:46 | 9.82 |
 | [07a_black_insert_fit.3mf](case/a/3mf/07a_black_insert_fit.3mf) | 圧入試験片×1 | 5・Classic | 00:20:59 | 5.18 |
-| [07b_black_rear_fit.3mf](case/a/3mf/07b_black_rear_fit.3mf) | 背面試験片×1 | 5・Arachne | 00:16:33 | 2.51 |
+| [07b_black_rear_fit.3mf](case/a/3mf/07b_black_rear_fit.3mf) | 背面試験片×1 | 5・Arachne | 00:17:20 | 2.64 |
 | [07c_black_dial_fit.3mf](case/a/3mf/07c_black_dial_fit.3mf) | ダイヤル試験片×1 | 2・Classic | 00:10:36 | 1.33 |
 | [07d_black_fit.3mf](case/a/3mf/07d_black_fit.3mf) | スイッチ穴の試験片×1 | 2・Classic | 00:16:34 | 3.63 |
 | [07e_black_cap_fit.3mf](case/a/3mf/07e_black_cap_fit.3mf) | キャップの柱の試験片×1 | 2・Classic | 00:34:29 | 13.62 |
 | [07f_silver_roof_fit.3mf](case/a/3mf/07f_silver_roof_fit.3mf) | 左銀ケースの屋根接合部×1 | 5・Arachne | 00:24:47 | 5.83 |
 | [07g_silver_web_fit.3mf](case/a/3mf/07g_silver_web_fit.3mf) | 左銀ケースのリブ横×1（局所サポート付き） | 5・Arachne | 00:23:55 | 3.99 |
+| [07h_black_battery_fit.3mf](case/a/3mf/07h_black_battery_fit.3mf) | 電池室の試験台と左の蓋、受け、板ばねを各1個 | 4・Arachne | 01:02:58 | 18.61 |
 | [08a_black_left_mock.3mf](case/a/3mf/08a_black_left_mock.3mf) | 左の仮メイン基板、仮コーナー基板、仮エンコーダー各1 | 2・Classic | 00:49:47 | 15.57 |
-| [08b_black_right_mock.3mf](case/a/3mf/08b_black_right_mock.3mf) | 右の仮メイン基板、仮光学基板、センサー各1、背面基板と電池ボックス各2（左右共通） | 2・Classic | 01:10:16 | 28.55 |
+| [08b_black_right_mock.3mf](case/a/3mf/08b_black_right_mock.3mf) | 右の仮メイン基板、仮光学基板、センサー各1、背面基板と単三模型各2（左右共通） | 2・Classic | 01:22:15 | 24.72 |
 
 </details>
 
@@ -211,9 +223,9 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 
 単体STLの見積もりはサポートを使わない場合の値です。銀ケースを刷るときは、背面、リブ横、小さい屋根のサポートを設定した[01a・01bの3MF](#bambustudioで印刷する)を使ってください。上の表では01a・01b・07gの見積もりにサポートを含めています。
 
-各STLは印刷する向きで出力しています。必要数を個別に刷ると、試験片7種を含む76個で24時間43分14秒、378.96 g（予備を除く）の見込みです。左右のプレート、銀ケース、黒ベース、左の操作モジュールとエンコーダー押さえ、圧入・背面・角窓の試験片を合わせた12種類は壁ループを5にします。左右の銀ケース、プレート、黒ベースと背面試験片の計7種類はArachne、ほかはClassicを使います。初層の線幅は全品とも標準の0.50 mmです。上面の層数や輪郭補正などは[部品別の設定](case/a/README.md#印刷する部品と見積もり)を確認してください。リンクを開くと、GitHubの画面で3Dモデルを回して見られます。
+各STLは印刷する向きで出力しています。必要数を個別に刷ると、試験片8種を含む83個で28時間21分1秒、437.62 g（予備を除く）の見込みです。電池蓋、受け、板ばね、試験台は壁ループ4でArachneを選びます。黒ベースは底面を28層にします。初層の線幅は全品とも標準の0.50 mmです。上面の層数や輪郭補正などは[部品別の設定](case/a/README.md#印刷する部品と見積もり)を確認してください。 GitHubでSTLのリンクを開くと、3Dモデルを回して見られます。
 
-[背面の拡大図](case/a/preview/rear.jpg)でUSB-Cの開口と電源つまみの位置を確認できます。仮メイン基板の穴は左右それぞれ18キー分の72穴、M2ネジ用の4穴、位置決め用の2穴です。[段付きキーの頭部](case/a/preview/left_section_vertical.png)はプレート裏から0.20 mm引っ込みます。基板をプレート裏に密着させ、ネジ4本と内壁の受け3か所で基板を支えます。電池を交換するときは[線束をつないだままケースを48 mm開けます](case/a/preview/service.png)。[左メイン仮基板の断面図](case/a/preview/left_main_pcb_thumb.png)
+[背面の拡大図](case/a/preview/rear.jpg)でUSB-Cの開口と電源つまみの位置を確認できます。仮メイン基板の穴は左右それぞれ18キー分の72穴、M2ネジ用の4穴、位置決め用の2穴です。[段付きキーの頭部](case/a/preview/left_section_vertical.png)はプレート裏から0.20 mm引っ込みます。基板をプレート裏に密着させ、ネジ4本と内壁の受け3か所で基板を支えます。[電池受けの断面図](case/a/preview/battery_section.jpg)には板ばねと押し起こしの支点を示しました。[左メイン仮基板の断面図](case/a/preview/left_main_pcb_thumb.png)
 
 | 区分 | ファイル |
 | --- | --- |
@@ -222,12 +234,13 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | 右手 | [right_plate.stl](case/a/stl/right_plate.stl)（プレート）、[right_base.stl](case/a/stl/right_base.stl)（銀ケース）、[right_foot.stl](case/a/stl/right_foot.stl)（黒ベース）、[right_ball_cup.stl](case/a/stl/right_ball_cup.stl)（球のカップ） |
 | 右手の仮部品 | [right_main_pcb_mock.stl](case/a/stl/right_main_pcb_mock.stl)（仮メイン基板）、[right_ball_pcb_mock.stl](case/a/stl/right_ball_pcb_mock.stl)（仮光学基板）、[right_sensor_mock.stl](case/a/stl/right_sensor_mock.stl)（センサー外形） |
 | 左の押さえ | [left_corner_washer.stl](case/a/stl/left_corner_washer.stl)（左基板押さえ）、[left_corner_clamp.stl](case/a/stl/left_corner_clamp.stl)（窓枠用）を各2個 |
-| 左右共通 | [rear_switch_slider.stl](case/a/stl/rear_switch_slider.stl)（電源スライダー）は2個、予備を含めて4個を推奨。[rear_usb_pcb_mock.stl](case/a/stl/rear_usb_pcb_mock.stl)（背面基板）、[right_aa_mock.stl](case/a/stl/right_aa_mock.stl)（電池ボックスとラグ基板）を各2個、[plate_key.stl](case/a/stl/plate_key.stl)（段付きキー）を4個。紛失に備え、予備を含め6個ほどの印刷を推奨 |
+| 左右共通 | [rear_switch_slider.stl](case/a/stl/rear_switch_slider.stl)（電源スライダー）は2個、予備を含めて4個を推奨。[rear_usb_pcb_mock.stl](case/a/stl/rear_usb_pcb_mock.stl)（背面基板）、[right_aa_mock.stl](case/a/stl/right_aa_mock.stl)（単三模型）を各2個、[plate_key.stl](case/a/stl/plate_key.stl)（段付きキー）を4個。紛失に備え、予備を含め6個ほどの印刷を推奨 |
+| 電池室 | 左右の蓋（[左](case/a/stl/left_battery_cap.stl)・[右](case/a/stl/right_battery_cap.stl)）、受け（[左](case/a/stl/left_battery_roof.stl)・[右](case/a/stl/right_battery_roof.stl)）、板ばね（[左](case/a/stl/left_battery_leaf.stl)・[右](case/a/stl/right_battery_leaf.stl)）を各1個。[07h](case/a/3mf/07h_black_battery_fit.3mf)には[試験台](case/a/stl/battery_fit_test.stl)と左の3点が入ります。 |
 | キーキャップ | [keycap_1u.stl](case/a/stl/keycap_1u.stl)（文字・第2・第3親指キー、計34個）、[keycap_space.stl](case/a/stl/keycap_space.stl)（左手の角のクリックキー2個）、[keycap_enter.stl](case/a/stl/keycap_enter.stl)（1.25u、右Enter・左Spaceに各1個）、[keycap_voice.stl](case/a/stl/keycap_voice.stl)（左手の角の音声入力キー） |
 | 試刷り | [fit_test.stl](case/a/stl/fit_test.stl)（スイッチ穴の大きさを比べる板）、[cap_fit_test.stl](case/a/stl/cap_fit_test.stl)（キャップの柱の外径と十字穴の幅を比べる板）、[insert_fit_test.stl](case/a/stl/insert_fit_test.stl)（インサートの下穴径と深さを選ぶ板）、[rear_fit_test.stl](case/a/stl/rear_fit_test.stl)（背面の開口と電源操作を試す部品）、[dial_fit_test.stl](case/a/stl/dial_fit_test.stl)（ダイヤルを実軸に合わせる5穴の試験片）、[屋根接合部](case/a/stl/roof_fit_test.stl)、[縦リブ横](case/a/stl/web_fit_test.stl) |
 
 <details>
-<summary>単体STL全33種類の見積もり（サポートなし）</summary>
+<summary>単体STL全40種類の見積もり（サポートなし）</summary>
 
 | STL | 必要数 | スライス設定 | 1個の時間（時・分・秒） | 1個の重さ（g） |
 | --- | ---: | --- | ---: | ---: |
@@ -235,12 +248,18 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | [`right_plate.stl`](case/a/stl/right_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:51:10 | 19.92 |
 | [`left_base.stl`](case/a/stl/left_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:39:01 | 45.07 |
 | [`right_base.stl`](case/a/stl/right_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:32:26 | 43.84 |
-| [`left_foot.stl`](case/a/stl/left_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 01:48:18 | 50.05 |
-| [`right_foot.stl`](case/a/stl/right_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:01:20 | 53.92 |
+| [`left_foot.stl`](case/a/stl/left_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:02:42 | 65.41 |
+| [`right_foot.stl`](case/a/stl/right_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:17:16 | 70.85 |
+| [`left_battery_cap.stl`](case/a/stl/left_battery_cap.stl) | 1 | 壁ループ4 ＋ Arachne | 00:12:29 | 3.12 |
+| [`left_battery_roof.stl`](case/a/stl/left_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:19 | 7.77 |
+| [`left_battery_leaf.stl`](case/a/stl/left_battery_leaf.stl) | 1 | 壁ループ4 ＋ Arachne | 00:07:12 | 0.24 |
+| [`right_battery_cap.stl`](case/a/stl/right_battery_cap.stl) | 1 | 壁ループ4 ＋ Arachne | 00:12:31 | 3.12 |
+| [`right_battery_roof.stl`](case/a/stl/right_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:17 | 7.78 |
+| [`right_battery_leaf.stl`](case/a/stl/right_battery_leaf.stl) | 1 | 壁ループ4 ＋ Arachne | 00:07:13 | 0.24 |
 | [`right_ball_cup.stl`](case/a/stl/right_ball_cup.stl) | 1 | 標準（既定） | 00:34:46 | 9.82 |
 | [`left_wheel.stl`](case/a/stl/left_wheel.stl) | 1 | 標準（既定） | 00:12:24 | 1.36 |
 | [`fit_test.stl`](case/a/stl/fit_test.stl) | 1 | 標準（既定） | 00:16:34 | 3.63 |
-| [`cap_fit_test.stl`](case/a/stl/cap_fit_test.stl) | 1 | 標準（既定） | 00:34:32 | 13.62 |
+| [`cap_fit_test.stl`](case/a/stl/cap_fit_test.stl) | 1 | 標準（既定） | 00:34:28 | 13.62 |
 | [`keycap_1u.stl`](case/a/stl/keycap_1u.stl) | 34 | 標準（既定） | 00:11:26 | 0.83 |
 | [`keycap_space.stl`](case/a/stl/keycap_space.stl) | 2 | 標準（既定） | 00:11:52 | 1.26 |
 | [`keycap_enter.stl`](case/a/stl/keycap_enter.stl) | 2 | 標準（既定） | 00:11:34 | 0.97 |
@@ -250,20 +269,21 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | [`insert_fit_test.stl`](case/a/stl/insert_fit_test.stl) | 1 | 壁ループ5 | 00:20:58 | 5.18 |
 | [`rear_usb_pcb_mock.stl`](case/a/stl/rear_usb_pcb_mock.stl) | 2 | 標準（既定） | 00:11:36 | 1.46 |
 | [`rear_switch_slider.stl`](case/a/stl/rear_switch_slider.stl) | 2 | 標準（既定） | 00:07:41 | 0.16 |
-| [`rear_fit_test.stl`](case/a/stl/rear_fit_test.stl) | 1 | 壁ループ5 ＋ Arachne | 00:16:33 | 2.51 |
+| [`rear_fit_test.stl`](case/a/stl/rear_fit_test.stl) | 1 | 壁ループ5 ＋ Arachne | 00:17:20 | 2.64 |
 | [`left_corner_clamp.stl`](case/a/stl/left_corner_clamp.stl) | 2 | 標準（既定） | 00:08:07 | 0.30 |
 | [`left_corner_washer.stl`](case/a/stl/left_corner_washer.stl) | 2 | 標準（既定） | 00:08:41 | 0.33 |
-| [`right_aa_mock.stl`](case/a/stl/right_aa_mock.stl) | 2 | 標準（既定） | 00:18:14 | 6.04 |
+| [`right_aa_mock.stl`](case/a/stl/right_aa_mock.stl) | 2 | 標準（既定） | 00:35:11 | 4.12 |
 | [`right_sensor_mock.stl`](case/a/stl/right_sensor_mock.stl) | 1 | 標準（既定） | 00:10:32 | 0.81 |
 | [`plate_key.stl`](case/a/stl/plate_key.stl) | 4 | 標準（既定） | 00:06:43 | 0.08 |
 | [`left_corner_module.stl`](case/a/stl/left_corner_module.stl) | 1 | 壁ループ5 | 00:52:32 | 17.01 |
 | [`left_encoder_mock.stl`](case/a/stl/left_encoder_mock.stl) | 1 | 隙間充填の最小長さ1 mm | 00:12:15 | 1.25 |
 | [`left_main_pcb_mock.stl`](case/a/stl/left_main_pcb_mock.stl) | 1 | 隙間充填の最小長さ1 mm | 00:39:45 | 12.21 |
 | [`left_corner_pcb_mock.stl`](case/a/stl/left_corner_pcb_mock.stl) | 1 | 隙間充填の最小長さ1 mm | 00:13:40 | 2.25 |
-| [`left_encoder_retainer.stl`](case/a/stl/left_encoder_retainer.stl) | 1 | 壁ループ5 | 00:17:58 | 2.79 |
+| [`left_encoder_retainer.stl`](case/a/stl/left_encoder_retainer.stl) | 1 | 壁ループ5 | 00:17:57 | 2.79 |
 | [`dial_fit_test.stl`](case/a/stl/dial_fit_test.stl) | 1 | 標準（既定） | 00:10:36 | 1.33 |
 | [`roof_fit_test.stl`](case/a/stl/roof_fit_test.stl) | 1 | 壁ループ5 | 00:17:34 | 5.50 |
 | [`web_fit_test.stl`](case/a/stl/web_fit_test.stl) | 1 | 壁ループ5 | 00:17:46 | 3.70 |
+| [`battery_fit_test.stl`](case/a/stl/battery_fit_test.stl) | 1 | 壁ループ4 ＋ Arachne | 00:26:50 | 7.81 |
 
 </details>
 
@@ -284,7 +304,8 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | ケースの締結と仮基板 | A-5.7.0-35degで設計、実物は未確認 | [#25](https://github.com/e-sp9/omnis-keyboard/issues/25)でインサートナットとネジによる締結に変更。仮基板でスイッチ、ケース、配線の位置とすき間を確認した |
 | 回路・基板 | 全7基板の設計と製造データの検証を完了 | KiCadの設計と製造データは非公開のリポジトリで管理している。初期ロットの頒布後にこのリポジトリに統合する予定 |
 | ファームウェア | 試作版を実装、実機は未確認 | Rust の [RMK](https://github.com/rmk-rs/rmk) を使い、左右のキー、レイヤー、接続先の切り替え、音声入力、トラックボール、ダイヤルと電源監視を実装した。[初回通電検査用のファームと手順](firmware/README.md#初回通電検査) も用意した |
-| 無線・電源 | 設計書を検討中 | マイコンと単三電池は、左右のケースに外形を仮置きした。電源の回路と電池の持ちの試算は、回路・基板の設計書の草案で検討している |
+| 無線・電源 | 設計書を検討中 | 電源の回路と電池の持ちの試算は、回路・基板の設計書の草案で検討している |
+| 電池交換 | 試験台で開閉と押し起こしを確認 | 電池線をはんだ付けした状態で本体を組み、絶縁、保持力、無線動作を確かめる |
 | 実機の組み立て | 未着手 | 試作基板、実際の配線、実物の光学センサー（PMW3610など）、エンコーダー、電源、無線（RMK）を使った動作確認はこれから。光学センサーが Perixx PERIPRO-304 のグレーの球の動きを追えるかも、この段階で確かめる。本基板を入れるときにケース側で同時に照合する点は「現在の3Dモデル」の節に書いた |
 
 右手の球の位置を比べた25°の案（[Draft PR #5](https://github.com/e-sp9/omnis-keyboard/pull/5)）は、`main` に入っていません。
@@ -307,7 +328,7 @@ A-5.6.0では左右のプレートに親指キーを1個ずつ加え、右Enter�
 | [case/a/](case/a/) | A案ケースの設計。形を作るPythonコード、STL、プレビュー画像、詳しい説明（[case/a/README.md](case/a/README.md)） |
 | [case/a/omnis_a/params.py](case/a/omnis_a/params.py) | A案ケースの各部の寸法と変更履歴 |
 | [case/a/stl/](case/a/stl/) | 印刷用のSTLと、作ったときの寸法の記録（`build.json`） |
-| [case/a/3mf/](case/a/3mf/) | BambuStudioで開ける未スライスのプロジェクト21件 |
+| [case/a/3mf/](case/a/3mf/) | BambuStudioで開ける未スライスのプロジェクト23件 |
 | [case/a/preview/](case/a/preview/) | レンダリング画像、断面図、内部の図。このREADMEの「現在の3Dモデル」の節の画像もここにある |
 | [pcb/](pcb/) | 回路図、基板レイアウト、部品表、製造用データ（`main` はまだ空。設計書の草案を [Draft PR #19](https://github.com/e-sp9/omnis-keyboard/pull/19) で検討中） |
 | [firmware/](firmware/) | 左右の通常用・検査用ファームウェアのソース、キーマップ、テスト、書き込みと検査の手順 |

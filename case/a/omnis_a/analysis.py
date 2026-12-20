@@ -24,12 +24,11 @@ FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 RIGHT_FILL = {
     "plate": 0.8495711,
     "base": 0.8793138,
-    "foot": 0.6569467,
+    "foot": 70.85 / (PLA * 61890.20567),
     "ball_cup": 0.6859185,
     "main_pcb": 0.9817748,
     "ball_pcb": 1.0740753,
     "rear_pcb": 0.9181720,
-    "battery": 0.3541564,
     "sensor_chip": 0.9326461
 }
 
@@ -39,7 +38,7 @@ LEFT_STL = {"plate": "left_plate", "base": "left_base", "foot": "left_foot", "wh
             "main_pcb": "left_main_pcb_mock", "corner_module": "left_corner_module",
             "corner_pcb": "left_corner_pcb_mock", "encoder": "left_encoder_mock", "saddle": "left_encoder_retainer",
             "clamps": "left_corner_clamp", "washer": "left_corner_washer", "rear_pcb": "rear_usb_pcb_mock",
-            "battery": "right_aa_mock", "click_caps": "keycap_space", "voice_cap": "keycap_voice"}
+            "click_caps": "keycap_space", "voice_cap": "keycap_voice"}
 
 
 def centroid(manifold) -> tuple[np.ndarray, float]:
@@ -117,13 +116,14 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
     """
     lay = assembly.layout(p, side)
     half = assembly.half(p, side, knurl=False)
+    # Exclude the cell, hatch, receiver, contacts, fasteners and leads.
     items = []
     for name, density in (("plate", PLA * FILL["plate"]), ("base", PLA * FILL["base"]),
                           ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("caps", PLA),
                           ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY),
                           ("main_pcb", PLA), ("ball_pcb", PLA), ("rear_pcb", PLA),
                           ("corner_module", PLA), ("click_caps", PLA), ("corner_pcb", PLA), ("clamps", PLA),
-                          ("encoder", PLA), ("saddle", PLA), ("washer", PLA), ("battery", PLA * FILL["foot"]), ("sensor_chip", PLA)):
+                          ("encoder", PLA), ("saddle", PLA), ("washer", PLA), ("sensor_chip", PLA)):
         if name == "caps":
             for key in lay.keys:
                 m = shell.to_world(p, lay, parts.place_on_key(p, key, parts.keycap(p, key)))

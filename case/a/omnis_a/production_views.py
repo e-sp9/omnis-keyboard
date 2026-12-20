@@ -15,16 +15,21 @@ def render(p, stl, files, out, read):
             left_views.main_pcb_thumb_view(p, lay, read(stl / files["left_main_pcb_mock"])[1], out)
         prefix, hand = ("left_", "左手") if left else ("", "右手")
         palette = v.COLOURS | (left_views.PALETTE if left else {})
-        from . import battery, harness
+        from . import battery, battery_wires, harness
 
         slider = read(stl / files["rear_switch_slider"])[1]
         slider = slider.rotate((180, 0, 0)).translate((p.switch_x, 0, 6.85))
         h["slider"] = geom.move(slider, *fasteners.rear_frame(p, lay))
         h["rear_wire"] = harness.rear(p, lay)
-        h["vbatt"] = battery.lead(p, lay, 0)[0]
-        h["batn"] = battery.lead(p, lay, 0, True)[0]
-        h["cord"] = geom.union_all(loop for neg in (False, True) for loop in battery.laces(p, lay, neg))
-        palette["cord"] = ("#d69512", "結束ひも")
+        leads = {k: wire for k, wire, _ in battery_wires.leads(p, lay)}
+        h["vbatt"] = leads["fuse_in"] + leads["fuse_out"]
+        h["batn"] = leads["minus_out"]
+        h["lug"] = battery.lug()
+        h["holder"] = battery.roof() + battery.leaf() + battery.lid()
+        h["contact"] = geom.union_all(battery.contacts().values()) + battery.screws()
+        palette["lug"] = ("#d69512", "電池用小基板")
+        palette["holder"] = ("#177272", "電池受け・板ばね・蓋")
+        palette["contact"] = ("#72706a", "電池端子・ネジ")
         palette["batn"] = ("#853e9d", "電池線（−）")
         palette["vbatt"] = ("#b93949", "電池線（＋）")
         if not left:
@@ -59,22 +64,17 @@ def render(p, stl, files, out, read):
             v.words(im, (x, 160), title, 23, anchor="mt")
 
         if left:
-            im = v.sheet("電池線の留め方", "左手の黒ベースです。右手は左右が逆です。黄色は直径0.50 mmのひもと1 mm角の結び目が占める範囲です。")
-            for j, (neg, wire, label) in enumerate(((False, "vbatt", "プラス"), (True, "batn", "マイナス"))):
-                mid = 380+730*j
-                caption(mid, label+"線の結び目は電池箱から遠い面に")
-                x, y, sign = fasteners.battery_exit(p, lay, neg)
-                clip = geom.box(x-5.7, x+5.7, y-4.9, y+4.9, 7.25, 15.2)
-                jaws = geom.box(x-5.7, x+5.7, y-p.tie_depth, y+p.tie_depth, 7.25, 14.)
-                scene = [("foot", h["foot"] ^ jaws), (wire, h[wire] ^ clip), ("cord", h["cord"] ^ clip)]
-                v.projection(im, scene, (mid-300, 210, mid+300, 545), (-.52*sign, -sign, .46), palette)
-                # Horizontal section through the upper knot. Rear is up in both views.
-                section = {k: m.translate((-x, -y, 0)) for k, m in scene}
-                v.slice_scene(im, section, np.array([0., 0., 12.8]), tuple(np.eye(3)[:2]),
-                              (mid-151, 553, mid+151, 756), (-6, -5, 6, 5), palette)
-                v.words(im, (mid+117, 630), "上段の断面", 19)
-                v.words(im, (mid+117, 662), "背面が上", 18)
-            save(im, "battery_ties", ["foot", "vbatt", "batn", "cord"])
+            im = v.sheet("電池用小基板と配線", "黒ベースを内側から見た図です。小基板を三方の壁に合わせ、電池線をウエイトから離します。")
+            keys = ["foot", "lug", "terminal", "vbatt", "batn", "weights"]
+            palette["terminal"] = ("#72706a", "電池端子")
+            h["terminal"] = geom.union_all(battery.contacts().values())
+            for j, (y, label) in enumerate(((34, "正極側の小基板と配線の出口"), (-30, "負極線を案内する壁"))):
+                mid = 380 + 730*j
+                caption(mid, label)
+                clip = geom.box(9, 38, y-9, y+9, 4.7, 17)
+                scene = [(k, h[k] ^ clip) for k in keys if not (h[k] ^ clip).is_empty()]
+                v.projection(im, scene, (mid-326, 220, mid+326, 738), (-.40, .58 if not j else -.58, 1), palette)
+            save(im, "battery_wiring", keys)
 
         def explode(col, title, axis, offsets, groups, eye):
             # Move parts, inserts and screws parallel to their true assembly axes.
@@ -159,7 +159,7 @@ def render(p, stl, files, out, read):
             "sockets",
             "switch_lower",
             "weights",
-            "battery",
+            "battery", "holder", "lug", "contact", "vbatt", "batn",
             "rear_pcb", "slider",
         ]
         front = (
@@ -250,35 +250,19 @@ def render(p, stl, files, out, read):
 
         im = v.sheet(
             hand + "の電池交換",
-            "底面のネジを 3 本外し、銀ケースを 48 mm 持ち上げます。線束をつないだまま電池を 17 mm 引き上げ、低い側へ抜きます。",
+            "蓋を外し、電池を負極側へ少し寄せます。負極側を押して正極側を起こし、つまんで取り出します。",
         )
         palette["cell"] = ("#4169b1", "単三電池")
         palette["straight"] = ("#783c84", "出口の直線部")
-        caption(380, "側面から見た整備姿勢")
+        caption(380, "負極側を押すと正極側が起きる")
         caption(1110, "背面基板の出口と曲げ（閉じた状態）")
-        from .interfaces import at_height
-
-        keys = ["base", "foot", "battery", "main_pcb", "rear_pcb", "slider", "weights"]
-        scene = [(k, at_height(k, h[k], harness.OPEN)) for k in keys]
-        scene.append(("rear_wire", harness.rear(p, lay, harness.OPEN)))
-        scene.append(("vbatt", battery.lead(p, lay, harness.OPEN)[0]))
-        scene.append(("batn", battery.lead(p, lay, harness.OPEN, True)[0]))
-        scene.append(("cord", h["cord"]))
-        keys.extend(("vbatt", "batn", "cord"))
-        if left:
-            scene.append(("wire", h["wire"].translate((0, 0, harness.OPEN))))
-        else:
-            scene.append(("wire", harness.tube(p, lay, 0, "rear")))
-        keys.append("wire")
-        cell = (
-            geom.Manifold.cylinder(50.5, 7.25, 7.25, 64, True)
-            .rotate((90, 0, 0))
-            .translate((*p.aa_xy, p.aa_floor + 24.9))
-        )
-        scene.append(("cell", cell))
-        px = v.projection(im, scene, (62, 214, 709, 744), (-0.45, -1, 0.14), palette)
-        a, b = px(np.array([[p.aa_xy[0], -25, 26.5], [-29, -25, 26.5]]))
-        v.dash(im, a, b, "#355a98")
+        keys = ["foot", "holder", "contact", "rear_pcb", "slider", "weights"]
+        scene = [("foot", h["foot"]), ("holder", battery.roof() + battery.leaf()),
+                 ("contact", h["contact"]),
+                 ("cell", battery.place(battery.cell(14.5, 50.5), 14.5, 50.5, battery.A))]
+        crop = geom.box(0, 45, -39, 42, -28, 23)
+        v.projection(im, [(k, (m ^ crop).rotate((180, 0, 0)).rotate((0, 0, 90))) for k, m in scene],
+                     (62, 214, 709, 744), (0, -.82, 1), palette)
         clip = geom.box(27, 76, 11, 41, 0, 34)
         scene = [(k, h[k] ^ clip) for k in ("rear_pcb", "slider", "weights", "foot")]
         for idx in (1, 2):
@@ -294,7 +278,7 @@ def render(p, stl, files, out, read):
             "背面側を上にして、机と平行に切りました。左右の図は共通の設計座標で示しています。",
         )
         caption(380, "銀ケースと黒ベースの合わせ目")
-        caption(1110, "背面基板と電池ボックス")
+        caption(1110, "背面基板と電池室")
         for i, z in enumerate((p.foot_h + 0.5, p.rear_origin[2] + p.pcb_t / 2)):
             v.slice_scene(
                 im,
@@ -329,11 +313,11 @@ def render(p, stl, files, out, read):
             (
                 "wiring_weights",
                 "の配線とウエイト",
-                "基板から引き出す配線と、電池ボックスのラグの向きを示しています。",
+                "基板から引き出す配線と、電池用小基板の位置を示しています。",
                 [
                     (
                         "黒ベースを上から見る",
-                        ["foot", "battery", "rear_pcb", "slider", "weights", "rear_wire", "wire", "vbatt", "batn", "cord"],
+                        ["foot", "battery", "rear_pcb", "slider", "weights", "rear_wire", "wire", "vbatt", "batn", "lug", "holder", "contact"],
                         [0.03, -0.12, 1.0],
                     ),
                     (

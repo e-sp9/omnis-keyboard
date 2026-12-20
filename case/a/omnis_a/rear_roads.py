@@ -46,7 +46,7 @@ def floating_islands(lines, step, count=None):
         return CrossSection([poly for a, b, w, _ in roads for poly in _bead(a, b, w)], FillRule.Positive)
 
     unsupported = []
-    previous = lower = None
+    previous = lower = tree = last_radii = None
     if step is None:
         levels = sorted(lines)  # Variable profile already checked against the G-code.
     else:
@@ -195,13 +195,13 @@ def counterbore_walls(lines, name, p):
     from .toolpaths import _walls
 
     sign = 1 if name == "left_foot" else -1
-    # Probe both the curved finger recess and the straight edge of the lug pocket.
+    # Probe toward the board seat and the positive terminal.
     # A perimeter seam can straddle the ray. Include the rounded end caps
     # well inside their 0.21 mm radius and merge hits on the same perimeter.
     walls = min(
         _walls(lines[z], (sign * 28.5, 38.5), (sign * x, y), end_radius=0.08)
         for z in (1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6)
-        for x, y in ((24.43, p.aa_xy[1] + 34.2), (28.5, p.aa_xy[1] + 34.5))
+        for x, y in ((23.55, 32.5), (28.5, 30.5))
     )
     require(walls >= 2, "底ねじ横の外周不足")
     return walls
@@ -245,9 +245,8 @@ def bezel(lines, name, p, *, classic=False):
     # Require continuous coverage of both outer skins over the full width.
     # Allow 0.01 mm for G-code coordinate rounding on each edge.
     sill = g.rect(0, 0.81, 9.6, 0.40) + g.rect(0, 1.39, 9.6, 0.40)
-    returns = g.rect(-6.4, 1.36, 3, 0.08) + g.rect(6.4, 1.36, 3, 0.08)
     for k, layer in layers.items():
-        if name != "rear_fit_test" and 2.4 <= k < 5.3:
+        if 2.4 <= k < 5.3:
             # Solid returns now carry multiple wall paths around the socket.
             for u in (-6, 6, 7, 19):
                 widths_at_u = [w for a, b, w, kind in lines[round(k + z, 3)]
@@ -255,9 +254,7 @@ def bezel(lines, name, p, *, classic=False):
                                and 0 < a[1] - y + (b[1] - a[1]) * (x + u - a[0]) / (b[0] - a[0]) < 2.41]
                 return_walls.append(len(widths_at_u))
                 if not classic:
-                    require(len(widths_at_u) >= 3 and sum(widths_at_u) >= 1.2, f"ベゼル壁不足 X={u} Z={k}")
-        if name == "rear_fit_test" and -0.3 < k < 5.3:
-            require((returns - layer).area() < 1e-5, f"リブ裏の壁が欠損 Z={k}")
+                    require(len(widths_at_u) >= 3 and sum(widths_at_u) >= 1.2, f"リブ裏のベゼル壁不足 X={u} Z={k}")
         if 0.9 < k < 5.3:
             for sign in (-1, 1):
                 paths = lines[round(k + z, 3)]
