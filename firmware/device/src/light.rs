@@ -9,7 +9,9 @@
 //! The normal image lights the lamp only when built with the
 //! `status-light-qualified` feature, once prototypes have passed the
 //! board's qualification. Without it the lamp task never runs and both pins
-//! stay low. The bench image always drives the lamp on command.
+//! stay low. The bench image always drives the lamp on command. Even with
+//! the feature the normal image lights only on USB: on battery its radio
+//! might send while the lamp starts, which the board does not allow.
 use crate::board::{self, Board, SLEEP, mode, now, set};
 use core::{
     cell::Cell,
@@ -37,7 +39,8 @@ use omnis_core::{
 /// 0 dark, 1 lit, 2 held by the power task, 3 kept dark after a brownout
 /// with the lamp on, 4 cut off and kept dark until reset, 5 no permit from
 /// the supply: battery reading missing or below 1150 mV, or USB not ready,
-/// 6 normal image built without `status-light-qualified`.
+/// 6 normal image built without `status-light-qualified`, 7 on battery in
+/// an image whose radio may send during a start, see `Permit::quiet`.
 #[unsafe(no_mangle)]
 pub static OMNIS_LIGHT: AtomicU32 = AtomicU32::new(0);
 /// The enable is high. Changes only with interrupts masked, with the pin.
@@ -51,6 +54,9 @@ static STRICT: AtomicBool = AtomicBool::new(false);
 static HELD: AtomicBool = AtomicBool::new(false);
 /// System OFF requested or a panic: never lit again.
 static DEAD: AtomicBool = AtomicBool::new(false);
+/// The image runs the radio. Set once by `Lamp::new`. Starts true, so the
+/// lamp stays dark on battery until told otherwise.
+static RADIO: AtomicBool = AtomicBool::new(true);
 /// The cutoff fired: dark until reset.
 static TRIPPED: AtomicBool = AtomicBool::new(false);
 /// Invalidates even a conversion already in flight. All changes to
@@ -146,14 +152,15 @@ pub fn need() -> Option<Need> {
 
 pub fn cell(sample: Sample, request: Option<Need>) -> bool {
     let valid = free(|cs| {
+        // The left has no PF_N: the open P0.27 is never read.
         if !sample.current(micros(), generation())
             || edge()
             || POWER.usbregstatus().read().vbusdetect()
-            || !board::get(omnis_core::pins::PF_N)
+            || !board::pf_high()
         {
             return false;
         }
-        let good = sample.mv.is_some_and(|v| v >= FAINT_MV);
+        let good = sample.mv.is_some_and(|v| v.at_least(FAINT_MV));
         if request.is_some() && need() != request {
             // A replacement request needs its own conversion. Never
             // ignore a weak or failed reading while the lamp is on.
@@ -364,10 +371,11 @@ fn permit(cs: &CriticalSection) -> Permit {
             && board::monitored(),
         calibrated: CALIBRATED.load(Acquire),
         suspended: SLEEP.load(Acquire) || (usb && USBD.eventcause().read().suspend()),
-        pf_high: board::get(omnis_core::pins::PF_N),
+        pf_high: board::pf_high(),
         transition: edge(),
         sample: SAMPLE.borrow(cs).get(),
         supply_gen: generation(),
+        quiet: !RADIO.load(Acquire),
     }
 }
 
@@ -418,12 +426,17 @@ impl Lamp {
     ///
     /// The PWM pin doubles as SWO. `Board::new` has switched TRACECONFIG
     /// back to GPIO and checked it, hence the board argument.
+    ///
+    /// `radio`: the image runs MPSL and the SoftDevice Controller. They may
+    /// send at any time, so the lamp never starts on battery.
     pub fn new(
         board: &Board,
         pwm: Peri<'static, peripherals::PWM0>,
         rtc: Peri<'static, peripherals::RTC2>,
         edges: Peri<'static, peripherals::TIMER3>,
+        radio: bool,
     ) -> (Self, Reset, bool) {
+        RADIO.store(radio, Release);
         let hw = &LAMP;
         let reason = POWER.resetreas().read().0;
         POWER.resetreas().write(|w| w.0 = reason);
@@ -582,6 +595,7 @@ pub async fn run(right: bool, mut lamp: Lamp, boot: omnis_core::light::Boot) {
         let (p, answer) = free(|cs| (permit(cs), ANSWER.borrow(cs).get()));
         light.usb(p.usb);
         light.bus(p.bus);
+        light.quiet(p.quiet);
         let r = READING.load(Acquire);
         if r >> 16 != seen {
             seen = r >> 16;
@@ -590,7 +604,8 @@ pub async fn run(right: bool, mut lamp: Lamp, boot: omnis_core::light::Boot) {
         light.cell(
             p.sample
                 .filter(|s| s.kind == omnis_core::light::Measurement::Tx)
-                .and_then(|s| s.mv),
+                .and_then(|s| s.mv)
+                .map(omnis_core::power::Reading::floor),
             answer,
         );
         if PEER_LOST.swap(false, AcqRel) && light.showing_peer() {
@@ -638,6 +653,8 @@ pub async fn run(right: bool, mut lamp: Lamp, boot: omnis_core::light::Boot) {
                 2
             } else if light.locked() {
                 3
+            } else if !p.usb && !p.quiet {
+                7
             } else if !free(|cs| permit(cs).gate(micros()).start) {
                 5
             } else {

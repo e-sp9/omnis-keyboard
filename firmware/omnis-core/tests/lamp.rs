@@ -1,6 +1,12 @@
 //! The pin sequence shared by the normal image and the bench, its gates and
 //! the cutoff arithmetic.
-use omnis_core::{light::*, power::Source};
+use omnis_core::{
+    light::*,
+    power::{CONNECT_SAMPLES, Channel, Reading, Source, VBUS_KEEP_MV},
+};
+const fn r(mv: u16) -> Reading {
+    Reading::mv(mv)
+}
 
 const SETTLE: u64 = guarded(LAMP.settle_ms as u64 * 1000);
 const RESTART: u64 = guarded(RESTART_AFTER_LIGHT_US);
@@ -69,6 +75,7 @@ impl Trace {
         );
         if p.enable && !self.enable {
             assert!(gate.start && power, "rose without a start at {t}");
+            assert!(gate.quiet, "rose while the radio may send at {t}");
             let quiet = t - self.fell;
             assert!(quiet >= RESTART, "rose {quiet} us after the fall");
             self.rise = Some(t);
@@ -97,6 +104,13 @@ impl Trace {
         }
         if !gate.keep {
             assert_eq!(p, Pins::DARK, "closed gate at {t}");
+        }
+        // A burst may overlap only a lamp past its first full PWM period.
+        if p.enable && !gate.quiet {
+            assert!(
+                self.pulse.is_some_and(|first| t >= first + PERIOD),
+                "starting while the radio may send at {t}"
+            );
         }
         self.enable = p.enable;
         self.ticks = p.ticks
@@ -347,7 +361,7 @@ fn random_requests_and_gates_keep_every_pin_rule() {
     let mut pins = Trace::new(0);
     let mut t = 0u64;
     let (mut power, mut ticks) = (false, 0);
-    let (mut start, mut keep, mut sampled) = (true, true, 0);
+    let (mut start, mut keep, mut sampled, mut quiet) = (true, true, 0, true);
     let mut high = 0u64;
     for _ in 0..2_000_000 {
         match rng.next(400) {
@@ -357,6 +371,7 @@ fn random_requests_and_gates_keep_every_pin_rule() {
                 start = rng.next(3) != 0;
                 keep = rng.next(8) != 0;
             }
+            3 => quiet = rng.next(4) != 0,
             _ => (),
         }
         // A new supply sample about every 5 ms, or none for a while.
@@ -367,6 +382,7 @@ fn random_requests_and_gates_keep_every_pin_rule() {
             start: start && keep,
             keep,
             sampled,
+            quiet,
         };
         let step = seq.step(&LAMP, t, power, ticks, gate);
         pins.apply(t, &step, gate, power);
@@ -437,10 +453,10 @@ fn cutoff_layers_stay_inside_five_seconds() {
 fn gate_follows_the_supply() {
     let now = 9_000_000;
     let at = now - 3_000;
-    let sample = |kind, mv| {
+    let sample = |kind, mv: Option<u16>| {
         Some(Sample {
             kind,
-            mv,
+            mv: mv.map(Reading::mv),
             sampled_start_us: at,
             sampled_end_us: at + 100,
             supply_gen: 0,
@@ -449,6 +465,7 @@ fn gate_follows_the_supply() {
     let battery = |mv| Permit {
         pf_high: true,
         sample: sample(Measurement::Tx, mv),
+        quiet: true,
         ..Permit::default()
     };
     let open = Gate {
@@ -463,8 +480,8 @@ fn gate_follows_the_supply() {
         bus,
         calibrated: true,
         sample: sample(
-            Measurement::Usb(Source::Bounded),
-            Some(if high { 5000 } else { 4680 }),
+            Measurement::Usb(Source::Qualified),
+            Some(if high { 5000 } else { 4660 }),
         ),
         ..Permit::default()
     };
@@ -506,8 +523,89 @@ fn gate_follows_the_supply() {
 }
 
 #[test]
-fn usb_light_needs_the_plug_in_test_and_d_plus() {
-    // (plugged for 1 s, test load passed, D+ connected) -> light.
+fn battery_start_needs_the_radio_held_off() {
+    let now = 9_000_000;
+    let cell = |kind| Sample {
+        kind,
+        mv: Some(r(1500)),
+        sampled_start_us: now - 3_000,
+        sampled_end_us: now - 2_900,
+        supply_gen: 0,
+    };
+    // A normal image runs the radio: on battery no start, whatever the
+    // cell reads under TX. On USB the radio does not matter.
+    let radio = Permit {
+        pf_high: true,
+        sample: Some(cell(Measurement::Tx)),
+        ..Permit::default()
+    };
+    assert!(!radio.quiet);
+    let g = radio.gate(now);
+    assert!(!g.start && !g.quiet && g.keep, "{g:?}");
+    let usb = Permit {
+        usb: true,
+        bus: true,
+        calibrated: true,
+        sample: Some(Sample {
+            kind: Measurement::Usb(Source::Qualified),
+            mv: Some(r(5000)),
+            ..cell(Measurement::Tx)
+        }),
+        ..Permit::default()
+    };
+    let g = usb.gate(now);
+    assert!(g.start && g.quiet, "{g:?}");
+    // The bench has no radio.
+    let bench = Permit {
+        sample: Some(cell(Measurement::Bench)),
+        quiet: true,
+        ..radio
+    };
+    assert!(bench.gate(now).start);
+    // Steps every 100 us for 10 s with the cell at 1,500 mV: never lit.
+    let mut seq = Sequencer::new(0);
+    let mut pins = Trace::new(0);
+    for t in (now..now + 10_000_000).step_by(100) {
+        let gate = radio.gate(t);
+        let step = seq.step(&LAMP, t, true, 500, gate);
+        pins.apply(t, &step, gate, true);
+        assert_eq!(step.pins, Pins::DARK);
+        assert!(!step.shown);
+    }
+    assert_eq!(pins.rises, 0);
+    // Losing the exclusion while settling or in the first period darkens
+    // at once. Past the first period, after the recheck, bursts may come.
+    let loud = Gate {
+        quiet: false,
+        ..Gate::OPEN
+    };
+    let rise = 1_000_000;
+    for at in [0, SETTLE - 1, SETTLE, SETTLE + PERIOD - 1] {
+        let mut seq = Sequencer::new(0);
+        seq.step(&LAMP, rise, true, 500, Gate::OPEN);
+        if at >= SETTLE {
+            let first = seq.step(&LAMP, rise + SETTLE, true, 500, Gate::OPEN);
+            assert_eq!(first.pins.ticks, 500);
+        }
+        let cut = seq.step(&LAMP, rise + at, true, 500, loud);
+        assert_eq!(cut.pins, Pins::DARK, "{at}");
+        assert!(!cut.shown && !seq.lit());
+    }
+    let mut seq = Sequencer::new(0);
+    seq.step(&LAMP, rise, true, 500, Gate::OPEN);
+    seq.step(&LAMP, rise + SETTLE, true, 500, Gate::OPEN);
+    let kept = seq.step(&LAMP, rise + SETTLE + PERIOD, true, 500, Gate::OPEN);
+    assert!(kept.pins.enable && !seq.strict());
+    let lit = seq.step(&LAMP, rise + SETTLE + PERIOD + 1, true, 500, loud);
+    assert_eq!(lit.pins.ticks, 500);
+    // Without the exclusion the enable never rises, even with a start.
+    let mut seq = Sequencer::new(0);
+    assert_eq!(seq.step(&LAMP, rise, true, 500, loud).pins, Pins::DARK);
+}
+
+#[test]
+fn usb_light_needs_the_connect_burst_and_d_plus() {
+    // (plugged for 1 s, connect burst passed, D+ connected) -> light.
     for (plugged, tested, connected, ok) in [
         (false, true, true, false),
         (true, false, true, false),
@@ -517,68 +615,105 @@ fn usb_light_needs_the_plug_in_test_and_d_plus() {
         assert_eq!(bus_ready(plugged, tested, connected), ok);
     }
     assert_eq!(PLUG_MS, 1_000);
-    // Limits by what the test load found. No light from any other source.
-    assert_eq!(usb_limits(Source::Bounded), Some(MEASURED));
-    assert_eq!(usb_limits(Source::Regulated), Some(UNRESOLVED));
+    // Limits for a qualified source. No light from any other source.
+    assert_eq!(usb_limits(Source::Qualified), Some(MEASURED));
     assert_eq!(usb_limits(Source::Unknown), None);
     assert_eq!(usb_limits(Source::Detached), None);
     assert_eq!(
         (MEASURED.start, MEASURED.keep, MEASURED.lows),
-        (4_694, 4_653, 2)
+        (4_671, 4_643, 2)
     );
-    assert_eq!(
-        (UNRESOLVED.start, UNRESOLVED.keep, UNRESOLVED.lows),
-        (4_915, 4_832, 1)
+    // Both stay above the D+ monitor's own limit, so the lamp goes dark
+    // first.
+    const { assert!(MEASURED.keep > VBUS_KEEP_MV) };
+    // The burst behind `tested` passes only with a sealed calibration, so
+    // without one the lamp has no USB limits at all.
+    let good = [Some(r(5_000)); CONNECT_SAMPLES];
+    assert_eq!(usb_limits(Source::qualify(false, good)), None);
+    assert_eq!(usb_limits(Source::qualify(true, good)), Some(MEASURED));
+    // The limits compare the exact calibrated value: 4,670.x mV is not
+    // 4,671 mV, and 4,642.x mV is not 4,643 mV.
+    let just_below = |mv: u16| {
+        (990_000..1_010_000)
+            .step_by(7)
+            .flat_map(|ppm| (1400..1500).map(move |c| (c, ppm)))
+            .map(|(c, ppm)| Reading::convert(Channel::Usb, c, ppm).unwrap())
+            .find(|v| v.floor() == mv - 1 && v.ceil() == mv)
+            .unwrap()
+    };
+    for mv in [MEASURED.start, MEASURED.keep] {
+        let v = just_below(mv);
+        assert!(!v.at_least(mv) && v.at_most(mv));
+    }
+    let l = Some(MEASURED);
+    let mut w = BusWatch::new();
+    assert!(
+        !w.observe(l, Some(just_below(MEASURED.start)), false, false)
+            .start
     );
-    // Both stay above the D+ monitor's own limits, 4626 mV and, for an
-    // unresolved source, 4786 mV, so the lamp goes dark first.
-    const { assert!(MEASURED.keep > 4_626 && UNRESOLVED.keep > 4_786) };
+    for _ in 0..2 {
+        assert!(!w.observe(l, Some(r(MEASURED.keep)), true, false).off);
+    }
+    assert!(
+        !w.observe(l, Some(just_below(MEASURED.keep)), true, false)
+            .off
+    );
+    assert!(
+        w.observe(l, Some(just_below(MEASURED.keep)), true, false)
+            .off
+    );
 }
 
 #[test]
 fn vbus_watch_counts_its_own_lows() {
     let v = |start, off| Verdict { start, off };
-    for (limits, source) in [(MEASURED, Source::Bounded), (UNRESOLVED, Source::Regulated)] {
+    for (limits, source) in [(MEASURED, Source::Qualified)] {
         let l = usb_limits(source);
         let lows = usize::from(limits.lows);
         // Dark: a reading only decides whether a start may come.
         let mut w = BusWatch::new();
         assert_eq!(
-            w.observe(l, Some(limits.start), false, false),
+            w.observe(l, Some(r(limits.start)), false, false),
             v(true, false)
         );
         assert_eq!(
-            w.observe(l, Some(limits.start - 1), false, false),
+            w.observe(l, Some(r(limits.start - 1)), false, false),
             v(false, false)
         );
         assert_eq!(w.observe(l, None, false, false), v(false, false));
         // Settling and first period: the start limit, inclusive. A missed
         // reading counts as low.
-        for low in [Some(limits.start - 1), None] {
+        for low in [Some(r(limits.start - 1)), None] {
             let mut w = BusWatch::new();
             for i in 1..=lows {
                 assert_eq!(w.observe(l, low, true, true).off, i == lows, "{limits:?}");
             }
             let mut w = BusWatch::new();
-            assert_eq!(w.observe(l, Some(limits.start), true, true), v(true, false));
+            assert_eq!(
+                w.observe(l, Some(r(limits.start)), true, true),
+                v(true, false)
+            );
         }
         // Lit: the keep limit, inclusive. A good reading resets the count.
         let mut w = BusWatch::new();
         for _ in 0..5 {
-            assert!(!w.observe(l, Some(limits.keep), true, false).off);
+            assert!(!w.observe(l, Some(r(limits.keep)), true, false).off);
         }
-        let below = Some(limits.keep - 1);
+        let below = Some(r(limits.keep - 1));
         if lows == 2 {
             assert!(!w.observe(l, below, true, false).off);
-            assert!(!w.observe(l, Some(limits.keep), true, false).off);
+            assert!(!w.observe(l, Some(r(limits.keep)), true, false).off);
             assert!(!w.observe(l, below, true, false).off);
         }
         assert!(w.observe(l, below, true, false).off);
     }
     // No limits: a lit lamp goes dark, a dark one may not start.
     let mut w = BusWatch::new();
-    assert_eq!(w.observe(None, Some(5_000), true, false), v(false, true));
-    assert_eq!(w.observe(None, Some(5_000), false, false), v(false, false));
+    assert_eq!(w.observe(None, Some(r(5_000)), true, false), v(false, true));
+    assert_eq!(
+        w.observe(None, Some(r(5_000)), false, false),
+        v(false, false)
+    );
 }
 
 /// The lamp task as the device runs it: the cue, then the sequencer, woken

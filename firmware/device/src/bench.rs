@@ -8,7 +8,7 @@ use embassy_time::Timer;
 use omnis_core::{
     calibration::{Gains, recalibrate},
     light::{LAMP, Measurement, OPTICAL_AFTER_LIGHT_US},
-    power::Channel::*,
+    power::{Channel::*, Reading, vbus_ok},
     sensor::Fault,
     supervisor::{State, Supervisor},
 };
@@ -45,7 +45,7 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
     if s.idle().is_none() {
         return 11;
     }
-    if right && s.sample(Sensor).is_none_or(|v| v >= 100) {
+    if right && s.sample(Sensor).is_none_or(|v| v.at_least(100)) {
         return 12;
     }
     if command == 0x4341_4c31 || command == 0x4341_4c32 {
@@ -75,10 +75,16 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
             if s.state() == State::Servicing { 0 } else { 15 }
         }
         TEST | MEASURE if matches!(s.state(), State::Off | State::Uncalibrated) => {
-            if s.sample(System).is_none_or(|v| !(3211..=3333).contains(&v)) {
+            // Offset calibration with the optical rail down, right before
+            // the readings that decide the start and, for MEASURE, the
+            // calibration capture.
+            if !s.refresh_offset() {
+                return 15;
+            }
+            if s.sample(System).is_none_or(|v| !v.within((3211, 3333))) {
                 return 13;
             }
-            if s.sample(Usb).is_none_or(|v| !(4626..=5214).contains(&v)) {
+            if s.sample(Usb).is_none_or(|v| !vbus_ok(v)) {
                 return 14;
             }
             let started = if command == MEASURE {
@@ -100,18 +106,22 @@ fn measure(s: &mut Supervisor<Board>) -> (Option<u16>, bool) {
     light::guard(true);
     let sample = board.measure_cell(Measurement::Bench);
     light::guard(false);
+    // A supply edge during the reading leaves no reading at all.
+    let Some(sample) = sample else {
+        return (None, false);
+    };
     let good = !before.usb
         && before.pf_high
         && s.supply().same_session(before)
         && light::cell(sample, None);
-    (sample.mv, good)
+    (sample.mv.map(Reading::floor), good)
 }
 
 /// On battery only, so the sag of a bench cell can be measured. This image
-/// never connects D+ or runs the USB test load, so the lamp stays dark on
-/// USB. Never with the optical rail up. Only after a reading of at least
-/// 1150 mV, taken just now with the enable low. Returns the result code
-/// and the wanted PWM compare value.
+/// never connects D+, so the lamp stays dark on USB. Never with the optical
+/// rail up. Only after a reading of at least 1150 mV, taken just now with
+/// the enable low. Returns the result code and the wanted PWM compare
+/// value.
 fn lamp_command(
     s: &mut Supervisor<Board>,
     right: bool,
@@ -127,7 +137,7 @@ fn lamp_command(
     if supply.transition
         || supply.usb
         || s.idle().is_none()
-        || (right && s.sample(Sensor).is_none_or(|v| v >= 100))
+        || (right && s.sample(Sensor).is_none_or(|v| v.at_least(100)))
     {
         return (19, None);
     }
@@ -207,7 +217,7 @@ pub async fn run(
         if energized {
             let before = now();
             s.tick(false);
-            let mv = u32::from(s.last_sensor.unwrap_or(u16::MAX));
+            let mv = u32::from(s.last_sensor.map_or(u16::MAX, Reading::floor));
             peak = peak.max(mv);
             out(6, peak);
             out(5, mv);
@@ -226,7 +236,7 @@ pub async fn run(
             }
         }
         if right && discharge.is_some() && s.state() != State::Calibrating {
-            let mv = s.sample(Sensor).unwrap_or(u16::MAX);
+            let mv = s.sample(Sensor).map_or(u16::MAX, Reading::floor);
             out(5, u32::from(mv));
             if mv < 100 {
                 out(8, now().wrapping_sub(discharge.take().unwrap()))
@@ -245,12 +255,18 @@ pub async fn run(
         if !energized && now().wrapping_sub(last) >= 100_000 {
             last = now();
             let temp = temperature();
-            if recalibrate(baseline, temp) {
-                s.refresh_offset();
+            // The optical rail is down here. A calibration that did not
+            // finish, at boot, before TEST or MEASURE or here, runs again
+            // every 100 ms until one does, at any temperature.
+            let failed = s.idle().is_some_and(|b| !b.offset_ok());
+            if (failed || recalibrate(baseline, temp)) && s.refresh_offset() {
                 baseline = temp
             }
-            out(2, u32::from(s.sample(System).unwrap_or(u16::MAX)));
-            out(3, u32::from(s.sample(Usb).unwrap_or(u16::MAX)));
+            out(
+                2,
+                u32::from(s.sample(System).map_or(u16::MAX, Reading::floor)),
+            );
+            out(3, u32::from(s.sample(Usb).map_or(u16::MAX, Reading::floor)));
             let (cell, good) = measure(&mut s);
             if lamp.lit() && !good {
                 light::cut();
@@ -259,7 +275,10 @@ pub async fn run(
             }
             out(4, u32::from(cell.unwrap_or(u16::MAX)));
             if right {
-                out(5, u32::from(s.sample(Sensor).unwrap_or(u16::MAX)))
+                out(
+                    5,
+                    u32::from(s.sample(Sensor).map_or(u16::MAX, Reading::floor)),
+                )
             }
             if let Some(b) = s.idle() {
                 for (i, &mv) in b.nominal.iter().take(3).enumerate() {
@@ -268,7 +287,7 @@ pub async fn run(
                 out(
                     10,
                     u32::from(supply.usb)
-                        | u32::from(supply.pf_high) << 1
+                        | u32::from(right && supply.pf_high) << 1
                         | u32::from(b.stored()) << 2,
                 );
             }

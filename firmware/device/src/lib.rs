@@ -90,26 +90,29 @@ fn chip(bench: bool) -> nrf::Peripherals {
 }
 pub async fn bringup<const RIGHT: bool>() {
     let p = chip(true);
-    let board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
-    let (lamp, ..) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3);
+    let board = board::Board::new(RIGHT, true, p.SAADC, p.NVMC, p.TIMER2);
+    // No radio in this image.
+    let (lamp, ..) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3, false);
     bench::run(board, RIGHT, board::watchdog(p.WDT), lamp).await
 }
 
 pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     let p = chip(false);
-    let mut board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
+    let mut board = board::Board::new(RIGHT, false, p.SAADC, p.NVMC, p.TIMER2);
     // The lamp pins are driven inactive before the first path to System OFF.
-    let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3);
+    let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3, true);
     let powered = || nrf::pac::POWER.usbregstatus().read().vbusdetect();
     let mut cell = None;
     if !powered() {
         let rest = board.measure_cell(omnis_core::light::Measurement::Rest);
-        // M_rest authorizes boot only. Even the greeting runs after radio startup.
+        // M_rest authorizes boot only. Even the greeting runs after radio
+        // startup. A supply edge during it leaves no reading.
         cell = cortex_m::interrupt::free(|_| {
             use omnis_core::supervisor::Port;
             let s = board.supply();
-            rest.mv
-                .filter(|_| !s.usb && s.usable() && rest.supply_gen == light::generation())
+            rest.filter(|r| !s.usb && s.usable() && r.supply_gen == light::generation())
+                .and_then(|r| r.mv)
+                .map(omnis_core::power::Reading::floor)
         });
         if cell.is_none_or(|mv| mv < 1150) && !powered() {
             board::system_off(RIGHT)

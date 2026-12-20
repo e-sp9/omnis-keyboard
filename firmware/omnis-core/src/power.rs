@@ -6,24 +6,147 @@ pub enum Channel {
     Sensor,
     Battery,
 }
+/// Sensor rail divider ratio as (lower, total).
+pub const SENSOR_DIVIDER: (u32, u32) = (143, 1143);
 impl Channel {
-    /// Nominal calibrated full scale for a 12-bit conversion.
+    /// Nominal full scale for a 12-bit conversion, as a fraction in mV.
+    /// The sensor input reads 0.6 V full scale through `SENSOR_DIVIDER`.
+    pub const fn scale(self) -> (u32, u32) {
+        match self {
+            Self::System => (3600, 1),
+            Self::Usb => (13366, 1),
+            Self::Sensor => (600 * SENSOR_DIVIDER.1, SENSOR_DIVIDER.0),
+            Self::Battery => (1802, 1),
+        }
+    }
+    /// Nominal value rounded to whole mV. Only the bench shows it, as the
+    /// nominal word a calibration is derived from. No limit uses it.
     pub fn mv(self, raw: i16) -> Option<u16> {
-        let scale: u32 = match self {
-            Self::System => 3600,
-            Self::Usb => 13366,
-            Self::Sensor => 4600,
-            Self::Battery => 1802,
-        };
+        let (num, den) = self.scale();
         (-32..4095)
             .contains(&raw)
-            .then(|| ((raw.max(0) as u32 * scale + 2048) / 4096) as u16)
+            .then(|| ((raw.max(0) as u32 * num + den * 2048) / (den * 4096)) as u16)
+    }
+    /// SAADC acquisition time in µs. The battery input has no buffer, so
+    /// its divider and series resistor, about 38.0 kΩ, need 10 µs.
+    pub const fn acquisition_us(self) -> u8 {
+        match self {
+            Self::System | Self::Usb => 3,
+            Self::Battery => 10,
+            Self::Sensor => 20,
+        }
     }
 }
+/// One calibrated value, never rounded in its own favour. The exact value
+/// is code × scale × gain, kept as the whole mV just below and just above
+/// it. A lower limit compares the lower bound and an upper limit the upper
+/// one, so each check equals the comparison of the exact value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reading {
+    lo: u16,
+    hi: u16,
+}
+impl Reading {
+    /// A 12-bit code with a gain in ppm, one product and one division.
+    pub fn convert(c: Channel, raw: i16, gain_ppm: u32) -> Option<Self> {
+        if !(-32..4095).contains(&raw) {
+            return None;
+        }
+        let (num, den) = c.scale();
+        let n = u64::from(raw.max(0) as u16) * u64::from(num) * u64::from(gain_ppm);
+        let d = u64::from(den) * 4096 * 1_000_000;
+        Some(Self {
+            lo: u16::try_from(n / d).ok()?,
+            hi: u16::try_from(n.div_ceil(d)).ok()?,
+        })
+    }
+    /// The mean of `n` conversions of one channel, from the sum of their
+    /// codes.
+    pub fn mean(c: Channel, sum: u32, n: u32, gain_ppm: u32) -> Option<Self> {
+        let (num, den) = c.scale();
+        let x = u64::from(sum) * u64::from(num) * u64::from(gain_ppm);
+        let d = u64::from(den) * 4096 * 1_000_000 * u64::from(n.max(1));
+        Some(Self {
+            lo: u16::try_from(x / d).ok()?,
+            hi: u16::try_from(x.div_ceil(d)).ok()?,
+        })
+    }
+    /// A whole-mV value, as a test or a simulated fault gives.
+    pub const fn mv(v: u16) -> Self {
+        Self { lo: v, hi: v }
+    }
+    /// The exact value is at least `mv`.
+    pub const fn at_least(self, mv: u16) -> bool {
+        self.lo >= mv
+    }
+    /// The exact value is at most `mv`.
+    pub const fn at_most(self, mv: u16) -> bool {
+        self.hi <= mv
+    }
+    pub const fn within(self, (lo, hi): (u16, u16)) -> bool {
+        self.at_least(lo) && self.at_most(hi)
+    }
+    /// Rounded down: for budgets that must not overstate a voltage, and
+    /// for display.
+    pub const fn floor(self) -> u16 {
+        self.lo
+    }
+    /// Rounded up: for limits that must not understate a voltage.
+    pub const fn ceil(self) -> u16 {
+        self.hi
+    }
+}
+
+/// SENS_MON limits for the right optics, inclusive, on calibrated
+/// readings. Every check uses them: the rise, the check 10 ms later, the
+/// check every 950 ms and the stop. With calibration and use erring
+/// independently and in opposite directions, a rail of 1,840 to 1,958 mV
+/// always passes, and one at or below 1,700 mV or at or above 2,100 mV is
+/// always refused. See `tests/power.rs` for the error model.
+pub const SENSOR_MV: (u16, u16) = (1769, 2029);
+/// The bench before an optical gain is sealed: the same readings at gain
+/// 1.0. Wide enough for a rail of 1,842 to 1,958 mV with every converter
+/// and divider tolerance, narrow enough to refuse a shorted or over-voltage
+/// fixture. A normal start always needs the sealed gain.
+pub const SENSOR_RAW_MV: (u16, u16) = (1745, 2081);
+pub const fn sensor_window(calibrated: bool) -> (u16, u16) {
+    if calibrated { SENSOR_MV } else { SENSOR_RAW_MV }
+}
+/// Tester readings of the optical rail a calibration accepts: 1,842 to
+/// 1,958 mV with the tester's 0.1 % + 2 mV and its last digit.
+pub const SENSOR_REFERENCE_MV: (u16, u16) = (1838, 1962);
+
+/// VBUS_MON readings without a test load. Every reading of the connect
+/// burst and the readings that keep D+ must be at least `VBUS_KEEP_MV`:
+/// the board's keep limit, 4,629.8503 mV, rounded up. The board's formula
+/// already holds a host and cable of up to 2.500 Ω and up to 0.590 Ω of
+/// board and harness. USB flash work, erase included, and the bench pulse
+/// use the same window, as the board asks.
+pub const VBUS_KEEP_MV: u16 = 4630;
+pub const VBUS_MAX_MV: u16 = 5214;
+/// Readings in one connect burst.
+pub const CONNECT_SAMPLES: usize = 8;
+/// A sensor start while D+ is attached needs this reading or more, the
+/// board's start limit under the same formula. No image takes this path
+/// now: the right never connects D+.
+pub const SENSOR_START_MV: u16 = 4839;
+pub fn vbus_ok(v: Reading) -> bool {
+    v.within((VBUS_KEEP_MV, VBUS_MAX_MV))
+}
+
+/// POWER.POFCON per side. The left has no PF_N, so the 2.5 V comparator
+/// (`POF_MV`, ±5 %) stops NVMC writes below it. The right keeps it off:
+/// PF_N starts its stop, and the stop record may finish down to 2.360 V.
+pub const fn pofcon(right: bool) -> u32 {
+    if right { 0 } else { 1 | 12 << 1 }
+}
+pub const POF_MV: (u16, u16) = (2375, 2625);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Supply {
     pub usb: bool,
     pub ready: bool,
+    /// PF_N is high. Always true on the left, which has no PF_N.
     pub pf_high: bool,
     pub suspended: bool,
     pub transition: bool,
@@ -36,68 +159,82 @@ impl Supply {
     pub fn threshold(self) -> u16 {
         if self.usb { 2860 } else { 2750 }
     }
-    pub fn flash_ok(self, sys: u16, vbus: u16) -> bool {
+    /// `calibrated`: a sealed record is installed. The normal images write
+    /// nothing on USB without one, the bench passes true to save it.
+    pub fn flash_ok(self, sys: Reading, vbus: Reading, calibrated: bool) -> bool {
         self.usable()
             && if self.usb {
-                sys >= 2781 && (4626..=5214).contains(&vbus)
+                calibrated && sys.at_least(2781) && vbus_ok(vbus)
             } else {
-                sys >= 2741 && vbus < 120
+                sys.at_least(2741) && !vbus.at_least(120)
             }
+    }
+    /// On the cell alone: no USB and PF_N high. A normal optical start
+    /// needs this from its first check to the power edge.
+    pub fn on_battery(self) -> bool {
+        !self.usb && self.usable()
+    }
+}
+/// What a flash permit saw: the supply and the supply generation, which
+/// every edge advances. It covers one word or one erase pulse, and only
+/// while both are unchanged. The right sees no transition when USB comes,
+/// so a permit given on battery must not reach a write on USB, where the
+/// unsealed right may not write at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Grant {
+    supply: Supply,
+    generation: u32,
+}
+impl Grant {
+    pub const fn new(supply: Supply, generation: u32) -> Self {
+        Self { supply, generation }
+    }
+    pub fn holds(self, live: Supply, generation: u32) -> bool {
+        live == self.supply && generation == self.generation && live.usable()
     }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
     #[default]
     Unknown,
-    Regulated,
-    Bounded,
-    // USB inserted while running on battery. No D+ and no test load.
+    /// Left: a full connect burst read inside the static window.
+    Qualified,
+    // USB inserted while running on battery. No D+.
     Detached,
 }
 impl Source {
-    /// Separate an acceptable USB attach test from proof of a dropout slope.
-    pub fn measure(idle: u16, loaded: u16, recovered: u16) -> Self {
-        if loaded < 4500
-            || recovered < 4626
-            || loaded > idle
-            || idle > 5214
-            || recovered > 5214
-            || u32::from(idle - loaded) * 1000 > u32::from(loaded) * 30
-        {
-            return Self::Unknown;
-        }
-        match (idle < 4786, loaded < 4786) {
-            (true, true) => Self::Bounded,
-            (false, false) => Self::Regulated,
-            _ => Self::Unknown,
+    /// One missing or out-of-window reading refuses D+, and so does a
+    /// missing calibration: the nominal gain could read 4 % high.
+    pub fn qualify(calibrated: bool, readings: [Option<Reading>; CONNECT_SAMPLES]) -> Self {
+        if calibrated && readings.iter().all(|v| v.is_some_and(vbus_ok)) {
+            Self::Qualified
+        } else {
+            Self::Unknown
         }
     }
-    pub fn keep(self, mv: u16) -> bool {
-        (4626..=5214).contains(&mv)
-            && match self {
-                Self::Bounded => true,
-                Self::Regulated => mv >= 4786,
-                Self::Unknown | Self::Detached => false,
-            }
+    pub fn keep(self, v: Reading) -> bool {
+        self == Self::Qualified && vbus_ok(v)
     }
-    pub fn start(self, s: Supply, mv: u16) -> bool {
-        s.usable()
-            && (!s.attached || (s.usb && self == Self::Bounded && self.keep(mv) && mv >= 4919))
+    pub fn start(self, s: Supply, v: Reading) -> bool {
+        s.usable() && (!s.attached || (s.usb && self.keep(v) && v.at_least(SENSOR_START_MV)))
     }
 }
 
-/// Snapshot at stop acceptance. No sample from before a test-load release is eligible.
+/// VBUS_MON before and after the cut when USB came during a battery
+/// session.
+pub const STOP_VBUS_MV: (u16, u16) = (4834, 5214);
+/// Snapshot at stop acceptance.
 #[derive(Clone, Copy, Debug)]
 pub struct Stop {
     pub supply: Supply,
     pub source: Source,
-    pub previous: Option<u16>,
+    pub previous: Option<Reading>,
     pub age: u32,
-    pub before: u16,
-    pub after: u16,
-    pub first: u16,
-    pub last: u16,
-    pub sensor: u16,
+    pub before: Reading,
+    pub after: Reading,
+    pub first: Reading,
+    pub last: Reading,
+    pub sensor: Reading,
     pub cycles: u32,
 }
 /// Bounded by the sample age, the cutoff budget and the overall deadline.
@@ -116,34 +253,36 @@ impl StoreWindow {
 impl Stop {
     pub fn valid(self) -> bool {
         if self.supply.transition
-            || self.first < 2731
-            || self.last < self.supply.threshold()
+            || !self.first.at_least(2731)
+            || !self.last.at_least(self.supply.threshold())
             || self.cycles > 468
-            || !(1750..=2050).contains(&self.sensor)
+            || !self.sensor.within(SENSOR_MV)
         {
             return false;
         }
         if self.supply.usb {
-            (matches!(self.source, Source::Regulated | Source::Bounded)
+            (self.source == Source::Qualified
                 || (self.source == Source::Detached
                     && !self.supply.attached
                     && self.supply.pf_high))
                 && (!self.supply.attached || self.supply.ready)
                 && self.age <= 5279
-                && self.first >= 3146
-                && self.last >= 3146
-                && self.previous.is_some_and(|v| (4834..=5214).contains(&v))
-                && (4834..=5214).contains(&self.before)
-                && (4834..=5214).contains(&self.after)
+                && self.first.at_least(3146)
+                && self.last.at_least(3146)
+                && self.previous.is_some_and(|v| v.within(STOP_VBUS_MV))
+                && self.before.within(STOP_VBUS_MV)
+                && self.after.within(STOP_VBUS_MV)
         } else {
             // Require a discharged bus on both sides, including before USBDETECTED.
-            self.before < 120 && self.after < 120 && self.after <= self.before.saturating_add(20)
+            !self.before.at_least(120)
+                && !self.after.at_least(120)
+                && self.after.at_most(self.before.floor().saturating_add(20))
         }
     }
     // Invert ceil((ticks + 1) * 100 / 92) + 55 <= finish_us.
     // One tick for quantization, slowest HFINT, 8 us for checks, 2 us
     // for handoff, 45 us for NVMC. Compute both limits before PRIMASK.
-    fn hold_limits(self, fresh: u16) -> Option<(u32, u32)> {
+    fn hold_limits(self, fresh: Reading) -> Option<(u32, u32)> {
         fn ticks(finish_us: u32) -> Option<u32> {
             let n = finish_us.checked_sub(55)? * 92 / 100;
             Some(n.checked_sub(1)?.min(20_000))
@@ -152,7 +291,7 @@ impl Stop {
         let (full, steady) = if battery { (3800, 1056) } else { (25760, 7156) };
         let worst = |v: u16| u32::from(v.saturating_sub(if v <= 2830 { 31 } else { 34 })) * 1000;
         let pre = if self.supply.usb { 25760 } else { 3800 };
-        let at_cut = worst(self.last).checked_sub(5 * pre)?;
+        let at_cut = worst(self.last.floor()).checked_sub(5 * pre)?;
         if at_cut < 2_700_000 {
             return None;
         }
@@ -160,10 +299,10 @@ impl Stop {
         // 25 us at 90 mA then 25 mA is a qualification target. The fresh
         // sample must independently cover the full 90 mA to completion.
         let planned = 25 + at_cut.checked_sub(2_360_001 + 25 * full)? / steady;
-        let live = worst(fresh).checked_sub(2_360_001)? / full;
+        let live = worst(fresh.floor()).checked_sub(2_360_001)? / full;
         Some((ticks(planned)?, ticks(live)?))
     }
-    pub fn hold(self, elapsed: u32, fresh: u16, sample_age: u32) -> bool {
+    pub fn hold(self, elapsed: u32, fresh: Reading, sample_age: u32) -> bool {
         self.hold_limits(fresh)
             .is_some_and(|(cut, live)| elapsed <= cut && sample_age <= live)
     }
@@ -173,7 +312,7 @@ impl Stop {
         limit: u32,
         cut: u32,
         sampled: u32,
-        fresh: u16,
+        fresh: Reading,
     ) -> Option<StoreWindow> {
         let (planned, live) = self.hold_limits(fresh)?;
         Some(StoreWindow {
@@ -209,6 +348,26 @@ impl Suspend {
         false
     }
 }
+/// The cell's drop during a +8 dBm burst: about 40 mA through up to 1 Ω
+/// of cell, holder and wiring. A periodic reading that saw no usable burst
+/// counts this much lower.
+pub const TX_SAG_MV: u16 = 40;
+/// The value the warning and the stop judge, M_load. A TX-synchronised
+/// reading (`load`) is M_load. Without one, as when no packet went out in
+/// the window or none was long enough, the periodic reading less
+/// `TX_SAG_MV` stands in for it. A cell that reads 1,100 mV or less at
+/// rest therefore always counts as empty. With both, the lower one. On USB
+/// the periodic reading alone, as the board asks.
+pub fn under_load(rest: Option<u16>, load: Option<u16>, usb: bool) -> Option<u16> {
+    if usb {
+        return rest;
+    }
+    match (rest, load) {
+        (Some(r), Some(l)) => Some(r.min(l)),
+        (None, l) => l,
+        (Some(r), None) => Some(r.saturating_sub(TX_SAG_MV)),
+    }
+}
 #[derive(Default)]
 pub struct Battery {
     warn: u8,
@@ -216,7 +375,8 @@ pub struct Battery {
 }
 
 impl Battery {
-    /// Samples below 300 mV on USB denote an absent cell.
+    /// `mv` is M_load on battery, see `under_load`, and the periodic
+    /// reading on USB. Samples below 300 mV on USB denote an absent cell.
     pub fn update(&mut self, mv: u16, usb: bool) -> Option<u8> {
         self.warn = if mv < 1150 {
             self.warn.saturating_add(1)
@@ -266,21 +426,19 @@ pub struct Monitor {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {
     Keep,
-    Retry,
     Disconnect,
 }
 impl Monitor {
-    /// The status lamp keeps its own count of the same readings, see
-    /// `light::BusWatch`, and goes dark before D+ acts on them.
-    pub fn observe(&mut self, source: Source, sample: Option<u16>, missed: bool) -> Link {
-        if source == Source::Regulated && (missed || sample.is_none_or(|v| v < 4786)) {
-            return Link::Retry;
-        }
-        if missed || sample.is_some_and(|v| v > 5214) || source == Source::Unknown {
+    /// Two readings in a row below `VBUS_KEEP_MV` drop D+. A missing
+    /// reading counts as low. The status lamp keeps its own count of the
+    /// same readings, see `light::BusWatch`, and goes dark before D+ acts
+    /// on them.
+    pub fn observe(&mut self, source: Source, sample: Option<Reading>, missed: bool) -> Link {
+        if missed || sample.is_some_and(|v| !v.at_most(VBUS_MAX_MV)) || source != Source::Qualified
+        {
             return Link::Disconnect;
         }
-        let v = sample.unwrap_or(0);
-        let low = v < 4626;
+        let low = sample.is_none_or(|v| !v.at_least(VBUS_KEEP_MV));
         let previous = core::mem::replace(&mut self.low, low);
         if low && previous {
             Link::Disconnect
