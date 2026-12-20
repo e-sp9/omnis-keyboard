@@ -2,8 +2,11 @@
 //! the cutoff arithmetic.
 use omnis_core::{
     light::*,
-    power::{Source, VBUS_KEEP_MV},
+    power::{CONNECT_SAMPLES, Channel, Reading, Source, VBUS_KEEP_MV},
 };
+const fn r(mv: u16) -> Reading {
+    Reading::mv(mv)
+}
 
 const SETTLE: u64 = guarded(LAMP.settle_ms as u64 * 1000);
 const RESTART: u64 = guarded(RESTART_AFTER_LIGHT_US);
@@ -440,10 +443,10 @@ fn cutoff_layers_stay_inside_five_seconds() {
 fn gate_follows_the_supply() {
     let now = 9_000_000;
     let at = now - 3_000;
-    let sample = |kind, mv| {
+    let sample = |kind, mv: Option<u16>| {
         Some(Sample {
             kind,
-            mv,
+            mv: mv.map(Reading::mv),
             sampled_start_us: at,
             sampled_end_us: at + 100,
             supply_gen: 0,
@@ -509,8 +512,8 @@ fn gate_follows_the_supply() {
 }
 
 #[test]
-fn usb_light_needs_the_plug_in_test_and_d_plus() {
-    // (plugged for 1 s, test load passed, D+ connected) -> light.
+fn usb_light_needs_the_connect_burst_and_d_plus() {
+    // (plugged for 1 s, connect burst passed, D+ connected) -> light.
     for (plugged, tested, connected, ok) in [
         (false, true, true, false),
         (true, false, true, false),
@@ -531,6 +534,42 @@ fn usb_light_needs_the_plug_in_test_and_d_plus() {
     // Both stay above the D+ monitor's own limit, so the lamp goes dark
     // first.
     const { assert!(MEASURED.keep > VBUS_KEEP_MV) };
+    // The burst behind `tested` passes only with a sealed calibration, so
+    // without one the lamp has no USB limits at all.
+    let good = [Some(r(5_000)); CONNECT_SAMPLES];
+    assert_eq!(usb_limits(Source::qualify(false, good)), None);
+    assert_eq!(usb_limits(Source::qualify(true, good)), Some(MEASURED));
+    // The limits compare the exact calibrated value: 4,693.x mV is not
+    // 4,694 mV, and 4,652.x mV is not 4,653 mV.
+    let just_below = |mv: u16| {
+        (990_000..1_010_000)
+            .step_by(7)
+            .flat_map(|ppm| (1400..1500).map(move |c| (c, ppm)))
+            .map(|(c, ppm)| Reading::convert(Channel::Usb, c, ppm).unwrap())
+            .find(|v| v.floor() == mv - 1 && v.ceil() == mv)
+            .unwrap()
+    };
+    for mv in [MEASURED.start, MEASURED.keep] {
+        let v = just_below(mv);
+        assert!(!v.at_least(mv) && v.at_most(mv));
+    }
+    let l = Some(MEASURED);
+    let mut w = BusWatch::new();
+    assert!(
+        !w.observe(l, Some(just_below(MEASURED.start)), false, false)
+            .start
+    );
+    for _ in 0..2 {
+        assert!(!w.observe(l, Some(r(MEASURED.keep)), true, false).off);
+    }
+    assert!(
+        !w.observe(l, Some(just_below(MEASURED.keep)), true, false)
+            .off
+    );
+    assert!(
+        w.observe(l, Some(just_below(MEASURED.keep)), true, false)
+            .off
+    );
 }
 
 #[test]
@@ -542,41 +581,47 @@ fn vbus_watch_counts_its_own_lows() {
         // Dark: a reading only decides whether a start may come.
         let mut w = BusWatch::new();
         assert_eq!(
-            w.observe(l, Some(limits.start), false, false),
+            w.observe(l, Some(r(limits.start)), false, false),
             v(true, false)
         );
         assert_eq!(
-            w.observe(l, Some(limits.start - 1), false, false),
+            w.observe(l, Some(r(limits.start - 1)), false, false),
             v(false, false)
         );
         assert_eq!(w.observe(l, None, false, false), v(false, false));
         // Settling and first period: the start limit, inclusive. A missed
         // reading counts as low.
-        for low in [Some(limits.start - 1), None] {
+        for low in [Some(r(limits.start - 1)), None] {
             let mut w = BusWatch::new();
             for i in 1..=lows {
                 assert_eq!(w.observe(l, low, true, true).off, i == lows, "{limits:?}");
             }
             let mut w = BusWatch::new();
-            assert_eq!(w.observe(l, Some(limits.start), true, true), v(true, false));
+            assert_eq!(
+                w.observe(l, Some(r(limits.start)), true, true),
+                v(true, false)
+            );
         }
         // Lit: the keep limit, inclusive. A good reading resets the count.
         let mut w = BusWatch::new();
         for _ in 0..5 {
-            assert!(!w.observe(l, Some(limits.keep), true, false).off);
+            assert!(!w.observe(l, Some(r(limits.keep)), true, false).off);
         }
-        let below = Some(limits.keep - 1);
+        let below = Some(r(limits.keep - 1));
         if lows == 2 {
             assert!(!w.observe(l, below, true, false).off);
-            assert!(!w.observe(l, Some(limits.keep), true, false).off);
+            assert!(!w.observe(l, Some(r(limits.keep)), true, false).off);
             assert!(!w.observe(l, below, true, false).off);
         }
         assert!(w.observe(l, below, true, false).off);
     }
     // No limits: a lit lamp goes dark, a dark one may not start.
     let mut w = BusWatch::new();
-    assert_eq!(w.observe(None, Some(5_000), true, false), v(false, true));
-    assert_eq!(w.observe(None, Some(5_000), false, false), v(false, false));
+    assert_eq!(w.observe(None, Some(r(5_000)), true, false), v(false, true));
+    assert_eq!(
+        w.observe(None, Some(r(5_000)), false, false),
+        v(false, false)
+    );
 }
 
 /// The lamp task as the device runs it: the cue, then the sequencer, woken

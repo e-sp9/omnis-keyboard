@@ -5,7 +5,7 @@
 //! microseconds, for the normal image and the bench alike. All board facts
 //! and tunables are in this file.
 use crate::pins::pin;
-use crate::power::Source;
+use crate::power::{Reading, Source};
 
 /// Board contract, as fixed in the schematic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -725,7 +725,8 @@ pub enum Measurement {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample {
     pub kind: Measurement,
-    pub mv: Option<u16>,
+    /// Exact, compared without rounding.
+    pub mv: Option<Reading>,
     pub sampled_start_us: u64,
     pub sampled_end_us: u64,
     pub supply_gen: u32,
@@ -803,10 +804,10 @@ impl Permit {
                 };
                 // BusWatch cuts on the required low count. One low on a
                 // bounded source can keep a running lamp but never start it.
-                s.mv.is_some_and(|mv| (limits.start..=5214).contains(&mv))
+                s.mv.is_some_and(|v| v.within((limits.start, crate::power::VBUS_MAX_MV)))
             }
             Measurement::Tx | Measurement::Bench
-                if !self.usb && self.pf_high && s.mv.is_some_and(|v| v >= FAINT_MV) =>
+                if !self.usb && self.pf_high && s.mv.is_some_and(|v| v.at_least(FAINT_MV)) =>
             {
                 true
             }
@@ -831,9 +832,10 @@ pub fn dark_elapsed(now: u64, fell: u64) -> u32 {
         .min(u64::from(u32::MAX)) as u32
 }
 /// USB path: may a cue start? `plugged`: `PLUG_MS` have passed since USB
-/// came. `tested`: the connect burst read VBUS inside its static window.
-/// `connected`: D+ is connected, so VBUS is read every 5 ms. Without all
-/// three the lamp stays dark on USB.
+/// came. `tested`: the connect burst read VBUS inside its static window,
+/// which it does only with a sealed calibration. `connected`: D+ is
+/// connected, so VBUS is read every 5 ms. Without all three the lamp stays
+/// dark on USB.
 pub fn bus_ready(plugged: bool, tested: bool, connected: bool) -> bool {
     plugged && tested && connected
 }
@@ -850,14 +852,16 @@ pub struct UsbLimits {
     /// one, that turn the lamp off.
     pub lows: u8,
 }
-/// Limits for a source the connect burst qualified. The common path's
-/// resistance is the board's measured budget.
+/// Limits for a source the connect burst qualified, inclusive, on the
+/// exact calibrated value. Both stay above `power::VBUS_KEEP_MV`, so the
+/// lamp goes dark before D+ drops.
 pub const MEASURED: UsbLimits = UsbLimits {
     start: 4_694,
     keep: 4_653,
     lows: 2,
 };
-/// Limits for the source the connect burst found, `None` for no light.
+/// Limits for the source the connect burst found, `None` for no light. A
+/// qualified source always has a sealed calibration behind it.
 pub const fn usb_limits(source: Source) -> Option<UsbLimits> {
     match source {
         Source::Qualified => Some(MEASURED),
@@ -887,7 +891,7 @@ impl BusWatch {
     pub fn observe(
         &mut self,
         limits: Option<UsbLimits>,
-        mv: Option<u16>,
+        mv: Option<Reading>,
         lit: bool,
         strict: bool,
     ) -> Verdict {
@@ -898,13 +902,13 @@ impl BusWatch {
                 off: lit,
             };
         };
-        let start = mv.is_some_and(|mv| mv >= l.start);
+        let start = mv.is_some_and(|v| v.at_least(l.start));
         if !lit {
             self.low = 0;
             return Verdict { start, off: false };
         }
         let limit = if strict { l.start } else { l.keep };
-        if mv.is_some_and(|mv| mv >= limit) {
+        if mv.is_some_and(|v| v.at_least(limit)) {
             self.low = 0
         } else {
             self.low = self.low.saturating_add(1)

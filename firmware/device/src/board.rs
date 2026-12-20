@@ -12,7 +12,7 @@ use omnis_core::{
     journal::{Flash, WORDS},
     light::{Measurement, Sample},
     pins::*,
-    power::{Channel, StoreWindow, Supply, pofcon, word_fits},
+    power::{Channel, Reading, StoreWindow, Supply, pofcon, word_fits},
     sensor::{self, Bus, Clock, Wire},
     supervisor::Port,
 };
@@ -274,9 +274,16 @@ pub fn stop_adc() {
 
 pub struct Board {
     right: bool,
+    /// The bench image, which saves the first calibration on USB.
+    bench: bool,
     gains: Option<Gains>,
+    /// `gains` is a bench preview, not the sealed record.
+    provisional: bool,
+    /// The last SAADC offset calibration finished in time.
+    offset_ok: bool,
     cut: u32,
     pub nominal: [u32; 4],
+    last_code: i16,
     _adc: Peri<'static, peripherals::SAADC>,
     _flash: Peri<'static, peripherals::NVMC>,
     _timer: Peri<'static, peripherals::TIMER2>,
@@ -284,6 +291,7 @@ pub struct Board {
 impl Board {
     pub fn new(
         right: bool,
+        bench: bool,
         adc: Peri<'static, peripherals::SAADC>,
         flash: Peri<'static, peripherals::NVMC>,
         timer: Peri<'static, peripherals::TIMER2>,
@@ -338,18 +346,24 @@ impl Board {
         }
         SAADC.enable().write(|w| w.set_enable(true));
         SAADC.resolution().write(|w| w.0 = 2);
-        offset();
+        // Offset calibration before the first conversion. Should it not
+        // finish, every conversion fails until a later one does.
+        let offset_ok = offset();
         Self {
             right,
+            bench,
             gains: read_gains(right),
+            provisional: false,
+            offset_ok,
             cut: 0,
             nominal: [65535; 4],
+            last_code: 0,
             _adc: adc,
             _flash: flash,
             _timer: timer,
         }
     }
-    fn convert(&mut self, c: Channel, cut: bool) -> Option<(u16, u32)> {
+    fn convert(&mut self, c: Channel, cut: bool) -> Option<(Reading, u32)> {
         use saadc::vals::{Gain, Psel, Tacq};
         let (source, gain) = match c {
             Channel::System => (Psel::Vdd, Gain::Gain16),
@@ -403,32 +417,43 @@ impl Board {
         if !valid || a.result().amount().read().0 != 1 {
             return None;
         }
-        let mv = c.mv(sample)?;
-        self.nominal[i] = u32::from(mv);
-        Some((self.gains.map_or(mv, |g| g.apply(c, mv)), elapsed))
+        if !self.offset_ok {
+            return None;
+        }
+        self.nominal[i] = u32::from(c.mv(sample)?);
+        self.last_code = sample;
+        Some((Reading::convert(c, sample, self.ppm(c))?, elapsed))
     }
+    fn ppm(&self, c: Channel) -> u32 {
+        self.gains.map_or(1_000_000, |g| g.ppm(c))
+    }
+    /// The cell from one TX-synchronised 8x burst, exact.
     #[cfg(feature = "status-light-qualified")]
-    pub fn battery_mv(&self, raw: i16) -> Option<u16> {
-        let mv = Channel::Battery.mv(raw)?;
-        Some(self.gains.map_or(mv, |g| g.apply(Channel::Battery, mv)))
+    pub fn battery_mv(&self, raw: i16) -> Option<Reading> {
+        Reading::convert(Channel::Battery, raw, self.ppm(Channel::Battery))
     }
+    /// The mean of 8 conversions taken one after another, 1 ms after
+    /// ADC_EN rises, exact from the sum of the codes.
     pub fn measure_cell(&mut self, kind: Measurement) -> Sample {
         let supply_gen = crate::light::generation();
         drive(ADC_EN, true, false);
         wait(1000);
         let sampled_start_us = embassy_time::Instant::now().as_micros();
-        let mut nominal = 0;
-        let samples = (0..8).try_fold(0u32, |sum, _| {
-            let mv = self.sample(Channel::Battery)?;
-            nominal += self.nominal[2];
-            Some(sum + u32::from(mv))
+        let codes = (0..8).try_fold(0u32, |sum, _| {
+            self.convert(Channel::Battery, false)?;
+            Some(sum + self.last_code.max(0) as u32)
         });
         let sampled_end_us = embassy_time::Instant::now().as_micros();
         set(ADC_EN, false);
-        self.nominal[2] = samples.map_or(u32::from(u16::MAX), |_| (nominal + 4) / 8);
+        let (num, den) = Channel::Battery.scale();
+        self.nominal[2] = codes.map_or(u32::from(u16::MAX), |sum| {
+            (sum * num + den * 4096 * 4) / (den * 4096 * 8)
+        });
         Sample {
             kind,
-            mv: samples.map(|v| ((v + 4) / 8) as u16),
+            mv: codes.and_then(|sum| {
+                Reading::mean(Channel::Battery, sum, 8, self.ppm(Channel::Battery))
+            }),
             sampled_start_us,
             sampled_end_us,
             supply_gen,
@@ -549,10 +574,31 @@ fn slack() -> u32 {
 pub fn stable() -> bool {
     CLOCK.hfclkstat().read().0 & 0x10001 == 0x10001
 }
-fn ready() {
-    while NVMC.ready().read().0 == 0 {
-        core::hint::spin_loop()
+/// Longest NVMC wait after a word (41 µs at most) or a 2 ms partial erase,
+/// with room for the slower internal oscillator.
+const NVMC_WAIT_US: u32 = 4000;
+/// Waits for the NVMC with a limit. A controller still busy after the
+/// longest page erase (85 ms) is broken: cut the optics and the lamp and
+/// reset, as for a stuck SAADC.
+fn ready() -> bool {
+    if until(NVMC_WAIT_US, || NVMC.ready().read().0 != 0) {
+        return true;
     }
+    if !until(90_000, || NVMC.ready().read().0 != 0) {
+        emergency();
+        crate::light::kill();
+        cortex_m::peripheral::SCB::sys_reset()
+    }
+    false
+}
+/// The left's power-fail comparator fell below 2.5 V since the last clear.
+/// The right keeps the comparator off, so the event never fires there.
+fn pof_seen() -> bool {
+    POWER.events_pofwarn().read() != 0
+}
+fn pof_clear() {
+    POWER.events_pofwarn().write_value(0);
+    cortex_m::asm::dsb();
 }
 pub fn read_word(addr: usize) -> u32 {
     assert!((CALIBRATION..0x100000).contains(&addr) && addr.is_multiple_of(4));
@@ -569,38 +615,41 @@ impl Board {
         v: u32,
         closing: Option<(Supply, StoreWindow)>,
     ) -> bool {
-        if !word_fits(slack()) || read_word(addr) & v != v {
+        if !word_fits(slack()) || read_word(addr) & v != v || pof_seen() {
             return false;
         }
         // No light during a flash write: a lit lamp goes dark first.
         crate::light::flash();
         NVMC.config().write(|w| w.0 = 1);
-        ready();
+        let idle = ready();
         // At the store boundary check the live peripheral flags once more.
-        let ok = if let Some((supply, window)) = closing {
-            // Right only: no USBD monitoring. All slow work, including
-            // NVMC setup, precedes the final timestamp check.
-            commit_close(supply, window, addr, v)
-        } else {
-            cortex_m::interrupt::free(|_| {
-                let live = self.supply();
-                if !word_fits(slack())
-                    || !consume_slots(1)
-                    || live.transition
-                    || live.usb != POWER.usbregstatus().read().vbusdetect()
-                    || POWER.events_usbremoved().read() != 0
-                {
-                    return false;
-                }
-                // NVMC is exclusively held. read_word validated alignment and bounds.
-                unsafe { core::ptr::write_volatile(addr as *mut u32, v) }
-                true
-            })
-        };
-        ready();
+        let ok = idle
+            && if let Some((supply, window)) = closing {
+                // Right only: no USBD monitoring. All slow work, including
+                // NVMC setup, precedes the final timestamp check.
+                commit_close(supply, window, addr, v)
+            } else {
+                cortex_m::interrupt::free(|_| {
+                    let live = self.supply();
+                    if !word_fits(slack())
+                        || !consume_slots(1)
+                        || live.transition
+                        || live.usb != POWER.usbregstatus().read().vbusdetect()
+                        || POWER.events_usbremoved().read() != 0
+                        || pof_seen()
+                    {
+                        return false;
+                    }
+                    // NVMC is exclusively held. read_word validated alignment and bounds.
+                    unsafe { core::ptr::write_volatile(addr as *mut u32, v) }
+                    true
+                })
+            };
+        let done = ready();
         NVMC.config().write(|w| w.0 = 0);
-        ready();
-        ok && read_word(addr) == v
+        // A warning during the write means NVMC may have refused it.
+        // Report it as refused, whatever the word reads back as.
+        ready() && done && ok && !pof_seen() && read_word(addr) == v && !pof_seen()
     }
     pub fn partial(&mut self, addr: usize) -> bool {
         if !(CALIBRATION..0x100000).contains(&addr)
@@ -610,21 +659,31 @@ impl Board {
         {
             return false;
         }
+        if pof_seen() {
+            return false;
+        }
         crate::light::flash();
         NVMC.erasepagepartialcfg().write(|w| w.0 = 2);
         NVMC.config().write(|w| w.0 = 2);
-        ready();
+        let idle = ready();
         let ok = cortex_m::interrupt::free(|_| {
-            if !self.supply().usable() || !stable() || slack() < 2300 || !consume_slots(4) {
+            if !idle
+                || !self.supply().usable()
+                || !stable()
+                || slack() < 2300
+                || !consume_slots(4)
+                || pof_seen()
+            {
                 return false;
             }
             NVMC.erasepagepartial().write_value(addr as u32);
             true
         });
-        ready();
+        let done = ready();
         NVMC.config().write(|w| w.0 = 0);
-        ready();
-        ok
+        // A step during a warning may not have erased. Report it as
+        // refused, so that the step runs again after a fresh check.
+        ready() && done && ok && !pof_seen()
     }
 }
 impl Flash for Board {
@@ -644,13 +703,20 @@ impl Flash for Board {
         {
             return false;
         }
+        // Clear an old warning first, then read the supply. A fall below
+        // the comparator after the clear raises it again, and one before it
+        // shows in the reading.
+        pof_clear();
         let Some(usb) = self.sample(Channel::Usb) else {
             return false;
         };
         let Some(sys) = self.sample(Channel::System) else {
             return false;
         };
-        s.flash_ok(sys, usb) && self.supply().same_session(s) && fine().wrapping_sub(start) <= 500
+        s.flash_ok(sys, usb, self.calibrated() || self.bench)
+            && !pof_seen()
+            && self.supply().same_session(s)
+            && fine().wrapping_sub(start) <= 500
     }
     fn program(&mut self, i: usize, v: u32) -> bool {
         self.right && i < 2 * WORDS && self.program_at(LOG + i * 4, v)
@@ -661,16 +727,19 @@ impl Flash for Board {
 }
 impl Port for Board {
     fn battery(&mut self) -> Option<u16> {
-        self.measure_cell(Measurement::Periodic).mv
+        self.measure_cell(Measurement::Periodic)
+            .mv
+            .map(Reading::floor)
     }
-    fn sample(&mut self, c: Channel) -> Option<u16> {
+    fn sample(&mut self, c: Channel) -> Option<Reading> {
         self.convert(c, false).map(|s| s.0)
     }
     fn calibrated(&self) -> bool {
-        self.gains.is_some()
+        self.gains.is_some() && !self.provisional
     }
-    fn refresh_offset(&mut self) {
-        offset()
+    fn refresh_offset(&mut self) -> bool {
+        self.offset_ok = offset();
+        self.offset_ok
     }
     fn reset_ok(&self) -> bool {
         self.right && (0..2).all(|i| UICR.pselreset(i).read().0 == u32::from(RESET_N))
@@ -720,7 +789,7 @@ impl Port for Board {
         }
         GPIOTE.intenset(0).write(|w| w.0 = 1)
     }
-    fn sample_and_cut(&mut self) -> Option<(u16, u32, u32)> {
+    fn sample_and_cut(&mut self) -> Option<(Reading, u32, u32)> {
         motion_off();
         for count in &OMNIS_CYCLES {
             count.store(0, Ordering::Relaxed);
@@ -792,10 +861,14 @@ fn sample_cut(started: bool) -> (bool, u32) {
     })
 }
 
-fn offset() {
+/// TASKS_CALIBRATEOFFSET with the SAADC idle, waited for up to 2 ms. The
+/// SAADC is stopped after every conversion, so it is idle here.
+fn offset() -> bool {
     SAADC.events_calibratedone().write_value(0);
     SAADC.tasks_calibrateoffset().write_value(1);
-    assert!(until(2000, || SAADC.events_calibratedone().read() != 0));
+    let done = until(2000, || SAADC.events_calibratedone().read() != 0);
+    SAADC.events_calibratedone().write_value(0);
+    done
 }
 
 fn read_gains(right: bool) -> Option<Gains> {
@@ -805,8 +878,11 @@ fn read_gains(right: bool) -> Option<Gains> {
     )
 }
 impl Board {
+    /// Bench only, in RAM until reset. The optics then use the gain 1.0
+    /// limits, and nothing counts as calibrated.
     pub fn preview(&mut self, gains: Gains) {
-        self.gains = Some(gains)
+        self.gains = Some(gains);
+        self.provisional = true
     }
     pub fn stored(&self) -> bool {
         read_gains(self.right).is_some()

@@ -23,8 +23,10 @@ pub const ADC_EN: u8 = pin(0, 6);
 pub const PF_N: u8 = pin(0, 27);
 /// Open on both boards.
 pub const SPARE: u8 = pin(0, 26);
-/// Pins with nothing attached. They stay inputs with the buffer
-/// disconnected and no pull, which draws no current and raises no event.
+/// Pins with nothing attached: P0.26 on both sides, P0.27 on the left.
+/// They stay inputs with the buffer disconnected and no pull, PIN_CNF = 2,
+/// which draws no current and raises no event. The board text's internal
+/// pull-down is not used: a disconnected buffer has nothing to float.
 pub const fn open(right: bool) -> &'static [u8] {
     if right { &[SPARE] } else { &[SPARE, PF_N] }
 }

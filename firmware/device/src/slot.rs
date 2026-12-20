@@ -14,24 +14,27 @@ use nrf_mpsl::raw::*;
 use omnis_core::{
     journal::Step,
     power::Channel,
-    schedule::{Pending, Priority, SlotPolicy},
+    schedule::{Pending, Priority, Refusals, SlotPolicy},
     supervisor::{State, Supervisor},
 };
 
 pub enum Job {
     Start,
     Rotate,
-    Store(Request),
+    Store(Request, Refusals),
 }
 impl Job {
     pub fn kind(&self) -> Pending {
         match self {
             Self::Start => Pending::Start,
             Self::Rotate => Pending::Rotate,
-            Self::Store(_) => Pending::Store,
+            Self::Store(..) => Pending::Store,
         }
     }
 }
+/// Settings requests given up after `Refusals` ran out, since boot.
+#[unsafe(no_mangle)]
+pub static OMNIS_STORE: AtomicU32 = AtomicU32::new(0);
 pub struct Work {
     pub s: Supervisor<Board>,
     pub job: Option<Job>,
@@ -72,20 +75,27 @@ fn perform(w: &mut Work) {
                 w.job = Some(Job::Rotate)
             }
         }
-        Job::Store(req) => {
+        Job::Store(req, mut refusals) => {
             let supply = s.supply();
+            // A settings write waits for a dark lamp rather than cut a cue,
+            // and for idle optics. Neither counts as a refusal.
+            if crate::light::lit() || s.idle().is_none() {
+                w.job = Some(Job::Store(req, refusals));
+                return;
+            }
             // Re-check VBUS inside the granted timeslot, immediately before
             // the operation. A queued request never inherits a stale sample.
-            // A settings write waits for a dark lamp rather than cut a cue.
-            let good = !crate::light::lit()
-                && (!supply.attached || s.sample(Channel::Usb).is_some_and(|mv| s.source.keep(mv)));
+            let good = !supply.attached || s.sample(Channel::Usb).is_some_and(|v| s.source.keep(v));
             if good
                 && let Some(board) = s.idle()
                 && let Some(result) = req.execute(board)
             {
                 w.finished = Some(result)
+            } else if refusals.refused(now()) {
+                OMNIS_STORE.fetch_add(1, Release);
+                w.finished = Some(false)
             } else {
-                w.job = Some(Job::Store(req))
+                w.job = Some(Job::Store(req, refusals))
             }
         }
     }

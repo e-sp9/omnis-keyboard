@@ -153,7 +153,7 @@ pub fn cell(sample: Sample, request: Option<Need>) -> bool {
         {
             return false;
         }
-        let good = sample.mv.is_some_and(|v| v >= FAINT_MV);
+        let good = sample.mv.is_some_and(|v| v.at_least(FAINT_MV));
         if request.is_some() && need() != request {
             // A replacement request needs its own conversion. Never
             // ignore a weak or failed reading while the lamp is on.
@@ -590,7 +590,8 @@ pub async fn run(right: bool, mut lamp: Lamp, boot: omnis_core::light::Boot) {
         light.cell(
             p.sample
                 .filter(|s| s.kind == omnis_core::light::Measurement::Tx)
-                .and_then(|s| s.mv),
+                .and_then(|s| s.mv)
+                .map(omnis_core::power::Reading::floor),
             answer,
         );
         if PEER_LOST.swap(false, AcqRel) && light.showing_peer() {

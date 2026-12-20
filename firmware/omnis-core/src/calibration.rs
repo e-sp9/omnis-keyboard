@@ -1,5 +1,5 @@
 //! A sealed, side-specific one-point calibration record. Gain is in ppm.
-use crate::power::Channel;
+use crate::power::{Channel, SENSOR_REFERENCE_MV};
 pub const CHANNELS: [Channel; 4] = [
     Channel::System,
     Channel::Usb,
@@ -13,7 +13,8 @@ pub struct Gains([u32; 4]);
 impl Gains {
     pub fn derive(right: bool, nominal: [u32; 4], reference: [u32; 4]) -> Option<Self> {
         let mut gains = [1_000_000; 4];
-        for (i, range) in [(2700..=3400), (4500..=5250), (1000..=1650), (1801..=1998)]
+        let sensor = u32::from(SENSOR_REFERENCE_MV.0)..=u32::from(SENSOR_REFERENCE_MV.1);
+        for (i, range) in [(2700..=3400), (4500..=5250), (1000..=1650), sensor]
             .into_iter()
             .enumerate()
         {
@@ -32,14 +33,15 @@ impl Gains {
         }
         Some(Self(gains))
     }
-    pub fn apply(self, c: Channel, mv: u16) -> u16 {
-        let index = match c {
+    /// The stored gain for one channel, in ppm. `Reading::convert` applies
+    /// it to the code in the same step as the nominal scale.
+    pub fn ppm(self, c: Channel) -> u32 {
+        self.0[match c {
             Channel::System => 0,
             Channel::Usb => 1,
             Channel::Battery => 2,
             Channel::Sensor => 3,
-        };
-        ((u64::from(mv) * u64::from(self.0[index]) + 500_000) / 1_000_000) as u16
+        }]
     }
     pub fn encode(self, right: bool) -> [u32; WORDS] {
         let mut w = [0; WORDS];

@@ -2,7 +2,7 @@
 //! supply changes. A timestamp can be one tick early even without an ISR.
 use omnis_core::{
     light::*,
-    power::{Link as BusLink, Monitor, Source},
+    power::{Link as BusLink, Monitor, Reading, Source},
 };
 
 const T: u64 = 1_000_000;
@@ -11,7 +11,7 @@ const GEN: u32 = 73;
 fn sample(kind: Measurement, mv: u16, at: u64) -> Sample {
     Sample {
         kind,
-        mv: Some(mv),
+        mv: Some(Reading::mv(mv)),
         sampled_start_us: at,
         sampled_end_us: at + 100,
         supply_gen: GEN,
@@ -199,10 +199,10 @@ fn last_vbus_sample_at_write_wins_without_an_intervening_cut() {
     let kind = Measurement::Usb(Source::Qualified);
     let mut w = BusWatch::new();
     let before = permit(sample(kind, 5000, T));
-    let old = w.observe(Some(MEASURED), Some(5000), false, false);
+    let old = w.observe(Some(MEASURED), Some(Reading::mv(5000)), false, false);
     assert!(old.start && before.gate(T + 100).start);
     let low = MEASURED.start - 1;
-    let update = w.observe(Some(MEASURED), Some(low), false, false);
+    let update = w.observe(Some(MEASURED), Some(Reading::mv(low)), false, false);
     assert!(!update.start && !update.off);
     let latest = permit(sample(kind, low, T + 100));
     assert_eq!(latest.supply_gen, before.supply_gen);
@@ -230,7 +230,7 @@ fn qualified_source_drops_on_the_second_low_or_miss() {
         (None, false),
         (Some(4950), true),
     ] {
-        let reading = if late { None } else { mv };
+        let reading = if late { None } else { mv.map(Reading::mv) };
         let mut w = BusWatch::new();
         assert!(!w.observe(Some(MEASURED), reading, true, true).off);
         assert!(w.observe(Some(MEASURED), reading, true, true).off);
@@ -238,12 +238,12 @@ fn qualified_source_drops_on_the_second_low_or_miss() {
     let mut m = Monitor::default();
     assert_eq!(m.observe(Source::Qualified, None, false), BusLink::Keep);
     assert_eq!(
-        m.observe(Source::Qualified, Some(4625), false),
+        m.observe(Source::Qualified, Some(Reading::mv(4625)), false),
         BusLink::Disconnect
     );
     for other in [Source::Unknown, Source::Detached] {
         assert_eq!(
-            Monitor::default().observe(other, Some(5000), false),
+            Monitor::default().observe(other, Some(Reading::mv(5000)), false),
             BusLink::Disconnect
         );
     }

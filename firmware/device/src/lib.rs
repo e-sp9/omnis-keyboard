@@ -90,14 +90,14 @@ fn chip(bench: bool) -> nrf::Peripherals {
 }
 pub async fn bringup<const RIGHT: bool>() {
     let p = chip(true);
-    let board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
+    let board = board::Board::new(RIGHT, true, p.SAADC, p.NVMC, p.TIMER2);
     let (lamp, ..) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3);
     bench::run(board, RIGHT, board::watchdog(p.WDT), lamp).await
 }
 
 pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     let p = chip(false);
-    let mut board = board::Board::new(RIGHT, p.SAADC, p.NVMC, p.TIMER2);
+    let mut board = board::Board::new(RIGHT, false, p.SAADC, p.NVMC, p.TIMER2);
     // The lamp pins are driven inactive before the first path to System OFF.
     let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3);
     let powered = || nrf::pac::POWER.usbregstatus().read().vbusdetect();
@@ -109,6 +109,7 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
             use omnis_core::supervisor::Port;
             let s = board.supply();
             rest.mv
+                .map(omnis_core::power::Reading::floor)
                 .filter(|_| !s.usb && s.usable() && rest.supply_gen == light::generation())
         });
         if cell.is_none_or(|mv| mv < 1150) && !powered() {

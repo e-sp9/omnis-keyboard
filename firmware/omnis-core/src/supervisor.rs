@@ -2,11 +2,14 @@
 //! cancellation point exists between a decision and the corresponding edge.
 use crate::journal::{self, Boot, Flash, Rotation, Step};
 use crate::light::{Dark, OPTICAL_AFTER_LIGHT_US};
-use crate::power::{CONNECT_SAMPLES, Channel, Channel::*, Source, Stop, StoreWindow, Supply};
+use crate::power::{
+    CONNECT_SAMPLES, Channel, Channel::*, Reading, SENSOR_MV, STOP_VBUS_MV, Source, Stop,
+    StoreWindow, Supply, sensor_window,
+};
 use crate::sensor::{self, Bus, Delta, Diagnostics, Fault};
 
-fn verify_bench(mv: u16) -> Result<(), Fault> {
-    if (1801..=1998).contains(&mv) {
+fn verify(v: Reading, window: (u16, u16)) -> Result<(), Fault> {
+    if v.within(window) {
         Ok(())
     } else {
         Err(Fault::Voltage)
@@ -14,9 +17,13 @@ fn verify_bench(mv: u16) -> Result<(), Fault> {
 }
 pub trait Port: Bus + Flash {
     fn reset_ok(&self) -> bool;
+    /// The gains in use come from a sealed record read back at boot. A
+    /// bench preview is not a calibration.
     fn calibrated(&self) -> bool;
-    fn refresh_offset(&mut self);
-    fn sample(&mut self, c: Channel) -> Option<u16>;
+    /// SAADC offset calibration, waited for with a limit. False leaves
+    /// every later conversion failing until a calibration succeeds.
+    fn refresh_offset(&mut self) -> bool;
+    fn sample(&mut self, c: Channel) -> Option<Reading>;
     fn supply(&self) -> Supply;
     fn battery(&mut self) -> Option<u16>;
     /// Drive the status lamp's PWM and then its enable low, without delay.
@@ -29,7 +36,7 @@ pub trait Port: Bus + Flash {
     fn connect_motion(&mut self);
     fn arm_motion(&mut self);
     /// Final system sample and cutoff without an intervening conversion.
-    fn sample_and_cut(&mut self) -> Option<(u16, u32, u32)>;
+    fn sample_and_cut(&mut self) -> Option<(Reading, u32, u32)>;
     fn close_word(&mut self, s: Supply, index: usize, word: u32, window: StoreWindow) -> bool
     where
         Self: Sized,
@@ -63,14 +70,14 @@ pub struct Supervisor<P> {
     diag: Diagnostics,
     rotation: Option<Rotation>,
     pub source: Source,
-    previous: Option<(u16, u32)>,
+    previous: Option<(Reading, u32)>,
     bench: bool,
     measure: bool,
     /// Lamp rises counted when the optics last rose.
     lamp_rises: u32,
     last_calibration_sample: u32,
     pub fault: Option<Fault>,
-    pub last_sensor: Option<u16>,
+    pub last_sensor: Option<Reading>,
 }
 impl<P: Port> Supervisor<P> {
     pub fn new(mut port: P) -> Self {
@@ -147,7 +154,7 @@ impl<P: Port> Supervisor<P> {
             self.state
         }
     }
-    pub fn refresh_offset(&mut self) {
+    pub fn refresh_offset(&mut self) -> bool {
         self.port.refresh_offset()
     }
     /// Consume an insertion between polls, never inside the final stop checks.
@@ -162,15 +169,15 @@ impl<P: Port> Supervisor<P> {
     pub fn running(&self) -> bool {
         self.state == State::Running
     }
-    pub fn can_close_inserted(&mut self, sample: u16) -> bool {
+    pub fn can_close_inserted(&mut self, sample: Reading) -> bool {
         self.running()
             && self.source == Source::Detached
             && self.supply().pf_high
-            && (4834..=5214).contains(&sample)
-            && self.previous.is_some_and(|(mv, t)| {
-                (4834..=5214).contains(&mv) && self.now().wrapping_sub(t) <= 5279
-            })
-            && self.sample(System).is_some_and(|v| v >= 3146)
+            && sample.within(STOP_VBUS_MV)
+            && self
+                .previous
+                .is_some_and(|(v, t)| v.within(STOP_VBUS_MV) && self.now().wrapping_sub(t) <= 5279)
+            && self.sample(System).is_some_and(|v| v.at_least(3146))
     }
     /// EGU1 supplies the time since USB insertion. Never wait indefinitely
     /// with optics on. Invalid or changing readings cannot close the record.
@@ -179,7 +186,7 @@ impl<P: Port> Supervisor<P> {
             return;
         }
         let sample = self.sample(Usb);
-        if sample.is_some_and(|mv| self.can_close_inserted(mv)) {
+        if sample.is_some_and(|v| self.can_close_inserted(v)) {
             self.stop();
         } else if elapsed >= 1_000_000 {
             self.fail(Fault::NoBackup);
@@ -196,14 +203,14 @@ impl<P: Port> Supervisor<P> {
     pub fn battery(&mut self) -> Option<u16> {
         self.port.battery()
     }
-    pub fn sample(&mut self, c: Channel) -> Option<u16> {
+    pub fn sample(&mut self, c: Channel) -> Option<Reading> {
         let v = self.port.sample(c);
         if c == Sensor {
             self.last_sensor = v
         }
         v
     }
-    pub fn monitor(&mut self, v: Option<u16>) {
+    pub fn monitor(&mut self, v: Option<Reading>) {
         self.previous = v.map(|mv| (mv, self.now()))
     }
     /// Other flash clients may run only while optics are off and no close
@@ -212,7 +219,8 @@ impl<P: Port> Supervisor<P> {
         matches!(self.state, State::Locked | State::Off).then_some(&mut self.port)
     }
     /// Left, before D+: read VBUS_MON without load, every reading in the
-    /// static window and the supply unchanged across the burst.
+    /// static window and the supply unchanged across the burst. Without a
+    /// sealed calibration D+ stays off.
     pub fn qualify_source(&mut self) -> Source {
         let s = self.supply();
         if self.idle().is_none() || !s.usb || !s.usable() || s.attached {
@@ -221,11 +229,16 @@ impl<P: Port> Supervisor<P> {
         let readings = core::array::from_fn(|_| self.port.sample(Usb));
         self.monitor(readings[CONNECT_SAMPLES - 1]);
         self.source = if self.supply() == s {
-            Source::qualify(readings)
+            Source::qualify(self.port.calibrated(), readings)
         } else {
             Source::Unknown
         };
         self.source
+    }
+    /// SENS_MON limits for this start: the sealed gain's, or on the bench
+    /// before one is sealed, the gain 1.0 limits.
+    pub fn sensor_window(&self) -> (u16, u16) {
+        sensor_window(self.port.calibrated())
     }
     /// Sensor absent, SWD-commanded test only. The same START interlock,
     /// voltage checks and manual recovery apply to both bench commands.
@@ -236,6 +249,9 @@ impl<P: Port> Supervisor<P> {
         self.measure = true;
         true
     }
+    /// A normal start needs a sealed calibration and battery power: the
+    /// right never starts its optics on USB alone. Only the bench starts
+    /// on USB, and never with D+ attached.
     pub fn start(&mut self, bench: bool) -> bool {
         if self.state != State::Off
             || !self.port.reset_ok()
@@ -258,10 +274,12 @@ impl<P: Port> Supervisor<P> {
             return false;
         };
         if !self.source.start(supply, v)
-            || (!supply.usb && v >= 120)
+            || (!supply.usb && v.at_least(120))
             || (bench && (!supply.usb || supply.attached))
-            || self.sample(System).is_none_or(|v| v < supply.threshold())
-            || self.sample(Sensor).is_none_or(|v| v >= 100)
+            || self
+                .sample(System)
+                .is_none_or(|v| !v.at_least(supply.threshold()))
+            || self.sample(Sensor).is_none_or(|v| v.at_least(100))
             || !self.port.permit(false)
         {
             return false;
@@ -279,7 +297,7 @@ impl<P: Port> Supervisor<P> {
         // word must not authorize the edge from the earlier reading.
         let voltage = self.sample(System);
         let energized = self.port.critical(|p| {
-            if voltage.is_none_or(|v| v < supply.threshold())
+            if voltage.is_none_or(|v| !v.at_least(supply.threshold()))
                 || p.supply() != supply
                 || p.interrupted()
                 || !p.reset_ok()
@@ -346,42 +364,47 @@ impl<P: Port> Supervisor<P> {
     }
     fn poll(&mut self, motion: bool) -> Result<Option<Delta>, Fault> {
         let elapsed = self.now().wrapping_sub(self.phase);
+        // A normal start needs the sealed gain, so only the bench can see
+        // the gain 1.0 limits.
+        let window = if self.bench {
+            self.sensor_window()
+        } else {
+            SENSOR_MV
+        };
         match self.state {
             State::Rising => {
                 if elapsed >= 150_000 {
                     return Err(Fault::Timeout);
                 }
                 let v = self.sample(Sensor).ok_or(Fault::Voltage)?;
-                if v > if self.bench { 1998 } else { 2050 } {
+                if !v.at_most(window.1) {
                     return Err(Fault::Voltage);
                 }
-                if v >= 1750 {
+                if v.at_least(window.0) {
                     self.enter(State::Settling)
                 }
             }
             State::Settling if self.bench && elapsed < 10_000 => {
                 // No optical IC is mounted. Watch the rising rail continuously.
-                if self.sample(Sensor).is_none_or(|v| v > 1998) {
+                if self.sample(Sensor).is_none_or(|v| !v.at_most(window.1)) {
                     return Err(Fault::Voltage);
                 }
             }
             State::Settling if elapsed >= 10_000 => {
                 let v = self.sample(Sensor).ok_or(Fault::Voltage)?;
                 if self.bench {
-                    verify_bench(v)?;
+                    verify(v, window)?;
                     if self.measure {
                         self.enter(State::Calibrating);
                         self.last_calibration_sample = self.phase;
                         return Ok(None);
                     }
                     // Route a simulated out-of-window sample through the same trip comparator.
-                    return verify_bench(2051)
+                    return verify(Reading::mv(window.1 + 1), window)
                         .map_err(|_| Fault::Simulated)
                         .map(|_| None);
                 }
-                if !(1750..=2050).contains(&v) {
-                    return Err(Fault::Voltage);
-                }
+                verify(v, window)?;
                 self.port.connect_motion();
                 sensor::reset(&mut self.port)?;
                 self.enter(State::Reset)
@@ -391,7 +414,7 @@ impl<P: Port> Supervisor<P> {
                 if self.now().wrapping_sub(self.last_calibration_sample) < 10_000 {
                     return Ok(None);
                 }
-                verify_bench(self.sample(Sensor).ok_or(Fault::Voltage)?)?;
+                verify(self.sample(Sensor).ok_or(Fault::Voltage)?, window)?;
                 self.last_calibration_sample = self.now();
                 if self.last_calibration_sample.wrapping_sub(self.phase) >= 3_000_000 {
                     return Err(Fault::MeasurementComplete);
@@ -426,9 +449,7 @@ impl<P: Port> Supervisor<P> {
                 }
                 if elapsed >= 950_000 {
                     self.phase = self.phase.wrapping_add(950_000);
-                    if !(1750..=2050).contains(&self.sample(Sensor).ok_or(Fault::Voltage)?) {
-                        return Err(Fault::Voltage);
-                    }
+                    verify(self.sample(Sensor).ok_or(Fault::Voltage)?, window)?;
                     sensor::identity(&mut self.port)?;
                     return self.diag.check(&mut self.port).map(Some);
                 }
@@ -512,7 +533,10 @@ impl<P: Port> Supervisor<P> {
     fn preflight(&mut self, s: Supply) -> Option<(Stop, u32)> {
         let before = self.sample(Usb)?;
         let first = self.sample(System)?;
-        if first < 2731 || self.port.read(0) != 0x3e || sensor::status(&mut self.port).is_err() {
+        if !first.at_least(2731)
+            || self.port.read(0) != 0x3e
+            || sensor::status(&mut self.port).is_err()
+        {
             return None;
         }
         let sensor = self.sample(Sensor)?;

@@ -1,7 +1,10 @@
 use omnis_core::{
+    calibration::Gains,
     journal::{self, Boot, CHECK, END, Flash, Rotation, START, Step, WORDS},
     light::{Dark, OPTICAL_AFTER_LIGHT_US},
-    power::{CONNECT_SAMPLES, Channel, Source, Supply},
+    power::{
+        CONNECT_SAMPLES, Channel, Reading, SENSOR_MV, SENSOR_RAW_MV, Source, Supply, VBUS_KEEP_MV,
+    },
     sensor::{self, Bus, Clock, Delta, Diagnostics, Fault},
     supervisor::{Port, State, Supervisor},
 };
@@ -36,6 +39,10 @@ struct Stimulus {
     lamp_fell: Cell<Option<u32>>,
     lamp_asked: Cell<bool>,
     lamp_gap: Cell<Option<u32>>,
+    /// Overrides `sensor` with an exact, non-whole-mV reading.
+    exact: Cell<Option<Reading>>,
+    offsets: Cell<u32>,
+    offset_fails: Cell<bool>,
 }
 impl Stimulus {
     fn advance(&self, t: u32) {
@@ -169,42 +176,23 @@ impl Port for Fixture {
     fn calibrated(&self) -> bool {
         !self.samples.uncalibrated.get()
     }
-    fn refresh_offset(&mut self) {}
+    fn refresh_offset(&mut self) -> bool {
+        assert!(!self.samples.enabled.get());
+        self.samples.offsets.set(self.samples.offsets.get() + 1);
+        !self.samples.offset_fails.get()
+    }
     fn reset_ok(&self) -> bool {
         self.reset
     }
-    fn sample(&mut self, c: Channel) -> Option<u16> {
-        let s = &self.samples;
-        if s.lamp_asked.get() && s.lamp_gap.get().is_none() {
-            assert!(!s.lamp_high.get());
-            let gap = s
-                .lamp_fell
-                .get()
-                .map_or(u32::MAX, |t| s.time.get().wrapping_sub(t));
-            s.lamp_gap.set(Some(gap))
+    fn sample(&mut self, c: Channel) -> Option<Reading> {
+        if c == Channel::Sensor
+            && self.samples.enabled.get()
+            && let Some(r) = self.samples.exact.get()
+        {
+            self.delay(10);
+            return Some(r);
         }
-        self.delay(10);
-        match c {
-            Channel::System if self.samples.drop_at_start.get() && self.words[4] == START => {
-                Some(2749)
-            }
-            Channel::System if self.samples.sag.get() && self.words[5] == END => Some(2490),
-            Channel::System => Some(if self.supply().usb && self.samples.bus.get() >= 4834 {
-                3250
-            } else {
-                self.samples.vsys.get()
-            }),
-            Channel::Sensor if self.samples.enabled.get() => {
-                let mv = self.samples.sensor.get();
-                (mv != u16::MAX).then_some(mv)
-            }
-            Channel::Sensor => Some(0),
-            Channel::Battery => self.battery(),
-            Channel::Usb => {
-                self.samples.samples.set(self.samples.samples.get() + 1);
-                Some(self.samples.bus.get())
-            }
-        }
+        self.sample_mv(c).map(Reading::mv)
     }
     fn supply(&self) -> Supply {
         Supply {
@@ -263,18 +251,18 @@ impl Port for Fixture {
         assert!(self.samples.connected.get());
         self.samples.armed.set(true)
     }
-    fn sample_and_cut(&mut self) -> Option<(u16, u32, u32)> {
+    fn sample_and_cut(&mut self) -> Option<(Reading, u32, u32)> {
         self.delay(8);
         self.off();
         if self.samples.cut_rise.get() {
             self.samples.bus.set(150)
         }
         Some((
-            if self.supply().usb && self.samples.bus.get() >= 4834 {
+            Reading::mv(if self.supply().usb && self.samples.bus.get() >= 4834 {
                 3250
             } else {
                 self.samples.vsys.get()
-            },
+            }),
             460,
             self.now(),
         ))
@@ -282,6 +270,42 @@ impl Port for Fixture {
     fn critical<T>(&mut self, op: impl FnOnce(&mut Self) -> T) -> T {
         self.readbacks += 1;
         op(self)
+    }
+}
+
+impl Fixture {
+    fn sample_mv(&mut self, c: Channel) -> Option<u16> {
+        let s = &self.samples;
+        if s.lamp_asked.get() && s.lamp_gap.get().is_none() {
+            assert!(!s.lamp_high.get());
+            let gap = s
+                .lamp_fell
+                .get()
+                .map_or(u32::MAX, |t| s.time.get().wrapping_sub(t));
+            s.lamp_gap.set(Some(gap))
+        }
+        self.delay(10);
+        match c {
+            Channel::System if self.samples.drop_at_start.get() && self.words[4] == START => {
+                Some(2749)
+            }
+            Channel::System if self.samples.sag.get() && self.words[5] == END => Some(2490),
+            Channel::System => Some(if self.supply().usb && self.samples.bus.get() >= 4834 {
+                3250
+            } else {
+                self.samples.vsys.get()
+            }),
+            Channel::Sensor if self.samples.enabled.get() => {
+                let mv = self.samples.sensor.get();
+                (mv != u16::MAX).then_some(mv)
+            }
+            Channel::Sensor => Some(0),
+            Channel::Battery => self.battery(),
+            Channel::Usb => {
+                self.samples.samples.set(self.samples.samples.get() + 1);
+                Some(self.samples.bus.get())
+            }
+        }
     }
 }
 
@@ -559,12 +583,12 @@ fn stop_before_first_motion_never_completes_record() {
 fn connect_burst_reads_unloaded_usb_only_while_idle() {
     let mut f = Fixture::new();
     f.usb = true;
-    f.samples.bus.set(4630);
+    f.samples.bus.set(VBUS_KEEP_MV);
     let h = f.samples.clone();
     let mut s = Supervisor::new(f);
     assert_eq!(s.qualify_source(), Source::Qualified);
     assert_eq!(h.samples.get(), CONNECT_SAMPLES);
-    h.bus.set(4629);
+    h.bus.set(VBUS_KEEP_MV - 1);
     assert_eq!(s.qualify_source(), Source::Unknown);
     assert_eq!(s.source, Source::Unknown);
     assert_eq!(h.samples.get(), 2 * CONNECT_SAMPLES);
@@ -589,26 +613,44 @@ fn trip_on_bad_status_or_overdue_period() {
 }
 #[test]
 fn bench_pulse_trip_reboot_and_manual_service() {
-    for (v, fault) in [
-        (1801, Fault::Simulated),
-        (1842, Fault::Simulated),
-        (1958, Fault::Simulated),
-        (1998, Fault::Simulated),
-        (1800, Fault::Voltage),
-        (1999, Fault::Voltage),
-        (2200, Fault::Voltage),
+    let (lo, hi) = SENSOR_MV;
+    let (raw_lo, raw_hi) = SENSOR_RAW_MV;
+    for (sealed, v, fault) in [
+        (true, lo, Fault::Simulated),
+        (true, 1842, Fault::Simulated),
+        (true, 1958, Fault::Simulated),
+        (true, hi, Fault::Simulated),
+        // Below the window the rail never counts as risen.
+        (true, lo - 1, Fault::Timeout),
+        (true, hi + 1, Fault::Voltage),
+        (true, 2200, Fault::Voltage),
+        // Before a gain is sealed: the gain 1.0 limits. A good rail read
+        // 3 % low or 4 % high at gain 1.0 passes, as at the first test.
+        (false, raw_lo, Fault::Simulated),
+        (false, 1787, Fault::Simulated),
+        (false, 2036, Fault::Simulated),
+        (false, raw_hi, Fault::Simulated),
+        (false, raw_lo - 1, Fault::Timeout),
+        (false, raw_hi + 1, Fault::Voltage),
+        (false, 2200, Fault::Voltage),
     ] {
         let mut f = Fixture::new();
         f.usb = true;
         f.samples.bus.set(5000);
         f.samples.sensor.set(v);
+        f.samples.uncalibrated.set(!sealed);
         let h = f.samples.clone();
         let mut s = Supervisor::new(f);
         assert!(s.start(true));
         s.tick(false);
         h.advance(10_000);
         s.tick(false);
-        assert_eq!(s.fault, Some(fault));
+        if fault == Fault::Timeout {
+            assert_eq!(s.state(), State::Rising);
+            h.advance(140_000);
+            s.tick(false);
+        }
+        assert_eq!(s.fault, Some(fault), "{sealed} {v}");
         assert!(!h.enabled.get());
         assert!(!h.armed.get());
         assert_eq!(journal::boot(s.idle().unwrap(), true), Boot::Locked);
@@ -616,7 +658,12 @@ fn bench_pulse_trip_reboot_and_manual_service() {
         for _ in 0..49 {
             s.advance();
         }
-        assert_eq!(s.state(), State::Off);
+        let idle = if sealed {
+            State::Off
+        } else {
+            State::Uncalibrated
+        };
+        assert_eq!(s.state(), idle);
         assert!(!h.enabled.get())
     }
 }
@@ -633,7 +680,7 @@ fn stuck_high_needs_three_observations_with_displacement() {
 
 #[test]
 fn startup_voltage_and_timeout_are_fail_closed() {
-    for (mv, time) in [(0, 150_000), (2051, 1)] {
+    for (mv, time) in [(0, 150_000), (SENSOR_MV.1 + 1, 1)] {
         let f = Fixture::new();
         let h = f.samples.clone();
         h.sensor.set(mv);
@@ -743,10 +790,10 @@ fn insertion_swaps_and_removal_after_close() {
         s.tick(false);
         assert!(s.running())
     }
-    assert!(!s.can_close_inserted(5000));
-    s.monitor(Some(5000));
+    assert!(!s.can_close_inserted(Reading::mv(5000)));
+    s.monitor(Some(Reading::mv(5000)));
     h.advance(1000);
-    assert!(s.can_close_inserted(5000));
+    assert!(s.can_close_inserted(Reading::mv(5000)));
     s.stop();
     assert_eq!(s.state(), State::Off);
     assert!(!s.start(false));
@@ -808,9 +855,9 @@ fn removal_after_end_in_usb_backed_session_refuses_check() {
     h.inserted.set(true);
     h.bus.set(5000);
     s.tick(false);
-    s.monitor(Some(5000));
+    s.monitor(Some(Reading::mv(5000)));
     h.advance(850);
-    assert!(s.can_close_inserted(5000));
+    assert!(s.can_close_inserted(Reading::mv(5000)));
     h.lost.set(true);
     s.stop();
     assert_eq!(s.state(), State::Locked);
@@ -884,15 +931,26 @@ fn insertion_timeout_cuts_with_no_check_for_bad_or_stale_backup() {
 fn meter_hold_requires_usb_and_always_cuts_without_spi() {
     let mut battery = Supervisor::new(Fixture::new());
     assert!(!battery.start_measurement());
-    for (mv, expected) in [
-        (1801, Fault::MeasurementComplete),
-        (1998, Fault::MeasurementComplete),
-        (1800, Fault::Voltage),
-        (1999, Fault::Voltage),
-        (u16::MAX, Fault::Voltage),
+    let (lo, hi) = SENSOR_MV;
+    let (raw_lo, raw_hi) = SENSOR_RAW_MV;
+    for (sealed, mv, expected) in [
+        (true, lo, Fault::MeasurementComplete),
+        (true, hi, Fault::MeasurementComplete),
+        (true, lo - 1, Fault::Voltage),
+        (true, hi + 1, Fault::Voltage),
+        (true, u16::MAX, Fault::Voltage),
+        // The first capture, before any optical gain is sealed: a good rail
+        // read 3 % low or 4 % high at gain 1.0 runs to the end.
+        (false, raw_lo, Fault::MeasurementComplete),
+        (false, 1787, Fault::MeasurementComplete),
+        (false, 2036, Fault::MeasurementComplete),
+        (false, raw_hi, Fault::MeasurementComplete),
+        (false, raw_lo - 1, Fault::Voltage),
+        (false, raw_hi + 1, Fault::Voltage),
     ] {
         let mut f = Fixture::new();
         f.usb = true;
+        f.samples.uncalibrated.set(!sealed);
         let h = f.samples.clone();
         h.bus.set(5000);
         h.time.set(u32::MAX - 20_000);
@@ -920,13 +978,86 @@ fn meter_hold_requires_usb_and_always_cuts_without_spi() {
             if i < 300 {
                 assert_eq!(s.now().wrapping_sub(before), 11);
             }
-            assert_eq!(s.last_sensor, Some(mv));
+            assert_eq!(s.last_sensor, Some(Reading::mv(mv)));
         }
         assert_eq!(s.fault, Some(expected));
         assert!(!h.enabled.get());
-        assert_eq!(s.last_sensor, (mv != u16::MAX).then_some(mv));
+        assert_eq!(s.last_sensor, (mv != u16::MAX).then_some(Reading::mv(mv)));
         assert!(!h.armed.get());
         assert!(s.idle().unwrap().history.is_empty());
         assert_eq!(journal::boot(s.idle().unwrap(), true), Boot::Locked);
     }
+}
+
+#[test]
+fn opposite_calibration_and_use_errors_trip_at_the_first_check() {
+    // The review's case: a 2,101 mV rail calibrated with its errors one way
+    // and read with them the other way, 2,044 mV after the stored gain.
+    // The old 2,050 mV limit let it run. The rise already refuses it now.
+    let gain = Gains::derive(true, [3300, 5000, 1300, 1914], [3300, 5000, 1300, 1896]).unwrap();
+    assert_eq!(gain.ppm(Channel::Sensor), 990_596);
+    let read = Reading::convert(Channel::Sensor, 1762, 990_596).unwrap();
+    assert_eq!((read.floor(), read.ceil()), (2043, 2044));
+    let f = Fixture::new();
+    f.samples.exact.set(Some(read));
+    let h = f.samples.clone();
+    let mut s = Supervisor::new(f);
+    assert!(s.start(false));
+    s.tick(false);
+    assert_eq!(s.fault, Some(Fault::Voltage));
+    assert!(!h.enabled.get());
+    // At the 950 ms check too: a rail that drifts up after the start.
+    let (mut s, h) = running();
+    h.exact.set(Some(read));
+    h.advance(950_000);
+    s.tick(false);
+    assert_eq!(s.fault, Some(Fault::Voltage));
+    assert!(!h.enabled.get());
+    // And one at 2,029.x mV, a fraction over the limit, is not rounded in.
+    let over = (0..4095)
+        .map(|c| Reading::convert(Channel::Sensor, c, 1_000_000).unwrap())
+        .find(|r| r.floor() == SENSOR_MV.1 && r.ceil() == SENSOR_MV.1 + 1)
+        .unwrap();
+    let (mut s, h) = running();
+    h.exact.set(Some(over));
+    h.advance(950_000);
+    s.tick(false);
+    assert_eq!(s.fault, Some(Fault::Voltage));
+}
+#[test]
+fn a_normal_start_always_uses_the_sealed_limits() {
+    // A provisional or missing gain never starts the normal optics, so the
+    // gain 1.0 limits stay a bench matter.
+    let f = Fixture::new();
+    f.samples.uncalibrated.set(true);
+    f.samples.sensor.set(2036);
+    let mut s = Supervisor::new(f);
+    assert_eq!(s.sensor_window(), SENSOR_RAW_MV);
+    assert!(!s.start(false));
+    let (_, h) = running_at(SENSOR_MV.0);
+    assert!(h.connected.get());
+    let (mut s, h) = running();
+    assert_eq!(s.sensor_window(), SENSOR_MV);
+    h.sensor.set(SENSOR_MV.0 - 1);
+    h.advance(950_000);
+    s.tick(false);
+    assert_eq!(s.fault, Some(Fault::Voltage));
+}
+#[test]
+fn d_plus_needs_a_sealed_calibration() {
+    // Gain 1.0 may read up to 4 % high: no static D+ judgement on it.
+    let mut f = Fixture::new();
+    f.usb = true;
+    f.samples.bus.set(5000);
+    f.samples.uncalibrated.set(true);
+    let h = f.samples.clone();
+    let mut s = Supervisor::new(f);
+    assert_eq!(s.qualify_source(), Source::Unknown);
+    assert_eq!(s.source, Source::Unknown);
+    h.uncalibrated.set(false);
+    assert_eq!(s.qualify_source(), Source::Qualified);
+    // Locked does not matter for the left, which has no optical record,
+    // but the calibration does.
+    h.uncalibrated.set(true);
+    assert_eq!(s.qualify_source(), Source::Unknown);
 }

@@ -18,7 +18,7 @@ use omnis_core::{
     power::{Battery, Channel, Link, Monitor, OpticalGate, Source},
     schedule::Stall,
     sensor::{Delta, Fault, MotionBuffer, Rotation},
-    supervisor::{State, Supervisor},
+    supervisor::{Port, State, Supervisor},
 };
 use rmk::{
     event::*,
@@ -231,6 +231,9 @@ impl Host {
             return;
         }
         self.plugged |= now().wrapping_sub(self.changed) >= PLUG_MS as u32 * 1000;
+        // The right never connects D+. With D+ off it reads VBUS_MON on
+        // every poll only while an insertion during an optical session is
+        // being closed, and otherwise when a flash operation asks.
         if right {
             s.finish_insertion(now().wrapping_sub(self.changed));
             return;
@@ -319,9 +322,9 @@ impl Host {
         }
         self.last_bus = sampled_start_us as u32
     }
-    /// The USB path may light: the plug-in test passed and D+ is connected,
-    /// so the lamp's VBUS watch runs. Never on the right, which runs no test
-    /// and keeps D+ off.
+    /// The USB path may light: the connect burst passed, which needs a
+    /// sealed calibration, and D+ is connected, so the lamp's VBUS watch
+    /// runs. Never on the right, which keeps D+ off.
     fn bus(&self) -> bool {
         self.usb && bus_ready(self.plugged, self.tested, self.connected)
     }
@@ -438,12 +441,20 @@ pub async fn run(
         {
             system_off(right)
         }
-        if UNLOCK.swap(false, AcqRel) && right && s.supply().usb && s.idle().is_some() {
+        // Without a sealed calibration the normal image writes no flash on
+        // USB, so an unlock could only stall. The bench unlocks instead.
+        if UNLOCK.swap(false, AcqRel)
+            && right
+            && s.supply().usb
+            && s.idle().is_some_and(|b| b.calibrated())
+        {
             STOP.store(false, Release);
-            if s.state() == State::Locked && s.sample(Channel::Sensor).is_some_and(|v| v < 100) {
+            if s.state() == State::Locked
+                && s.sample(Channel::Sensor).is_some_and(|v| !v.at_least(100))
+            {
                 // A deferred Store cannot run while servicing. Resume it
                 // after the interlock page has been committed.
-                if let Some(Job::Store(req)) = w.job.take() {
+                if let Some(Job::Store(req, _)) = w.job.take() {
                     pending = Some(req);
                 }
                 s.service(true)
@@ -461,7 +472,7 @@ pub async fn run(
                 w.job = Some(Job::Rotate);
                 last_io = now()
             } else if pending.is_some() && s.idle().is_some() {
-                w.job = pending.take().map(Job::Store);
+                w.job = pending.take().map(|r| Job::Store(r, Default::default()));
                 last_io = now()
             } else if right
                 && authorized
@@ -471,8 +482,13 @@ pub async fn run(
             {
                 // The lamp load must not overlap the optical supply checks.
                 // Ask for a dark lamp first and queue the start once it is.
+                // The SAADC offset is calibrated just before, with the
+                // optics unpowered. A calibration that does not finish
+                // leaves every conversion failing, so no start follows.
                 if light::hold(true) {
-                    w.job = Some(Job::Start);
+                    if s.refresh_offset() {
+                        w.job = Some(Job::Start)
+                    }
                     last_io = now()
                 } else {
                     yielding = true
@@ -513,8 +529,10 @@ pub async fn run(
             && (baseline == i32::MIN || recalibrate(baseline, temp))
             && !s.supply().suspended
         {
-            s.refresh_offset();
-            baseline = temp
+            // A calibration that did not finish is tried again with the
+            // next temperature reading, about 1 s later.
+            baseline = if s.refresh_offset() { temp } else { i32::MIN };
+            TEMP.store(i32::MIN, Release)
         } else if now().wrapping_sub(next_battery) < 0x8000_0000
             && !s.supply().suspended
             && !light::lit()
