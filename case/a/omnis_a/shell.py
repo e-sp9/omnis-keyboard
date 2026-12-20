@@ -999,7 +999,8 @@ def foot(p: Params, lay: Layout) -> Manifold:
     if lay.has_corner:
         # fixtures が座標変換に shell を使うので、相互 import を避ける。
         from . import fixtures
-        pillars = _ball_lock_pillars(p, lay)
+        from . import battery
+        pillars = battery.chamfer_pillars(_ball_lock_pillars(p, lay), lay.side)
         if lay.side == "left":
             safe = _cavity_safe(p, lay, 0.30)
             n = facet_normal(p, lay)
@@ -1020,6 +1021,7 @@ def foot(p: Params, lay: Layout) -> Manifold:
             m += geom.prism(ring, z_floor - 0.03, z_floor + p.weight_wall_fraction * cell[3] * p.weight_t)
         from . import fasteners, rear
         m = rear.foot(p, lay, fasteners.foot(p, lay, m))
+        m = battery.insert(p, lay, m)
         m = geom.weld(m)
     m -= pad_pockets(p, lay)
     return m

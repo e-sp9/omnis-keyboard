@@ -60,7 +60,17 @@ from dataclasses import dataclass, replace
 #   A-5.7.5-35deg  銀ケース背面に造形後に切り取る底板を追加。
 #   A-5.7.6-35deg  角窓の内側に斜面を追加。接合部とリブ横の試験片を追加。
 #   A-5.7.7-35deg  小さい屋根の下にも柱を追加し、移動前にノズルを上げる。背面の遮光段を黒ベースへ移す。
-MODEL = "A-5.7.7-35deg"
+#   A-5.8.0-35deg  底面の蓋と単三の押し起こし機構。
+MODEL = "A-5.8.0-35deg"
+
+# Fixed tooling shared by the full case, cell gauge and fit coupon.
+AA_X, AA_Y, AA_Z = 23.8, 29.0, 9.35
+AA_PIVOT = (-15.6, 16.60)
+AA_BOLTS = ((6.6, -21.6, 6.45), (6.6, 21.40, 6.45),
+            (36.55, -14.15, 7.65), (36.55, 23.72, 7.65))
+AA_PILOT = 1.71
+AA_LUG = (8.0, 6.35, 1.60)
+
 
 
 @dataclass(frozen=True)
@@ -331,21 +341,11 @@ class Params:
     rear_origin: tuple = (50.0, 42.45, 7.96)
     sh_stroke: float = 3.2
     switch_x: float = 12.8
-    aa_lug: tuple = (8.0, 6.35, 1.6)
-    lug_setback: float = 0.45
-    lug_wrap: float = 0.25
-    lug_floor_relief: float = 0.40
-    lug_end_relief: float = 1.0
     battery_wire_d: float = 1.70
     battery_radius: float = 2.65
-    battery_free_length: float = 84.
     battery_pad_angle: float = 30.
     negative_pad_angle: float = -29.
     pad_straights: tuple = (1.90, .50)
-    minus_terminal_bond: float = .60
-    negative_free_length: float = 86.
-    lug_tolerance: float = .10
-    aa_height: float = 14.0
     pcb_t: float = 1.6
     pcb_key_width: float = 16.0
     pcb_plate_gap: float = 0.15
@@ -364,27 +364,7 @@ class Params:
     main_fpc: tuple[float, ...] = (62.053, 10.949, 9.0, 4.25, 2.95)
     power_switch: tuple[float, ...] = (10.0, -33.0, 6.0, 3.0, 2.4)
     reset_switch: tuple[float, ...] = (9.0, -27.0, 4.0, 3.0, 2.0)
-    aa_size: tuple[float, ...] = (17.0, 57.0)
-    aa_xy: tuple[float, ...] = (24.73, -1.35)  # ラグの先端と底ねじ座ぐりの間にも外周を残す
-    lug_wire_xy: tuple = (2.41, 5.16)
     battery_pads: tuple = ((14.70, 3.64), (18.90, 3.64))
-    # BH-311-1D 負極端子は暫定包絡（幅、箱からの突出、床からの上端）。
-    minus_tab: tuple = (5.0, 2.10, 10.0)
-    minus_exit: tuple = (1.35, 5.0)  # 端面からの距離、床からの高さ
-    minus_channel: tuple = (6.57, 5.10)  # 箱中心から+x、端面から手前
-    battery_channel_offset: float = 6.30
-    battery_channel_forward: float = .56
-    battery_channel_gap: float = .16
-    battery_throat: float = 1.56
-    battery_clips: tuple = ((8.6, 10.8), (11.8, 14.0))
-    tie_eye: float = 1.30
-    tie_edge: float = .82
-    tie_reach: float = 4.10
-    tie_upper_reach: float = 3.38    # 正極の上段だけプレートねじ頭をよける
-    tie_depth: float = 3.60
-    aa_play: float = 0.38
-    aa_tape: float = 0.20
-    aa_floor: float = 1.6
     sensor_yaw_offset: float = 5.0
     usb_size: tuple[float, ...] = (8.94, 7.35, 3.26)
     sensor_wh: tuple[float, ...] = (30.10, 18.0)

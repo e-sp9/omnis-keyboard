@@ -133,7 +133,7 @@ def notch(side):
     return cut
 
 
-def bezel(p, *, fit=False):
+def bezel(p):
     wall = panel() ^ g.box(-10, 21, 0.60, 2.4, -2.38, 10)
     wall -= g.box(-10, 22, -1, 1.12, 6.47, 10)
     root = along_x([(0.05, -4.5), (0.78, -4.5), (2.4, -2.36), (2.4, -2.2), (0.05, -2.2)], LEFT, RIGHT)
@@ -146,8 +146,6 @@ def bezel(p, *, fit=False):
     rail += g.box(8.5, 17.5, 0.31, 0.94, 6.47, 7.64)
     for lo, hi in [(8.5, 10.24), (15.36, 17.5)]:
         rail += g.box(lo, hi, -0.30, 0.94, 7.03, 7.64)
-    if fit:
-        return (wall + root + rail) - openings(p) - coupon_recess(SEAM)
     # Clear the wider Arachne corner at the upper end of the slider slot.
     # Keep the four lower bearing surfaces and the retaining cap unchanged.
     rail -= g.box(8.4, 17.6, 0.25, 0.35, 5.85, 6.62)
@@ -180,14 +178,6 @@ def foot(p, lay, m):
     return (m + g.move(bezel(p), *frame)) - g.move(solder_relief(), *frame)
 
 
-def coupon_recess(e):
-    # The legacy fit coupon retains its original recesses.
-    return g.union_all(
-        g.box(a - e, b + e, 0.51 - e, 0.94 + e, -2.36, 7.7 + e)
-        for a, b in [(-9, -4.85), (4.85, 8.17), (17.83, 21)]
-    ) - g.box(-5.65 + e, 5.65 - e, 0, 2, -3, 2.2 - e)
-
-
 def coupon(p):
     # Keep the same bosses and build phase. A thin web replaces the weight bay.
     seat = f.rear_bosses(p, -6.16)
@@ -209,4 +199,8 @@ def coupon(p):
         8.5,
         17.5,
     )
-    return g.weld((seat + web + bezel(p, fit=True) + support - solder_relief()).translate((0, 0, 6.16)))
+    # Keep solid lands below both light seals where the foot rim is cut off.
+    for x in (LEFT, RIGHT):
+        web += g.box(x - 1, x + 1, -.4, 1.4, -6.16, -2.36)
+    bridge = g.box(-6.3, 6.3, .60, 1.60, 6.44, 7.64)
+    return g.weld((seat + web + bridge + bezel(p) + support - solder_relief()).translate((0, 0, 6.16)))

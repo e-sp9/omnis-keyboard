@@ -392,100 +392,8 @@ def bezel_notch(p, lay):
     return g.move(rear.notch(lay.side), *rear_frame(p, lay))
 
 
-def battery(p):
-    w, length = p.aa_size
-    a, b, c = p.aa_lug
-    # Represent the exposed root by a narrow web, keeping the gauge printable.
-    root = length / 2 + p.lug_setback
-    return (g.prism(g.rect(0, 0, w, length), 0, p.aa_height)
-            + g.box(-1, 1, length / 2 - .1, root + .1, 0, c)
-            + g.prism(g.rect(0, root + b / 2, a, b), 0, c)
-            + negative_tab(p))
-
-
-def negative_tab(p):
-    """Gauge the entire space beneath the provisional tab for a flat print."""
-    w, reach, height = p.minus_tab
-    y = -p.aa_size[1]/2
-    return g.box(-w/2, w/2, y-reach, y+.1, 0, height)
-
-
-def cradle(p):
-    w, length = p.aa_size
-    x, y = p.aa_xy
-    span = 2 * (1.42 + p.aa_play)
-    outline = g.rect(x, y, w + span, length + span)
-    return g.prism(outline, p.foot_h - 0.1, p.foot_h + 1.6)
-
-
-def battery_exit(p, lay, negative=False):
-    x, y = p.aa_xy
-    if negative:
-        dx, dy = p.minus_channel
-        return x + dx, y - p.aa_size[1]/2 - dy, 1
-    # Both positive leads turn towards -x, outside the lug insertion column.
-    y += p.aa_size[1] / 2 + p.lug_setback + p.lug_wire_xy[1]
-    return x - p.battery_channel_offset, y - p.battery_channel_forward, -1
-
-
-def strain_relief(p, lay, foot, negative=False):
-    """Open towards the terminal. Lace both jaws together at each level."""
-    x, y, sign = battery_exit(p, lay, negative)
-    bore = p.battery_wire_d/2 + p.battery_channel_gap
-    half, depth = p.battery_throat/2, p.tie_depth
-    reach, lip = p.tie_reach, p.tie_edge
-    low, high = p.battery_clips
-    tip = high[1]
-    post = g.box(-lip, reach, -depth, depth, 1.55, tip)
-    # Keep independent roots and two full-depth gussets under the snap.
-    heel = 6.25 if negative else 5.25
-    post += Manifold.batch_hull([
-        g.box(reach-.1, heel, -depth, depth, 1.6, 7.5),
-        g.box(reach-.1, reach, -depth, depth, 8.94, 9.),
-    ])
-    post -= g.box(-2, 6, -half, half, 1, tip+.1) + shaft(2*bore, 1., tip+.1)
-    post -= g.box(-2, 6, -bore, bore, 1, low[0]-.25)
-    post -= g.box(-2, 6, -bore, bore, low[1], high[0]-.24)
-    # Slot under the jaws for the incoming lead and its tangent.
-    if negative:
-        post -= Manifold.batch_hull([
-            g.box(-2, .40, -1.15, 2.43, 1, 7.3),
-            g.box(-2, .40, -1.15, 1.15, 8.59, 8.6),
-        ])
-    else:
-        # Keep the full root. Taper between the eyes below the inclined
-        # M2 plate screw so its head can rise with the silver case.
-        land = p.tie_upper_reach
-        relief = g.section([(reach, low[1]), (reach+1, low[1]), (reach+1, tip+.1),
-                            (land, tip+.1), (land, high[0])])
-        post -= g.prism(relief, -4., 4.).rotate((90, 0, 0))
-    for z0, z1 in p.battery_clips:
-        z = (z0+z1)/2
-        u = p.tie_eye
-        eye = g.section([(u-.45,z-.48), (u+.45,z-.48), (u+.45,z+.12),
-                         (u,z+.57), (u-.45,z+.12)])
-        post -= g.prism(eye, -4., 4.).rotate((90, 0, 0))
-    if sign < 0:
-        post = post.mirror((1, 0, 0))
-    if not negative:
-        foot -= g.box(x-1.3, x+2.3, y-1.05, y+1.30, 2.9, 6.2)
-    return foot + post.translate((x,y,0))
-
-
 def foot(p, lay, m):
-    x, y = p.aa_xy
-    w, length = p.aa_size
-    z = p.aa_floor
-    m += cradle(p) + rear_seat(p, lay)
-    m -= g.prism(g.rect(x, y, w + 2 * p.aa_play, length + 2 * p.aa_play), z - p.aa_tape, p.foot_h + 3)
-    root = y + length / 2 + p.lug_setback
-    end = root + p.aa_lug[1]
-    half = p.aa_lug[0] / 2 + p.aa_play + p.lug_wrap + p.lug_tolerance + .25
-    m -= g.box(x - half, x + half, root - .98, end + p.lug_end_relief,
-               z - p.lug_floor_relief, p.foot_h + 3)
-    # Keep two perimeters between the finger recess and the rear counterbore.
-    m -= shaft(5, z, p.foot_h + 3, (x - 0.30, y + length / 2 + 5.70))
-    m -= g.prism(g.rect(x + 3, y + length / 2 + 5, 7, 2.6), z + 1.6, p.foot_h + 3)
+    m += rear_seat(p, lay)
     opening = g.grow(
         (
             base_pillars(p, lay) + deck_lugs(p, lay) + (supports(p, lay) ^ g.box(-2, 15, -25, 25, 5, 10))
@@ -506,15 +414,6 @@ def foot(p, lay, m):
         seats = corner_keepers(p, washer(p), clamp(p))["clamps"]
         recess = g.move(seats, *shell.ball_cup_frame(p, lay)).project()
         m -= g.prism(g.grow(recess, 0.5, True), p.foot_h - 0.52, p.foot_h + 3.0)
-    # Front terminal and the lead leaving it. Do not cut the three roads
-    # behind the front M2 counterbore or the full-height box locating corners.
-    x, y = p.aa_xy
-    tab_w, reach, _ = p.minus_tab
-    front = y - length/2
-    m -= g.box(x-tab_w/2-.98, x+tab_w/2+.98, front-reach-.90, front+.95, z-.4, 10)
-    m -= g.box(x+1, x+7.5, front-5.2, front+.1, z+3.6, 10)
-    m = strain_relief(p, lay, m)
-    m = strain_relief(p, lay, m, True)
     m -= bottom_holes(p)
     return m - g.move(repeated(pilot(p, p.insert_depth), p.rear_screws), *rear_frame(p, lay))
 

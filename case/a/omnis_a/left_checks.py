@@ -38,7 +38,8 @@ def pose(p, stl, files, read):
     h.update({k: corner(m) for k, m in fasteners.corner_keepers(
         p, solid("left_corner_washer"), solid("left_corner_clamp")).items()})
     h["rear_pcb"] = geom.move(solid("rear_usb_pcb_mock"), *fasteners.rear_frame(p, lay))
-    h["battery"] = solid("right_aa_mock").translate((*p.aa_xy, p.aa_floor))
+    from . import battery
+    h["battery"] = battery.gauge(solid("right_aa_mock"))
     for i, name in enumerate(("switch_pins", "switch_leg")):
         legs = parts.legs(p)[i]
         h[name] = shell.to_world(
@@ -876,10 +877,15 @@ def mechanics(rep, p, lay, h, stl, files, read):
         slot = geom.rect(x, y, b - a, e - d)
         ring = geom.grow(slot, p.weight_wall - 0.01) - geom.grow(slot, 0.01)
         height = count * p.weight_t
-        missing = max(
-            (ring - h["foot"].slice(z_floor + height * fraction)).area()
-            for fraction in (0.1, 0.3, 0.5, 0.60)
-        )
+        # The leaf flexes into a shallow relief at the bottom of the first
+        # bay. Require 0.93 mm there and the full wall everywhere else.
+        missing = 0.
+        for fraction in (0.1, 0.3, 0.5, 0.60):
+            z = z_floor + height * fraction
+            required = ring
+            if 1.7 < z < 5.6:
+                required -= geom.rect(34.19, 0, .46, 27.01)
+            missing = max(missing, (required - h["foot"].slice(z)).area())
         block = analysis.weight_box(p, col.bay, 1, z_floor, z_floor + height)
         extra = max(2.0, count * 0.25)
         taller = Manifold.batch_hull([block, block.translate((0, 0, extra))])

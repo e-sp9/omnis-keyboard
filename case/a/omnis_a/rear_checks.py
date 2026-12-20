@@ -153,14 +153,14 @@ def hit(a, b):
 
 
 def battery_web(foot):
-    """Separate the two voids at every layer shared by lug and counterbore."""
+    """Shortest remaining web from the counterbore to the battery recess."""
     gaps = []
     for z in (1.3, 1.5, 1.7, 1.9, 2.1, 2.3, 2.5):
-        voids = (g.rect(27, 37, 10, 10) - foot.slice(z)).decompose()
+        voids = (g.rect(26, 34, 14, 16) - foot.slice(z)).decompose()
         if len(voids) != 2:
             return 0.0
         pocket, bore = (g.prism(v, 0, 1) for v in voids)
-        gaps.append(pocket.min_gap(bore, 2))
+        gaps.append(pocket.min_gap(bore, 15))
     return min(gaps)
 
 
@@ -205,11 +205,8 @@ def inspect(rep, p, lay, h, stl, files, read):
     part = read(stl / files["rear_switch_slider"])[1].rotate((180, 0, 0)).translate((0, 0, 6.85))
     slide = part.translate((x, 0, 0))
     coupon = read(stl / files["rear_fit_test"])[1].translate((0, 0, -6.16))
-    # The unchanged coupon gauges the face and bearings. The production
-    # rail alone has a 0.04 mm relief above the bearing surfaces.
     common = g.box(-8.5, 20.6, 1.20, 2.5, -0.35, 9) + g.box(8.55, 17.45, -0.85, 2.5, -2.2, 6.39)
-    expected = coupon - g.box(8.4, 17.6, 0.25, 0.35, 5.85, 6.62)
-    rep.expect(hit(foot - expected, common) + hit(expected - foot, common) < EPS,
+    rep.expect(hit(foot - coupon, common) + hit(coupon - foot, common) < EPS,
                "試験片と本体の開口とガイド上端の逃げ")
 
     def face(m, point):

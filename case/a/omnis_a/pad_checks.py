@@ -58,19 +58,10 @@ EPS = 1e-4  # STLのfloat32変換と断面計算の丸め（mm）
 
 
 def battery_floor(p):
-    """テープの貼付面、奥のラグ、手前の負極端子の各直下。"""
-    x, y = p.aa_xy
-    w, length = p.aa_size
-    root = y + length / 2 + p.lug_setback
-    end = root + p.aa_lug[1] + p.lug_end_relief
-    half = p.aa_lug[0] / 2 + p.aa_play + p.lug_wrap + p.lug_tolerance + .25
-    tab_w, reach, _ = p.minus_tab
-    front = y - length / 2
-    return (
-        geom.rect(x, y, w + 2*p.aa_play, length + 2*p.aa_play)
-        + geom.rect(x, (root - .98 + end)/2, 2*half, end - root + .98)
-        + geom.rect(x, front + (.95 - reach - .90)/2, tab_w + 1.96, reach + 1.85)
-    )
+    """Solid lands around the opening, including both terminal seats and the lug."""
+    from .battery import aperture
+    rim = geom.rect(23, 1, 21, 62) + geom.rect(19.55,35.7,9,8)
+    return rim - geom.grow(aperture(),.001)
 
 
 def inspect(rep, p, lay, foot):
@@ -110,7 +101,7 @@ def inspect(rep, p, lay, foot):
     battery = battery_floor(p)
     for label, mask in (("電池室", battery), ("ウエイト室", cells)):
         rep.expect((openings ^ mask).area() < EPS, f"{side} ゴム足と{label}の重なり")
-    # 下からの欠けも上からの掘り過ぎも、電池室の全面で検出する。
+    # 下からの欠けも上からの掘り過ぎも、電池室の縁と小基板の下で検出する。
     missing = geom.prism(battery, 0, 1.2 - EPS) - foot
     rep.expect(missing.volume() < 1e-6, f"{side} 電池室の床厚が1.20 mm未満")
     pads = geom.union_all(fasteners.shaft(p.pad_d, -p.pad_lift, p.pad_pocket_depth, c)

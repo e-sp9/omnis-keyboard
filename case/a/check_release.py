@@ -1,4 +1,4 @@
-"""Verify the A-5.7.7 default release against a second build and A-5.7.6."""
+"""Verify the A-5.8.0 default release against a second build and A-5.7.7."""
 
 import argparse
 import hashlib
@@ -9,8 +9,8 @@ from pathlib import Path
 from omnis_a import manifest
 from omnis_a.params import DEFAULT
 
-BASE = "9ec50b412e11d92837fcdcb76ff3da5151cf185b"
-CHANGED = {"left_base.stl", "right_base.stl", "left_foot.stl", "right_foot.stl"}
+BASE = "cb372be25ea20f2da1acf6c45d7f9d42b2cc6f1e"
+CHANGED = {"rear_fit_test.stl", "right_aa_mock.stl", "left_foot.stl", "right_foot.stl"}
 HERE = Path(__file__).resolve().parent
 
 
@@ -19,8 +19,8 @@ def verify(folder, repeat):
         raise ValueError("別の出力先でビルドし直してください")
     _, p, files = manifest.load_intact_set(folder, None, None)
     expected = set(files.values())
-    if p != DEFAULT or len(expected) != 33 or not CHANGED <= expected:
-        raise ValueError("既定値の33点が必要です")
+    if p != DEFAULT or len(expected) != 40 or not CHANGED <= expected:
+        raise ValueError("既定値の40点が必要です")
     for path in (folder, repeat):
         if {file.name for file in path.glob("*.stl")} != expected:
             raise ValueError(f"{path} のSTL一覧が一致しません")
@@ -37,7 +37,7 @@ def verify(folder, repeat):
         for name in git("ls-tree", "--full-tree", "--name-only", tree).decode().splitlines()
         if name.endswith(".stl")
     }
-    if old != expected:
+    if old != expected - {f"{part}.stl" for part in manifest.BATTERY}:
         raise ValueError("前版とファイル一覧が一致しません")
     differences = {
         name
@@ -46,11 +46,11 @@ def verify(folder, repeat):
     }
     if differences != CHANGED:
         raise ValueError(f"予定との差分 {sorted(differences ^ CHANGED)}")
-    same = json.loads((folder / manifest.NAME).read_text())["unchanged_sha256_from_A-5.7.6-35deg"]
+    same = json.loads((folder / manifest.NAME).read_text())["unchanged_sha256_from_A-5.7.7-35deg"]
     if same != {name: manifest.digest(folder / name) for name in old - differences}:
         raise ValueError("前版と共通のSHA-256が記録と一致しません")
     print(
-        f"33 STL + build.json 一致、前版から変更{len(differences)}点、SHA-256一致{len(same)}点。"
+        f"40 STL + build.json 一致、前版から変更{len(differences)}点、SHA-256一致{len(same)}点。"
         f"一式の指紋 {manifest.fingerprint(folder, files)}"
     )
 
@@ -62,7 +62,9 @@ def verify_projects(repeat):
         raise ValueError("Supply an independent 3MF build")
     expected = {f"{name}.3mf" for name in PLATES}
     old = subprocess.check_output(["git", "ls-tree", "--name-only", "--full-tree", f"{BASE}:case/a/3mf"], cwd=HERE)
-    if len(expected) != 21 or set(old.decode().splitlines()) != expected:
+    if len(expected) != 23 or set(old.decode().splitlines()) != expected - {
+        "02e_black_battery_parts.3mf", "07h_black_battery_fit.3mf"
+    }:
         raise ValueError("Unexpected change in project list")
     for folder in (PROJECTS, repeat):
         if {file.name for file in folder.glob("*.3mf")} != expected:
@@ -72,10 +74,10 @@ def verify_projects(repeat):
         check_project(path, items)
         if manifest.digest(path) != manifest.digest(repeat / path.name):
             raise ValueError(f"3MF build differs: {path.name}")
-        if not name.startswith(("01a_", "01b_", "02c_", "02d_")):
+        if not name.startswith(("02c_", "02d_", "02e_", "07b_", "07h_", "08b_")):
             previous = subprocess.check_output(["git", "show", f"{BASE}:case/a/3mf/{path.name}"], cwd=HERE)
             if manifest.digest(path) != hashlib.sha256(previous).hexdigest():
-                raise ValueError(f"3MF changed since A-5.7.6: {path.name}")
+                raise ValueError(f"3MF changed since A-5.7.7: {path.name}")
     print(f"{len(expected)} unsliced projects: identical SHA-256")
 
 

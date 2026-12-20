@@ -4,7 +4,7 @@ import zipfile
 
 import numpy as np
 
-from . import assembly, fasteners, fixtures, geom as g
+from . import fixtures, geom as g
 from .rear_roads import ink
 from .toolpaths import _segments, _walls
 
@@ -12,33 +12,6 @@ from .toolpaths import _segments, _walls
 def require(test, label):
     if not test:
         raise ValueError("造形線の不足または食い込み " + label)
-
-
-def channel(lines, x, y, sign, top):
-    """Section through the two jaws and the snap mouth, away from the tie eye."""
-    u = x + sign*2.72
-    walls = min(_walls(lines, (u, y), (u, y+dy), .08) for dy in (-3.85, 3.85))
-    # Bambu’s only_one_wall_top draws one perimeter on either edge of
-    # the last solid skin. Check filled thickness there independently.
-    require(walls >= (2 if top else 3), "電池線の固定リブ")
-    roads = ink(lines, np.array([x,y]), (x-4, y-4, x+4, y+4))
-
-    if top:
-        for sense in (-1, 1):
-            strip = g.rect(sign*2.72, sense*2.24, .10, 2.64)
-            require((strip ^ roads).area() >= .24, "固定リブの最上面")
-
-    def throat(dx):
-        strip = g.rect(sign*dx, 0, .02, 3.6)
-        space = (strip - roads).decompose()
-        centre = [q for q in space if not (q ^ g.rect(sign*dx, 0, .01, .01)).is_empty()]
-        require(len(centre) == 1, "電池線の通り道")
-        _, a, _, b = centre[0].bounds()
-        return b-a
-
-    seat, mouth = throat(0), throat(2.72)
-    require(1.90 < seat < 2.10 and 1.45 < mouth < 1.67, "電池線の保持幅")
-    return walls, seat, mouth
 
 
 def hub(lines, p, ceiling):
@@ -115,38 +88,19 @@ def inspect(layers, name, p, rep=None):
     if name not in ("left_foot", "right_foot"):
         return {}
     left = name.startswith("left")
-    lay = assembly.layout(p, "left" if left else "right")
-    mirror = 1 if left else -1
+    sign = 1 if left else -1
     out = {}
-    for negative, key in ((False, "BAT+"), (True, "BAT-")):
-        x, y, sign = fasteners.battery_exit(p, lay, negative)
-        x, sign = x*mirror, sign*mirror
-        samples = []
-        def eye(lines):
-            roads = ink(lines, np.array([x,y]), (x-4, y-4, x+4, y+4))
-            centre = sign*p.tie_eye
-            require((roads ^ g.rect(centre, 0, .50, 7.2)).area() < .001, "結束ひもの経路")
-            for sense in (-1, 1):
-                for dx in (-.75, .75):
-                    strip = g.rect(centre+dx, sense*2.25, .25, 2.20)
-                    require((roads ^ strip).area() > .5, "結束穴の両脇")
-
-        for low, high in p.battery_clips:
-            for dz in (-.20, 0., .20):
-                eye(layers[round((low+high)/2-.10+dz, 3)])
-            boundary(f"{key} 結束穴を閉じる {low:g} mm", eye, layers[high])
-            for z in np.arange(low+p.layer, high+p.layer/2, p.layer):
-                lines = layers[round(z, 3)]
-                top = abs(z-p.battery_clips[-1][1]) < .001
-                samples.append(channel(lines, x, y, sign, top))
-            u = x + sign*2.72
-            cut = [road for road in lines if not (
-                min(road[0][0], road[1][0])-.15 < u < max(road[0][0], road[1][0])+.15
-                and abs(road[0][1]-y) < 4)]
-            boundary(f"{key} 上端{high:g} mmの壁を除去", lambda q: channel(q, x, y, sign, top), cut)
-        walls, seat, mouth = zip(*samples)
-        out[key] = dict(walls=min(walls[:-1]), top=walls[-1], layers=len(samples), seat_mm=round(min(seat), 3),
-                        throat_mm=round(max(mouth), 3))
+    # Through-wall road counts at the solder relief, the board pocket and the negative lead.
+    for key, a, b, top in (("BAT+", (23.6,35), (25.2,35), 10.2),
+                           ("BAT-", (18,-33.8), (18,-32.3), 10.6),
+                           ("lug", (13.9,35), (15.5,35), 7.2)):
+        def count(lines):
+            n = _walls(lines, (sign*a[0],a[1]), (sign*b[0],b[1]), end_radius=.08)
+            require(n >= 2, f"{key} のガイド壁")
+            return n
+        samples = [count(layers[round(z,3)]) for z in np.arange(5.8,top+.01,p.layer)]
+        boundary(f"{key} の壁を除去", count, [])
+        out[key] = dict(walls=min(samples), layers=len(samples))
     if not left:
         for dz in (-3., 0., 3.):
             level = round(np.ceil((p.ball_z+dz)/p.layer)*p.layer, 3)
@@ -167,7 +121,6 @@ def replay(rep, folder, p):
             inner, outer = values["dial_flats_mm"]
             rep.add(f"- ダイヤルのハブは{values['hub_layers']}層。内外のD面は y={inner:.3f}／{outer:.3f} mm。")
         else:
-            for key in ("BAT+", "BAT-"):
+            for key in ("BAT+", "BAT-", "lug"):
                 q = values[key]
-                rep.add(f"- {name} {key} の固定リブの外周は上下{q['layers']-1}層で最小{q['walls']}本、最上面で{q['top']}本。"
-                        f"溝の最小幅 {q['seat_mm']:.3f} mm、入口の最大幅 {q['throat_mm']:.3f} mm。")
+                rep.add(f"- {name} {key} の壁は{q['layers']}層で最小{q['walls']}本。")

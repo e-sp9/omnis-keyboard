@@ -80,7 +80,9 @@ def keycap_parts(p: Params) -> dict:
 def all_parts(p: Params) -> dict:
     out = {}
     out.update(plate_parts(p))
+    from omnis_a import battery
     out.update(base_parts(p))
+    out.update(battery.print_set())
     out["right_ball_cup"] = shell.ball_cup(p, assembly.layout(p, "right"))
     from omnis_a import left_corner
     left = assembly.layout(p, "left")

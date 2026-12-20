@@ -220,8 +220,10 @@ def shoot(items, origin, target, size, spp: int, fov: float = 20.0, ortho_width:
 # ---- 並べ方 ---------------------------------------------------------------------
 
 def populated(p, side, **kw):
-    from omnis_a import fasteners, rear
+    from omnis_a import battery, battery_checks, fasteners, rear
     h = assembly.half(p, side, **kw)
+    h["foot"] += battery.lid() + battery.roof() + battery_checks.bent(battery_checks.catch()(0) + .00005)
+    h["battery"] += battery.screws() + geom.union_all(battery.contacts().values())
     frame = fasteners.rear_frame(p, assembly.layout(p, side))
     h["slider"] = geom.move(rear.slider().translate((p.switch_x, 0, 0)), *frame)
     return h
@@ -499,6 +501,10 @@ def feet(p, stl, spp):
     items = []
     for side, dx in (("left", -113), ("right", 113)):
         foot = load_manifold(stl / (side + "_foot.stl"))[1]
+        from omnis_a import battery
+        receiver = battery.roof()
+        foot += receiver if side == "left" else receiver.mirror((1, 0, 0))
+        foot += load_manifold(stl / (side + "_battery_cap.stl"))[1]
         items.append((side, "caps", foot.rotate((180, 0, 0)).translate((dx, 0, 52))))
         if side == "right":
             lay = assembly.layout(p, side)
@@ -667,7 +673,11 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "corner_clamp": "窓枠押さえ ×2",
             "encoder_mock": "仮エンコーダー",
             "encoder_retainer": "エンコーダー押さえ",
-            "aa_mock": "電池ボックス ×2",
+            "aa_mock": "単三模型 ×2",
+            "battery_cap": "電池蓋",
+            "battery_leaf": "板ばね",
+            "battery_roof": "電池受け",
+            "battery_fit_test": "電池室の試験台",
             "sensor_mock": "センサー外形",
             "fit_test": "スイッチ試験片",
             "cap_fit_test": "キャップ嵌合試験片",
@@ -686,7 +696,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
 
 
 MATERIALS["caps_flat"] = MATERIALS["caps"]      # 印刷用のキャップ（角のある形）は面で分けて描く
-VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "parts", "sections", "trim")
+VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "parts", "sections", "trim", "battery")
 
 
 def compare_previous(p, stl, files, earlier, spp):
@@ -791,6 +801,10 @@ def main() -> None:
             save(feet(p, stl, args.spp), "feet.jpg")
         elif name == "layout":
             save(layout(p, args.spp), "layout.jpg")
+        elif name == "battery":
+            from omnis_a import battery_views
+            for file, sheet in battery_views.render(p, shoot, MATERIALS, args.spp or 96):
+                save(sheet, file)
         elif name == "sections":
             from check import load_manifold
             from omnis_a import production_views
