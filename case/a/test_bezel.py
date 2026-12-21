@@ -6,7 +6,7 @@ from unittest.mock import patch
 import numpy as np
 import shapely as sh
 
-from omnis_a import bezel as cad, bezel_checks as verify, roof_audit
+from omnis_a import bezel as cad, bezel_checks as verify, bezel_support, roof_audit
 from omnis_a.bezel_roads import profile_paths, runs, air_check, ceiling
 
 
@@ -107,6 +107,22 @@ class BezelTest(unittest.TestCase):
         cup = {"bearing": np.ones((11, 3, 480)), "stop": np.ones((11, 3, 501))}
         with self.assertRaises(AssertionError):
             verify.sliced_mechanics(cup, face)
+
+
+class TreeExtractionTests(unittest.TestCase):
+    def test_grazing_contact_from_slicer_jitter(self):
+        body = [(np.array([0., 0.]), np.array([2., 0.]), .42, "Outer wall")]
+        branch = [(np.array([2.40, 0.]), np.array([3., 0.]), .42, "Support")]
+        result = bezel_support.tree_extraction({70.8: body}, {70.92: branch})
+        overlap = result["tree_blocked_mm2"][70.92]
+        self.assertGreater(overlap, 0.)
+        self.assertLessEqual(overlap, .005)
+
+    def test_branch_overlapping_wall_by_point_two_mm_is_rejected(self):
+        body = [(np.array([0., 0.]), np.array([2., 0.]), .42, "Outer wall")]
+        branch = [(np.array([2.22, 0.]), np.array([3., 0.]), .42, "Support")]
+        with self.assertRaisesRegex(ValueError, "Blocked tree extraction"):
+            bezel_support.tree_extraction({70.8: body}, {70.92: branch})
 
 
 class CeilingTests(unittest.TestCase):
