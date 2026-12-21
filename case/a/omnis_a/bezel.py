@@ -57,6 +57,9 @@ from .params import (
 )
 
 LAY = assembly.layout(p, "right")
+# Reserve three nominal 0.42 mm extrusion widths at the thinnest roof corner.
+FRAME_ROADS = 3
+FRAME_MIN = FRAME_ROADS * 0.42
 R, O = shell.ball_cup_frame(p, LAY)
 C = np.array([0, 0, parts.ball_cup_centre_z(p)])
 OPT = fixtures.optical_frame(p)[0]

@@ -58,6 +58,16 @@ def bed(archive, hue):
     return tile.resize((270, 270), Image.Resampling.LANCZOS), len(items)
 
 
+def wall_label(archive, settings):
+    config = ET.fromstring(archive.read("Metadata/model_settings.config"))
+    loops = set()
+    for obj in config.findall("object"):
+        override = obj.find("metadata[@key='wall_loops']")
+        loops.add(int(override.get("value") if override is not None else settings["wall_loops"]))
+    counts = " + ".join(map(str, sorted(loops)))
+    return f"{counts} walls    /    {settings['wall_generator'].title()}"
+
+
 def render(folder, plates, readme, output):
     # Reuse the table so a fresh slice's timing jitter cannot change the image.
     rows = readme.read_text().splitlines()
@@ -77,14 +87,12 @@ def render(folder, plates, readme, output):
         duration, weight = (cell.strip() for cell in row.split("|")[-3:-1])
         with zipfile.ZipFile(path) as archive:
             settings = json.loads(archive.read("Metadata/project_settings.config"))
+            walls = wall_label(archive, settings)
             tile, count = bed(archive, hue)
         draw.rounded_rectangle((x-8, y-19, x+308, y+350), 12, fill="#ffffff")
         image.paste(tile, (x+15, y+24))
         draw.rectangle((x+15, y+24, x+285, y+294), outline="#becbd4")
         caption(x+150, y+3, code + "    " + label.replace("_", " ").title())
-        walls = f"{settings['wall_loops']} walls    /    {settings['wall_generator'].title()}"
-        if code in ("06c", "07i"):
-            walls = "5 + 12 walls    /    Arachne"
         label = "Local support" if settings["enable_support"] == "1" else hue.title()
         caption(x+150, y+313, f"{label}    /    {walls}", 16, "#255469")
         caption(x+150, y+334, f"{count} {'pc' if count == 1 else 'pcs'}      {duration}      {weight} g", 16)

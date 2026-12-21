@@ -1213,8 +1213,9 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
                f"スカートの斜面が {', '.join(f'{k:.1f}°' for k in skirt) or '見つからない'}（36〜38° のはず）")
     rep.expect(max(down) <= 42.0, f"右の銀ケースの下向きの外面が {max(down):.1f}°（42° まで）")
     rep.expect(window is not None and all(math.isfinite(v) for v in frame.values())
-               and frame["いちばん細い所"] >= 1.30,
-               f"ファセットの窓のまわりの枠が {frame.get('いちばん細い所', 0.0):.2f} mm しかない（1.30 mm 以上）")
+               and frame["いちばん細い所"] >= bezel.FRAME_MIN,
+               f"ファセットの窓のまわりの枠が {frame.get('いちばん細い所', 0.0):.2f} mm しかない"
+               f"（造形線{bezel.FRAME_ROADS}本分の {bezel.FRAME_MIN:.2f} mm 以上）")
 
     # 球の裏の、光学センサー基板の余白
     blocks = (base + foot + cup + half["plate"] + half["switch_lower"] + half["switch_pins"] + half["switch_leg"])

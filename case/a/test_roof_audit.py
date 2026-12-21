@@ -9,7 +9,7 @@ import zipfile
 import numpy as np
 
 import build_3mf as projects
-from omnis_a import roof_audit as roof, workdir
+from omnis_a import bambu_preview, bezel, bezel_support, roof_audit as roof, workdir
 
 
 def line(a, b, kind="Outer wall"):
@@ -17,6 +17,66 @@ def line(a, b, kind="Outer wall"):
 
 
 class RoofAudit(unittest.TestCase):
+    def test_frame_counts_distinct_wall_crossings_at_both_corners(self):
+        def stroke(x, depth):
+            top = bezel.parts.ball_window_top(bezel.p)
+            return (bezel.O + bezel.R @ [x, top, depth])[:2] * [-1, 1]
+
+        walls = [line(stroke(-8, d), stroke(8, d)) for d in (.2, .62, 1.04)]
+        self.assertEqual(bezel_support.frame_roads({73.92: walls})["frame_roads"], [3, 3, 3])
+        walls[-1] = line(stroke(-7, 1.04), stroke(8, 1.04))
+        with self.assertRaisesRegex(ValueError, "Thin window"):
+            bezel_support.frame_roads({73.92: walls + walls[:1]})
+
+    def test_tree_web_includes_bead_radius_and_limits_the_fork(self):
+        tip = line((-68, 5), (-68, 18.28), "Support interface")
+        self.assertEqual(bezel_support.tree_web({59.4: [tip]})["web_rear_mm"], 18.48)
+        for z, end in [(59.52, (-68, 6)), (59.4, (-68, 19)), (57, (-63, 9)), (55, (-69, .9))]:
+            with self.subTest(z=z, end=end), self.assertRaises(ValueError):
+                bezel_support.tree_web({59.4: [tip], z: [line((-68, 5), end, "Support")]})
+
+    def test_tree_only_allows_small_roof_tip_overlap(self):
+        def measure(x, z, offset):
+            body = line((x, -24), (x+1, -24))
+            branch = line((x, -24+offset), (x+1, -24+offset), "Support")
+            return bezel_support.tree_extraction({30: [body]}, {z: [branch]})["tree_blocked_mm2"]
+
+        self.assertEqual(measure(-80, 29, 0), {})
+        self.assertGreater(measure(-80, 72.6, .39)[72.6], 0)
+        for args in [(-80, 72.6, .3), (-80, 70, .39), (-70, 72.6, .39)]:
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, "Blocked tree"):
+                measure(*args)
+
+    def test_tree_rejects_free_loop_even_if_it_touches_a_sibling(self):
+        base = [line((0, 0), (0, 2), "Support")]
+        sibling = [line((0, 0), (2, 0), "Support")]
+        loop = [line(a, b, "Support") for a, b in [
+            ((2, 1), (2, 0)), ((2, 0), (3, 0)), ((3, 0), (2, 1))]]
+        free = bezel_support.free_paths(sibling + loop, base)
+        np.testing.assert_allclose(free, [2 + np.sqrt(2)])
+        layers = {.2: [line((5, 0), (6, 0))], .4: [line((5, 0), (6, 0))]}
+        with self.assertRaisesRegex(ValueError, "Free support"):
+            bezel_support.tree_air(layers, {.2: base, .4: sibling + loop})
+        anchored = bezel_support.tree_air(layers, {.2: base + loop[:1], .4: sibling + loop})
+        self.assertEqual(anchored["free_support_paths"], 0)
+
+    def test_tree_model_air_budget(self):
+        layers = {.2: [line((0, 0), (30, 0))], .4: [line((0, 1), (30, 1))]}
+        with self.assertRaisesRegex(ValueError, "Unsupported model"):
+            bezel_support.tree_air(layers, {})
+
+    def test_wall_label_uses_each_object_or_the_project_default(self):
+        from io import BytesIO
+
+        with zipfile.ZipFile(BytesIO(), "w") as archive:
+            archive.writestr("Metadata/model_settings.config", """<config>
+                <object><metadata key="wall_loops" value="12"/></object>
+                <object/><object><metadata key="wall_loops" value="12"/></object>
+                </config>""")
+            for count, expected in [(4, "4 + 12"), (12, "12")]:
+                label = bambu_preview.wall_label(archive, dict(wall_loops=count, wall_generator="arachne"))
+                self.assertEqual(label, expected + " walls    /    Arachne")
+
     def test_turn_requires_contact_on_both_segments(self):
         corner = [line((0, 0), (1, 0)), line((1, 0), (1, 1))]
         self.assertEqual(roof.bends(corner, [line((0, 0), (0, 1))]), 1)

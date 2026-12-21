@@ -212,3 +212,122 @@ def bridges(index, levels, layers, feeds):
         ),
         over_bridge_features=sorted({kind for _, kind in crossing}),
     )
+
+
+def frame_roads(layers):
+    """Probe the first roof layer across the facet at both corners and the centre."""
+    from . import bezel
+
+    ceiling = bezel.shell.channel_ceiling(bezel.p, bezel.LAY) - bezel.p.foot_h
+    z = min(h for h in layers if h > ceiling)
+    roads = [r for r in layers[z] if "wall" in r[3]]
+    roof_audit.require(roads, f"Missing roof walls at Z={z}")
+    lines, _ = roof_audit.geometry(roads)
+    top = bezel.parts.ball_window_top(bezel.p)
+    counts = []
+    for x in (-bezel.WINDOW_TOP_HALF, 0, bezel.WINDOW_TOP_HALF):
+        # Mirror the world frame into right_base.stl. Union shared endpoints
+        # before counting so a subdivided road can never count twice.
+        edge = bezel.O + bezel.R @ [x, top, 0]
+        inner = edge + bezel.R[:, 2] * bezel.p.wall
+        ray = sh.LineString(np.array([edge[:2], inner[:2]]) * [-1, 1])
+        hits = sh.union_all(sh.intersection(lines[sh.intersects(lines, ray)], ray))
+        counts.append(sum(p.geom_type == "Point" for p in sh.get_parts(hits)))
+    roof_audit.require(min(counts) >= bezel.FRAME_ROADS, f"Thin window frame at Z={z}: {counts}")
+    return dict(frame_z=z, frame_roads=counts)
+
+
+def tree_web(trees):
+    """The web grows diagonally from the window trunk, then forks at the rib."""
+    rear = -np.inf
+    top = 0
+    for z, roads in trees.items():
+        lines, radii = roof_audit.geometry(roads)
+        bounds = sh.bounds(lines)
+        rear = max(rear, (bounds[:, 3] + radii).max())
+        roof_audit.require(rear < 19.17, f"Tree wraps rib at Z={z}")
+        # Before it reaches the rib the branch crosses Y=1 from the trunk.
+        # The Web enforcer spans Z=51.8..59.8. Check the whole fork there.
+        web = bounds[bounds[:, 3] >= 1]
+        if not len(web):
+            continue
+        top = max(top, z)
+        roof_audit.require(z <= 59.44, f"High tree web at Z={z}")
+        # Allow the stem 1 mm of lateral approach below the fork.
+        limit = -64 if z >= 51.8 else -63
+        roof_audit.require(np.all((web[:, 0] >= -73) & (web[:, 2] <= limit))
+                           and (z < 51.8 or np.all(web[:, 1] >= 1)), f"Support outside web at Z={z}")
+    roof_audit.require(top >= 59.2, "Missing tree web")
+    return dict(web_max_z=top, web_rear_mm=round(float(rear), 3))
+
+
+def tree_extraction(layers, supports):
+    """Sweep each printed support layer past all lower body roads, after brim removal."""
+    roads = [r for group in layers.values() for r in group]
+    heights = np.repeat(list(layers), [len(group) for group in layers.values()])
+    model, widths = roof_audit.geometry(roads)
+    # Index short intervals so a long diagonal doesn't cover the entire
+    # window in the spatial index. Test exact line distances afterwards.
+    points, idx, lengths = roof_audit.samples(roads, 1.)
+    tree = sh.STRtree(sh.points(points))
+    reach = (widths[idx] + lengths / 2).max()
+    blocked = {}
+    for z, group in supports.items():
+        lines, radii = roof_audit.geometry(group)
+        boxes = sh.bounds(lines) + (radii + reach)[:, None] * [-1, -1, 1, 1]
+        i, k = tree.query(sh.box(*boxes.T))
+        j = idx[k]
+        lower = heights[j] < z
+        i, j = i[lower], j[lower]
+        hit = sh.distance(lines[i], model[j]) < radii[i] + widths[j]
+        if not hit.any():
+            continue
+        branch = roof_audit.ink([group[t] for t in np.unique(i[hit])])
+        body = roof_audit.ink([roads[t] for t in np.unique(j[hit])])
+        overlap = branch & body
+        # Only cuttable tips just under the window roof may catch.
+        # Previous 01b without the removable brim caught ~0.015 mm² here.
+        roof_audit.require(72.48 <= z <= 73.56 and sh.box(-86, -29, -74, -13).covers(overlap)
+                           and overlap.area <= .02,
+                           f"Blocked tree extraction at Z={z}: {overlap.area:.6f} mm² {overlap.bounds}")
+        blocked[z] = round(overlap.area, 6)
+    return dict(tree_blocked_mm2=blocked)
+
+
+def free_paths(roads, below):
+    """Lengths of continuous support paths with no previous-layer contact anywhere."""
+    a, b = np.array([r[:2] for r in roads]).transpose(1, 0, 2)
+    kinds = np.array([r[3] for r in roads])
+    breaks = (np.linalg.norm(a[1:] - b[:-1], axis=1) > 1e-6) | (kinds[1:] != kinds[:-1])
+    starts = np.r_[0, np.flatnonzero(breaks) + 1]
+    lines, radii = roof_audit.geometry(roads)
+    anchored = np.zeros(len(lines), dtype=bool)
+    if below:
+        lower, widths = roof_audit.geometry(below)
+        i, j = sh.STRtree(lower).query(lines, predicate="dwithin", distance=radii + widths.max())
+        anchored[i[sh.distance(lines[i], lower[j]) < radii[i] + widths[j]]] = True
+    free = ~np.logical_or.reduceat(anchored, starts)
+    return np.add.reduceat(sh.length(lines), starts)[free]
+
+
+def tree_air(layers, supports):
+    """Synchronous layers. Allow the breakaway gap only for the model."""
+    levels = sorted(layers)
+    roof_audit.require(supports.keys() <= layers.keys(), "Asynchronous tree")
+    air = 0.
+    floating = []
+    for n, z in enumerate(levels[1:], 1):
+        prev = levels[n - 1]
+        if z in supports:
+            free = free_paths(supports[z], layers[prev] + supports.get(prev, []))
+            floating.extend((z, float(length)) for length in free)
+        roads = layers[z]
+        points, i, ds = roof_audit.samples(roads, .1)
+        radii = np.array([r[2] / 2 for r in roads])[i]
+        below = layers[prev] + [r for h in levels[max(n - 3, 0):n] for r in supports.get(h, [])]
+        air += ds[roof_audit.unsupported(points, radii, below)].sum()
+    total = sum((length for _, length in floating), 0.)
+    roof_audit.require(not floating, f"Free support: {len(floating)} paths, {total:.3f} mm at {floating[:3]}")
+    # 01b before changing the enforcer, measured with the same 0.1 mm probes.
+    roof_audit.require(air <= 26., f"Unsupported model extrusion: {air:.3f} mm")
+    return dict(model_air_mm=round(float(air), 3), free_support_paths=len(floating), free_support_mm=total)

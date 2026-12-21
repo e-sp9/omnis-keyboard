@@ -346,9 +346,9 @@ def assembly_path(cup, case):
     assert last.bounding_box()[5] < p.foot_h
     poses = [np.array([0, 0, d]) for d in np.arange(0, 8, 0.2)]
     poses += [start + down * d for d in np.arange(0, end + 0.1, 0.2)]
-    # Exclude the seated flange contact from clearance. The first
-    # moving sample is one 0.20 mm step away from the datum.
-    gap = min(cup.translate(pos).min_gap(case, 1.0) for pos in poses[1:])
+    # Within 1 mm of seating the 45° flange closes to contact. Check
+    # interference there too, but measure free travel outside that zone.
+    gap = min(cup.translate(pos).min_gap(case, 1.0) for pos in poses if pos[2] >= 1.0)
     assert gap >= 0.14, gap
     return max(contact(cup.translate(pos), case) for pos in poses), gap
 
@@ -638,7 +638,7 @@ def inspect(rep, params, mesh, base, foot):
                for d, v in result["focus"].items()])
     rep.add(f"回転{result['poses_per_ring']}姿勢、球とベゼルの着脱、カップの取付経路を含む"
             f"{len(all_hits)}組の最大干渉 {max(all_hits.values()):.3f} mm³。"
-            f"取付時の最小隙間 {result['installation_gap_mm']:.3f} mm。"
+            f"着座までの最後の1 mmを除く取付経路の最小隙間 {result['installation_gap_mm']:.3f} mm。"
             f"0.20 mm変位時の重なりは外向き {result['flange_outward_control_mm3']:.3f} mm³、"
             f"内向き {result['heel_inward_control_mm3']:.3f} mm³。")
     m = result["mechanics"]

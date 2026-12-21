@@ -210,7 +210,8 @@ def enforcers(part, inset=1.):
     sign = 1 if part == "left_base" else -1
     yield "5", "Web", (69 * sign, 11.1, 55.8), (4, 12, 8)
     if part == "right_base":
-        yield "6", "Wing", (-72, -16, 69), (23, 28, 10)
+        # Stop at Y=-28.5 to avoid unsupported loops on the front branch.
+        yield "6", "Wing", (-72, -15.25, 69), (23, 26.5, 10)
     else:
         yield "6", "Wing", (65 * sign, -17, 68), (10, 18, 10.8)
 
@@ -675,11 +676,17 @@ def inspect_plate(z, items, offsets, p, stl):
     high = sum(len(group) for h, group in supports.items() if h > 73.6)
     require(not high, f"High support above 73.6 mm: {high}")
     if host == "right_base":
+        from omnis_a import bezel_support
+
         rear, trees = defaultdict(list), defaultdict(list)
         for h, group in supports.items():
             for road in group:
                 (rear if road[0][1] > 30 else trees)[h].append(road)
         audit = support_audit(rear, layers, host, p)
+        audit.update(bezel_support.frame_roads(layers))
+        audit.update(bezel_support.tree_web(trees))
+        audit.update(bezel_support.tree_extraction(layers, supports))
+        audit.update(bezel_support.tree_air(layers, supports))
         audit.update(roof_audit.walls(layers, trees, tree=True))
         gap = roof_audit.support_gap(layers, trees)
         require(.15 <= gap < np.inf, f"Tree clearance {gap:.4f} mm")
