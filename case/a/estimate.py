@@ -71,7 +71,7 @@ SUPPORT_AUDIT_BASE = {
 
 # 表に出す順（README の部品の番号と同じ）
 ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "right_foot",
-         "right_ball_cup", "left_wheel", "fit_test", "cap_fit_test",
+         "right_ball_cup", "right_ball_bezel", "ball_bezel_fit_cup", "left_wheel", "fit_test", "cap_fit_test",
          "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice")
 
 
@@ -101,8 +101,9 @@ def resolve(kind: str, name: str) -> dict:
 BEZELS = ("left_foot", "right_foot", "rear_fit_test")
 SILVER = ("left_base", "right_base")
 CORNER = ("left_corner_module", "left_encoder_retainer")  # plate 03, one preset
-ARACHNE = (*manifest.BATTERY, *CORNER, *SILVER, "left_plate", "right_plate", *BEZELS)
-REINFORCED = ("roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")
+BAYONET = ("right_ball_cup", "right_ball_bezel", "ball_bezel_fit_cup")
+ARACHNE = (*BAYONET, *manifest.BATTERY, *CORNER, *SILVER, "left_plate", "right_plate", *BEZELS)
+REINFORCED = (*BAYONET, "roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")
 
 
 def reinforcement(name, pilot_d=3.0):
@@ -299,7 +300,7 @@ def verify_guides(case, root, mark):
     for text in (case, root):
         if f"一式の指紋は `{mark}`" not in text:
             raise ValueError("READMEの指紋がSTL一式と一致しません")
-    for suffix, count in ((".stl`](", 40), (".3mf](", 23)):
+    for suffix, count in ((".stl`](", 42), (".3mf](", 24)):
         local = rows(case, suffix)
         if len(local) != count or local != rows(root.replace("](case/a/", "]("), suffix):
             raise ValueError(f"ルートとcase/aのREADMEで見積もりが一致しません（{count}行）")
@@ -320,7 +321,7 @@ def verify_guides(case, root, mark):
             raise ValueError(f"3MFの設定または穴数が一致しません {name}")
     if projects:
         raise ValueError(f"READMEにない3MFがあります {sorted(projects)}")
-    print("両READMEのSTL 40行、3MF 23行と配布用の壁設定を照合しました。")
+    print("両READMEのSTL 42行、3MF 24行と配布用の壁設定を照合しました。")
 
 
 def verify_plate_estimate(name, summary, readme):

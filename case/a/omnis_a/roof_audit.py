@@ -55,7 +55,7 @@ def bends(group, below):
     return int(unsupported(ends[i], np.maximum(radii[i], radii[i + 1]), below).sum())
 
 
-def walls(layers, web):
+def walls(layers, web, *, tree=False):
     turns = cross = 0
     air = supported = 0.
     levels = sorted(layers)
@@ -64,7 +64,10 @@ def walls(layers, web):
             continue
         group, below = layers[z], layers[prev]
         cross += crossings(group)
-        turns += bends(group, below)
+        interface = [r for h, lines in web.items() if .1999 <= prev - h <= .3201
+                     for r in lines if r[3] == "Support interface"]
+        contact = below + interface if tree else below
+        turns += bends(group, contact)
         wedge = 58.56 <= z <= 59.04
         if not wedge and not 60 <= z <= 73:
             continue
@@ -74,12 +77,10 @@ def walls(layers, web):
             mask = (abs(abs(points[:, 0]) - 68.25) < 4) & (points[:, 1] > 1) & (points[:, 1] < 19)
             points, i, lengths = points[mask], i[mask], lengths[mask]
         radius = np.array([r[2] / 2 for r in roads])[i]
-        dry = unsupported(points, radius, below)
+        dry = unsupported(points, radius, below if wedge else contact)
         if not wedge:
             air += lengths[dry].sum()
         elif dry.any():
-            interface = [r for h, lines in web.items() if .1999 <= prev - h <= .3201
-                         for r in lines if r[3] == "Support interface"]
             require(interface and not unsupported(points[dry], radius[dry], interface).any(),
                     f"Missing wedge interface at Z={z}")
             supported += lengths[dry].sum()
@@ -222,12 +223,7 @@ def extraction_gap(layers, wing):
     return round(float(gap), 4)
 
 
-def wing_clearance(layers, wing):
-    require(wing and min(wing) == .2 and max(wing) == 72.88, "Missing or high wing")
-    area = ink(wing[.2]).area
-    require(round(area, 2) == 256.30, f"Unexpected wing footprint: {area:.4f}")
-    require(any(z >= 72.5 and r[3] == "Support interface" for z, roads in wing.items()
-                for r in roads), "Wing interface too low")
+def support_gap(layers, wing):
     levels = sorted(layers)
     previous, gap = 0., np.inf
     for z, roads in sorted(wing.items()):
@@ -239,6 +235,39 @@ def wing_clearance(layers, wing):
         if len(i):
             gap = min(gap, (sh.distance(lines[i], model[j]) - radii[i] - widths[j]).min())
         previous = z
+    return float(gap)
+
+
+def tree_travel(gcode, origin, layers):
+    """Check flat moves against every model wall, including short connectors."""
+    from .bezel_support import moves
+
+    bed = min(layers)
+    flat = cross = high = 0
+    walls = {}
+    for _, z, _, kind, _, _, start, end, args, command in moves(gcode):
+        if args.get("E") or max(start[2], end[2]) > z + .001 or start[:2] == end[:2]:
+            continue
+        require(command in ("G0", "G1"), "Unexpected unlifted arc")
+        path = sh.LineString(np.array([start[:2], end[:2]]) - origin)
+        if path.length >= 1:
+            flat += 1
+            high += int(z != bed or kind != "Support")
+        if z in layers:
+            if z not in walls:
+                walls[z] = sh.STRtree(sh.linestrings([r[:2] for r in layers[z] if "wall" in r[3]]))
+            cross += len(walls[z].query(path, predicate="crosses"))
+    require(not high and not cross, f"Unlifted travel: elevated or model {high}, wall crossings {cross}")
+    return dict(bed_support_moves=flat, elevated_moves=high, wall_crossings=cross)
+
+
+def wing_clearance(layers, wing):
+    require(wing and min(wing) == .2 and max(wing) == 72.88, "Missing or high wing")
+    area = ink(wing[.2]).area
+    require(round(area, 2) == 256.30, f"Unexpected wing footprint: {area:.4f}")
+    require(any(z >= 72.5 and r[3] == "Support interface" for z, roads in wing.items()
+                for r in roads), "Wing interface too low")
+    gap = support_gap(layers, wing)
     require(.15 <= gap < np.inf, f"Wing clearance {gap:.4f} mm")
     return dict(wing_area_mm2=round(area, 2), wing_layers=len(wing), wing_max_z=max(wing), wing_gap_mm=round(float(gap), 4),
                 wing_overlap_mm2=0., extraction_gap_mm=extraction_gap(layers, wing))

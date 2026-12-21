@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from omnis_a import dial_fit, encoder_tilt, left_corner, manifest
+from omnis_a import dial_fit, encoder_tilt, left_corner
 from omnis_a.params import DEFAULT
 
 
@@ -16,7 +16,7 @@ class EncoderCalibration(unittest.TestCase):
         for k, part in [("wheel", "left_wheel"), ("retainer", "left_encoder_retainer"),
                         ("gauge", "left_encoder_mock")]:
             with self.subTest(k=k):
-                self.assertEqual(encoder_tilt.stl_sha(reference[k]), manifest.PREVIOUS[part+".stl"])
+                self.assertEqual(encoder_tilt.stl_sha(reference[k]), encoder_tilt.REFERENCE_SHA256[part+".stl"])
 
     def test_measured_shaft_and_full_tolerance_have_different_lower_limits(self):
         for tip in (5.90, 5.95):

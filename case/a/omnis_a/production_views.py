@@ -189,7 +189,7 @@ def render(p, stl, files, out, read):
         front = (
             ["corner_module", "corner_pcb", "encoder", "saddle", "wheel", "washer", "clamps"]
             if left
-            else ["ball", "ball_cup", "ball_pcb", "sensor_chip"]
+            else ["ball", "ball_bezel", "ball_cup", "ball_pcb", "sensor_chip"]
         )
         im = v.sheet(
             hand + "の縦断面",

@@ -31,7 +31,7 @@ PARTS += ("roof_fit_test", "web_fit_test")
 PARTS += ("plate_key", "rear_switch_slider", "rear_fit_test", "dial_fit_test")
 PARTS += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
 BATTERY = tuple(f"{side}_battery_{part}" for side in ("left","right") for part in ("cap","roof","leaf")) + ("battery_fit_test",)
-PARTS += BATTERY
+PARTS += BATTERY + ("right_ball_bezel", "ball_bezel_fit_cup")
 BASES = ("left_base", "right_base", "left_foot", "right_foot")
 
 
@@ -107,11 +107,11 @@ def registered(folder: Path) -> list[str]:
     return sorted(_load(folder)["files"])
 
 
-# Fixed comparison set from e4f74d49 (A-5.8.0-35deg). A clean archive can build offline.
+# Fixed comparison set from 763ef334 (A-5.8.1-35deg). A clean archive can build offline.
 PREVIOUS = {
     "battery_fit_test.stl": "18336e75aad2166f5d393841ca4ae73a97463fbfefac6122475e677880a1810b",
     "cap_fit_test.stl": "9cf5dc03ff68a8d50f966ce9ce2146cb1319fb8a74d11e08974cda40e49c35e3",
-    "dial_fit_test.stl": "840c9687bd5ab8f01d74ec16229286e72098cede3d46222e27e58e2aea94ab39",
+    "dial_fit_test.stl": "c2aaadae1d6a6e0dc63b73c85762712b0f49c76cc11763575e263e610a77273f",
     "fit_test.stl": "d675d13d4c621e6a23837c0cc160bb1d7f9fcd7c36af043b823cb51148017c85",
     "insert_fit_test.stl": "ae7d8cbcfb9b4d4086e0261e220449ecf2eb4a44ef3766247c122093838c9e55",
     "keycap_1u.stl": "541ce46f9d089ef2d7ce18f6bae9f575e2f35952a1d7eeb6e575d03178f1b48f",
@@ -126,12 +126,12 @@ PREVIOUS = {
     "left_corner_module.stl": "806a0830dce05905d949dc0dfe642e7e16361a2c481de4f58f362addb1371a21",
     "left_corner_pcb_mock.stl": "25abac4532e7fe654d168df62bccef06f9b94d65591fbcbd0c8fcf099a7bd33e",
     "left_corner_washer.stl": "af1364f95984d1c4f8d6f061e4ab171560fd5fbf60cb39bb3cddd384dadb14fe",
-    "left_encoder_mock.stl": "e9664931c60c3abae23a26b872f3eefaa9f1637b18d8e3e3efcaad98b7ccb9d2",
-    "left_encoder_retainer.stl": "50b696e7fc85c32230d093e77acef0fa0be29ce73d073d8f4f971bc064270424",
+    "left_encoder_mock.stl": "31f1db675d7f49f1a555b78fe67302afc4f5905b5a4d1fbf7aa1d4460b13574c",
+    "left_encoder_retainer.stl": "bba9f7de55b8cd329668b6d07f868ba955e01216c2ad829cc40283b023184365",
     "left_foot.stl": "df4cb1a9d065a0274e956eadf5212b6370071d507af91b367f4689da6f7503ab",
     "left_main_pcb_mock.stl": "cd20f158040fc94957680c87764dd079282acd59a0702c250bf9fb0af0a721a3",
     "left_plate.stl": "2c8bb365b405d4f2ca816e0f8d328f3960a423e592b0385e4bfb16e6b3b4ec9f",
-    "left_wheel.stl": "df829a71e046406630d5a2e3eb0c9ed9b00cf1b31243d6131e0c0384f47d4015",
+    "left_wheel.stl": "74002a9797280ee8b965391d7e38d58bf593a2804ed72ea58b2fe9b881121e7b",
     "plate_key.stl": "afe22cd2a37a7ab59dc2d15f3ecdea2bf1097b9550ad0109745ff639e5e5f83d",
     "rear_fit_test.stl": "f6bcdaaf34a353771d08e666f93c4fe6feff66ed9511a54b7d961aab4b0284e0",
     "rear_switch_slider.stl": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f",
@@ -148,7 +148,7 @@ PREVIOUS = {
     "right_plate.stl": "b8b5a90f1825913120caacbfa982079125729f556e1802ff2ce674deee84d533",
     "right_sensor_mock.stl": "c5d4762c40c6145107738b24c724d681961597c3762dda231c9e2716bfaa01b7",
     "roof_fit_test.stl": "d93a367e059209901aac1f96582d6298a20e2ffd02ad2c9222c9597a563d9980",
-    "web_fit_test.stl": "612af2354c8cf8daa008b622cbf896a22c6cebaa375e3dfaa3acaa9ed132fc8f"
+    "web_fit_test.stl": "612af2354c8cf8daa008b622cbf896a22c6cebaa375e3dfaa3acaa9ed132fc8f",
 }
 
 
@@ -169,7 +169,7 @@ def record(folder: Path, written: dict[str, Params]) -> None:
     sets = {key: value for key, value in sorted(doc["sets"].items()) if key in used}
     same = {name: sha for name, sha in PREVIOUS.items() if files.get(name, {}).get("sha256") == sha}
     out = {"format": FORMAT, "sets": sets, "files": files,
-           "unchanged_sha256_from_A-5.8.0-35deg": same}
+           "unchanged_sha256_from_A-5.8.1-35deg": same}
     (folder / NAME).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
 
 

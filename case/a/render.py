@@ -11,6 +11,7 @@
     side     内側の真横（平行投影）
     feet     左は黒ベースの底面、右はゴム足と底ネジを取り付けた状態
     layout   プレートを平らに置いて真上から
+    bezel    八角ベゼルの取付・断面・清掃
     parts    印刷する部品を、印刷する向きのまま並べた図
 
     .venv/bin/python render.py --tilt 20 --slope 0   # 傾斜台を left_base_tilt20_slope0.stl などに替えた形
@@ -100,7 +101,7 @@ MATERIALS = {
 }
 
 GROUP_MATERIAL = {
-    "plate": "case", "base": "case", "foot": "foot", "ball_cup": "caps", "caps": "caps", "voice_cap": "voice",
+    "plate": "case", "base": "case", "foot": "foot", "ball_cup": "caps", "ball_bezel": "caps", "caps": "caps", "voice_cap": "voice",
     "ball": "ball", "wheel": "wheel", "axle": "wheel", "switch_upper": "switch",
     "switch_lower": "switch", "switch_pins": "switch", "switch_leg": "switch", "stems": "switch",
 }
@@ -482,7 +483,7 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
         h = assembly.half(p, side)
         r, _ = shell.ball_cup_frame(p, assembly.layout(p, side))
         names = (
-            ("corner_module", "wheel", "voice_cap", "click_caps") if side == "left" else ("ball_cup", "ball")
+            ("corner_module", "wheel", "voice_cap", "click_caps") if side == "left" else ("ball_cup", "ball_bezel", "ball")
         )
         palette = left_views.PALETTE if side == "left" else v.COLOURS
         v.projection(
@@ -645,7 +646,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             else "main_pcb"
             if "pcb" in name
             else "ball_cup"
-            if "cup" in name
+            if "cup" in name or "bezel" in name
             else "battery"
             if "aa_" in name
             else "plate"
@@ -657,6 +658,8 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "base": "銀ケース",
             "foot": "黒ベース",
             "ball_cup": "ボールカップ",
+            "ball_bezel": "八角ベゼル",
+            "ball_bezel_fit_cup": "ベゼル試験カップ",
             "wheel": "ダイヤル",
             "corner_module": "操作モジュール",
             "main_pcb_mock": "仮メイン基板",
@@ -696,7 +699,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
 
 
 MATERIALS["caps_flat"] = MATERIALS["caps"]      # 印刷用のキャップ（角のある形）は面で分けて描く
-VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "parts", "sections", "trim", "battery", "ears")
+VIEWS = ("hero", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "parts", "sections", "trim", "battery", "bezel", "ears")
 
 
 def compare_previous(p, stl, files, earlier, spp):
@@ -802,6 +805,11 @@ def main() -> None:
             save(feet(p, stl, args.spp), "feet.jpg")
         elif name == "layout":
             save(layout(p, args.spp), "layout.jpg")
+        elif name == "bezel":
+            from omnis_a import bezel_views
+            for sheet, file in bezel_views.render(populated(p, "right", look=True), shoot,
+                                                  MATERIALS, GROUP_MATERIAL, args.spp or 128):
+                save(sheet, file)
         elif name == "battery":
             from omnis_a import battery_views
             for file, sheet in battery_views.render(p, shoot, MATERIALS, args.spp or 96):

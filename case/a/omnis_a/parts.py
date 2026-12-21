@@ -349,84 +349,6 @@ def ball_snap_detents(p: Params, expand: float = 0.0) -> Manifold:
     return out
 
 
-ENTRY_DEG = 32.0   # カップの背面の挿入口の向き（カップの奥の向きから、面内の上へ傾ける角度、度）
-NUB_R = 1.6
-# 3 点トライポッド支持突起の位置。重力の向き（カップの座標で、球の中心から見た方位と仰角）からのずれ（度）。
-# 1 点は重力の手前下、2 点は重力の奥で左右に開く。重力の向きが 3 点の作る球面三角形の内側に来るので、
-# 球は 3 点に安定して載る。どれも、背面の挿入口と背面穴が削らずに残るボウルの壁の中に置く。
-NUBS = ((0.0, -12.7), (32.0, 3.3), (-32.0, 3.3))
-
-
-def nub_directions(down: np.ndarray) -> list[np.ndarray]:
-    """球の中心から見た、3 つの支持突起の向き（カップの座標の単位ベクトル）。"""
-    down = geom.unit(down)
-    az0 = math.atan2(down[1], down[0])
-    el0 = math.asin(max(-1.0, min(1.0, down[2])))
-    out = []
-    for daz, del_ in NUBS:
-        az, el = az0 + math.radians(daz), el0 + math.radians(del_)
-        out.append(np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)]))
-    return out
-
-
-def ball_cup(p: Params, down=(0.0, -1.0, 0.0), nubs: bool = True) -> Manifold:
-    """コーナーファセットの窓へ内側からカチッと嵌め込む、サポート不要のスナップ式トラックボールカップ。
-
-    印刷向き：z = 0（外面ベゼル）を造形面にベタ置き。down は、組んだ姿勢での重力の向き（カップの座標）。
-    nubs = False は、支持突起を付けない形（突起がボウルの壁に埋まっているかを確かめるのに使う）。
-    - 左右のベゼルの爪が、傾斜台の窓の縁の受け溝に掛かる。爪は厚み FLEX_BEAM の片持ちの梁に載り、梁の裏の
-      スリットで内へたわむ。梁は下端だけでカップにつながり、上端は切り込みで切り離す（ベゼルの面に、スリットと
-      切り込みが細い線で見える）。爪はのこぎり歯の形で、内側から押し込むときは前のゆるい斜面で梁がたわみ、
-      内側へ抜けようとすると奥の急な肩が受け溝に当たる。
-    - 球を押し込むと、カップのボウルの後ろの端の面が、右黒ベース（foot）の背面ロック支柱に
-      設計すき間 shell.LOCK_GAP で当たって止まる。
-    - フランジは左右と下だけ窓より外へ出す。屋根側は窓の輪郭で止め、ファセットの上端を低く抑える。
-    - 前面開口は球径より狭く（ball_prot = 15.0 mm で、STL のいちばん狭い所が Ø 49.9 mm、かかり約 2.5 mm）脱落を防ぎ、背面 32° 挿入口から
-      55 mm 球を干渉ゼロで着脱できる。下後ろボウル壁の 3 点トライポッド突起で滑らかに支持。
-    """
-    r_hole = p.ball_d / 2.0 + p.ball_gap
-    cz = ball_cup_centre_z(p)
-
-    # 1. 外面ベゼル（base の壁厚ぶん面一で入る）＋ フレア ＋ 内側当てフランジ
-    flange_d = p.ball_flange
-    z_flare = p.wall + 3.0
-    z_flange_top = ball_cup_flange_top_z(p)
-    bezel_cs = ball_bezel_section(p)
-    bezel = geom.prism(bezel_cs, 0.0, p.wall + 0.05)
-    flare = geom.loft(bezel_cs, p.wall, ball_arch_section(p, flange_d), z_flare)
-    flange = geom.prism(ball_arch_section(p, flange_d), z_flare - 0.05, z_flange_top)
-
-    # 2. 球の後下側を受けるボウル外殻（球径連動パラメトリック・フランジ輪郭内に収め張り出し 0）
-    z_back = ball_cup_back_z(p)
-    r_cradle = r_hole + 2.4
-    _r_back_hole, r_back_out = ball_cup_ring(p)
-    bound = p.ball_win_hw + 14.0
-
-    cradle_outer = Manifold.cylinder(max(0.5, cz - z_flare + 0.2), r_cradle, r_cradle, 64).translate((0.0, 0.0, z_flare - 0.1))
-    cradle_outer += Manifold.cylinder(z_back - cz, r_cradle, r_back_out, 64).translate((0.0, 0.0, cz))
-    cradle_outer ^= geom.prism(ball_arch_section(p, flange_d), z_flare - 0.2, z_back + 2.0)
-    cradle_outer -= geom.box(-bound, bound, 2.0, bound, z_flange_top, z_back + 2.0)
-    roof = geom.prism(_roof_section(p), -1.0, z_back + 3.0)
-    shell_body = bezel + ((flare + flange + cradle_outer) ^ roof) + ball_snap_detents(p, expand=0.0)
-
-    # 3. 爪を載せる片持ちの梁（flex_slot_cutters）
-    flex_slots = flex_slot_cutters(p)
-
-    # 4. 球の空洞・前面の細いC面・背面 32° 斜め挿入口（55 mm 球が干渉 0 で出し入れ可能）・背面穴（bowl_cutters）
-    from .fixtures import cup_ears
-    cup = shell_body - (bowl_cutters(p) + flex_slots) + cup_ears(p)
-
-    # 5. 3 点トライポッド支持突起（重力の向きを囲む 3 点。すべて下後ろのボウル壁の中に埋める）
-    if nubs:
-        cup += geom.union_all(ball_cup_nubs(p, down)) ^ shell_body
-    return cup
-
-
-def snap_clear_travel(p: Params) -> float:
-    """カップを窓からファセットの法線に沿って奥へ引いたとき、爪の前の端が窓の縁（傾斜台の壁の内面）を過ぎるまでの長さ。"""
-    return p.wall - SNAP_Z[0]
-
-
 def flex_slot_cutters(p: Params) -> Manifold:
     """爪を載せる片持ちの梁を切り出す、左右のスリットと上端の切り込み（カップの座標）。
 
@@ -475,7 +397,7 @@ def flex_slot_cutters(p: Params) -> Manifold:
 
 
 def bowl_cutters(p: Params) -> Manifold:
-    """カップのボウルを抜く形（カップの座標）：球の空洞、前面の細い C 面、背面 32° の挿入口、背面の穴。"""
+    """左右共通の耳と首の内側を逃がす。右の背面の円錐は球面だけで抜く。"""
     r_hole = p.ball_d / 2.0 + p.ball_gap
     cz = ball_cup_centre_z(p)
     r_open = math.sqrt(max(0.0, r_hole * r_hole - cz * cz))
@@ -483,17 +405,9 @@ def bowl_cutters(p: Params) -> Manifold:
     r_back_hole, _r_back_out = ball_cup_ring(p)
     sphere_cut = Manifold.sphere(r_hole, 96).translate((0.0, 0.0, cz))
     front_bevel = Manifold.cylinder(0.62, r_open + 0.55, r_open, 96).translate((0.0, 0.0, -0.02))
-    entry_cyl = geom.move(Manifold.cylinder(45.0, r_hole, r_hole, 64), geom.rot_x(-ENTRY_DEG), np.array([0.0, 0.0, cz]))
+    entry_cyl = geom.move(Manifold.cylinder(45.0, r_hole, r_hole, 64), geom.rot_x(-32), np.array([0.0, 0.0, cz]))
     back_hole = Manifold.cylinder(z_back + 2.0 - cz, r_back_hole, r_back_hole, 64).translate((0.0, 0.0, cz))
     return sphere_cut + front_bevel + entry_cyl + back_hole
-
-
-def ball_cup_nubs(p: Params, down=(0.0, -1.0, 0.0)) -> list[Manifold]:
-    """重力で球が載る3個の印刷突起。公称球の面から0.002 mm離す。"""
-    centre = np.array([0.0, 0.0, ball_cup_centre_z(p)])
-    reach = p.ball_d / 2.0 + NUB_R + 0.002
-    return [Manifold.sphere(NUB_R, 32).translate(tuple(centre + reach * d))
-            for d in nub_directions(np.asarray(down, dtype=float))]
 
 
 def ball_in_cup(p: Params, segments: int = 128) -> Manifold:

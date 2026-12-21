@@ -36,7 +36,9 @@ def foot_world(p: Params, side: str) -> Manifold:
 @lru_cache(maxsize=16)
 def ball_cup_world(p: Params, side: str) -> Manifold:
     rot_cup, origin = shell.ball_cup_frame(p, layout(p, side))
-    return geom.move(shell.ball_cup(p, layout(p, side)), rot_cup, origin)
+    from . import bezel
+    cup = bezel.bayonet(bezel.PRELOAD, bezel.radial_at(bezel.TURN))
+    return geom.move(cup, rot_cup, origin)
 
 
 def half(p: Params, side: str, press: float = 0.0, knurl: bool = True, tall: float = 0.0,
@@ -90,7 +92,9 @@ def half(p: Params, side: str, press: float = 0.0, knurl: bool = True, tall: flo
         out["axle"] = world(parts.axle_in_place(p, lay))
     if lay.has_side_ball:
         rot_cup, origin = shell.ball_cup_frame(p, lay)
+        from . import bezel
         out["ball_cup"] = ball_cup_world(p, side)
+        out["ball_bezel"] = geom.move(bezel.bezel(), rot_cup, origin)
         out["ball"] = geom.move(parts.ball_in_cup(p), rot_cup, origin)
         from . import fixtures
         out["main_pcb"] = world(fixtures.main_board(p, lay))

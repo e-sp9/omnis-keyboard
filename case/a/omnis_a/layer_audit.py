@@ -7,7 +7,25 @@ import shapely as sh
 from scipy.spatial import cKDTree
 
 
-def roads(ls):
+def wall_samples(body, points, normals, z):
+    """Measure the STL across each suspect road, and retain wedge angles.
+    Do not call the last layer at a sloping edge a parallel wall.
+    """
+    for q, u in zip(points, normals, strict=True):
+        ends = [np.r_[q + sign * u * 4, z] for sign in (-1, 1)]
+        hits = body.ray_cast(*ends)
+        d = [(h.position[:2] - q) @ u for h in hits]
+        lo = max((v for v in d if v < 0), default=-4)
+        hi = min((v for v in d if v > 0), default=4)
+        if hi - lo < 0.85:
+            a, b = hits[d.index(lo)], hits[d.index(hi)]
+            angle = np.degrees(
+                np.arccos(np.clip(-np.array(a.normal) @ b.normal, -1, 1))
+            )
+            yield float(angle)
+
+
+def roads(ls, body=None):
     prev = None
     single = []
     bad = []
@@ -126,14 +144,18 @@ def roads(ls):
                 if len(r) < 2:
                     continue
                 if np.linalg.norm(point[r[-1]] - point[r[0]]) >= 0.22:
-                    single.extend((index, *q) for q in point[r])
+                    single.extend((index, *point[k], *normal[k]) for k in r)
     persistent = []
     if single:
-        zz, xx, yy = np.array(single).T
+        zz, xx, yy, *_ = np.array(single).T
+        levels = [0] + sorted(ls)
         tree = cKDTree(np.c_[xx, yy, zz * 4])
-        for z, x, y in single:
+        for z, x, y, nx, ny in single:
             if all(tree.query((x, y, z * 4 + offset))[0] < 0.3 for offset in (-4, 4)):
-                persistent.append((z, x, y))
+                if body is None or any(angle <= 15 for angle in wall_samples(
+                    body, [np.array([x, y])], [np.array([nx, ny])], (levels[z] + levels[z + 1]) / 2
+                )):
+                    persistent.append((z, x, y))
     return dict(
         bridge_runs=nbridges,
         tied_later=later,

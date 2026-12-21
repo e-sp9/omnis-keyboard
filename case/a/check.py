@@ -12,8 +12,8 @@
 親指 3 キーと左手の角の 1.75u クリックが回って当たるまでの角度、Rev C ソケットとランドの重なり、
 左右のプレート（親指キーを含むキー配置、穴、STL の形）の鏡面対称、姿勢と壁の向き、部品どうしの当たり（キャップを押し切ったときの余裕は、STL を積層に切った形でも測る）、
 プレートの着脱と固定、右手のトラックボール（ファセットの向き、銀ケース・プレート・カップがファセットの外面より外へ
-出ないか、銀ケースの外形が凸か、スカートの傾き、窓の枠、球の裏の余白、プレートとスイッチを付けたままのカップの
-着脱の道すじ、背面ロック支柱の設計すき間、窓の屋根の橋の裏のすき間、配線のすき間、球の逃げ、納める
+出ないか、銀ケースの外形が凸か、スカートの傾き、窓の枠、球の裏の余白、カップの取付経路、球とベゼルの着脱、
+背面支柱の設計すき間、窓の屋根の橋の裏のすき間、配線のすき間、球の逃げ、納める
 right_ball_cup.stl そのもので測る 3 点支持）、傾斜台の壁の厚み、支えなしで印刷できるか、ウエイトの積み方（溝の上の空き）、
 倒れにくさ（傾斜台と黒ベースを固定したときと、載せただけのとき。載せただけのときは実材の接触の範囲で測る）。
 どれかが設計値から外れていたら終了コード 1 で終わる。表は画面に出し、使い捨ての置き場にも書く。
@@ -242,7 +242,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         half = assembly.half(p, side, knurl=False)
         case = half["plate"] + half["base"] + half["foot"]
         full = case + half["caps"]
-        for extra in ("voice_cap", "ball_cup", "ball", "wheel"):
+        for extra in ("voice_cap", "ball_cup", "ball_bezel", "ball", "wheel"):
             if extra in half:
                 full += half[extra]
         for label, m in (("ケースだけ", case), ("キーキャップと球まで", full)):
@@ -1000,18 +1000,6 @@ SENSOR_R = 10.0         # 余白を測る円柱の半径（mm）。幅 20 mm の
 NUB_PROBE = 0.08        # カップのボウルの面（球のすき間の外側）から、この深さより球の側へ出ている所を支持突起とみる（mm）
 NUB_REACH = (-0.10, 0.05)  # 支持突起の先と球の面の距離の範囲（mm、負は球に食い込む）。この範囲なら球に届いている
 NUB_ANGLE = 2.0         # 支持突起の先の向きと、設計の向きのずれの上限（度。球の面の上で約 1 mm）
-PLAY_MAX = 0.40         # 球を押し込んだとき、カップが奥へ動ける量の上限（mm）
-ROOF_GAP_MIN = 0.28     # 窓の屋根の橋の裏と、カップのベゼルの上の縁の縦のすき間の下限（mm）
-WIRE_NEAR = 10.0        # 球やカップの道すじから、この距離より近いスイッチを配線の注意として表に出す（mm）
-HOLD_MIN = 0.25         # カップが傾いたとき、爪が受け溝に掛かっている深さの下限（mm）
-HOLD_TILTS = (2.0, 4.0)  # 爪の掛かりを確かめる、カップの傾き（窓の下の縁を軸に、上が内側へ倒れる向き、度）
-SLIT_WALL_MIN = 0.85    # 片持ちの梁の裏のスリットと、ボウルの空洞の間に残す壁（mm）
-SLIT_Z = (0.1, 0.3, 0.9, 1.5, 2.5, 4.0, 6.0, 9.0, 12.0, 13.2)   # スリットが抜けているかを見る高さ（ベゼルの面から、mm）
-SLOT_MARGIN_MIN = 0.10  # 爪の下の端を爪の出ぶん引っ込めたとき、梁の上端とスリットの奥の間に残すすき間の下限（mm）
-DETENT_WALL_MIN = 0.75  # 傾斜台の窓の縁の受け溝と、壁の内面（カップを受ける側）の間に残す壁の下限（mm）
-BACK_CLEAR_DZ = (0.05, 0.5)  # 梁の上端の裏に肉がないかを見る高さ（カップのフランジの奥の面から奥へ、mm）
-
-
 def _right_world(stl: Path, files: dict, p: Params) -> tuple[Manifold, Manifold, Manifold]:
     """右手の傾斜台・黒フット・カップの STL を、組んだ位置（机の座標、反転する前）へ戻す。"""
     lay = assembly.layout(p, "right")
@@ -1021,7 +1009,7 @@ def _right_world(stl: Path, files: dict, p: Params) -> tuple[Manifold, Manifold,
     base = base.mirror((1.0, 0.0, 0.0)).translate((0.0, 0.0, p.foot_h))
     foot = foot.mirror((1.0, 0.0, 0.0))
     rot_cup, origin = shell.ball_cup_frame(p, lay)
-    return base, foot, geom.move(cup, rot_cup, origin)
+    return base, foot, geom.move(cup.mirror((1, 0, 0)), rot_cup, origin)
 
 
 def _free_length(blocks: Manifold, start: np.ndarray, direction: np.ndarray, radius: float, limit: float = 150.0) -> float:
@@ -1078,169 +1066,8 @@ def nub_contacts(cup_local: Manifold, p: Params) -> list[tuple[np.ndarray, float
     return out
 
 
-def snap_hold(p: Params, base: Manifold, cup: Manifold, ball: Manifold, rot_cup: np.ndarray, origin: np.ndarray,
-              pull_end: float) -> dict:
-    """カップの爪が、傾斜台の窓の縁の受け溝にどれだけ掛かっているかを測る（カップの座標で）。
-
-    爪（ball_snap_detents）だけを、梁がたわむ向き（カップの中心へ）にずらし、銀ケースから外れるまでの量を
-    掛かりの深さとする。左右の浅いほうを返す。
-    pull_hook   カップを窓から法線に沿って 0〜pull_end 奥へ引く途中の、掛かりのいちばん深い所と、その位置
-    clear_at    爪を引っ込めずに引いたとき、掛かりがなくなる（爪が窓の縁を過ぎる）までに引く長さ
-    seated      組んだ位置での、爪と銀ケースの重なり（mm³）
-    tilt        (傾き, その傾きでの掛かり, 0° からその傾きまでの途中の掛かりのいちばん深い所,
-                爪を除いたカップと球が銀ケースと重なる体積)。カップを窓の下の縁を軸に、上が内側へ倒れる向きに
-                傾けたとき。途中の掛かりは、その傾きまで倒れるのに、梁をたわませる必要がある量
-    """
-    to_rot, to_trans = rot_cup.T, -rot_cup.T @ origin
-    base_l = geom.move(base, to_rot, to_trans)
-    cup_l, ball_l = geom.move(cup, to_rot, to_trans), geom.move(ball, to_rot, to_trans)
-    lugs = sorted(parts.ball_snap_detents(p, 0.0).decompose(), key=lambda m: m.bounding_box()[0])
-    rigid = (cup_l - parts.ball_snap_detents(p, 0.3)) + ball_l
-
-    def release(lug: Manifold, sx: float) -> float:
-        if (lug ^ base_l).volume() < 1e-6:
-            return 0.0
-        lo, hi = 0.0, 2.0
-        for _ in range(22):
-            mid = (lo + hi) / 2.0
-            if (lug.translate((-sx * mid, 0.0, 0.0)) ^ base_l).volume() > 1e-6:
-                lo = mid
-            else:
-                hi = mid
-        return hi
-
-    def hook(move) -> float:
-        return min(release(move(lug), sx) for lug, sx in zip(lugs, (-1.0, 1.0)))
-
-    pulled = [(t, hook(lambda m, t=t: m.translate((0.0, 0.0, t)))) for t in np.arange(0.0, pull_end + 1e-9, 0.02)]
-    pull_at, pull_hook = max(pulled, key=lambda row: row[1])
-    clear_at = next((float(t) for t, h in pulled if t > pull_at and h <= 0.0), float("nan"))
-    pivot = np.array([0.0, -p.ball_win_hw, p.wall])
-
-    def turned(deg: float):
-        r = geom.rot_x(deg)
-        return lambda m: geom.move(m, r, pivot - r @ pivot)
-
-    path = {round(float(deg), 4): hook(turned(deg)) for deg in np.arange(0.0, max(HOLD_TILTS) + 1e-9, 0.25)}
-    tilt = []
-    for deg in HOLD_TILTS:
-        on_way = max(h for d, h in path.items() if d <= deg + 1e-9)
-        tilt.append((deg, path[round(deg, 4)], on_way, (turned(deg)(rigid) ^ base_l).volume()))
-    seated = max((lug ^ base_l).volume() for lug in lugs)
-    return {"pull_hook": pull_hook, "pull_at": float(pull_at), "clear_at": clear_at, "seated": seated, "tilt": tilt}
-
-
-def beam_tip_ratio() -> float:
-    """片持ちの梁で、爪の下の端（根もとにいちばん近い所）のたわみに対する、梁の上端のたわみの比（梁の理論）。
-
-    梁は根もと FLEX_Y[0] で固定、長さ L = FLEX_Y[1] − FLEX_Y[0]。爪の下の端は根もとから a = SNAP_Y[0] − FLEX_Y[0]。
-    横の力を b（a ≦ b ≦ L）に掛けると、比は b²(3L − b) / (a²(3b − a)) で、b が大きいほど大きい。窓の縁が爪を
-    押すときも、工具で梁の上端を押すときも、比はいちばん大きい上端（b = L）の値 2L³ / (a²(3L − a)) で見る。
-    """
-    length = parts.FLEX_Y[1] - parts.FLEX_Y[0]
-    a = parts.SNAP_Y[0] - parts.FLEX_Y[0]
-    return 2.0 * length ** 3 / (a * a * (3.0 * length - a))
-
-
-def detent_wall(p: Params, base_l: Manifold) -> tuple[float, float]:
-    """傾斜台の窓の縁の受け溝で、溝と壁の内面の間（カップを受ける側）に残る壁の厚みのいちばん薄い所（カップの座標）。
-
-    窓の縁（|x| = ball_win_hw）から溝の底までを、ファセットの法線（カップの z）に沿った細い柱で切り、溝より奥に
-    残るかたまりの長さを測る。溝の内面の側の壁と、外面の側（ベゼルの面の側）の壁のいちばん薄い所を返す。
-    """
-    depth = p.ball_cup_gap + p.ball_snap + 0.10
-    inner, outer = [], []
-    for sx in (-1.0, 1.0):
-        x0, x1 = sorted((sx * (p.ball_win_hw - 0.05), sx * (p.ball_win_hw + depth + 0.3)))
-        crop = base_l ^ geom.box(x0, x1, parts.SNAP_Y[0] - 1.5, parts.SNAP_Y[1] + 1.5, -0.5, p.wall + 0.5)
-        for ax in np.arange(p.ball_win_hw + 0.005, p.ball_win_hw + depth - 0.1, 0.05):
-            for y in np.arange(parts.SNAP_Y[0] - 0.75, parts.SNAP_Y[1] + 0.76, 0.25):
-                col = crop ^ geom.box(sx * ax - 0.002, sx * ax + 0.002, y - 0.002, y + 0.002, -0.5, p.wall + 0.5)
-                pieces = sorted((m.bounding_box() for m in col.decompose()), key=lambda bb: bb[2])
-                if len(pieces) >= 2:
-                    inner.append(pieces[-1][5] - pieces[-1][2])
-                    outer.append(pieces[0][5] - pieces[0][2])
-    return (min(inner) if inner else float("nan")), (min(outer) if outer else float("nan"))
-
-
-def back_clear_area(p: Params, cup_local: Manifold) -> list[tuple[float, float]]:
-    """フランジの奥の面より奥で、梁の上端とスリットの裏（flex_slot_cutters の back_clear の箱）に残る肉の面積。"""
-    w_fl = p.ball_win_hw + p.ball_flange
-    z_top = parts.ball_cup_flange_top_z(p)
-    out = []
-    for dz in BACK_CLEAR_DZ:
-        cs = cup_local.slice(z_top + dz)
-        area = 0.0
-        for sx in (-1.0, 1.0):
-            a, b = sorted((sx * (w_fl - parts.FLEX_BEAM - parts.FLEX_SLOT + 0.01), sx * (w_fl + 0.99)))
-            band = geom.section([(a, parts.FLEX_Y[0] + 0.01), (b, parts.FLEX_Y[0] + 0.01),
-                                 (b, parts.FLEX_Y[1] + parts.FLEX_TIP_CUT - 0.01), (a, parts.FLEX_Y[1] + parts.FLEX_TIP_CUT - 0.01)])
-            area += (cs ^ band).area()
-        out.append((dz, area))
-    return out
-
-
-def sphere_gap(solid: Manifold, centre: np.ndarray, radius: float) -> float:
-    """solid の三角形から、中心 centre・半径 radius の真球の面までのいちばん短い距離（球を三角形に分けずに測る）。"""
-    mesh = solid.to_mesh()
-    tri = np.asarray(mesh.vert_properties)[:, :3][np.asarray(mesh.tri_verts)].astype(float)
-    a, b, c = tri[:, 0], tri[:, 1], tri[:, 2]
-    ab, ac, ap = b - a, c - a, centre - a
-    d1, d2 = (ab * ap).sum(1), (ac * ap).sum(1)
-    bp, cp = centre - b, centre - c
-    d3, d4 = (ab * bp).sum(1), (ac * bp).sum(1)
-    d5, d6 = (ab * cp).sum(1), (ac * cp).sum(1)
-    va, vb, vc = d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2
-    denom = np.where(np.abs(va + vb + vc) < 1e-18, 1e-18, va + vb + vc)
-    q = a + ab * (vb / denom)[:, None] + ac * (vc / denom)[:, None]          # 三角形の内側
-    cases = [
-        ((d1 <= 0) & (d2 <= 0), a),
-        ((d3 >= 0) & (d4 <= d3), b),
-        ((d6 >= 0) & (d5 <= d6), c),
-        ((vc <= 0) & (d1 >= 0) & (d3 <= 0), a + ab * (d1 / np.where(d1 - d3 == 0, 1e-18, d1 - d3))[:, None]),
-        ((vb <= 0) & (d2 >= 0) & (d6 <= 0), a + ac * (d2 / np.where(d2 - d6 == 0, 1e-18, d2 - d6))[:, None]),
-        ((va <= 0) & ((d4 - d3) >= 0) & ((d5 - d6) >= 0),
-         b + (c - b) * ((d4 - d3) / np.where((d4 - d3) + (d5 - d6) == 0, 1e-18, (d4 - d3) + (d5 - d6)))[:, None]),
-    ]
-    done = np.zeros(len(tri), bool)
-    for mask, pt in cases:
-        sel = mask & ~done
-        q[sel] = pt[sel]
-        done |= sel
-    return float(np.linalg.norm(q - centre, axis=1).min() - radius)
-
-
-def slit_open(p: Params, cup_local: Manifold) -> list[tuple[float, bool]]:
-    """片持ちの梁の裏のスリットと上端の切り込みが、各高さで抜けているか（カップの STL を切った断面で見る）。
-
-    スリットの幅のまん中 FLEX_SLOT − 0.2 mm の帯（下の端の半円の中心から上）と、切り込みの帯に、肉が残っていなければ
-    「抜けている」。
-    1 層め（z = 0.1 mm）の断面も含む。
-    """
-    w_bez, w_fl = p.ball_win_hw - p.ball_cup_gap, p.ball_win_hw + p.ball_flange
-    z_flare = p.wall + 3.0
-    out = []
-    for z in SLIT_Z:
-        if z <= p.wall:
-            edge = w_bez
-        elif z <= z_flare:
-            edge = w_bez + (w_fl - w_bez) * (z - p.wall) / (z_flare - p.wall)
-        else:
-            edge = w_fl
-        cs = cup_local.slice(z)
-        ok = True
-        for sx in (-1.0, 1.0):
-            x_mid = sx * (edge - parts.FLEX_BEAM - parts.FLEX_SLOT / 2.0)
-            y_lo, y_hi = parts.FLEX_Y[0] + parts.FLEX_SLOT / 2.0, parts.FLEX_Y[1] + parts.FLEX_TIP_CUT - 0.1
-            strip = geom.rect(x_mid, (y_lo + y_hi) / 2.0, parts.FLEX_SLOT - 0.2, y_hi - y_lo)
-            x_tip = sx * (edge - parts.FLEX_BEAM / 2.0)
-            tip = geom.rect(x_tip, parts.FLEX_Y[1] + parts.FLEX_TIP_CUT / 2.0, parts.FLEX_BEAM, parts.FLEX_TIP_CUT - 0.2)
-            ok = ok and (cs ^ strip).area() < 1e-6 and (cs ^ tip).area() < 1e-6
-        out.append((z, ok))
-    return out
-
-
 def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
+    from omnis_a import bezel, bezel_checks
     rep.add("## 右手のトラックボール（手前内側の角のコーナーファセット）")
     rep.add()
     lay = assembly.layout(p, "right")
@@ -1267,7 +1094,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
         top = shell.world_point(p, lay, (key.u, key.v, parts.cap_heights(p, key)[1] - key.sink))
         reach[name] = float(np.linalg.norm(apex - top))
     kept = [name for name, _pl in shell.hull_planes(p, lay) if name not in ("hull", "seam", "bottom", "facet")]
-    rep.add("球（直径 {:.0f} mm）は、手前内側の角に設けた平らなコーナーファセットに、カップごと面一で嵌める。".format(p.ball_d)
+    rep.add("球（直径 {:.0f} mm）は、手前内側の角に設けた平らなコーナーファセットに、外側から入れて八角ベゼルで留める。".format(p.ball_d)
             + "座標は、右手を反転する前の机の座標（内側が +x、手前が -y）。ファセットの法線は、机の +x から手前へ "
             f"{p.facet_yaw:g}°、水平から上へ {p.facet_elev:g}° の向き（facet_yaw、facet_elev）。ファセットは窓より広いので、"
             "合わせ目で切った傾斜台、ファセットの八角形の枠、枠から黒ベースへ下りるスカートの凸包を、ファセットの外面で"
@@ -1314,7 +1141,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
             "カップ（right_ball_cup.stl）": (cup ^ beyond).volume()}
     rep.add("ファセットの外面。銀ケースの STL のうち、ファセットの外面に載る三角形（向きの差 0.5° 以内、面からの距離 0.01 mm 以内）の"
             "面積と、面積で重み付けした向きを測った。銀ケース・プレート・カップの STL を組んだ位置に置き、ファセットの外面より"
-            f"外（球の側）に出る体積も測った（STL の座標の丸めぶん {GAP_TOL:g} mm だけ外から）。0 なら、カップのベゼルの前に"
+            f"外（球の側）に出る体積も測った（STL の座標の丸めぶん {GAP_TOL:g} mm だけ外から）。0 なら、ベゼルの前に"
             "銀ケースやプレートが被らない：")
     rep.add()
     rep.table(["項目", "値"],
@@ -1332,7 +1159,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     # 外形が凸か、スカートと下向きの外面の傾き、ファセットの窓のまわりの枠
     rep.add()
     cuts = (shell.cavity(p, lay) + shell.to_world(p, lay, shell.seat_solid(p, lay).translate((0,0,-.008))) + shell.cable_window(p, lay)
-            + shell.ball_window(p, lay))
+            + shell.ball_window(p, lay) + geom.union_all(bezel.window_cuts(p, lay)))
 
     from omnis_a import fasteners
     filled = base + cuts + fasteners.bezel_notch(p, lay)
@@ -1355,7 +1182,18 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     window = max(holes, key=lambda poly: abs(_signed_area(poly))) if holes else None
     frame = {}
     if window is not None:
-        roof = p.ball_win_top_half + 0.05                      # 屋根の水平な辺は、両端の角にしか頂点がない
+        from shapely import Polygon, Point
+        opening = 2 * Polygon(window).exterior.distance(Point(0, 0))
+        cup_stl = load_manifold(stl / files["right_ball_cup"])[1]
+        passage = min(2 * Polygon(q).exterior.distance(Point(0, 0)) for q in cup_stl.slice(.4).to_polygons())
+        rep.expect(abs(opening - 58.207) < .001 and abs(passage - 55.660) < .001,
+                   f"窓の内接径 {opening:.3f} mm、ばね先端の通路径 {passage:.3f} mm")
+        rep.add(f"窓の内接径 {opening:.3f} mm。ばね先端の通路径 {passage:.3f} mm。")
+        # Sample edges as well as vertices. The new straight edges cross
+        # the side and bottom measurement bands without adding a vertex.
+        window = np.concatenate([np.linspace(a, b, 1 + int(np.linalg.norm(a - b) / .1), endpoint=False)
+                                 for a, b in zip(window, np.roll(window, -1, axis=0))])
+        roof = bezel.WINDOW_TOP_HALF + 0.05                      # 屋根の水平な辺は、両端の角にしか頂点がない
         for label, pick in (("左右", lambda q: np.abs(q[:, 1]) < 6.0), ("屋根", lambda q: (np.abs(q[:, 0]) < roof) & (q[:, 1] > 0)),
                             ("下", lambda q: (np.abs(q[:, 0]) < 3.0) & (q[:, 1] < 0))):
             pts = window[pick(window)]
@@ -1364,7 +1202,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.add("右の銀ケースの外形。「凹み」は、STL の頂点の凸包から、STL と、設計で抜いた所（空洞、ファセットの窓、"
             "プレートの座ぐり、ケーブルの窓）を除いた残りの体積で、0 なら外形に凹みや段差がない。下向きの外面の傾きは"
             "凸包の面から、窓のまわりの枠の幅はファセットの壁の厚みの中ほど（外面から "
-            f"{p.wall / 2.0:.1f} mm）で切った STL の断面から測った（カップの爪の受け溝を含む）：")
+            f"{p.wall / 2.0:.1f} mm）で切った STL の断面から測った（フランジ受けを含む）：")
     rep.add()
     rep.table(["凹み（mm³）", "スカートの実オーバーハング", "下向きの外面の最大", "窓の枠：左右", "窓の枠：屋根の上",
                "窓の枠：下", "窓の枠：いちばん細い所"],
@@ -1375,8 +1213,8 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
                f"スカートの斜面が {', '.join(f'{k:.1f}°' for k in skirt) or '見つからない'}（36〜38° のはず）")
     rep.expect(max(down) <= 42.0, f"右の銀ケースの下向きの外面が {max(down):.1f}°（42° まで）")
     rep.expect(window is not None and all(math.isfinite(v) for v in frame.values())
-               and frame["いちばん細い所"] >= p.wall - 0.01,
-               f"ファセットの窓のまわりの枠が {frame.get('いちばん細い所', 0.0):.2f} mm しかない（{p.wall:.1f} mm 以上）")
+               and frame["いちばん細い所"] >= 1.30,
+               f"ファセットの窓のまわりの枠が {frame.get('いちばん細い所', 0.0):.2f} mm しかない（1.30 mm 以上）")
 
     # 球の裏の、光学センサー基板の余白
     blocks = (base + foot + cup + half["plate"] + half["switch_lower"] + half["switch_pins"] + half["switch_leg"])
@@ -1395,205 +1233,12 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
         "この円柱は従来の空間を示す参考値です。実際の光軸、レンズと基板の距離・干渉は fixture_checks.py で検査します。"
     )
 
-    # カップの着脱の道すじ、持ち上げ、押し込み
-    moving = cup + ball
-    upper = (half["plate"] + half["switch_upper"] + half["switch_lower"] + half["switch_pins"]
-             + half["switch_leg"])
-
-    snap_end = math.ceil((parts.snap_clear_travel(p) + 0.05) * 10.0) / 10.0     # 爪が窓の縁を過ぎるまで引く長さ
-
-    def sweep(pull: float, tilt: float, step: float = 1.0) -> list:
-        """カップと球を、法線に沿って pull 奥へ引き、そこから tilt の向きに銀ケースの底より下まで動かした位置。"""
-        poses = [-n_f * t for t in np.arange(snap_end, pull + 1e-9, 0.5)]
-        start, d = -n_f * pull, shell.cup_exit_direction(p, lay, tilt)
-        s = 0.0
-        while moving.translate(tuple(start + d * s)).bounding_box()[5] > p.foot_h - 0.5:
-            s += step
-            poses.append(start + d * s)
-        return poses
-
-    def worst(poses: list, block: Manifold) -> float:
-        return max((block ^ moving.translate(tuple(v))).volume() for v in poses)
-
-    # 爪が窓の縁を乗り越える所：0.01 mm 刻みで、爪ごと（重なりの最大）と、爪を除いたカップ（重なってはいけない）
-    lugs = geom.move(parts.ball_snap_detents(p, expand=0.3), rot_cup, origin)
-    rigid = (cup - lugs) + ball
-    snap_steps = np.arange(0.0, snap_end + 1e-9, 0.01)
-    snap = [(t, (base ^ moving.translate(tuple(-n_f * t))).volume()) for t in snap_steps]
-    snap_t, snap_max = max(snap, key=lambda row: row[1])
-    snap_rigid = max((base ^ rigid.translate(tuple(-n_f * t))).volume() for t in snap_steps)
-    main = sweep(shell.CUP_PULL, shell.CUP_TILT)
-    main_base, main_upper = worst(main, base), worst(main, upper)
-    corners = []
-    for pull in shell.CUP_PULL_RANGE:
-        for tilt in shell.CUP_TILT_RANGE:
-            poses = sweep(pull, tilt, step=2.0)
-            corners.append((pull, tilt, worst(poses, base), worst(poses, upper)))
-    straight = sweep(shell.CUP_SLIDE, 0.0, step=2.0)
-    straight_base, straight_upper = worst(straight, base), worst(straight, upper)
-    lifts = (0.5, 1.0, 2.0, 5.0, 10.0, 20.0)
-    lift = [((base + moving).translate((0.0, 0.0, d)) ^ foot).volume() for d in lifts]
-
-    def travel(body: Manifold, block: Manifold, d: np.ndarray, hi: float = 3.0) -> float:
-        lo = 0.0
-        for _ in range(24):
-            mid = (lo + hi) / 2.0
-            if (body.translate(tuple(d * mid)) ^ block).volume() > 1e-6:
-                hi = mid
-            else:
-                lo = mid
-        return hi
-
-    play = travel(cup, foot, -n_f, 2.0)
-    push_lug = travel(cup, base, -n_f, 2.0)            # 押し込むと、まず爪が窓の縁の受け溝の奥の斜面に当たる
-    # 窓の屋根の水平な橋の裏とベゼルの上の縁：橋の下だけを切り出して、カップを真上へ動かせる量を測る
-    th, y_top = p.ball_win_top_half, parts.ball_window_top(p)
-    column = geom.move(geom.box(-(th - 0.3), th - 0.3, y_top - 3.0, y_top + 3.0, -1.0, p.wall + 0.5), rot_cup, origin)
-    roof_gap = travel(cup ^ column, base ^ column, np.array([0.0, 0.0, 1.0]), 2.0)
-    rep.add()
-    rep.add("カップ（球を入れたまま）の着脱の道すじと、外すとき・押したときの当たり。銀ケースを黒ベースから外した状態で、"
-            f"カップを窓からファセットの法線に沿って {shell.CUP_PULL:g} mm 奥へ引き（爪が窓の縁から外れる）、そこから、真下から"
-            f"カップの奥の向きへ {shell.CUP_TILT:g}° 傾けた向きに、銀ケースの底より下まで動かす。付けるときはこの逆。プレートと"
-            "スイッチ（端子と脚は 4 つの向き）を付けたまま、法線に沿って引く所は 0.5 mm おき、下ろす所は 1 mm おきに"
-            f"重なりを測った。引く長さと角度を {shell.CUP_PULL_RANGE[0]:g} mm と {shell.CUP_PULL_RANGE[1]:g} mm、"
-            f"{shell.CUP_TILT_RANGE[0]:g}° と {shell.CUP_TILT_RANGE[1]:g}° に変えた 4 つの組み合わせも、下ろす所は 2 mm おきに測った。"
-            f"窓から {snap_end:g} mm 奥までは、カップの左右の爪が窓の縁を乗り越える（外すときは、左右の片持ちの梁の上端を"
-            "内へ寄せて、爪を受け溝から抜く）：")
-    rep.add()
-    rows = [[f"窓から 0〜{snap_end:g} mm 奥へ 0.01 mm 刻みで動かしたときの、爪と窓の縁の重なりの最大（爪を載せた梁がたわむ量）",
-             f"{snap_max:.2f} mm³（{snap_t:.2f} mm 奥）"],
-            ["同じ道すじで、爪を除いたカップと球が銀ケースと重なる体積の最大", f"{snap_rigid:.3f} mm³"],
-            [f"{shell.CUP_PULL:g} mm 引いて {shell.CUP_TILT:g}° の向きに下ろす：銀ケースとの重なりの最大", f"{main_base:.3f} mm³"],
-            ["同じ道すじ：プレート・スイッチとの重なりの最大", f"{main_upper:.3f} mm³"]]
-    for pull, tilt, vb, vu in corners:
-        rows.append([f"{pull:g} mm 引いて {tilt:g}° の向きに下ろす：銀ケース / プレート・スイッチとの重なりの最大",
-                     f"{vb:.3f} / {vu:.3f} mm³"])
-    rows += [[f"プレートを外してから、{shell.CUP_SLIDE:g} mm 引いて真下へ下ろす：銀ケースとの重なりの最大", f"{straight_base:.3f} mm³"],
-             ["（参考）プレートを付けたまま同じ道すじ：プレート・スイッチとの重なりの最大", f"{straight_upper:.1f} mm³"],
-             ["銀ケースをカップ・球ごと真上へ持ち上げたときの、黒フットとの重なり（" + "、".join(f"{d:g}" for d in lifts) + " mm）",
-              " / ".join(f"{v:.2f}" for v in lift) + " mm³"],
-             ["球を押し込んだとき、爪が窓の縁の受け溝の奥の斜面に当たるまでに、カップが法線に沿って動く量", f"{push_lug:.2f} mm"],
-             ["さらに押し込んで爪を載せた梁がたわんだとき、カップのボウルの後ろの端の面が背面ロック支柱に当たるまでに動く量"
-              "（設計すき間）", f"{play:.2f} mm"],
-             ["窓の屋根の水平な橋の裏と、カップのベゼルの上の縁の縦のすき間", f"{roof_gap:.2f} mm"]]
-    rep.table(["確かめたこと", "結果"], rows)
-    rep.expect(snap_rigid < 0.05, f"爪を除いたカップが、窓に嵌めるときに銀ケースと {snap_rigid:.2f} mm³ 重なる")
-    rep.expect(main_base < 0.05 and main_upper < 0.05,
-               f"カップを外す道すじで、銀ケースと {main_base:.2f} mm³、プレート・スイッチと {main_upper:.2f} mm³ 重なる")
-    for pull, tilt, vb, vu in corners:
-        rep.expect(vb < 0.05 and vu < 0.05, f"カップを {pull:g} mm 引いて {tilt:g}° の向きに下ろすと、"
-                                            f"銀ケースと {vb:.2f} mm³、プレート・スイッチと {vu:.2f} mm³ 重なる")
-    rep.expect(straight_base < 0.05, f"プレートを外してカップを真下へ下ろす道すじで、銀ケースと {straight_base:.2f} mm³ 重なる")
-    rep.expect(max(lift) < 0.05, f"銀ケースを真上へ持ち上げると、黒フットと {max(lift):.2f} mm³ 重なる")
-    rep.expect(abs(play - shell.LOCK_GAP) < 0.03 and play <= PLAY_MAX,
-               f"球を押し込むと、カップが {play:.2f} mm 奥へ動く（設計すき間 {shell.LOCK_GAP:.2f} mm、{PLAY_MAX:.2f} mm まで）")
-    rep.expect(roof_gap >= ROOF_GAP_MIN, f"窓の屋根の橋の裏とカップの縦のすき間が {roof_gap:.2f} mm（{ROOF_GAP_MIN:.2f} mm 以上）")
-
-    # 爪の掛かりと片持ちの梁
-    snap = snap_hold(p, base, cup, ball, rot_cup, origin, snap_end)
-    cup_local = geom.move(cup, rot_cup.T, -rot_cup.T @ origin)
-    slit = slit_open(p, cup_local)
-    clear_back = back_clear_area(p, cup_local)
-    wall_in, wall_out = detent_wall(p, geom.move(base, rot_cup.T, -rot_cup.T @ origin))
-    ratio = beam_tip_ratio()
-    tip_push = p.ball_snap * ratio                     # 爪の下の端を爪の出ぶん引っ込めたときの、梁の上端の動き
-    low_at_close = parts.FLEX_SLOT / ratio             # 工具で上端を押してスリットを閉じたときの、爪の下の端の引っ込み
-    pillar_gap = sphere_gap(foot, c, r)
-    slit_wall = parts.flex_slot_cutters(p).min_gap(parts.bowl_cutters(p), 5.0)
-    pushed = cup.translate(tuple(-n_f * (shell.LOCK_GAP + 0.05))) ^ foot
-    ring_y = []
-    for piece in pushed.decompose():
-        v = (np.asarray(piece.to_mesh().vert_properties)[:, :3] - origin) @ rot_cup
-        ring_y += [float(v[:, 1].min()), float(v[:, 1].max())]
-    rep.add()
-    rep.add("カップの爪と、爪を載せた片持ちの梁。爪だけを、梁がたわむ向き（カップの中心へ）にずらし、銀ケースから"
-            "外れるまでにずらす量を測った（爪が受け溝に掛かっている深さ）。カップを窓から奥へ引く途中と、カップが窓の下の"
-            f"縁（カップの座標で y = −{p.ball_win_hw:g} mm、z = {p.wall:g} mm）を軸に、上が内側へ倒れる向きに傾いたときに測る。"
-            "傾きは 0.25° おきに測り、その傾きまでの途中でいちばん深い掛かりも書く。梁をその量だけたわませないと、"
-            "カップはその傾きまで倒れられない：")
-    rep.add()
-    rows = [[f"窓から 0〜{snap_end:g} mm 奥へ引く途中の、爪の掛かりのいちばん深い所（左右の浅いほう）",
-             f"{snap['pull_hook']:.2f} mm（{snap['pull_at']:.2f} mm 奥。爪の出 {p.ball_snap:.2f} mm）"],
-            ["組んだ位置で、爪と受け溝の重なり", f"{snap['seated']:.3f} mm³"]]
-    for deg, hook, on_way, body in snap["tilt"]:
-        rows.append([f"カップが {deg:+g}° 傾いたときの爪の掛かり／0° から {deg:+g}° までの途中の掛かりのいちばん深い所"
-                     "／爪を除いたカップと銀ケースの重なり（掛かりは左右の浅いほう）",
-                     f"{hook:.2f} mm ／ {on_way:.2f} mm ／ {body:.3f} mm³"])
-    rows += [["爪を引っ込めずに引いたとき、掛かりがなくなる（爪が窓の縁を過ぎる）まで引く長さ", f"{snap['clear_at']:.2f} mm"],
-             ["梁の裏のスリットの幅", f"{parts.FLEX_SLOT:.2f} mm"],
-             [f"梁の理論で、爪の下の端（根もとから {parts.SNAP_Y[0] - parts.FLEX_Y[0]:g} mm）のたわみに対する、梁の上端"
-              f"（根もとから {parts.FLEX_Y[1] - parts.FLEX_Y[0]:g} mm）のたわみの比（力を上端に掛けたとき。いちばん大きい）",
-              f"{ratio:.3f}"],
-             [f"押し込むとき：爪の下の端を爪の出 {p.ball_snap:.2f} mm ぶん引っ込めたときの、梁の上端の動き／スリットに残るすき間",
-              f"{tip_push:.3f} mm ／ {parts.FLEX_SLOT - tip_push:.3f} mm（スリットの幅はその {parts.FLEX_SLOT / tip_push:.2f} 倍）"],
-             [f"外すとき：梁の上端を押してスリット {parts.FLEX_SLOT:.2f} mm を閉じたときの、爪の下の端の引っ込み",
-              f"{low_at_close:.3f} mm（爪の出 {p.ball_snap:.2f} mm）"],
-             ["スリットとボウルの空洞の間の壁のいちばん薄い所（3 次元の最短距離）", f"{slit_wall:.2f} mm"],
-             ["傾斜台の受け溝と壁の内面の間（カップを受ける側）の壁のいちばん薄い所（STL をファセットの法線に沿って測る）",
-              f"{wall_in:.2f} mm（外面の側は {wall_out:.2f} mm）"],
-             ["フランジの奥の面より奥で、梁の上端とスリットの裏に残る肉（" + "、".join(f"+{dz:g}" for dz, _a in clear_back) + " mm）",
-              " / ".join(f"{a_:.3f}" for _dz, a_ in clear_back) + " mm²"],
-             ["背面ロック支柱を含む黒ベースと、真球の球の面のいちばん短いすき間（STL の三角形から測る）", f"{pillar_gap:.3f} mm"],
-             ["スリットと梁の上端の切り込みが抜けている高さ（ベゼルの面から）",
-              "、".join(f"{z:g}" for z, ok in slit if ok) + " mm" + ("" if all(ok for _z, ok in slit) else
-                                                                  "（ふさがる高さ: " + "、".join(f"{z:g}" for z, ok in slit if not ok) + " mm）")],
-             ["背面ロック支柱の上端の高さ（黒ベースの底から）", f"{foot.bounding_box()[5]:.2f} mm"],
-             ["押し込んだカップを背面ロック支柱が受ける範囲（カップの座標の y）",
-              f"{min(ring_y):.1f}〜{max(ring_y):.1f} mm" if ring_y else "なし"]]
-    rep.table(["確かめたこと", "結果"], rows)
-    rep.expect(snap["seated"] < 1e-3, f"組んだ位置で、カップの爪が受け溝と {snap['seated']:.3f} mm³ 重なる")
-    rep.expect(snap["pull_hook"] >= p.ball_snap - 0.02,
-               f"カップを引くときの爪の掛かりが {snap['pull_hook']:.2f} mm（爪の出 {p.ball_snap:.2f} mm ぶん掛かるはず）")
-    rep.expect(parts.FLEX_SLOT - tip_push >= SLOT_MARGIN_MIN,
-               f"爪の下の端を {p.ball_snap:.2f} mm 引っ込めると、梁の上端が {tip_push:.2f} mm 動き、スリット {parts.FLEX_SLOT:.2f} mm に"
-               f"{SLOT_MARGIN_MIN:.2f} mm 以上の余裕が残らない")
-    rep.expect(low_at_close >= p.ball_snap,
-               f"梁の上端を押してスリットを閉じても、爪の下の端は {low_at_close:.2f} mm しか引っ込まない（爪の出 {p.ball_snap:.2f} mm）")
-    rep.expect(wall_in >= DETENT_WALL_MIN,
-               f"傾斜台の受け溝と壁の内面の間の壁が {wall_in:.2f} mm（{DETENT_WALL_MIN:.2f} mm 以上）")
-    rep.expect(max(a_ for _dz, a_ in clear_back) < 1e-3, "フランジの奥の面より奥で、梁の上端かスリットの裏に肉がつながっている")
-    rep.expect(abs(pillar_gap - p.stop_gap) < .015, f"背面ストッパーと球のすき間が {pillar_gap:.3f} mm")
-    for deg, hook, on_way, _body in snap["tilt"]:
-        rep.expect(on_way >= p.ball_snap - 0.02,
-                   f"カップが {deg:+g}° まで傾くのに、爪を {on_way:.2f} mm 外せば足りる（爪の出 {p.ball_snap:.2f} mm ぶん掛かるはず）")
-    hook2 = next(h for d, h, _w, _b in snap["tilt"] if d == min(HOLD_TILTS))
-    rep.expect(hook2 >= HOLD_MIN, f"カップが {min(HOLD_TILTS):+g}° 傾いたとき、爪の掛かりが {hook2:.2f} mm しか残らない"
-                                  f"（{HOLD_MIN:.2f} mm 以上）")
-    rep.expect(slit_wall >= SLIT_WALL_MIN, f"スリットとボウルの空洞の間の壁が {slit_wall:.2f} mm（{SLIT_WALL_MIN:.2f} mm 以上）")
-    rep.expect(all(ok for _z, ok in slit), "片持ちの梁のスリットか上端の切り込みが、ふさがっている高さがある")
-
-    # 配線の注意：回る球と、着脱の道すじの近くにあるスイッチ
-    _sw_u, sw_l = parts.switch(p)
-    legs = [parts.legs(p, q, True) for q in parts.QUARTERS]
-    sw_p, sw_g = geom.union_all(a for a, _b in legs), geom.union_all(b for _a, b in legs)
-    near = []
-    for key in lay.keys:
-        bottom = shell.to_world(p, lay, parts.place_on_key(p, key, sw_l + sw_p + sw_g))
-        seated = ball.min_gap(bottom, 20.0)
-        path = min(moving.translate(tuple(v)).min_gap(bottom, 20.0) for v in [np.zeros(3)] + main)
-        if min(seated, path) < WIRE_NEAR:
-            near.append((min(seated, path), key, seated, path))
-    near.sort(key=lambda row: row[0])
-    rep.add()
-    rep.add("配線のすき間。スイッチの下ハウジングと端子・脚（4 つの向き）から、回る球と、上の着脱の道すじで動くカップ・球"
-            f"までのいちばん近い距離。{WIRE_NEAR:g} mm より近いスイッチだけを書く。表の値は形から測ったすき間で、"
-            "スイッチの下に通す線は、線材やはんだの太りを見込んで、この値より小さい作業の上限に収める（README を参照）：")
-    rep.add()
-    rep.table(["キー", "球まで（mm）", "着脱の道すじのカップ・球まで（mm）"],
-              [[key_label(key.name), f"{seated:.2f}", f"{path:.2f}"] for _m, key, seated, path in near])
-
-    # 球の逃げ：カップの背面の 32° の挿入口の向きへ、球が動ける量
-    entry = rot_cup @ (geom.rot_x(-parts.ENTRY_DEG) @ np.array([0.0, 0.0, 1.0]))
-    escape = {name: travel(ball, block, entry, 40.0)
-              for name, block in (("銀ケース", base), ("黒フット", foot), ("プレート・スイッチ", upper))}
-    stop = min(escape, key=escape.get)
-    rep.add()
-    rep.add(f"球の逃げ。カップの背面の {parts.ENTRY_DEG:g}° の挿入口の向きへ、球だけを動かしたときに、ほかの部品に"
-            f"当たるまでの長さは {escape[stop]:.2f} mm（{stop}に当たる）。ケースを逆さにしたり振ったりすると、球はこの分だけ"
-            "支持突起から離れて動く。")
+    # カップの取付、球とベゼルの着脱、光学距離と遮光
+    bezel_checks.inspect(rep, p, load_manifold(stl / files["ball_bezel_fit_cup"])[0], base, foot)
 
     # 3 点支持：納める right_ball_cup.stl そのものを測る
     _m, cup_local = load_manifold(stl / files["right_ball_cup"])
+    cup_local = cup_local.mirror((1, 0, 0))
     down = shell.ball_cup_down(p, lay)
     found = nub_contacts(cup_local, p)
     r_ball = p.ball_d / 2.0
@@ -1605,7 +1250,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
             "球は 3 点に載って落ち着く：")
     rep.add()
     # 見つけた突起を、設計の 3 つの向きと 1 対 1 に対応づける（ずれの合計がいちばん小さい組み合わせ）
-    design = parts.nub_directions(down)
+    design = bezel.SEATS
 
     def angle(a: np.ndarray, b: np.ndarray) -> float:
         return math.degrees(math.acos(float(np.clip(a @ b, -1.0, 1.0))))
@@ -1651,6 +1296,27 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
 
 # ---- 7. 印刷 --------------------------------------------------------------------
 
+def detent_wall(p: Params, base_l: Manifold) -> tuple[float, float]:
+    """傾斜台の窓の縁の受け溝で、溝と壁の内面の間（カップを受ける側）に残る壁の厚みのいちばん薄い所（カップの座標）。
+
+    窓の縁（|x| = ball_win_hw）から溝の底までを、ファセットの法線（カップの z）に沿った細い柱で切り、溝より奥に
+    残るかたまりの長さを測る。溝の内面の側の壁と、外面の側（ベゼルの面の側）の壁のいちばん薄い所を返す。
+    """
+    depth = p.ball_cup_gap + p.ball_snap + 0.10
+    inner, outer = [], []
+    for sx in (-1.0, 1.0):
+        x0, x1 = sorted((sx * (p.ball_win_hw - 0.05), sx * (p.ball_win_hw + depth + 0.3)))
+        crop = base_l ^ geom.box(x0, x1, parts.SNAP_Y[0] - 1.5, parts.SNAP_Y[1] + 1.5, -0.5, p.wall + 0.5)
+        for ax in np.arange(p.ball_win_hw + 0.005, p.ball_win_hw + depth - 0.1, 0.05):
+            for y in np.arange(parts.SNAP_Y[0] - 0.75, parts.SNAP_Y[1] + 0.76, 0.25):
+                col = crop ^ geom.box(sx * ax - 0.002, sx * ax + 0.002, y - 0.002, y + 0.002, -0.5, p.wall + 0.5)
+                pieces = sorted((m.bounding_box() for m in col.decompose()), key=lambda bb: bb[2])
+                if len(pieces) >= 2:
+                    inner.append(pieces[-1][5] - pieces[-1][2])
+                    outer.append(pieces[0][5] - pieces[0][2])
+    return (min(inner) if inner else float("nan")), (min(outer) if outer else float("nan"))
+
+
 def printing(rep: Report, meshes: dict, files: dict) -> None:
     rep.add("## 支えなしで印刷できるか")
     rep.add()
@@ -1659,7 +1325,7 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
     rep.add("「橋」は両側の支えの間に渡す天井で、支えから支えまでの間隔を測る。「張り出し」は片側にしか支えのない天井で、")
     rep.add(f"支えからの距離を測る。橋は {BRIDGE_MAX:g} mm、張り出しは {CANTILEVER_MAX:g} mm までを支えなしで印刷できるとした。")
     rep.add()
-    rep.add("銀ケースの背面だけは専用サポートで支える。")
+    rep.add("銀ケースの背面と右の窓上部は専用サポートで支える。")
     rows, bases = [], []
     for name in PRINTED:
         mesh = meshes[name]
@@ -1676,6 +1342,31 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
                        f"{name} 背面の支持対象 {area:.3f} mm² / {raw.bridge:.3f} mm")
             rep.add(f"- {name} の背面の橋 {raw.bridge:.3f} mm（{area:.3f} mm²）には専用サポートが必要。"
                     "支持範囲は build_3mf.py で検査する。以下の表はこの面を除いた値。")
+            if name == "right_base":
+                # Check both supported faces against the window datums, before
+                # applying the free-bridge limits to the rest of the case.
+                from omnis_a import bezel
+                r, o = shell.ball_cup_frame(bezel.p, bezel.LAY)
+                xyz = mesh.triangles_center * [-1, 1, 1] + [0, 0, bezel.p.foot_h]
+                x, y, _ = ((xyz - o) @ r).T
+                edge = (abs(y - parts.ball_window_top(bezel.WINDOW)) < .001) & (abs(x) <= bezel.WINDOW_TOP_HALF + .001)
+                slope = edge & (abs(mesh.face_normals[:, 2] + math.cos(math.radians(15))) < .001)
+                top = shell.channel_ceiling(bezel.p, bezel.LAY)
+                flat = (abs(xyz[:, 2] - top) < .001) & (mesh.face_normals[:, 2] < -.9999)
+                span = np.ptp((mesh.triangles[flat] * [-1, 1, 1] - o) @ r, axis=(0, 1))[0]
+                a, b = (mesh.area_faces[mask].sum() for mask in (slope, flat))
+                rep.expect(37 < a < 39 and 146 < b < 148 and abs(span - 2 * bezel.WINDOW_TOP_HALF) < .001,
+                           f"窓上部の支持範囲 {a:.3f} / {b:.3f} mm²、幅 {span:.3f} mm")
+                rep.add(f"- 右の窓の 75° 斜面 {a:.2f} mm² と天井 {b:.2f} mm²（幅 {span:.2f} mm）も支える。")
+                # Ends of the 45° receiver pockets. Check the short returns
+                # directly, like the other ceilings, rather than as long slopes.
+                returns = ((abs(abs(y) - (bezel.FLANGE_FACES[0][1] + 1) / 2) < .001)
+                           & (abs(abs(x) - bezel.WINDOW_HW) < bezel.p.wall)
+                           & (mesh.face_normals[:, 2] < -.95))
+                rep.expect(abs(mesh.area_faces[returns].sum() - .81) < .001
+                           and max(np.ptp((t * [-1, 1, 1]) @ r, axis=0).max() for t in mesh.triangles[returns]) < 1,
+                           "フランジ受けの端の幅が 1 mm 以上")
+                assisted |= slope | flat | returns
             mesh = mesh.copy()
             mesh.update_faces(~assisted)
         oh = analysis.overhang(mesh)

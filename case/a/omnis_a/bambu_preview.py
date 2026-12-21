@@ -68,7 +68,7 @@ def render(folder, plates, readme, output):
         draw.text((x, y), text, font=ImageFont.load_default(size), fill=color, anchor="mm")
 
     caption(237, 39, f"OMNIS   /   {MODEL}", 27)
-    caption(930, 39, "A1 mini    /    180 x 180 mm    /    PLA Basic    /    0.20 + 0.12 mm", 24)
+    caption(930, 39, "A1 mini    /    180 x 180 mm    /    PLA Basic    /    variable layers", 24)
     for i, name in enumerate(plates):
         x, y = 30 + 320 * (i % 4), 94 + 384 * (i // 4)
         code, hue, label = name.split("_", 2)
@@ -83,16 +83,10 @@ def render(folder, plates, readme, output):
         draw.rectangle((x+15, y+24, x+285, y+294), outline="#becbd4")
         caption(x+150, y+3, code + "    " + label.replace("_", " ").title())
         walls = f"{settings['wall_loops']} walls    /    {settings['wall_generator'].title()}"
+        if code in ("06c", "07i"):
+            walls = "5 + 12 walls    /    Arachne"
         label = "Local support" if settings["enable_support"] == "1" else hue.title()
         caption(x+150, y+313, f"{label}    /    {walls}", 16, "#255469")
         caption(x+150, y+334, f"{count} {'pc' if count == 1 else 'pcs'}      {duration}      {weight} g", 16)
 
-    caption(1140, 2023, "Choose one set", 24)
-    caption(1140, 2074, "Reuse 35 caps + cup", 19)
-    caption(1140, 2104, "01a - 05   (10 files)", 19)
-    caption(1140, 2135, "Add 06c only for a new cup", 17, "#255469")
-    caption(1140, 2189, "All 39 caps + new cup", 19)
-    caption(1140, 2219, "01a - 04  +  06a - 06c", 19)
-    caption(1140, 2282, "07h  /  Battery trial", 17)
-    caption(1140, 2316, "08  /  Mock parts", 17)
     image.save(output, optimize=True)
