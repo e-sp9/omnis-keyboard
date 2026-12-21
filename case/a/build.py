@@ -83,7 +83,8 @@ def all_parts(p: Params) -> dict:
     from omnis_a import battery
     out.update(base_parts(p))
     out.update(battery.print_set())
-    out["right_ball_cup"] = shell.ball_cup(p, assembly.layout(p, "right"))
+    from omnis_a import bezel
+    out.update(bezel.printable())
     from omnis_a import left_corner
     left = assembly.layout(p, "left")
     out["left_wheel"] = left_corner.dial_print(p, left_corner.dial(p))

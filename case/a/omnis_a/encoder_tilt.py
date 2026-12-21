@@ -304,6 +304,13 @@ def stl_sha(m):
     return hashlib.sha256(buf.getvalue()).hexdigest()
 
 
+REFERENCE_SHA256 = {
+    "left_encoder_retainer.stl": "50b696e7fc85c32230d093e77acef0fa0be29ce73d073d8f4f971bc064270424",
+    "left_wheel.stl": "df829a71e046406630d5a2e3eb0c9ed9b00cf1b31243d6131e0c0384f47d4015",
+    "left_encoder_mock.stl": "e9664931c60c3abae23a26b872f3eefaa9f1637b18d8e3e3efcaad98b7ccb9d2"
+}
+
+
 def old_parts(p):
     """A-5.7.7 retainer (seat only), gauge and clearance dial, in their print poses and SHA-256."""
     p = p.with_(dial_measured_d=0., dial_axle_d=6.05, dial_socket_d=3.10, dial_flat_y=.55, dial_outer_flat_y=2.20,
@@ -361,7 +368,6 @@ def passes(play, total, tilt):
 
 
 def inspect(rep, p, lay, h, stiffness=None):
-    from . import manifest
 
     to_card = card_frame(p, lay)
     module = to_card(h["corner_module"])
@@ -386,7 +392,7 @@ def inspect(rep, p, lay, h, stiffness=None):
     old = old_parts(p)
     shas = {k: stl_sha(m) for k, m in old.items()}
     names = {"retainer": "left_encoder_retainer.stl", "wheel": "left_wheel.stl", "gauge": "left_encoder_mock.stl"}
-    matched = all(shas[k] == manifest.PREVIOUS.get(v) for k, v in names.items())
+    matched = all(shas[k] == REFERENCE_SHA256[v] for k, v in names.items())
     rep.expect(matched, f"陰性対照が {REFERENCE} のSTLとSHA-256で一致しない")
     r, o = shell.ball_cup_frame(p, lay)
     world = lambda m: g.move(m, r, o)

@@ -677,7 +677,7 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
         out["hole_edge_perimeters"] = min(counts)
     if name in ("right_ball_pcb_mock", "right_sensor_mock"):
         out["first_layer_free_radius_mm"] = _clear(first, [np.zeros(2)])
-    if name in ("left_corner_module", "right_ball_cup"):
+    if name == "left_corner_module":
         w = p.ball_win_hw - p.ball_cup_gap
         probes = [
             np.array([s * (w - parts.FLEX_BEAM - parts.FLEX_SLOT / 2), -11])
@@ -813,18 +813,24 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
         # the D key and the sleeve halfway along the engagement.
         z = round(round((p.dial_t + p.dial_engagement / 2) / p.layer) * p.layer, 3)
         out["axle_free_radius_mm"] = _clear(layers[z], [np.array([2.25, 0.0])])
-    if name in ("right_base", "left_base"):
-        # Horizontal traverse at fixed G-code layer, through the material behind the groove.
+    if name in ("left_base", "right_base"):
+        # The left snap groove leaves material behind it. The right
+        # flange bears on a 45° chamfer, leaving material in front.
+        from .params import WINDOW_HW, BEVEL_Z
+
+        inset = 0.22
+        half = p.ball_win_hw if left else WINDOW_HW
+        depths = (1.01, 1.82) if left else (0.01, BEVEL_Z + inset - 0.01)
         tests = []
         for s in (-1, 1):
-            x = s * (p.ball_win_hw + 0.22)
+            x = s * (half + inset)
             q = []
-            for depth in (1.01, 1.82):
+            for depth in depths:
                 y = (
                     base_z + p.foot_h - 0.1 - o[2] - r[2, 0] * x - r[2, 2] * depth
                 ) / r[2, 1]
                 pos = o + r @ np.array([x, y, depth])
                 q.append(pos[:2] * ([1, 1] if left else [-1, 1]))
             tests.append(_walls(layers[base_z], *q))
-        out["groove_perimeters"] = min(tests)
+        out["groove_perimeters" if left else "flange_perimeters"] = min(tests)
     return out

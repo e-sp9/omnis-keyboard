@@ -23,9 +23,10 @@ FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 # Normalize the printed parts to solid PLA. The loose keys are counted separately.
 RIGHT_FILL = {
     "plate": 0.8495711,
-    "base": 0.8793138,
+    "base": 43.03 / (PLA * 39886.99250),
     "foot": 70.99 / (PLA * 62012.04257),
-    "ball_cup": 0.6859185,
+    "ball_cup": 12.48 / (PLA * 10574.29664),
+    "ball_bezel": 3.81 / (PLA * 3090.84443),
     "main_pcb": 0.9817748,
     "ball_pcb": 1.0740753,
     "rear_pcb": 0.9181720,
@@ -119,7 +120,7 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
     # Exclude the cell, hatch, receiver, contacts, fasteners and leads.
     items = []
     for name, density in (("plate", PLA * FILL["plate"]), ("base", PLA * FILL["base"]),
-                          ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("caps", PLA),
+                          ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("ball_bezel", PLA), ("caps", PLA),
                           ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY),
                           ("main_pcb", PLA), ("ball_pcb", PLA), ("rear_pcb", PLA),
                           ("corner_module", PLA), ("click_caps", PLA), ("corner_pcb", PLA), ("clamps", PLA),
@@ -178,7 +179,7 @@ class WeightColumn:
         return sum(self.layers)
 
 
-HEADROOM_PARTS = (("ball_cup", "カップ"), ("ball", "球"), ("base", "傾斜台"), ("plate", "プレート"),
+HEADROOM_PARTS = (("ball_bezel", "ベゼル"), ("ball_cup", "カップ"), ("ball", "球"), ("base", "傾斜台"), ("plate", "プレート"),
                   ("switch_lower", "スイッチ"), ("switch_pins", "スイッチの端子"), ("switch_leg", "スイッチの脚"),
                   ("wheel", "ホイール"), ("foot", "黒ベース"), ("main_pcb", "仮メイン基板"),
                   ("ball_pcb", "仮トラボ基板"), ("sockets", "ソケット"), ("battery", "単三ゲージ"),

@@ -420,11 +420,6 @@ def ball_cup_down(p: Params, lay: Layout) -> np.ndarray:
     return rot_cup.T @ np.array([0.0, 0.0, -1.0])
 
 
-def ball_cup(p: Params, lay: Layout) -> Manifold:
-    """右手のトラックボールカップ（カップの座標＝印刷する向き）。支持突起は組んだ姿勢の重力に合わせる。"""
-    return parts.ball_cup(p, ball_cup_down(p, lay))
-
-
 def _cup_plane(rot_cup: np.ndarray, origin: np.ndarray, a, b: float) -> Plane:
     """カップの座標の半空間 a·(x, y, z) <= b を、机の座標の面にする。"""
     a = geom.unit(a)
@@ -1057,6 +1052,10 @@ def base(p: Params, lay: Layout, *, mock_datum=False) -> Manifold:
         m -= ball_window(p, lay)
         m = fasteners.base(p, lay, m, mock_datum=mock_datum) - fasteners.bezel_notch(p, lay)
         m = geom.weld(m)
+        if lay.side == "right" and not mock_datum:
+            from .bezel import window_cuts
+            window, bevels = window_cuts(p, lay)
+            m = geom.weld(m - window - bevels)
     return m
 
 

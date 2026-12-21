@@ -22,11 +22,18 @@ def pose_parts(p, stl, files, read):
     h = assembly.half(p, "right", knurl=False)
     solid = lambda name: read(stl / files[name])[1]
     r, o = shell.ball_cup_frame(p, lay)
+    from . import bezel
+    # Verify the unloaded print, including bead compensation, before
+    # using the nominal stop and deflected leaves in the installed assembly.
+    cup = solid("right_ball_cup").mirror((1, 0, 0))
+    tool = bezel.bayonet(stop=bezel.PRINT_STOP)
+    if max(abs((cup - tool).volume()), abs((tool - cup).volume())) > .0005:
+        raise ValueError("Cup differs from the unloaded print geometry")
     h.update(
+        ball_bezel=geom.move(solid("right_ball_bezel").mirror((1, 0, 0)).translate((0, 0, -bezel.HEIGHT)), r, o),
         plate=shell.to_world(p, lay, solid("right_plate").mirror((1, 0, 0)).translate((0, 0, -p.seat_t))),
         base=solid("right_base").mirror((1, 0, 0)).translate((0, 0, p.foot_h)),
         foot=solid("right_foot").mirror((1, 0, 0)),
-        ball_cup=geom.move(solid("right_ball_cup"), r, o),
         main_pcb=f.main_world(p, lay, solid("right_main_pcb_mock")),
         ball_pcb=f.sensor_world(p, solid("right_ball_pcb_mock")),
         sensor_chip=f.package_world(p, solid("right_sensor_mock")),
@@ -156,7 +163,7 @@ def inspect(rep, p, stl, files, read, alternate=None):
     rep.add("## 仮基板と背面受け")
     rep.table(["部品", "相手", "重なり mm³", "最短距離 mm"], rows)
     # Disconnect wiring and undo the bottom screws before separating the assemblies.
-    upper = h["base"] + h["ball_cup"] + h["ball"]
+    upper = h["base"] + h["ball_cup"] + h["ball_bezel"] + h["ball"]
     lower = geom.union_all(
         [h[k] for k in ("foot", "rear_pcb", "ball_pcb", "sensor_chip", "weights", "battery")]
     )
@@ -171,7 +178,7 @@ def inspect(rep, p, stl, files, read, alternate=None):
             h["ball_pcb"] + h["sensor_chip"],
             h["foot"], opt[:, 1], 30,
         ),
-        ("球をカップから出す", h["ball"], h["ball_cup"], r @ geom.rot_x(-parts.ENTRY_DEG)[:, 2], 63),
+        ("球をカップから出す", h["ball"], h["ball_cup"], -r[:, 2], 63),
     ]
     for name, m, block, distance, travel in moves:
         steps = np.arange(0, travel + 0.01, 0.5)
@@ -194,13 +201,14 @@ def inspect(rep, p, stl, files, read, alternate=None):
     rep.expect(push < 0.17 and lean < 0.25, "カップの法線・傾きの保持限界")
     # Measure aperture and board datum on the delivered card via axial rays.
     opt, origin = f.optical_frame(p)
-    for name, target, x, want in (
-        ("レンズ", "sensor_chip", 3., p.working_distance),
-        ("基板", "ball_pcb", -8., p.working_distance + p.lens_height),
+    for name, target, x, side, want in (
+        ("レンズ", "sensor_chip", 3., 0, p.working_distance),
+        ("基板のレンズ側", "ball_pcb", -8., 0, p.working_distance + p.lens_height),
+        ("基板のセンサー側", "ball_pcb", -8., -1, p.working_distance + p.lens_height + p.pcb_t),
     ):
         q = origin + opt @ np.array([x, 0, p.ball_z])
         hits = h[target].ray_cast(tuple(q), tuple(q + opt[:, 1] * 60))
-        got = float(np.dot(np.array(hits[0].position) - q, opt[:, 1])) - p.ball_d / 2
+        got = float(np.dot(np.array(hits[side].position) - q, opt[:, 1])) - p.ball_d / 2
         rep.add(f"- 球の背面接平面から{name}の面まで {got:.3f} mm。")
         rep.expect(abs(got - want) < 0.005, f"{name}の基準面 {got:.3f} mm")
     c = shell.ball_centre(p)

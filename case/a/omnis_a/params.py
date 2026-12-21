@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 
 # 形を作るコードの版。
@@ -63,7 +64,8 @@ from dataclasses import dataclass, replace
 #   A-5.8.0-35deg  底面の蓋と単三の押し起こし機構。
 #   A-5.8.1-35deg  エンコーダー小基板の後ろの左右に耳を足し、M2×5 で押さえのインサートへ締める（D-056）。
 #          ダイヤルのハブをパッド3か所の締まりばめにした。
-MODEL = "A-5.8.1-35deg"
+#   A-5.9.0-35deg  右の窓を拡げ、球を外から着脱する回転ベゼルを追加（D-075）。
+MODEL = "A-5.9.0-35deg"
 
 # Fixed tooling shared by the full case, cell gauge and fit coupon.
 AA_X, AA_Y, AA_Z = 23.8, 29.0, 9.35
@@ -488,3 +490,39 @@ class Params:
 
 
 DEFAULT = Params()
+
+
+# D-075. Right window only. The left insert, common hull and internal
+# opening locators still use ball_win_* above. Dimensions in mm and degrees.
+WINDOW_HW, WINDOW_KNEE, WINDOW_TOP_HALF = 29.55, 11.79, 7.07
+SEAT_R, SEAT_FRONT, SEAT_SPREAD = 1.60, 7.0, 40.0
+TURN = 18
+DEPTH, BORE, OD, TIP = 3.6, 27.99, 27.70, 28.74
+# Each slot takes a rigid lug. A separate, bed-supported leaf is part
+# of the fixed cup. All angles here are in the locked cup frame.
+START = (91.15, 224.5, 314.5)
+SHOULDER = (-31.05, -25.1)
+ENTRY = (SHOULDER[0] - 0.4, SHOULDER[1] + 0.5)
+STOP = TURN + SHOULDER[1]
+# Compensate the rounded ends of the sliced lug and slot at the 0° stop.
+# Applied only at STL export. The assembled CAD uses the nominal datum.
+PRINT_STOP = STOP - 0.057
+LAND, RAIL, CLEAR = 1.6, OD + 0.17, 0.14
+RACK = TIP + CLEAR
+ROOT, FOLLOWER = -4.7, (13.95, 16.55)
+BEAM_R, BEAM_W, BEAM_H = 28.57, 1.493, 1.0
+ARM_LENGTH = math.radians(sum(FOLLOWER) / 2 - ROOT) * (BEAM_R + BEAM_W / 2)
+CONTACT_R, LEDGE, PRELOAD = 27.83, 28.31, 0.2
+SHOE = (-4.28, 15.17)
+CAM = [(-2.58, OD), (-1.44, CONTACT_R + 0.232), (-0.55, CONTACT_R + 0.232), (1.25, OD)]
+WELL = 30.6
+HEIGHT, BEVEL, LIP_BEVEL = 1.60, 0.35, 0.50
+REVEAL, LAP = 0.15, 0.86
+LIP_R, LIP_Y = 24.805, 0.028
+RIM = 3.8
+
+STAND_ANGLE = 15
+STAND_Y = -36.8
+FLANGE = 1.10
+BEVEL_Z = 0.9
+FLANGE_FACES = ((0, 17, WINDOW_HW), (180, 17, WINDOW_HW), (270, 31, 29.422))
