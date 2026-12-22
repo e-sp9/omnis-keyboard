@@ -1,6 +1,7 @@
-"""合わせ目の検査が、棚・傾きのずれ・足もとの折り返し・控えの不足を見つけるか。配布STLはメモリ上でだけ変更する。"""
+"""合わせ目の検査が、棚・傾きのずれ・足もとの折り返し・控えの不足を見つけるか。配布STLは書き換えず、変更した形はメモリ上か使い捨ての置き場に作る。"""
 
 import math
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -8,7 +9,8 @@ from unittest import mock
 import numpy as np
 
 import check
-from omnis_a import assembly, geom, seam_checks, seam_fit, shell
+from build import write_stl
+from omnis_a import assembly, geom, seam_checks, seam_fit, shell, workdir
 from omnis_a.geom import Plane
 from omnis_a.params import DEFAULT as P
 
@@ -116,6 +118,74 @@ class Seam(unittest.TestCase):
             with self.subTest(yaw):
                 self.assertIn("折り返し 5", errors)
                 self.assertIn(message, errors)
+
+    def reload(self, solid):
+        """STLに書いて読み直した、閉じた一体の立体。"""
+        workdir.scratch().mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=workdir.scratch()) as folder:
+            path = Path(folder) / "foot.stl"
+            write_stl(solid, path)
+            raw, back = check.load_manifold(path)
+        self.assertTrue(raw.is_volume)
+        self.assertEqual(len(back.decompose()), 1)
+        return raw, back
+
+    def hem_row(self, foot, yaw):
+        rows, whole = seam_checks.measure(self.base, foot, P)
+        self.assertEqual(len(whole["folds"]), 6)                 # 折り返しの面は、どの試料にも6面とも残る
+        return next(r for r in rows if seam_checks.turn(r["yaw"], yaw) < 0.1)
+
+    @staticmethod
+    def adjacent(raw):
+        """小指側の−6°の面と37°の面が共有する辺の長さ。検査を使わず、trimeshの隣接関係から求める。"""
+        lean = np.degrees(np.arcsin(-raw.face_normals[:, 2]))
+        west = (raw.face_normals[:, 0] < 0) & (abs(raw.face_normals[:, 1]) < 1e-4)
+        upper, lower = (west & (abs(lean - deg) < 0.01) for deg in (-6.0, P.keel_deg))
+        pairs = raw.face_adjacency
+        ends = raw.vertices[raw.face_adjacency_edges[upper[pairs].any(axis=1) & lower[pairs].any(axis=1)]]
+        return sorted(np.linalg.norm(ends[:, 0] - ends[:, 1], axis=1))
+
+    def test_fold_edge_is_shared(self):
+        # 配布STLの折り目は、両端の頂点の間を1本の辺で結ぶ。
+        for side in ("left", "right"):
+            base, foot = (check.load_manifold(HERE / f"stl/{side}_{part}.stl")[1] for part in ("base", "foot"))
+            if side == "right":
+                base, foot = base.mirror((1, 0, 0)), foot.mirror((1, 0, 0))
+            rows, _ = seam_checks.measure(base.translate((0, 0, P.foot_h)), foot, P)
+            edges = {round(r["yaw"] % 360, 1): r["edge"] for r in rows if r["kind"] == "fold"}
+            for yaw, length in {16.1: 4.032, 42.0: 11.656, 90.0: 75.786, 118.6: 21.702, 149.2: 2.681, 180.0: 70.696}.items():
+                self.assertAlmostEqual(edges.pop(yaw), length, delta=0.001, msg=f"{side} {yaw}")
+            self.assertEqual(edges, {})
+
+    def test_fold_touching_only_at_its_ends(self):
+        # 小指側の折り目を約0.10 mm内側まで削る。面も両端の頂点も残るが、上下の面が共有する辺はほとんど残らない。
+        ends = (-38.67664337158203, 32.019325256347656)
+        taper = [(-1.5, ends[0]), (-1.1112507581710815, ends[0]), (-1.01, -38.5),
+                 (-1.01, 31.9), (-1.111250400543213, ends[1]), (-1.5, ends[1])]
+        for name, cut, left in (
+                ("両端の短い辺だけ", geom.box(-1.5, -1.01, -38.5, 31.9, -1, 2.2), (0.119, 0.177)),
+                ("両端の頂点だけ", geom.prism(geom.section(taper), -1, 2.2), ()),
+                ("中央の0.5 mmだけ欠けた辺", geom.box(-1.5, -1.01, -0.25, 0.25, -1, 2.2), (31.769, 38.427))):
+            with self.subTest(name):
+                raw, foot = self.reload(self.foot - cut)
+                shared = self.adjacent(raw)
+                self.assertEqual(len(shared), len(left))
+                np.testing.assert_allclose(shared, left, atol=0.001)
+                row = self.hem_row(foot, 180.0)
+                self.assertAlmostEqual(row["span"], 70.696, places=3)
+                self.assertAlmostEqual(row["edge"], max(left, default=0.0), delta=0.001)
+                self.assertIn(f"180.0° の辺：折り目で上下の面が続けて共有する辺が {row['edge']:.3f} mm しかない",
+                              self.inspect(foot))
+
+    def test_broken_edge_at_the_desk(self):
+        # 机ぎわの辺を0.5 mmだけ欠く。折り返しの下端でも、机まで1枚で続く面の下端でも見つける。
+        for yaw in (180.0, 0.1):
+            row = self.hem_row(self.foot, yaw)
+            low = row["foot"].corners(0.0)[1]
+            x, y = low[:, 0].mean(), low[:, 1].mean()
+            foot = self.reload(self.foot - geom.box(x - 0.1, x + 0.1, y - 0.25, y + 0.25, -1, 0.1))[1]
+            with self.subTest(yaw):
+                self.assertRegex(self.inspect(foot), rf"{yaw}° の辺：.*机ぎわで続く辺が")
 
     def test_fold_stays_low_and_printable(self):
         self.assertTrue(1.6 <= P.keel_z <= 2.4)

@@ -7,6 +7,7 @@
 - 黒ベースのどの点も、銀ケースの面を下へ延ばした平面より控えの分だけ内側にある。
 - 内へすぼまる5面は机まで1枚で続く。
 - 残る7面のうち6面は、足もとの同じ高さの辺で内へ折れる。折り返しの面積、辺の長さと高さもSTLで測る。
+  辺の長さは、上下の三角形が両端の頂点をともに共有する辺だけで測る。頂点だけで接する所は長さに入れない。
 - 小指側の手前の角だけは、折り目のすぐ上で1点に狭まり、その下は両隣の面の稜線になる。
 - 机ぎわが最大幅より引っ込む。
 さらに、銀ケースの外へ出る上向きの棚がないことを面の向きと実断面から確かめる。右手のSTLは鏡映を戻した机座標で渡す。
@@ -31,7 +32,7 @@ REVEAL_TOL = 0.001          # 合わせ目へ外挿した控えの、設計値�
 ON_PLANE = 2e-3             # 同じ平面に載る頂点とみなす距離（mm）
 LEVEL = 1e-3                # 同じ高さとみなす差（mm）
 SAME_YAW = 1.0              # 上下の面を対応させる向きの差（度）
-MIN_EDGE = 1.0              # 面が持つ折り目と、机ぎわの辺の長さの下限（mm）
+MIN_EDGE = 1.0              # 折り目と机ぎわで、切れ目なく続く辺の長さの下限（mm）
 MIN_AREA = 1.0              # 折り返しの面積の下限（mm²）
 RIDGE = 0.1                 # 角の面が1点に狭まる高さの、折り目からの上限（mm）
 KINDS = {"desk": 5, "fold": 6, "ridge": 1}
@@ -67,6 +68,24 @@ class Mesh:
         near = np.linalg.norm(self.points[:, None] - points[None], axis=2).min(axis=1) < LEVEL
         return near[self.tri].any(axis=1)
 
+    def edges(self, face, z=None) -> set[tuple[int, int]]:
+        """面の三角形の辺を、両端の頂点番号の組で返す。z を渡すと、両端がその高さにある辺だけにする。"""
+        pairs = np.sort(self.tri[face.ids][:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1)
+        if z is not None:
+            pairs = pairs[(np.abs(self.points[pairs, 2] - z) < LEVEL).all(axis=1)]
+        return set(map(tuple, pairs.tolist()))
+
+    def run(self, edges, axis) -> float:
+        """1本の直線に載る辺のうち、切れ目なく続くいちばん長い区間の、向き axis の長さ。"""
+        at = self.points @ axis
+        best, start, end = 0.0, math.inf, -math.inf
+        for a, b in sorted(sorted((float(at[i]), float(at[j]))) for i, j in edges):
+            if a > end:
+                start = a
+            end = max(end, b)
+            best = max(best, end - start)
+        return best
+
 
 class Face(NamedTuple):
     n: np.ndarray
@@ -88,13 +107,15 @@ class Face(NamedTuple):
         """面を高さ z まで延ばした直線が、水平な向き flat へ出る距離。"""
         return (self.d - float(self.n[2]) * z) / float(self.n[:2] @ flat)
 
-    def edge(self, z) -> tuple[float, np.ndarray]:
-        """高さ z にある頂点と、その両端の距離。"""
+    @property
+    def along(self) -> np.ndarray:
+        """面に沿う水平な向き。"""
+        return np.array([-self.n[1], self.n[0], 0.0]) / math.hypot(*self.n[:2])
+
+    def corners(self, z) -> tuple[float, np.ndarray]:
+        """高さ z にある頂点と、その両端の距離。間に辺があるとは限らない。"""
         on = self.points[np.abs(self.points[:, 2] - z) < LEVEL]
-        if len(on) < 2:
-            return 0.0, on
-        along = on[:, :2] @ np.array([-self.n[1], self.n[0]]) / math.hypot(*self.n[:2])
-        return float(np.ptp(along)), on
+        return float(np.ptp(on @ self.along)) if len(on) else 0.0, on
 
 
 def turn(a, b) -> float:
@@ -140,19 +161,26 @@ def shelf(foot, rim, z) -> float:
 
 
 def hem(foot, face) -> dict:
-    """黒ベースの面の下端。机まで続くか、折れるか、1点に狭まるかを、辺を共有する三角形から見分ける。"""
+    """黒ベースの面の下端。机まで続くか、折れるか、1点に狭まるかを、下端の頂点に触れる三角形から見分ける。
+
+    span は下端の頂点の両端の距離、edge はその間で切れ目なく続く辺の長さ。折り目では上下の面が共有する辺だけを数える。
+    """
     low = float(face.points[:, 2].min())
-    length, corners = face.edge(low)
-    out = {"kind": "ridge", "low": low, "edge": length, "fold": None, "foot": face}
+    span, corners = face.corners(low)
+    out = {"kind": "ridge", "low": low, "span": span, "edge": 0.0, "fold": None, "foot": face}
     if low < LEVEL:
-        return out | {"kind": "desk"}
-    if length < geom.TINY:
+        return out | {"kind": "desk", "edge": foot.run(foot.edges(face, low), face.along)}
+    if span < geom.TINY:
         return out
     level = np.linalg.norm(foot.normal[:, :2], axis=1)
     ahead = foot.normal[:, :2] @ geom.unit(face.n[:2]) > math.cos(math.radians(SAME_YAW)) * level
     down = foot.points[foot.tri][:, :, 2].min(axis=1) < low - LEVEL
     fold = foot.face(np.flatnonzero(foot.touching(corners) & ahead & down & (level > 0.1)))
-    return out | {"kind": "fold", "fold": fold, "foot": fold}
+    out |= {"kind": "fold", "fold": fold, "foot": fold}
+    if fold is None:
+        return out
+    return out | {"edge": foot.run(foot.edges(face, low) & foot.edges(fold, low), face.along),
+                  "desk": foot.run(foot.edges(fold, 0.0), fold.along), "desk_span": fold.corners(0.0)[0]}
 
 
 def folds(foot, p) -> list[Face]:
@@ -169,13 +197,17 @@ def folds(foot, p) -> list[Face]:
     return out
 
 
-def ridge(faces) -> float:
-    """机ぎわで隣り合う2つの面が共有する稜線の高さ（mm）。共有していなければ0。"""
+def ridge(foot, faces) -> float:
+    """机ぎわで隣り合う2つの面が共有する稜線の、切れ目なく続く高さ（mm）。辺を共有していなければ0。"""
     if any(f is None for f in faces):
         return 0.0
-    a, b = (f.points for f in faces)
-    shared = a[np.linalg.norm(a[:, None] - b[None], axis=2).min(axis=1) < LEVEL]
-    return float(np.ptp(shared[:, 2])) if len(shared) else 0.0
+    a, b = (foot.edges(f) for f in faces)
+    return foot.run(a & b, np.array([0.0, 0.0, 1.0]))
+
+
+def unbroken(edge, span) -> bool:
+    """辺が下限より長く、両端の頂点の間を切れ目なく結ぶか。"""
+    return edge >= MIN_EDGE and edge > span - LEVEL
 
 
 def measure(base, foot, p) -> tuple[list[dict], dict]:
@@ -204,7 +236,7 @@ def measure(base, foot, p) -> tuple[list[dict], dict]:
         }
     for i, row in enumerate(rows):
         if row["kind"] == "ridge":
-            row["ridge"] = ridge([rows[k % len(rows)].get("foot") for k in (i - 1, i + 1)])
+            row["ridge"] = ridge(low, [rows[k % len(rows)].get("foot") for k in (i - 1, i + 1)])
     # 銀ケースの断面は背面の開口で切れてC字になるので、凸な外形で囲む。
     outer = CrossSection.hull_points(np.concatenate(geom.polygons(base.slice(seam + SKIN))))
     whole = {
@@ -267,6 +299,8 @@ def inspect(rep, p, side, base, foot) -> None:
                    f"{label}：黒ベースが銀ケースの面の延長へ {r['behind']:.3f} mm まで近づく")
         if r["above"] > INWARD:
             rep.expect(r["kind"] == "desk", f"{label}：机まで1枚で続かず、高さ {r['low']:.2f} mm で途切れる")
+            rep.expect(r["kind"] != "desk" or unbroken(r["edge"], r["span"]),
+                       f"{label}：机ぎわで続く辺が {r['edge']:.3f} mm しかない（両端の距離は {r['span']:.3f} mm）")
         elif r["kind"] == "ridge":
             rep.expect(p.keel_z < r["low"] < p.keel_z + RIDGE and r["ridge"] > p.keel_z - LEVEL,
                        f"{label}：高さ {r['low']:.3f} mm で1点に狭まり、机まで続く稜線が {r['ridge']:.2f} mm しかない")
@@ -275,8 +309,10 @@ def inspect(rep, p, side, base, foot) -> None:
             rep.expect(fold is not None and FOLD[0] <= fold.lean <= FOLD[1],
                        f"{label}：足もとの折り返しが {fold.lean if fold else 0:.2f}°（{FOLD[0]:g}〜{FOLD[1]:g}° のはず）")
             if fold:
-                foot_edge = fold.edge(float(fold.points[:, 2].min()))[0]
-                rep.expect(abs(r["low"] - p.keel_z) < LEVEL and r["edge"] >= MIN_EDGE,
-                           f"{label}：折り目の辺が高さ {r['low']:.3f} mm、長さ {r['edge']:.2f} mm")
-                rep.expect(fold.points[:, 2].min() < LEVEL and foot_edge >= MIN_EDGE and fold.area >= MIN_AREA,
-                           f"{label}：折り返しが面積 {fold.area:.2f} mm²、机ぎわの長さ {foot_edge:.2f} mm しかない")
+                rep.expect(abs(r["low"] - p.keel_z) < LEVEL, f"{label}：折り目の高さが {r['low']:.3f} mm")
+                rep.expect(unbroken(r["edge"], r["span"]),
+                           f"{label}：折り目で上下の面が続けて共有する辺が {r['edge']:.3f} mm しかない"
+                           f"（両端の距離は {r['span']:.3f} mm）")
+                rep.expect(unbroken(r["desk"], r["desk_span"]) and fold.area >= MIN_AREA,
+                           f"{label}：折り返しが面積 {fold.area:.2f} mm²、机ぎわで続く辺が {r['desk']:.3f} mm しかない"
+                           f"（両端の距離は {r['desk_span']:.3f} mm）")
