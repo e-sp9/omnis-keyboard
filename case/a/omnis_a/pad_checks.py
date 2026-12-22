@@ -11,7 +11,7 @@ class PadGCodeError(ValueError):
 
 
 def printed_centres(name, p) -> np.ndarray:
-    """STL座標でのくぼみの中心。右手だけXが反転する。試験片には内側の3か所が入る。"""
+    """STL座標でのくぼみの中心。右手だけXが反転する。試験片には内側の3か所と、試験片だけの1か所が入る。"""
     if name == "seam_foot_fit_test":
         from . import seam_fit
 
@@ -54,7 +54,7 @@ def bridge_ends(layers, name, p):
         if not count:
             raise PadGCodeError(f"{name} ゴム足 {c} の橋がない")
         counts.append(count)
-    if len(counts) != (3 if name == "seam_foot_fit_test" else 6):
+    if len(counts) != len(centres):
         raise PadGCodeError(f"{name} ゴム足の天井が{len(counts)}か所しかない")
     return counts
 

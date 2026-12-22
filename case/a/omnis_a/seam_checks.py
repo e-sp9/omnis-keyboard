@@ -1,14 +1,19 @@
-"""銀ケースと黒ベースが1つの多面体に見えるかを、2つのSTLから測る。
+"""銀ケースと黒ベースが1つの多面体に見えるかを、2つのSTLの三角形から測る。
 
-銀ケースの下端の辺ごとに、次の4つを確かめる。
-- 合わせ目の上下で、外面の傾きが符号まで含めて一致する。
-- 黒ベースのどの高さも、銀ケースの面を下へ延ばした平面より合わせ目の控えだけ内側にある。
-- 内へすぼまる面は机まで1枚で続く。垂直か、下へ開く面は、足もとで内へ折れる。
+合わせ目の辺ごとに、その辺を持つ三角形から上下の平面を求め、同じ平面に載る三角形を集めて面とみなす。
+離れた2つの高さの最外点を結ぶだけでは、2面が交わる稜線も面に見えてしまうので使わない。
+
+- 上下の面の傾きが符号まで含めて一致し、合わせ目の高さで黒ベースが控えの分だけ内側にある。
+- 黒ベースのどの点も、銀ケースの面を下へ延ばした平面より控えの分だけ内側にある。
+- 内へすぼまる5面は机まで1枚で続く。
+- 残る7面のうち6面は、足もとの同じ高さの辺で内へ折れる。折り返しの面積、辺の長さと高さもSTLで測る。
+- 小指側の手前の角だけは、折り目のすぐ上で1点に狭まり、その下は両隣の面の稜線になる。
 - 机ぎわが最大幅より引っ込む。
-さらに、銀ケースの外へ出る上向きの棚がないことを面の向きから確かめる。右手のSTLは鏡映を戻した机座標で渡す。
+さらに、銀ケースの外へ出る上向きの棚がないことを面の向きと実断面から確かめる。右手のSTLは鏡映を戻した机座標で渡す。
 """
 
 import math
+from typing import NamedTuple
 
 import numpy as np
 from manifold3d import CrossSection, FillRule
@@ -21,95 +26,257 @@ FOLD = (30.0, 45.0)         # 足もとの折り返しの傾き。上限は支�
 MIN_TUCK = 1.5              # 机ぎわを、真上から見た外形より引っ込める量の下限（mm）
 LEDGE = 30.0                # 鉛直からこれより寝た上向きの面を棚とみなす（度）
 SHELF = 1e-3                # 上から見える棚の面積の上限。STLの丸めぶん（mm²）
-SKIN = 0.01                 # 合わせ目のすぐ上とすぐ下で切る高さ（mm）
+SKIN = 0.01                 # 実断面で棚を確かめる高さの、合わせ目からの差（mm）
+REVEAL_TOL = 0.001          # 合わせ目へ外挿した控えの、設計値との差（mm）
+ON_PLANE = 2e-3             # 同じ平面に載る頂点とみなす距離（mm）
+LEVEL = 1e-3                # 同じ高さとみなす差（mm）
+SAME_YAW = 1.0              # 上下の面を対応させる向きの差（度）
+MIN_EDGE = 1.0              # 面が持つ折り目と、机ぎわの辺の長さの下限（mm）
+MIN_AREA = 1.0              # 折り返しの面積の下限（mm²）
+RIDGE = 0.1                 # 角の面が1点に狭まる高さの、折り目からの上限（mm）
+KINDS = {"desk": 5, "fold": 6, "ridge": 1}
 
 
-def outline(solid, z) -> np.ndarray:
-    """高さ z の断面を囲む凸多角形。まっすぐ続く辺は1本にまとめる。"""
-    points = np.concatenate(geom.polygons(solid.slice(z)))
+class Mesh:
+    """STLの三角形と、その法線、面積。"""
+
+    def __init__(self, solid):
+        mesh = solid.to_mesh()
+        self.points = np.asarray(mesh.vert_properties, dtype=float)[:, :3]
+        self.tri = np.asarray(mesh.tri_verts)
+        corner = self.points[self.tri]
+        normal = np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0])
+        size = np.linalg.norm(normal, axis=1)
+        self.area = size / 2.0
+        self.normal = normal / np.maximum(size, 1e-300)[:, None]
+
+    def face(self, ids) -> "Face | None":
+        """ids のうちいちばん大きい三角形と、同じ平面に載る三角形をすべて集めた面。"""
+        if not len(ids):
+            return None
+        seed = ids[int(self.area[ids].argmax())]
+        n, d = self.normal[seed], float(self.normal[seed] @ self.points[self.tri[seed, 0]])
+        flat = (np.abs(self.points @ n - d) < ON_PLANE)[self.tri].all(axis=1) & (self.normal @ n > 0.99)
+        ids = np.flatnonzero(flat)
+        n = geom.unit((self.normal[ids] * self.area[ids, None]).sum(axis=0))
+        points = self.points[np.unique(self.tri[ids])]
+        return Face(n, float(np.median(points @ n)), float(self.area[ids].sum()), points, ids)
+
+    def touching(self, points) -> np.ndarray:
+        """points のどれかを頂点に持つ三角形。"""
+        near = np.linalg.norm(self.points[:, None] - points[None], axis=2).min(axis=1) < LEVEL
+        return near[self.tri].any(axis=1)
+
+
+class Face(NamedTuple):
+    n: np.ndarray
+    d: float
+    area: float
+    points: np.ndarray
+    ids: np.ndarray
+
+    @property
+    def lean(self) -> float:
+        """下へ行くほど奥へ入る向きを正とする、鉛直からの傾き（度）。"""
+        return math.degrees(math.asin(-float(self.n[2])))
+
+    @property
+    def yaw(self) -> float:
+        return math.degrees(math.atan2(self.n[1], self.n[0]))
+
+    def reach(self, z, flat) -> float:
+        """面を高さ z まで延ばした直線が、水平な向き flat へ出る距離。"""
+        return (self.d - float(self.n[2]) * z) / float(self.n[:2] @ flat)
+
+    def edge(self, z) -> tuple[float, np.ndarray]:
+        """高さ z にある頂点と、その両端の距離。"""
+        on = self.points[np.abs(self.points[:, 2] - z) < LEVEL]
+        if len(on) < 2:
+            return 0.0, on
+        along = on[:, :2] @ np.array([-self.n[1], self.n[0]]) / math.hypot(*self.n[:2])
+        return float(np.ptp(along)), on
+
+
+def turn(a, b) -> float:
+    """2つの向きの差（度）。"""
+    return abs((a - b + 180.0) % 360.0 - 180.0)
+
+
+def ring(points) -> np.ndarray:
+    """平面上の点を囲む凸多角形。まっすぐ続く辺は1本にまとめる。"""
+    if len(points) < 3:
+        return np.zeros((0, 2))
     return geom.polygons(CrossSection.hull_points(points).simplify(geom.TINY))[0]
 
 
-def reach(solid, z, flat) -> float:
-    return float(max((loop @ flat).max() for loop in geom.polygons(solid.slice(z))))
+def seam_faces(mesh, z, above) -> tuple[np.ndarray, list[tuple[np.ndarray, float, Face]]]:
+    """合わせ目の輪郭と、その辺ごとの外向き、長さ、その辺を持つ面。長さ1 mm未満の辺は、角を丸める面なので除く。
 
-
-def lean(solid, flat, low, high) -> float:
-    """low から high までの間で、向き flat の外面が鉛直から外へ開く角度（度）。"""
-    return math.degrees(math.atan2(reach(solid, high, flat) - reach(solid, low, flat), high - low))
-
-
-def shelf(base, foot, p) -> float:
-    """銀ケースの下端の外へ出た、黒ベースの上向きの棚の面積（mm²）。"""
-    mesh = foot.to_mesh()
-    tri = np.asarray(mesh.vert_properties, dtype=float)[:, :3][np.asarray(mesh.tri_verts)]
-    normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-    size = np.linalg.norm(normal, axis=1)
-    flat = (normal[:, 2] > math.sin(math.radians(LEDGE)) * size) & (tri[:, :, 2].max(axis=1) < p.foot_h + geom.TINY)
-    top = CrossSection([t[:, :2] for t in tri[flat]], FillRule.Positive)
-    return (top - geom.section(outline(base, p.foot_h + SKIN))).area()
-
-
-def measure(base, foot, p) -> list[dict]:
-    """銀ケースの下端の辺ごとの値。長さ1 mm未満の辺は、角を丸める面なので除く。"""
-    ring = outline(base, p.foot_h + SKIN)
-    shadow = np.concatenate(geom.polygons(base.project() + foot.project()))
-    below = foot.trim_by_plane((0, 0, -1), SKIN - p.foot_h).to_mesh()
-    skin = np.asarray(below.vert_properties, dtype=float)[:, :3]
-    ground = skin[skin[:, 2] < geom.TINY, :2]
-    ends = np.roll(ring, -1, axis=0)
-    rows = []
-    for a, b in zip(ring, ends):
-        edge = b - a
-        length = float(np.linalg.norm(edge))
+    背面では、黒ベースの窓枠が銀ケースの開口の中を合わせ目より上へ伸びる。合わせ目をまたぐ三角形は使わない。
+    """
+    level = mesh.points[mesh.tri][:, :, 2]
+    low, high = level.min(axis=1), level.max(axis=1)
+    side = (low > z - LEVEL) & (high > z + LEVEL) if above else (high < z + LEVEL) & (low < z - LEVEL)
+    rim = np.zeros(len(mesh.points), bool)
+    rim[mesh.tri[side]] = True
+    rim &= np.abs(mesh.points[:, 2] - z) < LEVEL
+    loop = ring(mesh.points[rim, :2])
+    out = []
+    for a, b in zip(loop, np.roll(loop, -1, axis=0)):
+        length = float(np.linalg.norm(b - a))
         if length < 1.0:
             continue
-        flat = np.array([edge[1], -edge[0]]) / length
-        above = lean(base, flat, p.foot_h + SKIN, p.foot_h + 0.81)
-        seam = reach(base, p.foot_h + SKIN, flat)
-        inward = above > INWARD
-        # 銀ケースの面を下へ延ばした平面からの控え。黒ベースの全高でいちばん外へ出た所を測る。
-        face = seam + (skin[:, 2] - p.foot_h - SKIN) * math.tan(math.radians(above))
-        rows.append({
-            "yaw": math.degrees(math.atan2(flat[1], flat[0])), "length": length, "above": above,
-            "below": lean(foot, flat, SKIN if inward else p.keel_z + 0.1, p.foot_h - 0.1),
-            "fold": None if inward else lean(foot, flat, SKIN, p.keel_z - 0.1),
-            "reveal": seam - reach(foot, p.foot_h - SKIN, flat),
-            "behind": float((face - skin[:, :2] @ flat).min()),
-            "tuck": float((shadow @ flat).max()) - float((ground @ flat).max()),
-        })
-    return rows
+        flat = np.array([b[1] - a[1], a[0] - b[0]]) / length
+        on = rim & (np.abs((mesh.points[:, :2] - a) @ flat) < geom.TINY)
+        out.append((flat, length, mesh.face(np.flatnonzero(side & (on[mesh.tri].sum(axis=1) == 2)))))
+    return loop, out
+
+
+def shelf(foot, rim, z) -> float:
+    """銀ケースの下端 rim の外へ出た、高さ z までの黒ベースの上向きの棚の面積（mm²）。"""
+    tri = foot.points[foot.tri]
+    flat = (foot.normal[:, 2] > math.sin(math.radians(LEDGE))) & (tri[:, :, 2].max(axis=1) < z + geom.TINY)
+    return (CrossSection([t[:, :2] for t in tri[flat]], FillRule.Positive) - rim).area()
+
+
+def hem(foot, face) -> dict:
+    """黒ベースの面の下端。机まで続くか、折れるか、1点に狭まるかを、辺を共有する三角形から見分ける。"""
+    low = float(face.points[:, 2].min())
+    length, corners = face.edge(low)
+    out = {"kind": "ridge", "low": low, "edge": length, "fold": None, "foot": face}
+    if low < LEVEL:
+        return out | {"kind": "desk"}
+    if length < geom.TINY:
+        return out
+    level = np.linalg.norm(foot.normal[:, :2], axis=1)
+    ahead = foot.normal[:, :2] @ geom.unit(face.n[:2]) > math.cos(math.radians(SAME_YAW)) * level
+    down = foot.points[foot.tri][:, :, 2].min(axis=1) < low - LEVEL
+    fold = foot.face(np.flatnonzero(foot.touching(corners) & ahead & down & (level > 0.1)))
+    return out | {"kind": "fold", "fold": fold, "foot": fold}
+
+
+def folds(foot, p) -> list[Face]:
+    """折り目より下だけにある外向きの斜面。合わせ目の辺をたどらず、三角形の法線だけで数える。"""
+    down = -foot.normal[:, 2]
+    left = ((foot.points[foot.tri][:, :, 2].max(axis=1) < p.keel_z + RIDGE) & (foot.area > 1e-6)
+            & (down > math.sin(math.radians(20.0))) & (down < math.sin(math.radians(80.0))))
+    out = []
+    while left.any():
+        face = foot.face(np.flatnonzero(left))
+        left[face.ids] = False
+        if face.points[:, 2].max() < p.keel_z + RIDGE:
+            out.append(face)
+    return out
+
+
+def ridge(faces) -> float:
+    """机ぎわで隣り合う2つの面が共有する稜線の高さ（mm）。共有していなければ0。"""
+    if any(f is None for f in faces):
+        return 0.0
+    a, b = (f.points for f in faces)
+    shared = a[np.linalg.norm(a[:, None] - b[None], axis=2).min(axis=1) < LEVEL]
+    return float(np.ptp(shared[:, 2])) if len(shared) else 0.0
+
+
+def measure(base, foot, p) -> tuple[list[dict], dict]:
+    """銀ケースの下端の辺ごとの値と、全体の値。base と foot は Manifold。"""
+    seam = p.foot_h
+    top, low = Mesh(base), Mesh(foot)
+    loop, upper = seam_faces(top, seam, True)
+    rim = geom.section(loop)
+    shadow = np.concatenate(geom.polygons(base.project() + foot.project()))
+    skin = low.points[low.points[:, 2] < seam - LEVEL]
+    ground = skin[skin[:, 2] < LEVEL, :2]
+    below = [f for _, _, f in seam_faces(low, seam, False)[1] if f is not None]
+    rows = []
+    for flat, length, face in upper:
+        row = {"yaw": math.degrees(math.atan2(flat[1], flat[0])), "length": length, "kind": None,
+               "tuck": float((shadow @ flat).max()) - float((ground @ flat).max())}
+        rows.append(row)
+        under = min(below, key=lambda f: turn(f.yaw, row["yaw"]), default=None)
+        if face is None or under is None or turn(under.yaw, row["yaw"]) > SAME_YAW:
+            continue
+        row |= hem(low, under) | {
+            "above": face.lean, "below": under.lean,
+            "reveal": face.reach(seam, flat) - under.reach(seam, flat),
+            # 銀ケースの面を下へ延ばした平面からの控え。黒ベースの全高でいちばん外へ出た所を測る。
+            "behind": float((face.reach(skin[:, 2], flat) - skin[:, :2] @ flat).min()),
+        }
+    for i, row in enumerate(rows):
+        if row["kind"] == "ridge":
+            row["ridge"] = ridge([rows[k % len(rows)].get("foot") for k in (i - 1, i + 1)])
+    # 銀ケースの断面は背面の開口で切れてC字になるので、凸な外形で囲む。
+    outer = CrossSection.hull_points(np.concatenate(geom.polygons(base.slice(seam + SKIN))))
+    whole = {
+        "shelf": shelf(low, rim, seam),
+        "step": (foot.slice(seam - SKIN) - outer).area(),
+        "slope": (foot.trim_by_plane((0, 0, -1), -seam).project() - rim).area(),
+        "folds": folds(low, p),
+    }
+    return rows, whole
+
+
+def hem_text(row) -> str:
+    if row["kind"] == "desk":
+        return "なし（机まで1枚）"
+    if row["kind"] == "ridge":
+        return f"なし（高さ{row['low']:.2f} mmで稜線に収束）"
+    if row["fold"] is None:
+        return "なし"
+    return f"{row['fold'].lean:.1f}°（{row['fold'].area:.1f} mm²、辺 {row['edge']:.1f} mm）"
 
 
 def inspect(rep, p, side, base, foot) -> None:
-    exposed = shelf(base, foot, p)
-    rows = measure(base, foot, p)
-    slope = (foot.trim_by_plane((0, 0, -1), -p.foot_h).project()
-             - geom.section(outline(base, p.foot_h + SKIN))).area()
+    rows, whole = measure(base, foot, p)
     rep.add(f"## {side} 銀ケースと黒ベースのつながり")
     rep.add()
-    rep.add("銀ケースの下端の辺ごとに、合わせ目の上0.8 mmと、合わせ目から下の外面の傾きを2つのSTLから測った。"
-            "傾きは鉛直からの角度で、正は下へ行くほど奥へ入る向き。面からの控えは、銀ケースの面を机まで延ばした平面と"
+    rep.add("銀ケースの下端の辺ごとに、上下の面の傾きを2つのSTLの三角形の法線から測った。"
+            "傾きは鉛直からの角度で、正は下へ行くほど奥へ入る向き。合わせ目での控えは、"
+            f"上下の面を高さ {p.foot_h:.2f} mm まで延ばして比べた値。面からの控えは、銀ケースの面を机まで延ばした平面と"
             "黒ベースのすき間が全高でいちばん狭い所の値。引っ込みは、真上から見た外形と机ぎわの差。")
     rep.add(f"真上から見て、銀ケースの下端の外へ出る黒ベースの棚（鉛直から{LEDGE:g}°を超えて寝た上向きの面）は "
-            f"{exposed:.4f} mm²。下へ開く壁をそのまま延ばした斜面は、同じ見方で {slope:.1f} mm² 外へ出る。")
+            f"{whole['shelf']:.4f} mm²。高さ {p.foot_h - SKIN:.2f} mm の黒ベースの断面は、高さ {p.foot_h + SKIN:.2f} mm の"
+            f"銀ケースの断面から {whole['step']:.4f} mm² はみ出す。"
+            f"下へ開く壁をそのまま延ばした斜面は、高さ {p.foot_h:.2f} mm の銀ケースの縁から {whole['slope']:.1f} mm² 外へ出る。")
     rep.add()
     rep.table(["向き", "辺の長さ（mm）", "合わせ目の上の傾き", "合わせ目の下の傾き", "足もとの折り返し",
                "合わせ目での控え（mm）", "面からの控え（mm）", "机ぎわの引っ込み（mm）"],
-              [[f"{r['yaw']:.1f}°", f"{r['length']:.1f}", f"{r['above']:.2f}°", f"{r['below']:.2f}°",
-                "なし（机まで1枚）" if r["fold"] is None else f"{r['fold']:.1f}°",
-                f"{r['reveal']:.3f}", f"{r['behind']:.3f}", f"{r['tuck']:.2f}"] for r in rows])
-    rep.expect(exposed < SHELF, f"{side} 黒ベースの棚が上から {exposed:.4f} mm² 見える")
-    rep.expect(len(rows) >= 8, f"{side} 合わせ目の辺が{len(rows)}本しかない")
+              [[f"{r['yaw']:.1f}°", f"{r['length']:.1f}", f"{r['above']:z.2f}°", f"{r['below']:z.2f}°", hem_text(r),
+                f"{r['reveal']:.3f}", f"{r['behind']:.3f}", f"{r['tuck']:.2f}"] for r in rows if r["kind"]])
+    rep.expect(whole["shelf"] < SHELF, f"{side} 黒ベースの棚が上から {whole['shelf']:.4f} mm² 見える")
+    rep.expect(whole["step"] < SHELF, f"{side} 合わせ目の断面で黒ベースの棚が {whole['step']:.4f} mm² 出る")
+    count = {kind: sum(r["kind"] == kind for r in rows) for kind in KINDS}
+    rep.expect(count == KINDS, f"{side} 外周の面の内訳が、机まで1枚 {count['desk']}、折り返し {count['fold']}、"
+                               f"稜線に収束 {count['ridge']}（{'、'.join(map(str, KINDS.values()))} のはず）")
+    # 辺をたどって見つけた折り返しと、法線だけで数えた折り返しが、過不足なく対応するか。
+    traced = {int(r["fold"].ids[0]) for r in rows if r.get("fold") is not None}
+    counted = {int(f.ids[0]) for f in whole["folds"]}
+    rep.expect(traced == counted, f"{side} 足もとの折り返しが、法線では{len(counted)}面、折り目の辺では{len(traced)}面")
     for r in rows:
         label = f"{side} 合わせ目 {r['yaw']:.1f}° の辺"
+        rep.expect(r["tuck"] >= MIN_TUCK, f"{label}：机ぎわの引っ込みが {r['tuck']:.2f} mm しかない")
+        if r["kind"] is None:
+            rep.expect(False, f"{label}：上下で向きのそろう面がない")
+            continue
         rep.expect(abs(r["below"] - r["above"]) < SAME_PLANE,
                    f"{label}：合わせ目の上の傾き {r['above']:.2f}° に対し、黒ベースは {r['below']:.2f}°")
         rep.expect(r["above"] <= FOLD[1], f"{label}：張り出しが45°を超える")
-        rep.expect(r["fold"] is None or FOLD[0] <= r["fold"] <= FOLD[1],
-                   f"{label}：足もとの折り返しが {r['fold'] or 0:.2f}°（{FOLD[0]:g}〜{FOLD[1]:g}° のはず）")
-        rep.expect(abs(r["reveal"] - p.seam_reveal) < 0.02,
-                   f"{label}：控えが {r['reveal']:.3f} mm（設計値 {p.seam_reveal:.2f}）")
+        rep.expect(abs(r["reveal"] - p.seam_reveal) < REVEAL_TOL,
+                   f"{label}：控えが {r['reveal']:.4f} mm（設計値 {p.seam_reveal:.2f}）")
         rep.expect(r["behind"] > p.seam_reveal - 0.02,
                    f"{label}：黒ベースが銀ケースの面の延長へ {r['behind']:.3f} mm まで近づく")
-        rep.expect(r["tuck"] >= MIN_TUCK, f"{label}：机ぎわの引っ込みが {r['tuck']:.2f} mm しかない")
+        if r["above"] > INWARD:
+            rep.expect(r["kind"] == "desk", f"{label}：机まで1枚で続かず、高さ {r['low']:.2f} mm で途切れる")
+        elif r["kind"] == "ridge":
+            rep.expect(p.keel_z < r["low"] < p.keel_z + RIDGE and r["ridge"] > p.keel_z - LEVEL,
+                       f"{label}：高さ {r['low']:.3f} mm で1点に狭まり、机まで続く稜線が {r['ridge']:.2f} mm しかない")
+        else:
+            fold = r.get("fold")
+            rep.expect(fold is not None and FOLD[0] <= fold.lean <= FOLD[1],
+                       f"{label}：足もとの折り返しが {fold.lean if fold else 0:.2f}°（{FOLD[0]:g}〜{FOLD[1]:g}° のはず）")
+            if fold:
+                foot_edge = fold.edge(float(fold.points[:, 2].min()))[0]
+                rep.expect(abs(r["low"] - p.keel_z) < LEVEL and r["edge"] >= MIN_EDGE,
+                           f"{label}：折り目の辺が高さ {r['low']:.3f} mm、長さ {r['edge']:.2f} mm")
+                rep.expect(fold.points[:, 2].min() < LEVEL and foot_edge >= MIN_EDGE and fold.area >= MIN_AREA,
+                           f"{label}：折り返しが面積 {fold.area:.2f} mm²、机ぎわの長さ {foot_edge:.2f} mm しかない")

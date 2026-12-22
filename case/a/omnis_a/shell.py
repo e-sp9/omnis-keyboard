@@ -818,9 +818,10 @@ def base_cavity_outline(p: Params, lay: Layout) -> CrossSection:
 def foot_planes(p: Params, lay: Layout) -> tuple[Plane, ...]:
     """黒ベースの側面。銀モノリスの下端の辺ごとに、合わせ目をまたいで続く面と、足もとの折り返し。
 
-    どの面も、合わせ目の上と同じ傾きのまま下へ延ばす。下へ行くほど奥へ入る面は、そのまま机まで続く。
-    垂直か、下へ行くほど外へ出る壁（奥、外側、内側の奥の角）だけは、keel_z で折り、そこから机まで
-    keel_deg で絞る。
+    どの面も、合わせ目の上と同じ傾きのまま下へ延ばす。下へ行くほど奥へ入る5面は、そのまま机まで続く。
+    垂直か、下へ行くほど外へ出る7面のうち6面（奥、外側、内側の奥の角）は、keel_z で折り、そこから机まで
+    keel_deg で絞る。残る小指側の手前の角は、下へ行くほど幅が狭まり、keel_z のすぐ上で1点になる。
+    その下では手前の面と小指側の面が稜線でつながるので、この角には折り返しの面を作らない。
     どの面も合わせ目で seam_reveal だけ控えるので、嵌合のがたの範囲で黒ベースが動いても、
     銀モノリスの外へ棚が出ない。
     """
@@ -837,10 +838,18 @@ def foot_planes(p: Params, lay: Layout) -> tuple[Plane, ...]:
             continue                                            # 合わせ目まで下りてこない面
         under = math.degrees(math.asin(-float(pl.n[2])))
         wall = _tucked(flat, reach - p.seam_reveal, p.foot_h, under)
-        out.append(wall)
-        if under < 1.0:
-            out.append(_tucked(flat, _reach(wall, p.keel_z)[1], p.keel_z, p.keel_deg))
-    return tuple(out)
+        out.append((wall, flat, under < 1.0))
+    # Fold only the walls that still have an edge at keel_z. A wall that has run out there
+    # gives way to the ridge between its neighbours.
+    ring = np.concatenate(geom.polygons(geom.convex(
+        [wall for wall, _, _ in out] + [Plane((0.0, 0.0, 1.0), p.foot_h), Plane((0.0, 0.0, -1.0), 0.0)]).slice(p.keel_z)))
+    planes = []
+    for wall, flat, folds in out:
+        planes.append(wall)
+        reach = _reach(wall, p.keel_z)[1]
+        if folds and np.count_nonzero(np.abs(ring @ flat - reach) < 1e-4) >= 2:
+            planes.append(_tucked(flat, reach, p.keel_z, p.keel_deg))
+    return tuple(planes)
 
 
 def foot_slab(p: Params, lay: Layout) -> Manifold:

@@ -67,7 +67,7 @@ Omnis（オムニス）はこれ一台あれば何でもできる、自分にと
 
 [BambuStudio用の3MFを選ぶ](#bambustudioで印刷する) ・ [全27枚の配置図](case/a/preview/bambu_plates.png) ・ [STLの一覧](#stl)
 
-A案ケースの現行版は **A-5.11.0-35deg** です。既定下穴径3.0 mmのSTLは49種類で、一式の指紋は `3bc322cd5546` です。左右とも角の向きは35°で、右手には直径55 mmの球、左手には水平ダイヤルと1.75uのクリックキー2個、14 mm角の音声入力キーがあります。
+A案ケースの現行版は **A-5.11.0-35deg** です。既定下穴径3.0 mmのSTLは49種類で、一式の指紋は `c65bab7c2a5d` です。左右とも角の向きは35°で、右手には直径55 mmの球、左手には水平ダイヤルと1.75uのクリックキー2個、14 mm角の音声入力キーがあります。
 
 [左Spaceと右Enter](case/a/preview/layout.jpg)の手前に、暖色のステータスライトを反射する斜面を設けました。[07jの試験片](case/a/3mf/07j_black_corner_fit.3mf)で、八角枠の爪と受け、反射面、頂部の合わせ目を約23分で試せます。[07kの試験片](case/a/3mf/07k_silver_seam_fit.3mf)では、銀ケースと黒ベースの合わせ目、底ネジ、ゴム足のくぼみを約38分で試せます。
 
@@ -220,7 +220,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 
 1ファイルに造形プレート1枚を収めました。表はBambuStudio 02.09.02.65で、`Bambu Lab A1 mini 0.4 nozzle`（180 × 180 mm）、`0.20mm Standard @BBL A1M`、`Bambu PLA Basic @BBL A1M` を使った見積もりです。時間には準備も含みます。環境により時間は数秒、重さは0.01 g程度変わることがあります。プリンターを変えるときは機種とノズルに合うプリセットに切り替え、表の壁設定とベッド内の配置を確認してから再スライスしてください。
 
-27枚を各1回刷ると、試験片や仮組み用の模型、重複する部品を含めて25時間50分22秒、546.91 gの見込みです。
+27枚を各1回刷ると、試験片や仮組み用の模型、重複する部品を含めて25時間50分34秒、546.88 gの見込みです。
 
 <details>
 <summary>全27ファイルの部品、設定、時間、重さ</summary>
@@ -251,7 +251,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 | [07h_black_battery_fit.3mf](case/a/3mf/07h_black_battery_fit.3mf) | 電池室の試験台と左の蓋、受け、板ばねを各1個 | 4・Arachne | 01:03:02 | 18.70 |
 | [07i_black_ball_bezel_fit.3mf](case/a/3mf/07i_black_ball_bezel_fit.3mf) | 試験カップと八角ベゼル各1個（ベゼルは壁12周） | 5・Arachne | 01:10:37 | 22.00 |
 | [07j_black_corner_fit.3mf](case/a/3mf/07j_black_corner_fit.3mf) | 八角枠の爪と受け、反射面、頂部の試験片各1個 | 5・Arachne | 00:22:36 | 5.02 |
-| [07k_silver_seam_fit.3mf](case/a/3mf/07k_silver_seam_fit.3mf) | 合わせ目の試験片（銀ケース側・黒ベース側）各1個 | 5・Arachne | 00:37:31 | 18.92 |
+| [07k_silver_seam_fit.3mf](case/a/3mf/07k_silver_seam_fit.3mf) | 合わせ目の試験片（銀ケース側・黒ベース側）各1個 | 5・Arachne | 00:37:43 | 18.89 |
 | [08a_black_left_mock.3mf](case/a/3mf/08a_black_left_mock.3mf) | 左の仮メイン基板、仮コーナー基板、仮エンコーダー各1 | 2・Classic | 00:51:38 | 16.55 |
 | [08b_black_right_mock.3mf](case/a/3mf/08b_black_right_mock.3mf) | 右の仮メイン基板、仮光学基板、センサー各1、背面基板と単三模型各2（左右共通） | 2・Classic | 01:38:06 | 37.76 |
 
@@ -263,7 +263,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 
 単体STLの見積もりはサポートを使わない場合の値です。銀ケースを刷るときは、背面、リブ横、小さい屋根のサポートを設定した[01a・01bの3MF](#bambustudioで印刷する)を使ってください。上の表では01a・01b・07gの見積もりにサポートを含めています。
 
-各STLは印刷する向きで出力しています。必要数を個別に刷ると、試験片15種を含む92個で31時間37分55秒、501.29 g（予備を除く）の見込みです。カップとベゼルは部品ごとに設定が違うため、印刷には06cと07iを使います。ほかの部品も[部品別の設定](case/a/README.md#印刷する部品と見積もり)を確認してください。GitHubでSTLのリンクを開くと、3Dモデルを回して見られます。
+各STLは印刷する向きで出力しています。必要数を個別に刷ると、試験片15種を含む92個で31時間38分06秒、501.25 g（予備を除く）の見込みです。カップとベゼルは部品ごとに設定が違うため、印刷には06cと07iを使います。ほかの部品も[部品別の設定](case/a/README.md#印刷する部品と見積もり)を確認してください。GitHubでSTLのリンクを開くと、3Dモデルを回して見られます。
 
 [背面の拡大図](case/a/preview/rear.jpg)でUSB-Cの開口と電源つまみの位置を確認できます。仮メイン基板の穴は左右それぞれ18キー分の72穴、M2ネジ用の4穴、位置決め用の2穴です。[段付きキーの頭部](case/a/preview/left_section_vertical.png)はプレート裏から0.20 mm引っ込みます。基板をプレート裏に密着させ、ネジ4本と内壁の受け3か所で基板を支えます。[電池受けの断面図](case/a/preview/battery_section.jpg)には板ばねと押し起こしの支点を示しました。[左メイン仮基板の断面図](case/a/preview/left_main_pcb_thumb.png)
 
@@ -331,7 +331,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 | [`light_fit_test.stl`](case/a/stl/light_fit_test.stl) | 1 | 壁ループ5 ＋ Arachne | 00:13:25 | 2.79 |
 | [`crest_fit_test.stl`](case/a/stl/crest_fit_test.stl) | 1 | 壁ループ5 ＋ Arachne | 00:14:29 | 1.70 |
 | [`seam_base_fit_test.stl`](case/a/stl/seam_base_fit_test.stl) | 1 | 壁ループ5 ＋ Arachne | 00:17:58 | 5.18 |
-| [`seam_foot_fit_test.stl`](case/a/stl/seam_foot_fit_test.stl) | 1 | 壁ループ5 ＋ Arachne | 00:26:29 | 13.82 |
+| [`seam_foot_fit_test.stl`](case/a/stl/seam_foot_fit_test.stl) | 1 | 壁ループ5 ＋ Arachne | 00:26:40 | 13.78 |
 | [`battery_fit_test.stl`](case/a/stl/battery_fit_test.stl) | 1 | 壁ループ4 ＋ Arachne | 00:28:46 | 7.95 |
 
 </details>
