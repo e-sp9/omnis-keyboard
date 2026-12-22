@@ -51,10 +51,18 @@ def bridge_ends(layers, name, p):
     return counts
 
 
-# Issue #38 の座標は小数第2位に丸めた値。生成時は輪郭から求めた中心を丸めない。
-CENTRES = ((7.52, -33.14), (72.33, -45.06), (100.49, -4.85),
-           (97.50, 36.45), (7.52, 28.88), (41.00, 36.45))
+# A-5.11.0 の配置。Issue #38 から手前と内側の4点を動かし、奥の外側の2点は変えていない。
+CENTRES = ((7.52, -32.05), (81.34, -32.20), (97.62, -8.95),
+           (94.80, 28.50), (7.52, 28.88), (41.00, 36.45))
 EPS = 1e-4  # STLのfloat32変換と断面計算の丸め（mm）
+LIP_MIN = 2.0  # 側面を絞った底面で、くぼみの外に残す幅（mm）。0.42 mmの造形線でほぼ5本
+
+
+def to_edge(point, loop) -> float:
+    """点から、多角形のいちばん近い辺までの距離。"""
+    edge = np.roll(loop, -1, axis=0) - loop
+    t = np.clip(np.sum((point - loop) * edge, axis=1) / np.sum(edge * edge, axis=1), 0, 1)
+    return float(np.linalg.norm(loop + edge * t[:, None] - point, axis=1).min())
 
 
 def battery_floor(p):
@@ -74,11 +82,14 @@ def inspect(rep, p, lay, foot):
                f"{side} ゴム足の配置")
     # くぼみより上、電池室より下の水平断面には底ネジのざぐりだけがある。
     slab = foot.slice(.9)
-    openings = slab - foot.slice(EPS)
+    # 側面は下へ行くほど奥へ入るので、底面の外周の内側だけを比べる。外周まで抜けたくぼみは数に入らない。
+    underside = foot.slice(EPS)
+    floor = geom.section(max(underside.to_polygons(), key=lambda loop: abs(geom.section(loop).area())))
+    openings = (slab ^ floor) - underside
     holes = [h for h in openings.decompose() if h.area() > EPS]
     rep.expect(len(holes) == 6, f"{side} ゴム足のくぼみが{len(holes)}か所")
     outline = max(slab.to_polygons(), key=lambda loop: abs(geom.section(loop).area()))
-    edge = np.roll(outline, -1, axis=0) - outline
+    ground = floor.to_polygons()[0]
     cells = geom.union_all(geom.rect((a+b)/2, (u+v)/2, b-a, v-u)
                            for a, b, u, v in shell.weight_bays(p, lay))
     rot, origin = fasteners.rear_frame(p, lay)
@@ -135,22 +146,22 @@ def inspect(rep, p, lay, foot):
         actual = geom.prism(disk, 0, .6 + 2.5) - foot
         rep.expect((reference - actual).volume() + (actual - reference).volume() < .001,
                    f"{label} の深さまたは天井の残肉")
-        t = np.clip(np.sum((c-outline)*edge, axis=1) / np.sum(edge*edge, axis=1), 0, 1)
-        rim = np.linalg.norm(outline + edge*t[:, None] - c, axis=1).min() - 4.3
+        rim, lip = to_edge(c, outline) - 4.3, to_edge(c, ground) - 4.3
         wall = min(np.linalg.norm(c-q) for q in p.base_screws) - 4.3 - p.m2_head_d/2
         rep.expect(rim >= 2.60 - EPS, f"{label} の外周余白 {rim:.4f}")
+        rep.expect(lip >= LIP_MIN - EPS, f"{label} の底面での外周余白 {lip:.4f}")
         # 軸間距離だけではざぐりの局所的な広がりを検出できない。STLでも周囲の肉を調べる。
-        ring = CrossSection.circle(4.3 + 2.50, 96).translate(c) - disk
+        ring = (CrossSection.circle(4.3 + 2.50, 96).translate(c) ^ floor) - disk
         gap = (geom.prism(ring, 0, .6) - foot).volume()
         rep.expect(wall >= 2.50 - EPS and gap < .001, f"{label} のざぐりとの壁厚 {wall:.4f}")
         hits = foot.ray_cast([*c, -1], [*c, p.foot_h])
         depth = hits[0].position[2] if hits else float("inf")
         rows.append([i, f"{c[0] if side == 'left' else -c[0]:.2f}", f"{c[1]:.2f}",
-                     f"{max(x1-x0, y1-y0):.3f}", f"{depth:.3f}", f"{rim:.3f}", f"{wall:.3f}"])
+                     f"{max(x1-x0, y1-y0):.3f}", f"{depth:.3f}", f"{rim:.3f}", f"{lip:.3f}", f"{wall:.3f}"])
     longest = max(spans, default=0)
     rep.expect(longest <= 10.0 + EPS, f"{side} くぼみの橋が10 mmを超える")
     rep.add(f"円形のくぼみを渡る橋の長さは直径で見積もって最大 {longest:.3f} mm。")
-    rep.table(["番号", "X", "Y", "直径", "深さ", "外周余白", "ざぐりとの壁厚"], rows)
+    rep.table(["番号", "X", "Y", "直径", "深さ", "外周余白（Z=0.9）", "外周余白（底面）", "ざぐりとの壁厚"], rows)
 
 
 def support_interfaces(layers, name, p):

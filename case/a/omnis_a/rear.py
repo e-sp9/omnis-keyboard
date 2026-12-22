@@ -1,5 +1,7 @@
 """Rear I/O. PCB bottom is z=0, outward is +y, shell face is y=1.60."""
 
+import math
+
 from manifold3d import CrossSection, Manifold
 
 from . import fasteners as f
@@ -134,9 +136,12 @@ def notch(side):
 
 
 def bezel(p):
-    wall = panel() ^ g.box(-10, 21, 0.60, 2.4, -2.38, 10)
+    wall = panel() ^ g.box(-10, 21, 0.60, 2.4, -2.36, 10)
     wall -= g.box(-10, 22, -1, 1.12, 6.47, 10)
-    root = along_x([(0.05, -4.5), (0.78, -4.5), (2.4, -2.36), (2.4, -2.2), (0.05, -2.2)], LEFT, RIGHT)
+    # Below the seam the panel stands on the tucked rear face of the foot.
+    top = 2.4 - p.seam_reveal
+    tuck = math.tan(math.radians(p.keel_deg)) * 2.14
+    root = along_x([(0.05, -4.5), (top - tuck, -4.5), (top, -2.36), (top, -2.2), (0.05, -2.2)], LEFT, RIGHT)
     rail = g.box(8.5, 17.5, 0.32, 0.75, -2.3, 2.22)
     rail += along_x(
         [(0.32, 1.70), (0.75, 1.70), (0.75, 2.22), (-0.18, 2.22), (-0.18, 2.02), (0, 2.02)], 8.5, 17.5

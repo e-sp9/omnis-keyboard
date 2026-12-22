@@ -232,16 +232,15 @@ def populated(p, side, **kw):
 
 
 def pair(p: Params, gap: float, yaw: float = 0.0, look: bool = True) -> list[tuple[str, str, object]]:
-    """左右を机の上に並べた状態。足もとの内側の手前の角どうしの間隔が gap。
+    """左右を机の上に並べた状態。足の底でいちばん内側にある角どうしの間隔が gap。
 
     yaw を渡すと、その角を軸に、内側が手前へ出る向きへ左右をそれぞれ回す（度）。
     """
     out = []
     for side in assembly.SIDES:
         half = populated(p, side, look=look)
-        foot = geom.polygons(shell.foot_main(p, assembly.layout(p, side)))[0]   # 傾斜台の下の黒ベース
-        front = foot[foot[:, 1] < foot[:, 1].min() + 6.0]
-        pivot = front[front[:, 0].argmax()]                 # 台の、内側の手前の角
+        foot = geom.polygons(shell.foot_outline(p, assembly.layout(p, side)))[0]
+        pivot = foot[foot[:, 0].argmax()]
         turn = geom.rot_z(-yaw)
         for group, m in half.items():
             m = geom.move(m.translate((-pivot[0], -pivot[1], 0.0)), turn, np.array([-gap / 2.0, pivot[1], 0.0]))

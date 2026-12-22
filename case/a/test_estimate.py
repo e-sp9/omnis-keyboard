@@ -68,3 +68,12 @@ class PublishedGuides(unittest.TestCase):
                 self.assertEqual(profile, estimate.reinforcement(name, d))
             self.assertEqual(profile.get("minimum_sparse_infill_area"), "50" if d == 2.9 else None)
             self.assertEqual((profile["top_shell_layers"], profile["bottom_shell_layers"]), ("7", "7"))
+
+    def test_facet_boss_pocket_at_28(self):
+        import build_3mf
+
+        items = build_3mf.PLATES["01a_silver_left_base"]
+        for d in (2.8, 2.9, 3.0, 3.1, 3.2):
+            self.assertEqual(estimate.reinforcement("left_base", d).get("minimum_sparse_infill_area"),
+                             "50" if d == 2.8 else None)
+            self.assertEqual(build_3mf.walls(items, d)["minimum_sparse_infill_area"], "5000")

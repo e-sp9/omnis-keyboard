@@ -120,6 +120,10 @@ def reinforcement(name, pilot_d=3.0):
     # Cover the two oblique inserts at Z=7.8 and 8.0 with solid infill.
     if name == "left_base":
         settings["top_shell_layers"] = "7"
+        # At Ø2.8 the pocket between the two boss walls turns sparse at print z=7.6,
+        # inside the oblique pressure bands. The 01a project fills it at every pilot.
+        if pilot_d == 2.8:
+            settings["minimum_sparse_infill_area"] = "50"
     # The two ear pilots of the encoder retainer print on their side: fill 1.4 mm under and over
     # them, and let Arachne close the small gaps between the wall loops round them. The corner
     # module shares plate 03 and so its preset.

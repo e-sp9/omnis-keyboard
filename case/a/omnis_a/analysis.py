@@ -23,8 +23,8 @@ FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 # Normalize the printed parts to solid PLA. The loose keys are counted separately.
 RIGHT_FILL = {
     "plate": 19.58 / (PLA * 18568.58422),
-    "base": 42.54 / (PLA * 39395.98571),
-    "foot": 70.99 / (PLA * 62012.04257),
+    "base": 42.39 / (PLA * 39284.63790),
+    "foot": 67.85 / (PLA * 59399.62412),
     "ball_cup": 12.48 / (PLA * 10574.29664),
     "ball_bezel": 3.81 / (PLA * 3090.84443),
     "main_pcb": 12.54 / (PLA * 10048.03411),
@@ -263,7 +263,7 @@ SEAT_SLICE = 1e-3    # 傾斜台の底と黒ベースの上面の接触を、z =
 def seat_contact(p: Params, lay) -> CrossSection:
     """傾斜台を黒ベースに載せたとき、傾斜台の底の実材と、黒ベースの上面が触れる範囲（机の上から見た形）。
 
-    傾斜台の底は壁の厚みの輪（中は空洞）で、黒ベースの上面は外形から foot_inset と C 面のぶん内側にある。
+    傾斜台の底は壁の厚みの輪（中は空洞）で、黒ベースの上面は外形から seam_reveal だけ内側にある。
     どちらも実材の断面で重ねる（中実の外形で重ねると、空洞の上まで接触があることになる）。
     """
     base = assembly.base_world(p, lay.side)
