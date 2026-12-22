@@ -134,6 +134,7 @@ def render(p, stl, files, out, read):
                 "基板2枚と押さえを一緒に外す",
                 face[:, 2],
                 {
+                    "control_frame": -20,
                     "corner_module": 0,
                     "frame": 0,
                     "corner_pcb": 32,
@@ -187,7 +188,7 @@ def render(p, stl, files, out, read):
             "rear_pcb", "slider",
         ]
         front = (
-            ["corner_module", "corner_pcb", "encoder", "saddle", "wheel", "washer", "clamps"]
+            ["control_frame", "corner_module", "corner_pcb", "encoder", "saddle", "wheel", "washer", "clamps"]
             if left
             else ["ball", "ball_bezel", "ball_cup", "ball_pcb", "sensor_chip"]
         )

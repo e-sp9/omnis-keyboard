@@ -1297,27 +1297,6 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
 
 # ---- 7. 印刷 --------------------------------------------------------------------
 
-def detent_wall(p: Params, base_l: Manifold) -> tuple[float, float]:
-    """傾斜台の窓の縁の受け溝で、溝と壁の内面の間（カップを受ける側）に残る壁の厚みのいちばん薄い所（カップの座標）。
-
-    窓の縁（|x| = ball_win_hw）から溝の底までを、ファセットの法線（カップの z）に沿った細い柱で切り、溝より奥に
-    残るかたまりの長さを測る。溝の内面の側の壁と、外面の側（ベゼルの面の側）の壁のいちばん薄い所を返す。
-    """
-    depth = p.ball_cup_gap + p.ball_snap + 0.10
-    inner, outer = [], []
-    for sx in (-1.0, 1.0):
-        x0, x1 = sorted((sx * (p.ball_win_hw - 0.05), sx * (p.ball_win_hw + depth + 0.3)))
-        crop = base_l ^ geom.box(x0, x1, parts.SNAP_Y[0] - 1.5, parts.SNAP_Y[1] + 1.5, -0.5, p.wall + 0.5)
-        for ax in np.arange(p.ball_win_hw + 0.005, p.ball_win_hw + depth - 0.1, 0.05):
-            for y in np.arange(parts.SNAP_Y[0] - 0.75, parts.SNAP_Y[1] + 0.76, 0.25):
-                col = crop ^ geom.box(sx * ax - 0.002, sx * ax + 0.002, y - 0.002, y + 0.002, -0.5, p.wall + 0.5)
-                pieces = sorted((m.bounding_box() for m in col.decompose()), key=lambda bb: bb[2])
-                if len(pieces) >= 2:
-                    inner.append(pieces[-1][5] - pieces[-1][2])
-                    outer.append(pieces[0][5] - pieces[0][2])
-    return (min(inner) if inner else float("nan")), (min(outer) if outer else float("nan"))
-
-
 def printing(rep: Report, meshes: dict, files: dict) -> None:
     rep.add("## 支えなしで印刷できるか")
     rep.add()

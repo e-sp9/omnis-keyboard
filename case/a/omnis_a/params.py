@@ -65,7 +65,8 @@ from dataclasses import dataclass, replace
 #   A-5.8.1-35deg  エンコーダー小基板の後ろの左右に耳を足し、M2×5 で押さえのインサートへ締める（D-056）。
 #          ダイヤルのハブをパッド3か所の締まりばめにした。
 #   A-5.9.0-35deg  右の窓を拡げ、球を外から着脱する回転ベゼルを追加（D-075）。
-MODEL = "A-5.9.0-35deg"
+#   A-5.10.0-35deg  頂部と背面の面取り、親指キー下の反射面、左八角枠と主基板の角カット（D-080）。
+MODEL = "A-5.10.0-35deg"
 
 # Fixed tooling shared by the full case, cell gauge and fit coupon.
 AA_X, AA_Y, AA_Z = 23.8, 29.0, 9.35
@@ -143,6 +144,16 @@ class Params:
     back_cut_u: float = 30.0
     back_cut_v: float = 10.5
     chamfer_top: float = 0.85   # 上面と側面の間のシャープな1段C面
+    # Sculpted crest. Intercepts in the deck and desk frames respectively.
+    crest_front: float = 112.65
+    crest_rear: float = 121.5
+    shoulder: float = 136.3
+    flank: float = 123.3
+    crest_bevel: float = 2.15
+    light_length: float = 14.0
+    light_reach: float = 2.15
+    pcb_front_clip: float = 106.0
+    pcb_rear_clip: float = 116.3
     chamfer_soft: float = 0.0
     chamfer_corner: float = 1.6  # 縦の角の面取り
     corner_blend: float = 0.0
@@ -220,6 +231,15 @@ class Params:
     #          キャップは横長のまま。
     #          ソケットはキーの奥側（-x）の下寄りに来て、エンコーダーの下を空ける
     #   voice  14 mm 角の銅色の音声入力キー（Choc V2）。上のクリックと同じ段。180° 回してソケットを下へ逃がす
+    latch_y: tuple = (-13.0, -1.0)
+    latch_w: float = 5.4
+    latch_t: float = 1.4
+    latch_land: float = 25.95
+    latch_clearance: float = 0.20
+    latch_engagement: float = 0.46
+    control_clearance: float = 1.05
+    control_clip: float = 1.60
+    dial_window_gap: float = 1.65
     corner_keys: tuple = (
         ("click1", "click", 7.0, 1.5, 180.0, -90.0),
         ("click2", "click", 7.0, -16.4, 180.0, -90.0),
@@ -258,20 +278,17 @@ class Params:
     encoder_front: float = 7.0
     encoder_neck: float = 2.6  # 固定する基板の高さ。ダイヤルの着座は軸先端で決める
     encoder_lead_x: float = -4.0
-    encoder_lead_radius: float = 5.4
-    encoder_lead_offset: float = 4.1  # S-bend offset of the PCB pad from the end of the lead arc.
     # D-056：小基板の後ろの左右の耳を、表から M2×5 で押さえのボスへ締める。座標は小基板の座標（軸が原点、手前が +y）。
     encoder_ear_xy: tuple = (10.5, -8.0)   # 耳の穴の中心（±x）。穴の径は m2_clear_d
     encoder_ear_r: float = 3.4             # 穴の中心から耳の外周まで
     encoder_ear_inner: float = 7.0         # 耳の内側の縁（|x|）。凹の角は R1.0
     encoder_back_z: float = 23.7           # 押さえの印刷の底面（モジュールの z）。M2×12 の頭は 3.8 mm 沈める
     dial_rib_tip_d: float = 5.85           # ハブの圧入パッド3か所の先端を通る円の径（軸は 6.05）
-    left_main_fpc: tuple = (60.083, -16.431, 11.0, 4.25, 2.95)
     left_wire_guide_xy: tuple = (58.55, 25.7)
     left_wire_tip_xy: tuple = (55.2, 28.75)
     left_board_toe: tuple = (53.0, -34.8, 3.6, 4.0)
-    # 左 Space のソケットは 0° だとエンコーダーの押さえに当たるので、180° 回す。
-    left_flip_keys: tuple = ("c3r0", "c3r2", "c4r0", "c4r1", "c4r2", "space")
+    # Space はキーと同じ 349°。向きを反転するのは以下の 5 キー。
+    left_flip_keys: tuple = ("c3r0", "c3r2", "c4r0", "c4r1", "c4r2")
     corner_lower_land: tuple = (17.0, -23.6, 4.0, 3.2)
     lower_post_margin: float = 1.4
     dial_register_drop: float = 0.22
@@ -287,7 +304,8 @@ class Params:
     corner_pull: float = 8.5
     corner_roll: float = -4.1
     left_cell_counts: tuple = (9, 9, 9, 8)
-    corner_fpc: tuple = (-13.6, 6.8, 11., 4.25, 2.95)  # 音声入力キーを 180° 回して空いた、キーの裏の上寄り
+    corner_fpc: tuple = (-6.8, -9.15, 10., 2.9, 4.25)
+    sh_mated: float = 6.3
     pocket_r: float = 1.2
     pocket_ring: float = 0.5
     pocket_ring_depth: float = 0.5
@@ -303,7 +321,7 @@ class Params:
     ball_z: float = 43.5        # 球の上端 71.0 mm
     ball_prot: float = 15.0     # ファセット外面からの突出量（外面での球の断面 Ø 49.0 mm。カップの前面開口は STL で Ø 49.9 mm、かかり約 2.5 mm）
     ball_gap: float = 0.25      # 球とカップ内面のすき間（ガタを抑えつつ滑らかに転がる精密クリアランス）
-    ball_win_hw: float = 28.4   # 窓の半幅（片持ちの梁の裏のスリットとボウルの空洞の間に 0.85 mm 以上を残す）
+    ball_win_hw: float = 28.4   # 35°窓の半幅
     ball_win_knee: float = 10.8     # 切妻の肩の高さ
     ball_win_top_half: float = 4.9  # 屋根の水平ブリッジ半幅（全幅 9.8 mm <= 10 mm でサポート不要）
     ball_win_slope: float = 0.98    # ファセット面内の切妻勾配（15° 寝かせのファセットで実オーバーハング 43.6°）
@@ -372,7 +390,6 @@ class Params:
     mcu_size: tuple[float, ...] = (10.0, 15.0, 2.5)
     mcu_uv: tuple[float, ...] = (10.9, -30.0)
     left_mcu_uv: tuple[float, ...] = (10.9, -30.0)
-    main_fpc: tuple[float, ...] = (62.053, 10.949, 9.0, 4.25, 2.95)
     power_switch: tuple[float, ...] = (10.0, -33.0, 6.0, 3.0, 2.4)
     reset_switch: tuple[float, ...] = (9.0, -27.0, 4.0, 3.0, 2.0)
     battery_pads: tuple = ((14.70, 3.64), (18.90, 3.64))
@@ -423,12 +440,6 @@ class Params:
     weight_edge_gap: float = 0.35
     cheek_gap: float = 0.14
     wire_d: float = 1.8
-    # PR #7 e297799、SH樹脂本体の中心。左右を反転する前の (u,v,角度)。
-    main_angles: tuple = (68., 43.)
-    rear_headers: tuple = (
-        ((6.231, 34.401, 184.), (61.614, 38.318, 145.)),
-        ((6.331, 34.521, 184.), (61.200, 30.700, 180.)),
-    )
     wire_loop_radius: float = 6.7
     wire_fold_v: float = 32.7
     wire_fold_w: float = -18.0

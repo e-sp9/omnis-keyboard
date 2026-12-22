@@ -10,6 +10,7 @@ PALETTE = {
     "foot": ("#34485b", "黒ベースと支柱"),
     "plate": ("#8092a5", "左プレート"),
     "corner_module": ("#5e4f68", "コーナーモジュール"),
+    "control_frame": ("#84718d", "操作部の八角枠"),
     "main_pcb": ("#287f70", "メイン基板"),
     "corner_pcb": ("#51a691", "コーナー基板"),
     "saddle": ("#bb7863", "左エンコーダー押さえ"),
@@ -60,17 +61,6 @@ def main_pcb_thumb_view(p, lay, printed, out):
                 label_x = x
                 draw.line((x, y + radius, x, 782), fill="#aa611b", width=2)
             v.words(im, (label_x, 800), labels[key.name], 20, anchor="mt")
-        if zoom:
-            # At this height, retain only the raised mark near Space, away from the other gauges.
-            arrows = [
-                loop for loop in board.slice(-p.pcb_t - 0.20).to_polygons()
-                if np.linalg.norm(loop - (space.u, space.v), axis=1).max() < 5
-            ]
-            assert arrows, "No raised Space arrow in the PCB section"
-            for loop in arrows:
-                draw.polygon([pixel(pt) for pt in loop], fill="#f6c264")
-    v.words(im, (786, 846), "基板裏の凸矢印はSpaceのスイッチとソケットを180°回す目印です。", 19)
-    other_flipped = sum(key.name in p.left_flip_keys for key in lay.keys if key is not space)
-    if other_flipped:
-        v.words(im, (786, 875), f"ほかの{other_flipped}キーの凸矢印は省略しています。", 19)
+    v.words(im, (786, 846), "Space のソケットは 349°。手前側の浅いくぼみが D23 の位置です。", 19)
+    v.words(im, (786, 875), f"180° 反転する {len(p.left_flip_keys)} キーの凸矢印は省略しています。", 19)
     im.save(out / "left_main_pcb_thumb.png")

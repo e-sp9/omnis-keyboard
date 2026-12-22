@@ -22,14 +22,14 @@ BALL_DENSITY = 1.35e-3
 FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 # Normalize the printed parts to solid PLA. The loose keys are counted separately.
 RIGHT_FILL = {
-    "plate": 0.8495711,
-    "base": 43.03 / (PLA * 39886.99250),
+    "plate": 19.58 / (PLA * 18568.58422),
+    "base": 42.54 / (PLA * 39395.98571),
     "foot": 70.99 / (PLA * 62012.04257),
     "ball_cup": 12.48 / (PLA * 10574.29664),
     "ball_bezel": 3.81 / (PLA * 3090.84443),
-    "main_pcb": 0.9817748,
+    "main_pcb": 12.54 / (PLA * 10048.03411),
     "ball_pcb": 1.0740753,
-    "rear_pcb": 0.9181720,
+    "rear_pcb": 1.65 / (PLA * 1282.35159),
     "sensor_chip": 0.9326461
 }
 
@@ -37,6 +37,7 @@ RIGHT_FILL = {
 LEFT_PRINT_MASSES = json.loads(Path(__file__).with_name("left_print_masses.json").read_text())
 LEFT_STL = {"plate": "left_plate", "base": "left_base", "foot": "left_foot", "wheel": "left_wheel",
             "main_pcb": "left_main_pcb_mock", "corner_module": "left_corner_module",
+            "control_frame": "left_control_frame",
             "corner_pcb": "left_corner_pcb_mock", "encoder": "left_encoder_mock", "saddle": "left_encoder_retainer",
             "clamps": "left_corner_clamp", "washer": "left_corner_washer", "rear_pcb": "rear_usb_pcb_mock",
             "click_caps": "keycap_space", "voice_cap": "keycap_voice"}
@@ -123,7 +124,7 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                           ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("ball_bezel", PLA), ("caps", PLA),
                           ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY),
                           ("main_pcb", PLA), ("ball_pcb", PLA), ("rear_pcb", PLA),
-                          ("corner_module", PLA), ("click_caps", PLA), ("corner_pcb", PLA), ("clamps", PLA),
+                          ("control_frame", PLA), ("corner_module", PLA), ("click_caps", PLA), ("corner_pcb", PLA), ("clamps", PLA),
                           ("encoder", PLA), ("saddle", PLA), ("washer", PLA), ("sensor_chip", PLA)):
         if name == "caps":
             for key in lay.keys:

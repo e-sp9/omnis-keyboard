@@ -293,51 +293,19 @@ def guide_strength(rep, p, lay, h):
 
 def accessories(rep, p, lay, h):
     from . import harness
-    arc,bend=harness.bend_limits(p,lay,0,0)
-    deck, origin = shell.frame(p, lay)
-    opt, _ = f.optical_frame(p)
 
-    path = f.wire_path(p, lay)
-    ds = np.diff(path, axis=0)
-    lengths = np.linalg.norm(ds, axis=1)
-    radius = (
-        lengths[1:]
-        * lengths[:-1]
-        * np.linalg.norm(ds[1:] + ds[:-1], axis=1)
-        / (2 * np.maximum(1e-14, np.linalg.norm(np.cross(ds[1:], ds[:-1]), axis=1)))
-    )
-    service = np.linalg.norm(path[-1] + deck[:, 2] * 25 - path[0])
-    rep.add(
-        f"- 線束Ø{p.wire_d:g} mm、収納長 {arc:.2f} mm、最小曲げ半径 {bend:.2f} mm。基板を25 mm持ち上げたときの端点間 {service:.2f} mm。"
-    )
-    rep.expect(
-        sum(lengths) >= 60 and bend >= 2.5 and min(radius) >= 5 and sum(lengths) > service + 15,
-        "配線長、曲げ半径、手で外すための余長",
-    )
-    fixed = geom.union_all(
-        [h[k] for k in ("base", "foot", "weights", "ball", "ball_cup", "battery", "sensor_chip", "ball_pcb")]
-    )
-    for lift in (5,15,25):
-        arc,bend=harness.bend_limits(p,lay,0,lift)
-        service_path = f.wire_path(p, lay, lift)
-        tube = f.wire_envelope(p, lay, service_path)
-        dd = np.diff(service_path, axis=0)
-        length = np.linalg.norm(dd, axis=1)
-        radii = (
-            length[1:]
-            * length[:-1]
-            * np.linalg.norm(dd[1:] + dd[:-1], axis=1)
-            / (2 * np.maximum(1e-14, np.linalg.norm(np.cross(dd[1:], dd[:-1]), axis=1)))
-        )
-        raised = (h["main_pcb"] + h["sockets"]).translate(tuple(lift * deck[:, 2]))
-        overlap = abs((tube ^ (fixed + raised)).volume())
-        rep.add(
-            f"- 基板持ち上げ {lift} mm、線束 {arc:.2f} mm、最小曲げ半径 {bend:.2f} mm、干渉 {overlap:.5f} mm³。"
-        )
-        rep.expect(
-            abs(sum(length) - sum(lengths)) < 0.04 and bend>=2.5 and min(radii) >= 5 and overlap < 0.0005,
-            "配線を手で支えた姿勢 " + str(lift),
-        )
+    arc, bend = harness.bend_limits(p, lay, 0, 0)
+    rep.add(f"- 線束Ø{p.wire_d:g} mm、収納長 {arc:.2f} mm、最小曲げ半径 {bend:.2f} mm。")
+    # D-067: open the case before unplugging J5. The optical board stays on the foot.
+    for lift in (0, harness.OPEN):
+        path = f.wire_path(p, lay, lift)
+        tube = f.wire_envelope(p, lay, path)
+        raised = geom.union_all(h[k] for k in ("base", "ball", "ball_cup", "main_pcb", "sockets"))
+        fixed = geom.union_all(h[k] for k in ("foot", "weights", "battery", "sensor_chip", "ball_pcb"))
+        overlap = abs((tube ^ (fixed + raised.translate((0, 0, lift)))).volume())
+        length, radius = harness.bend_limits(p, lay, 0, lift)
+        rep.expect(abs(length - harness.LENGTHS[lay.side][0]) < .04 and radius >= 2.5 and overlap < .0005,
+                   f"光学基板の線束 {lift} mm、干渉 {overlap:.5f} mm³")
     guide_strength(rep, p, lay, h)
     z = p.foot_h - p.weight_bay_d
 

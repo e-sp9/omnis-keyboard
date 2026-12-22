@@ -70,8 +70,8 @@ def wall_label(archive, settings):
 
 def render(folder, plates, readme, output):
     # Reuse the table so a fresh slice's timing jitter cannot change the image.
-    rows = readme.read_text().splitlines()
-    image = Image.new("RGB", (1320, 2400), "#edf1f5")
+    rows = readme.read_text().splitlines() if readme else []
+    image = Image.new("RGB", (1320, 96 + 384 * ((len(plates) + 3) // 4)), "#edf1f5")
     draw = ImageDraw.Draw(image)
 
     def caption(x, y, text, size=20, color="#193344"):
@@ -79,12 +79,15 @@ def render(folder, plates, readme, output):
 
     caption(237, 39, f"OMNIS   /   {MODEL}", 27)
     caption(930, 39, "A1 mini    /    180 x 180 mm    /    PLA Basic    /    variable layers", 24)
-    for i, name in enumerate(plates):
+    for i, name in enumerate(sorted(plates)):
         x, y = 30 + 320 * (i % 4), 94 + 384 * (i // 4)
         code, hue, label = name.split("_", 2)
         path = folder / f"{name}.3mf"
-        row, = [line for line in rows if line.startswith(f"| [{path.name}]")]
-        duration, weight = (cell.strip() for cell in row.split("|")[-3:-1])
+        estimate = ""
+        if readme:
+            row, = [line for line in rows if line.startswith(f"| [{path.name}]")]
+            duration, weight = (cell.strip() for cell in row.split("|")[-3:-1])
+            estimate = f"      {duration}      {weight} g"
         with zipfile.ZipFile(path) as archive:
             settings = json.loads(archive.read("Metadata/project_settings.config"))
             walls = wall_label(archive, settings)
@@ -95,6 +98,6 @@ def render(folder, plates, readme, output):
         caption(x+150, y+3, code + "    " + label.replace("_", " ").title())
         label = "Local support" if settings["enable_support"] == "1" else hue.title()
         caption(x+150, y+313, f"{label}    /    {walls}", 16, "#255469")
-        caption(x+150, y+334, f"{count} {'pc' if count == 1 else 'pcs'}      {duration}      {weight} g", 16)
+        caption(x+150, y+334, f"{count} {'pc' if count == 1 else 'pcs'}{estimate}", 16)
 
     image.save(output, optimize=True)

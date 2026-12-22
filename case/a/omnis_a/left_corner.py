@@ -7,6 +7,8 @@ from manifold3d import CrossSection, JoinType, Manifold
 
 from . import fasteners, fixtures as f, geom, parts, shell
 from .layout import Key
+from . import control_frame
+from .params import HEIGHT
 
 
 def click_key(p, name="click", u=0.0, v=0.0, rot=180.0, turn=-90.0):
@@ -185,34 +187,23 @@ def encoder_transform(p):
     return r, o - r[:, 2] * (p.encoder_board[2] + p.encoder_tip)
 
 
-def encoder_leads(p):
-    """Short flexible lead bundle from the edge of the horizontal card to the corner PCB."""
+def encoder_paths(p):
+    """Three individual 0.56 mm leads, with 0.4 mm at each solder joint."""
+    from scipy.interpolate import CubicSpline
+    from .routes import ENCODER
+
     r, o = encoder_transform(p)
-    _, depth, thickness = p.encoder_board
-    a = o + r @ [p.encoder_lead_x, p.encoder_front - depth, thickness / 2]
-    start = np.arctan2(-r[2, 1], -r[1, 1])
-    angles = np.linspace(start, 1.5 * np.pi, 64)
-    arc = a + p.encoder_lead_radius * np.column_stack(
-        (
-            np.zeros_like(angles),
-            np.sin(angles) - np.sin(start),
-            np.cos(start) - np.cos(angles),
-        )
-    )
-    b = arc[-1].copy()
-    b[2] = p.corner_datum + p.pcb_t
-    # A tangent S-bend offsets the landing pad past the turned voice socket.
-    t = np.linspace(0, 1, 41)
-    tail = arc[-1] + t[:, None] * (b - arc[-1])
-    tail[:, 1] += p.encoder_lead_offset * (1 - np.cos(np.pi * t)) / 2
-    b = tail[-1]
-    path = np.vstack((arc, tail[1:]))
-    tube = f.cable_tube(path, p.wire_d)
-    # Only trim the ends, where the bundle lands on the two solder pads.
-    for pos, normal in ((a, r[:, 1]), (b, np.array([0, 0, -1]))):
-        trim = geom.convex([geom.Plane.through(-normal, pos)])
-        tube -= trim ^ Manifold.cube((p.wire_d + 0.4,) * 3, True).translate(pos)
-    return path, tube
+    for i, controls in enumerate(ENCODER):
+        pts = np.array(controls, dtype=float)
+        pts[0] = o + r @ [2.54 * (i - 1), 4.6, -.4]
+        pts[-1] = [-3.95, 5.5 - 2.54 * i, p.corner_datum + p.pcb_t + .4]
+        ticks = np.r_[0, np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]
+        yield CubicSpline(ticks, pts, bc_type="natural")
+
+
+def encoder_leads(p):
+    return geom.union_all(f.cable_tube(bend(np.linspace(0, bend.x[-1], 201)), .56)
+                          for bend in encoder_paths(p))
 
 
 def sockets(p):
@@ -240,9 +231,6 @@ def board_outline(p):
     for q in p.corner_locators:
         hull += fasteners.disc(q, 4.)
     hull += geom.rect(*p.corner_fpc[:2], p.corner_fpc[2] + 1.1, p.corner_fpc[3] + 1.1)
-    # Board area beside the solder pad where the encoder lead lands.
-    lead, _ = encoder_leads(p)
-    hull += geom.rect(lead[-1][0] - 4.5, lead[-1][1] - 5.5, 9, 4)
     # The PCB outline clears the encoder even at the end of its measured seating play.
     # Under the daughterboard it also leaves 0.10 mm down the bezel for the loaded retainer.
     # Keep the released A-5.7.7 mock-board relief. Measure the real pair separately.
@@ -500,16 +488,14 @@ def rear_channel(shape, gap):
 @lru_cache(maxsize=8)
 def module(p, lay):
     bezel = parts.ball_bezel_section(p)
-    # Keep the validated snap arms, side ears and lower back ring at their original datums.
+    # Keep the side ears and the lower clamp lands on their original datums.
     flange = parts.ball_cup_flange_top_z(p)
     shape = parts.ball_arch_section(p, p.ball_flange)
     flare = geom.loft(bezel, p.wall, shape, p.wall + 3.0)
     rear = geom.prism(shape, p.wall + 2.98, flange)
     roof = geom.prism(parts._roof_section(p), -1, flange + 1)
     panel = geom.prism(bezel, 0, p.wall + 0.05) + ((flare + rear) ^ roof)
-    panel = (
-        panel + parts.ball_snap_detents(p) + f.cup_ears(p) - parts.flex_slot_cutters(p)
-    )
+    panel += f.cup_ears(p)
     # Lower feet extend the back datum past the pin access and the switch-board recess.
     lx, ly, width, depth = p.corner_lower_land
     for x in (-lx, lx):
@@ -517,7 +503,7 @@ def module(p, lay):
     board = board_outline(p)
     x0, y0 = rig(p)
     panel -= geom.prism(geom.grow(board, p.card_gap, True), p.corner_datum, 50)
-    # Open the upper rear notch up to the roof; the face and snap geometry stay seated in the window.
+    # Open the upper rear notch up to the roof; the face and lower lands stay seated in the window.
     panel -= geom.box(-41, 41, y0 - 2.3, 40, p.clip_t, 40)
     # Continue the brow into the recessed roof behind the silver window.
     # The back opens towards the case so the assembled dial can slide out.
@@ -593,9 +579,9 @@ def module(p, lay):
     panel -= geom.box(x0-9.55, x0+9.55, 7.15, 9.75, p.corner_datum, 40)
     panel -= geom.box(14., 16.5, -3.2, -.65, p.corner_datum, 42)
     panel -= geom.box(14., 15.8, -13.5, -12., p.corner_datum, 42)
-    x,y,w,d,_ = p.corner_fpc
-    panel -= geom.box(x-w/2-.7,x+w/2+.7,y,y+d/2+p.sh_stroke+.7,3.1,35.)
-    panel -= geom.box(x-2.8,x+7,y+3.,y+10.15,3.8,35.)
+    # Keep the lead channel next to the retainer. J1 now exits normal to the board.
+    panel -= geom.box(-19.8, -7.4, 6.8, 12.825, 3.1, 35.)
+    panel -= geom.box(-16.4, -6.6, 9.8, 16.95, 3.8, 35.)
     # Join the two rear pockets and relieve the tip of the ear where it
     # passes the fitted thumb socket during withdrawal.
     panel -= geom.box(-7.5,-5.95,9.55,15.,3.75,38.)
@@ -603,7 +589,8 @@ def module(p, lay):
     panel += fasteners.register(p, p.corner_locators).translate((0, 0, p.corner_datum))
     panel -= fasteners.repeated(fasteners.pilot(p,p.insert_depth),p.corner_screws,6.2)
     panel -= fasteners.repeated(fasteners.pilot(p,p.encoder_depth),fasteners.saddle_sites(p),10.5)
-    return geom.weld(panel)
+    _, pocket = control_frame.latch_sections(p)
+    return geom.weld(panel - control_frame.pair(p, pocket))
 
 
 def corner_items(p, lay, press=0, tall=0):
@@ -618,13 +605,14 @@ def corner_items(p, lay, press=0, tall=0):
     sw -= parts.stem(p).translate((0, 0, -3.0))
     r_w, o_w = dial_frame(p)
     return dict(
+        control_frame=world(control_frame.control_frame(p).translate((0, 0, -HEIGHT))),
         corner_module=world(module(p, lay)),
         saddle=world(encoder_saddle(p)),
         **{k: world(m) for k, m in fasteners.corner_keepers(p, fasteners.washer(p),
                                                           fasteners.clamp(p)).items()},
         corner_pcb=world(board_print(p).translate((0, 0, p.corner_datum))),
         corner_sockets=world(sockets(p)),
-        encoder_leads=world(encoder_leads(p)[1]),
+        encoder_leads=world(encoder_leads(p)),
         encoder=world(geom.move(encoder(p), *encoder_transform(p))),
         wheel=world(geom.move(dial(p), r_w, o_w)),
         voice_cap=world(

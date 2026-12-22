@@ -35,15 +35,15 @@ class RoofAudit(unittest.TestCase):
             with self.subTest(z=z, end=end), self.assertRaises(ValueError):
                 bezel_support.tree_web({59.4: [tip], z: [line((-68, 5), end, "Support")]})
 
-    def test_tree_only_allows_small_roof_tip_overlap(self):
+    def test_tree_rejects_roof_tip_overlap_like_any_other_layer(self):
         def measure(x, z, offset):
             body = line((x, -24), (x+1, -24))
             branch = line((x, -24+offset), (x+1, -24+offset), "Support")
             return bezel_support.tree_extraction({30: [body]}, {z: [branch]})["tree_blocked_mm2"]
 
         self.assertEqual(measure(-80, 29, 0), {})
-        self.assertGreater(measure(-80, 72.6, .39)[72.6], 0)
-        for args in [(-80, 72.6, .3), (-80, 70, .39), (-70, 72.6, .39)]:
+        self.assertEqual(measure(-80, 72.6, .41), {})
+        for args in [(-80, 72.6, .39), (-80, 72.6, .3), (-80, 70, .39), (-70, 72.6, .39)]:
             with self.subTest(args=args), self.assertRaisesRegex(ValueError, "Blocked tree"):
                 measure(*args)
 
@@ -108,7 +108,7 @@ class RoofAudit(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=workdir.scratch()) as folder:
             path = Path(folder) / f"{name}.3mf"
             settings = json.loads(entries[projects.SETTINGS])
-            for key, value in (("z_hop_types", ["Auto Lift"]), ("retraction_minimum_travel", ["1"]),
+            for key, value in (("minimum_sparse_infill_area", "15"), ("z_hop_types", ["Auto Lift"]), ("retraction_minimum_travel", ["1"]),
                                ("z_hop", ["0.4"]), ("reduce_infill_retraction_mode", "Auto"),
                                ("reduce_crossing_wall", "1")):
                 changed = json.dumps(settings | {key: value}).encode()

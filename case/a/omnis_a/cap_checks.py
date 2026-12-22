@@ -13,7 +13,7 @@ import numpy as np
 from manifold3d import CrossSection, Manifold
 
 from . import assembly, geom, layout as lay_mod, left_corner as c, parts, plate as plate_mod, shell
-from .params import Params
+from .params import HEIGHT, Params
 
 YAW_LIMIT = 8.0         # これより大きく回しても当たらなければ「8° まで当たらない」
 YAW_STEP = 0.25         # 当たる角度を探すときの刻み（度）。当たったら YAW_TOL まで詰める
@@ -242,6 +242,7 @@ def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
     r, o = shell.ball_cup_frame(p, lay)
     local = lambda m: geom.move(m, r.T, -r.T @ o)
     module = read(stl / files["left_corner_module"])[1]
+    module += read(stl / files["left_control_frame"])[1].translate((0, 0, -HEIGHT))
     base = local(read(stl / files["left_base"])[1].translate((0.0, 0.0, p.foot_h)))
     wheel = geom.move(c.dial_print(p, read(stl / files["left_wheel"])[1]), *c.dial_frame(p))
     keys = {k.name: k for k in c.keys(p)}

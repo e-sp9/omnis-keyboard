@@ -6,6 +6,7 @@ from PIL import Image
 from . import assembly, fasteners, geom, left_checks, shell, left_corner as c
 from . import section_views as v
 from .left_views import PALETTE
+from .params import MODEL
 
 # Mitsuba materials of render.py for the comparison.
 MATERIAL = {"encoder": "switch", "saddle": "pad", "wheel": "wheel", "ear_screws": "case", "bar_screws": "case"}
@@ -22,10 +23,14 @@ def render(p, stl, files, before, read, shoot, spp):
     lay = assembly.layout(p, "left")
     h = left_checks.pose(p, stl, files, read)
     # The older set was built by older code; read its STLs directly with the same placements.
-    old = left_checks.pose(p, before, {f.stem: f.name for f in before.glob("*.stl")}, read)
     r, o = shell.ball_cup_frame(p, lay)
     re, oe = c.encoder_transform(p)
     card_r, card_o = r @ re, r @ oe + o  # card frame to world
+    old = {
+        "encoder": geom.move(read(before / "left_encoder_mock.stl")[1], card_r, card_o),
+        "saddle": geom.move(c.saddle_print(p, read(before / "left_encoder_retainer.stl")[1]), r, o),
+        "wheel": geom.move(geom.move(c.dial_print(p, read(before / "left_wheel.stl")[1]), *c.dial_frame(p)), r, o),
+    }
     jobs = fasteners.joints(p, lay)
     ears = [j for j in jobs if j.group == "エンコーダー基板"]
     bars = [j for j in jobs if j.group == "押さえ"]
@@ -40,7 +45,7 @@ def render(p, stl, files, before, read, shoot, spp):
     v.words(sheet, (40, 22), "左エンコーダー小基板の固定（操作モジュールを外し、小基板の後ろ上から見た図）", 34)
     for i, (body, label, keys) in enumerate((
             (old, "A-5.7.7-35deg（main cb372be）", ("encoder", "saddle", "wheel", "bar_screws")),
-            (h, "A-5.8.1-35deg", ("encoder", "saddle", "wheel", "bar_screws", "ear_screws")))):
+            (h, MODEL, ("encoder", "saddle", "wheel", "bar_screws", "ear_screws")))):
         items = [(k, MATERIAL[k], body[k]) for k in keys]
         image = shoot(items, eye, target, (900, 700), spp, fov=30.0, up=tuple(card_r[:, 2]), exposure=1.15)
         sheet.paste(image, (20 + 920 * i, 130))

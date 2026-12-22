@@ -52,9 +52,10 @@ def leads(p, lay):
             0,
             [
                 [*lug_xy(lay.side, "J2"), 8.35],
-                [22.3, 37.4 if left else 33.9, 12.001],
-                [23.007, 36.009, 17.002],
-                [24.468, 30.986, 22.182],
+                # Turn towards the palm before crossing the production J3 top-entry plug.
+                [22.3, 37.4 if left else 34.35, 12.001],
+                [24.0, 31.9, 17.8 if left else 18.5],
+                [25.0, 28.4, 22.182],
                 [25.776, 24.035, 23.441],
                 [30.306, 12.76, 23.347],
                 [31.394, -0.719, 23.402],

@@ -78,7 +78,8 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
 ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear_usb_pcb_mock", "left_corner_clamp", "left_corner_washer", "right_aa_mock", "right_sensor_mock")
 
 
-ORDER += manifest.BATTERY
+ORDER += manifest.BRUSHUP
+ORDER += manifest.BATTERY + ("left_control_frame",)
 ORDER += ("roof_fit_test", "web_fit_test")
 ORDER += ("plate_key", "rear_switch_slider", "rear_fit_test")
 ORDER += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer", "dial_fit_test")
@@ -102,13 +103,15 @@ BEZELS = ("left_foot", "right_foot", "rear_fit_test")
 SILVER = ("left_base", "right_base")
 CORNER = ("left_corner_module", "left_encoder_retainer")  # plate 03, one preset
 BAYONET = ("right_ball_cup", "right_ball_bezel", "ball_bezel_fit_cup")
-ARACHNE = (*BAYONET, *manifest.BATTERY, *CORNER, *SILVER, "left_plate", "right_plate", *BEZELS)
-REINFORCED = (*BAYONET, "roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")
+ARACHNE = (*manifest.BRUSHUP, "left_control_frame", *BAYONET, *manifest.BATTERY, *CORNER, *SILVER, "left_plate", "right_plate", *BEZELS)
+REINFORCED = (*manifest.BRUSHUP, "left_control_frame", *BAYONET, "roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")
 
 
 def reinforcement(name, pilot_d=3.0):
     settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",
                 "wall_generator": "arachne" if name in ARACHNE else "classic"}
+    if name.endswith("_mock"):
+        settings["minimum_sparse_infill_area"] = "5000"
     if name.endswith("_foot"):
         # Fill the entire 5.60 mm slab, including the four pilot lands.
         settings["bottom_shell_layers"] = "28"
@@ -138,7 +141,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
     process = settings["process"]
-    if stl.stem.endswith(REINFORCED) or stl.stem in ARACHNE:
+    if stl.stem.endswith((*REINFORCED, "_mock")) or stl.stem in ARACHNE:
         # Reinforce the entire load-bearing host. Never change user presets.
         preset = json.loads(process.read_text())
         preset.update(reinforcement(stl.stem, p.insert_hole_d))
@@ -300,7 +303,7 @@ def verify_guides(case, root, mark):
     for text in (case, root):
         if f"一式の指紋は `{mark}`" not in text:
             raise ValueError("READMEの指紋がSTL一式と一致しません")
-    for suffix, count in ((".stl`](", 42), (".3mf](", 24)):
+    for suffix, count in ((".stl`](", 47), (".3mf](", 26)):
         local = rows(case, suffix)
         if len(local) != count or local != rows(root.replace("](case/a/", "]("), suffix):
             raise ValueError(f"ルートとcase/aのREADMEで見積もりが一致しません（{count}行）")
@@ -321,7 +324,7 @@ def verify_guides(case, root, mark):
             raise ValueError(f"3MFの設定または穴数が一致しません {name}")
     if projects:
         raise ValueError(f"READMEにない3MFがあります {sorted(projects)}")
-    print("両READMEのSTL 42行、3MF 24行と配布用の壁設定を照合しました。")
+    print("両READMEのSTL 47行、3MF 26行と配布用の壁設定を照合しました。")
 
 
 def verify_plate_estimate(name, summary, readme):
@@ -391,18 +394,31 @@ def main() -> None:
     print("| ファイル | 印刷時間 | 重さ（g） | フィラメント（m） | サポート |")
     print("| --- | --- | --- | --- | --- |")
     results, failed, seconds, grams = {}, [], 0, 0.0
-    for name in todo:
+    from concurrent.futures import ThreadPoolExecutor
+
+    def slice_one(name):
         file = files[name]
-        r = slice_stl(stl / file, work, settings, p, args.support_audit)
+        folder = work / name
+        folder.mkdir(exist_ok=True)
+        r = slice_stl(stl / file, folder, settings, p, args.support_audit)
+        archive = folder / (name + ".3mf")
+        if archive.exists():
+            archive.replace(work / archive.name)
         if name in BEZELS and not args.support_audit and "error" not in r:
             # Keep the Classic fallback check separate from the actual print estimates.
-            fallback = work / "classic"
+            fallback = folder / "classic"
             fallback.mkdir(exist_ok=True)
             sill = slice_stl(stl / file, fallback, settings, p, classic_control=True)
             if "error" in sill:
                 r["error"] = "Classic の対照試験 " + sill["error"]
             else:
                 r["classic_sill"] = sill
+        return r
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        slices = list(pool.map(slice_one, todo))
+    for name, r in zip(todo, slices, strict=True):
+        file = files[name]
         results[file] = r
         if "error" in r:
             failed.append(file)

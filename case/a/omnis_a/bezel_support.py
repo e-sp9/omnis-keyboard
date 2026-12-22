@@ -285,12 +285,9 @@ def tree_extraction(layers, supports):
         branch = roof_audit.ink([group[t] for t in np.unique(i[hit])])
         body = roof_audit.ink([roads[t] for t in np.unique(j[hit])])
         overlap = branch & body
-        # Slicer jitter (~0.02 mm) can graze the body outside the cuttable tips.
+        # Apply one numerical tolerance to the entire extraction path.
         area = overlap.area
-        # Only the tips just under the window roof may catch beyond that margin.
-        # Previous 01b without the removable brim caught ~0.015 mm² here.
-        roof_audit.require(area <= .005 or (area <= .02 and 72.48 <= z <= 73.56
-                                           and sh.box(-86, -29, -74, -13).covers(overlap)),
+        roof_audit.require(area <= .005,
                            f"Blocked tree extraction at Z={z}: {area:.6f} mm² {overlap.bounds}")
         blocked[z] = round(area, 6)
     return dict(tree_blocked_mm2=blocked)

@@ -49,6 +49,7 @@ PLATES = {
     "02c_black_left_foot": row("left_foot"),
     "02d_black_right_foot": row("right_foot"),
     "02e_black_battery_parts": battery_parts("left", 51, 58) + battery_parts("right", 51, 122),
+    "03b_black_control_frame": row("left_control_frame"),
     "03_black_corner": row("left_corner_module", y=106) + row("left_encoder_retainer", y=52),
     "04_black_small": (
         row("plate_key", 6, 56, 15) + row("rear_switch_slider", 4, 74, 21)
@@ -72,6 +73,10 @@ PLATES = {
     "07g_silver_web_fit": row("web_fit_test"),
     "07h_black_battery_fit": row("battery_fit_test", x=30) + battery_parts("left", 75, 90),
     "07i_black_ball_bezel_fit": row("ball_bezel_fit_cup", y=130) + row("right_ball_bezel", y=48),
+    "07j_black_corner_fit": (
+        row("latch_fit_test", x=68, y=70) + row("landing_fit_test", x=90, y=70)
+        + row("light_fit_test", x=66, y=106) + row("crest_fit_test", x=115, y=106)
+    ),
     "08a_black_left_mock": (
         row("left_main_pcb_mock", y=113) + row("left_corner_pcb_mock", y=42, x=55)
         + row("left_encoder_mock", y=42, x=111)
@@ -146,9 +151,10 @@ def walls(items, pilot_d=3.0):
                         raft_first_layer_expansion="0.5", raft_first_layer_density="100%",
                         support_base_pattern="rectilinear-grid")
     if part in estimate.SILVER:
-        settings.update(reduce_infill_retraction_mode="Disabled")
+        # A sparse core leaves the crest roof bridging at Z=74.64 on the left.
+        settings.update(reduce_infill_retraction_mode="Disabled", minimum_sparse_infill_area="5000")
     if part == "right_base":
-        settings.update(minimum_sparse_infill_area="5000", outer_wall_line_width="0.43",
+        settings.update(outer_wall_line_width="0.43",
                         support_type="tree(manual)", support_interface_spacing="0.1",
                         support_object_xy_distance="0.32", tree_support_branch_diameter="3.2",
                         support_interface_top_layers="3", independent_support_layer_height="0",
@@ -210,8 +216,8 @@ def enforcers(part, inset=1.):
     sign = 1 if part == "left_base" else -1
     yield "5", "Web", (69 * sign, 11.1, 55.8), (4, 12, 8)
     if part == "right_base":
-        # Stop at Y=-28.5 to avoid unsupported loops on the front branch.
-        yield "6", "Wing", (-72, -15.25, 69), (23, 26.5, 10)
+        # The cropped crest needs a shorter fork to release the tree past the rim.
+        yield "6", "Wing", (-72, -13.5, 69), (23, 23, 10)
     else:
         yield "6", "Wing", (65 * sign, -17, 68), (10, 18, 10.8)
 
@@ -239,9 +245,9 @@ def add_enforcers(part, mesh_root, parent, obj, path, uid):
         ET.SubElement(volume, "mesh_stat", face_count="12")
 
 
-def run_cli(work, *args):
+def run_cli(work, *args, timeout=1200):
     cmd = [estimate.APP, "--datadir", work / "data", "--outputdir", work, *args]
-    subprocess.run(cmd, cwd=work, check=True, timeout=1200)
+    subprocess.run(cmd, cwd=work, check=True, timeout=timeout)
 
 
 def metadata(node):
@@ -791,9 +797,18 @@ def audit_parts(parts, files, p):
 def slice_project(path, work):
     work.mkdir(parents=True, exist_ok=True)
     output = work / "out.3mf"
-    output.unlink(missing_ok=True)
-    run_cli(work, "--slice", "0", "--export-3mf", output.name, path)
-    return output
+    # Concurrent CLI launches can stall before creating a profile. Only retry
+    # a timeout. Slicer errors and warnings must still fail verification.
+    for attempt in range(2):
+        output.unlink(missing_ok=True)
+        (work / "result.json").unlink(missing_ok=True)
+        try:
+            run_cli(work, "--slice", "0", "--export-3mf", output.name, path, timeout=150)
+            return output
+        except subprocess.TimeoutExpired:
+            if attempt:
+                raise
+            print(f"Retrying stalled slice: {path.name}", flush=True)
 
 
 def verify_plate(args):
@@ -969,7 +984,7 @@ def resize_enforcers(entries, boxes):
 
 
 def roof_controls(path, offsets, part, stl):
-    """Reslice one change at a time. Require a physical toolpath symptom."""
+    """Reslice each fault and require a physical toolpath symptom."""
     from collections import defaultdict
     from omnis_a import roof_audit, toolpaths
 
@@ -1004,10 +1019,16 @@ def roof_controls(path, offsets, part, stl):
         else:
             value = {"sparse_infill_pattern": "grid", "brim_type": "no_brim", "brim_object_gap": "0.05"}[key]
             settings = json.loads(entries[SETTINGS])
-            settings[key] = value
-            entries[SETTINGS] = json.dumps(settings).encode()
             config = ET.fromstring(entries[CONFIG])
-            config.find(f"object/metadata[@key='{key}']").set("value", value)
+            changes = {key: value}
+            if key == "sparse_infill_pattern":
+                # A solid roof has no sparse lines to cross. Restore the standard
+                # sparse-area threshold on this intentionally faulty grid sample.
+                changes["minimum_sparse_infill_area"] = "15"
+            settings.update(changes)
+            entries[SETTINGS] = json.dumps(settings).encode()
+            for prop, val in changes.items():
+                config.find(f"object/metadata[@key='{prop}']").set("value", val)
             entries[CONFIG] = xml(config)
         work = workdir.scratch("controls", path.stem, key).resolve()
         work.mkdir(parents=True, exist_ok=True)
@@ -1143,20 +1164,26 @@ def negative_controls(path, items, offsets, p, original, stl):
         with zipfile.ZipFile(path) as z:
             entries = {k: z.read(k) for k in z.namelist()}
         settings = json.loads(entries[SETTINGS])
-        settings[key] = default
+        reset = {key: default}
+        if key == "top_shell_layers" and "minimum_sparse_infill_area" in expected:
+            # Restore a sparse core too. Fully solid fill masks the loss of
+            # material above the insert when only the top skin is thinned.
+            reset["minimum_sparse_infill_area"] = "15"
+        settings.update(reset)
         settings["different_settings_to_system"][0] = ";".join(
-            k for k in settings["different_settings_to_system"][0].split(";") if k != key)
+            k for k in settings["different_settings_to_system"][0].split(";") if k not in reset)
         entries[SETTINGS] = json.dumps(settings).encode()
         config = ET.fromstring(entries[CONFIG])
         for obj in config.findall("object"):
-            obj.remove(obj.find(f"metadata[@key='{key}']"))
+            for prop in reset:
+                obj.remove(obj.find(f"metadata[@key='{prop}']"))
         entries[CONFIG] = xml(config)
         control = work / path.name
         write_project(control, entries)
         print(f"Negative control: {path.stem}, {key}={default}", flush=True)
         with zipfile.ZipFile(slice_project(control, work)) as z:
             gcode = z.read("Metadata/plate_1.gcode").decode()
-            check_header(gcode, {**expected, key: default})
+            check_header(gcode, expected | reset)
             if key not in ("wall_loops", "wall_generator"):
                 reject_control(z, key, items, offsets, p)
                 continue
@@ -1182,14 +1209,14 @@ def main():
     parser.add_argument("--strict-walls", action="store_true",
                         help="require no persistent thin walls (also checked by default)")
     parser.add_argument("--dir", type=Path, default=PROJECTS, help="project directory")
-    parser.add_argument("--stl-dir", type=Path, default=STL, help="complete A-5.9.0 STL set with build.json")
+    parser.add_argument("--stl-dir", type=Path, default=STL, help="complete STL set with build.json")
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "a8ab5b4ca114", 2.9: "7d6b11797efc", 3.0: "c3f6a5444338",
-                    3.1: "f8a16dca3e92", 3.2: "21a5d1d857db"}
+    fingerprints = {2.8: "b4473aef98d0", 2.9: "a28edfc43c8b", 3.0: "5146ec61469f",
+                    3.1: "b95ddb8e8a64", 3.2: "c50ff84a6c03"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
-            "Expected A-5.9.0 with 2.8 to 3.2 mm pilots")
+            f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != 3.0:
         require(args.dir.resolve() != PROJECTS and not args.render_preview,
                 "Use a separate --dir for non-default pilots. The preview uses the 3.0 mm table.")
