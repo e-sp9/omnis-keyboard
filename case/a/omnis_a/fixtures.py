@@ -278,11 +278,17 @@ def controller(p, left):
 
 
 def main_ports(p, left):
-    operation = p.left_main_fpc if left else p.main_fpc
-    ports = [(*operation, p.main_angles[int(not left)])]
-    for (u, v, angle), width in zip(p.rear_headers[int(not left)], (10., 7.), strict=True):
-        ports.append((u, v, width, 4.25, 2.95, angle))
-    return ports
+    from . import pcb
+
+    bodies = pcb.snapshot("left" if left else "right")["bodies"]
+    return [bodies[ref] for ref in ("J4" if left else "J5", "J3", "J2")]
+
+
+def top_plug(p, port, face, travel=0.0, tolerance=.16):
+    """SHR with handles, swept over PCB thickness 1.44–1.76, from the B face toward -Z."""
+    u, v, w, _, _, angle = port
+    return geom.prism(geom.rect(u, v, w + 1., 2.8, angle),
+                      face - p.sh_mated - travel - tolerance, face - p.sh_mated + 5. + tolerance)
 
 
 def sh_space(p, port, z, *, main=False):
@@ -310,8 +316,8 @@ def main_board(p, lay):
         [switch_holes(p, lay.side == "left").rotate(k.rot + key_turn(p, k, lay.side == "left")).translate((k.u, k.v)) for k in lay.keys]
     )
     rot, origin = shell.frame(p, lay)
-    # Freeze the mock outline at the A-5.7.2 insertion envelope. The
-    # assembly audit still seats this unchanged board in the new shell.
+    # Start with the historical insertion gauge. The two new diagonal
+    # cuts are applied after adding the hole and socket margins below.
     inside = geom.move(shell.cavity(p, lay, mock_datum=True), rot.T, -rot.T @ origin)
     allowable = geom.grow(inside.slice(bottom) ^ inside.slice(top) ^ inside.slice(top + 1.15), -0.90)
     outline = geom.grow(outline, 1.7, True) ^ allowable
@@ -335,6 +341,11 @@ def main_board(p, lay):
     outline += geom.grow(holes, 1.02, True) + geom.grow(lands, .45, True)
     outline -= geom.grow(rim, .44, True)
     holes += fasteners.mounting_holes(p, p.plate_screws, p.plate_locators, p.key_pcb_gap)
+    # Apply the production Edge.Cuts to the printable fit gauge as well.
+    outline ^= geom.section([(-100, -100), (p.pcb_front_clip - 100, -100),
+                             ((p.pcb_front_clip + p.pcb_rear_clip) / 2,
+                              (p.pcb_rear_clip - p.pcb_front_clip) / 2),
+                             (p.pcb_rear_clip - 100, 100), (-100, 100)])
     board = geom.prism(outline - holes, bottom, top)
 
     # Paired raised chevrons on the component face identify reversed keys.
@@ -346,6 +357,16 @@ def main_board(p, lay):
             board += geom.prism(
                 arrow.rotate(180).translate((key.u, key.v + 3.6)), bottom - 0.40, bottom + 0.02
             )
+    from . import pcb
+
+    # Recess the front of the print by one layer at D23. A protruding LED
+    # would lift the board off the bed. Check the actual body separately.
+    data = pcb.snapshot(lay.side)
+    u, v, w, d, _, angle = data["front"]["D23"]
+    board -= geom.prism(geom.rect(u, v, w, d, angle), top - p.layer, top + .1)
+    if not left:
+        u, v, w, d, h, angle = data["bodies"]["U6"]
+        board += geom.prism(geom.rect(u, v, w, d, angle), bottom - h, bottom + .02)
     board += controller(p, left)
     for u, v, w, h, d, angle in main_ports(p, left):
         board += geom.prism(geom.rect(u,v,w,h,angle), bottom-d, bottom+.02)

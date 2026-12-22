@@ -14,16 +14,17 @@ from pathlib import Path
 
 from . import fixtures, geom, shell
 
-FILE = Path(__file__).with_name("pcb_e297799.json")
+FILE = Path(__file__).with_name("pcb_production.json")
 # Conservative package heights for the collision gauges. Courtyard rather
 # than pad pitch sets XY. JST uses the housing outline and full mating height.
 HEIGHT = {
-    "NINA-B306": 2.5, "JST_SH": 2.95, "SWPA3015S": 1.6, "CL21": 1.45,
-    "GCJ21": 1.45, "CL31": 1.8, "CL05": .55, "MLCC_0402": .55, "R_0402": .40,
-    "RT0402": .40, "MCS0402": .40, "AC1206": .60, "SC59": 1.30, "SOT23": 1.45,
-    "SOT563": .60, "DBV000": 1.45, "DCK0005A": 1.10, "DRV0006A": .80,
+    "JST_SH_BM": 4.25, "DDC0005A": 1.10, "R_0603": .75,
+    "NINA-B306": 2.5, "JST_SH": 2.95, "SWPA3015S": 1.6, "CL21": 1.55,
+    "GCJ21": 1.45, "CL31": 1.8, "CL05": .55, "MLCC_0402": .65, "R_0402": .50,
+    "RT0402": .40, "MCS0402": .40, "AC1206": .75, "SC59": 1.30, "SOT23": 1.55,
+    "SOT563": .60, "DBV000": 1.55, "DCK0005A": 1.10, "DRV0006A": .80,
     "DBZ0003A": 1.12, "DCU0008A": .90, "SOT-583": .60, "PowerDI-5": 1.10,
-    "TS-1187A": 1.60, "SOD323": 1.15,
+    "TS-1187A": 1.60, "SOD323": 1.30,
 }
 
 
@@ -54,13 +55,12 @@ def extract(folder, side):
     rows = {}
     pads = []
     antenna_origin = None
+    front = {}
     mirror = 1 if side == "left" else -1
     for fp in footprints(source.decode()):
         ref = next(v[2] for v in fields(fp, "property") if v[1] == "Reference")
         if ref.startswith(("TP", "SK")):
             continue
-        if fields(fp, "layer")[0][1] != "B.Cu":
-            raise ValueError((ref, fp[1]))
         x, y, *angle = map(float, fields(fp, "at")[0][1:])
         deg = angle[0] if angle else 0.
         c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
@@ -68,6 +68,15 @@ def extract(folder, side):
         def centre(u, v):
             return [round(mirror*(x + c*u + s*v - 140), 3), round(100 - y + s*u - c*v, 3)]
 
+        if fields(fp, "layer")[0][1] != "B.Cu":
+            # Check the 0603 LED body on F.Fab before adding the gauge allowance.
+            outline = {(float(q[1]), float(q[2])) for poly in fields(fp, "fp_poly")
+                       if fields(poly, "layer")[0][1] == "F.Fab"
+                       for pts in fields(poly, "pts") for q in fields(pts, "xy")}
+            if ref != "D23" or outline != {(u, v) for u in (-.8, .8) for v in (-.4, .4)}:
+                raise ValueError((ref, outline))
+            front[ref] = [round((x-140)*mirror, 4), round(100-y, 4), 1.85, 1.05, .60, (deg*mirror) % 360]
+            continue
         if ref == "U5":
             antenna_origin = centre(0, 0)
         if ref == "J1":
@@ -88,7 +97,7 @@ def extract(folder, side):
         uv = centre((max(a)+min(a))/2, (max(b)+min(b))/2)
         rows[ref] = [*uv, round(max(a)-min(a), 4), round(max(b)-min(b), 4), height, (deg*mirror) % 360]
     return {"sha256": hashlib.sha256(source).hexdigest(), "pads": pads,
-            "antenna_origin": antenna_origin, "bodies": dict(sorted(rows.items()))}
+            "antenna_origin": antenna_origin, "front": front, "bodies": dict(sorted(rows.items()))}
 
 
 @lru_cache

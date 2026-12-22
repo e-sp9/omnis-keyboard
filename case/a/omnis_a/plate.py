@@ -94,9 +94,22 @@ def well_joins(p: Params, lay: Layout) -> CrossSection | None:
     return out
 
 
+def reflector(p: Params, key: Key) -> Manifold:
+    """Blind, splayed light shelf under the front lip of the SK17 cap."""
+    lip = -key.cap_d / 2 - p.wide_well_gap
+    sections = []
+    for z, reach, width in ((p.top - 1.75, 0, p.light_length - 3),
+                            (p.top, p.light_reach, p.light_length)):
+        sections.extend((x, y, z) for x in (-width / 2, width / 2)
+                        for y in (lip - reach, lip + .5))
+    pocket = Manifold.hull_points(np.array(sections))
+    return geom.move(pocket, geom.rot_z(key.rot), np.array([key.u, key.v, 0.]))
+
+
 def well_cut(p: Params, lay: Layout) -> Manifold:
     rects = list(lay_mod.well_rects(p, lay))
     cut = geom.union_all([geom.prism(geom.rect(*r), p.well_step, p.top + 5.0) for r in rects])
+    cut += reflector(p, lay.thumbs[0])
     joins = well_joins(p, lay)
     if joins is not None:
         cut += geom.prism(joins, p.well_step, p.top + 5.0)

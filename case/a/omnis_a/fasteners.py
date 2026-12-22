@@ -368,7 +368,7 @@ def bottom_holes(p):
 
 def rear_ports():
     # (x, y, width, extraction sense), side entry parallel to the PCB.
-    return [(-6.2, -11.5, 10.0, -1), (5.3, -11.5, 7.0, -1)]
+    return [(-1.32, -11.17, 10.0, -1), (8.03, -11.17, 7.0, -1)]
 
 
 def rear_board(p):

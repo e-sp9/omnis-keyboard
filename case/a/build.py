@@ -25,7 +25,7 @@ import trimesh
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from omnis_a import assembly, manifest, parts, plate, shell  # noqa: E402
+from omnis_a import assembly, control_frame, manifest, parts, plate, shell  # noqa: E402
 from omnis_a.layout import Key, _voice_key  # noqa: E402
 from omnis_a.params import DEFAULT, MODEL, Params  # noqa: E402
 
@@ -90,6 +90,7 @@ def all_parts(p: Params) -> dict:
     out["left_wheel"] = left_corner.dial_print(p, left_corner.dial(p))
     out["left_encoder_retainer"] = left_corner.saddle_print(p, left_corner.encoder_saddle(p))
     out["left_encoder_mock"] = left_corner.encoder(p)
+    out["left_control_frame"] = control_frame.control_frame(p)
     out["left_corner_module"] = left_corner.module(p, left)
     out["left_corner_pcb_mock"] = left_corner.board_print(p)
     out.update(keycap_parts(p))
@@ -117,6 +118,14 @@ def all_parts(p: Params) -> dict:
     web = base.trim_by_plane((0, 0, 1), 55.48).trim_by_plane((0, 0, -1), -70.08)
     web = web.trim_by_plane((0, 1, 0), 1).trim_by_plane((1, 0, 0), 59).trim_by_plane((-1, 0, 0), -78)
     out["web_fit_test"] = web.translate((0, 0, -55.48))
+    # D-080. Extract at production scale, preserving each part's bed face.
+    from omnis_a import geom
+    pocket = geom.box(-34, -24.8, -18, -8, -1, 20)
+    out["latch_fit_test"] = out["left_control_frame"] ^ pocket
+    out["landing_fit_test"] = out["left_corner_module"] ^ pocket
+    out["light_fit_test"] = out["left_plate"] ^ geom.box(47, 86, -46, -15, -1, 10)
+    crest = base ^ geom.box(41, 82, -50, -25, 62, 90)
+    out["crest_fit_test"] = crest.translate((0, 0, -62))
     return out
 
 

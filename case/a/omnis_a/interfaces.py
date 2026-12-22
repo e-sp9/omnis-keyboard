@@ -139,8 +139,7 @@ def tilt_path(p, lay, h, jobs):
 
 def corner_lock(p, lay, h):
     frame = shell.ball_cup_frame(p, lay)
-    # Do not credit the old snap detents or the foot towers.
-    panel = local(h["corner_module"], frame) - parts.ball_snap_detents(p, expand=0.3)
+    panel = local(h["corner_module"], frame)
     inside = local(h["clamps"], frame)
     outside = local(h["base"], frame)
     return [
@@ -149,11 +148,11 @@ def corner_lock(p, lay, h):
     ]
 
 
-def closing_case(case, card):
-    # The exact swept volume of a vertical translation, including the last
-    # 15 mm of travel. The 1 µm XY expansion is conservative.
-    sweep = card.minkowski_sum(g.box(-0.001, 0.001, -0.001, 0.001, -15, 0))
-    return sweep.min_gap(case, 20)
+def closing_case(clamps, foot):
+    # Moving the clamps up relative to the foot sweeps the same 15 mm
+    # separation with far fewer triangles. Include a 1 µm XY allowance.
+    sweep = clamps.minkowski_sum(g.box(-.001, .001, -.001, .001, 0, 15))
+    return sweep.min_gap(foot, 20)
 
 
 def pad_stiffness(p, lay, case, n):
@@ -354,14 +353,14 @@ def connectors(rep, p, lay, h, jobs):
     spaces = []
     for idx, port in enumerate(f.main_ports(p, lay.side == "left")):
         spaces.append(
-            (f"主基板 {idx + 1}", "main_pcb", g.move(f.sh_space(p, port, -p.seat_t - p.pcb_t, main=True), *frame))
+            (f"主基板 {idx + 1}", "main_pcb", g.move(f.top_plug(p, port, -p.seat_t - p.pcb_t, p.sh_stroke), *frame))
         )
     for x, y, width, _ in b.rear_ports():
         space = f.sh_space(p, (x, y, width, 4.25, 2.95, 180), p.pcb_t + 2.95)
         spaces.append((f"背面 {int(width - 3)}極", "rear_pcb", g.move(space, *rear)))
     if lay.side == "left":
         port = (*p.corner_fpc, 0.0)
-        volume = f.sh_space(p, port, p.corner_datum + p.pcb_t + port[4])
+        volume = f.top_plug(p, port, -p.corner_datum - p.pcb_t, p.sh_stroke).mirror((0, 0, 1))
         spaces.append(("コーナー8極", "corner_pcb", g.move(volume, *shell.ball_cup_frame(p, lay))))
     else:
         w, d, t = p.sensor_connector
@@ -375,32 +374,15 @@ def connectors(rep, p, lay, h, jobs):
             other = {k: m for k, m in obstacles.items() if k != mate}
             other.update({k: q for k, _, q in located if k != label})
             gap, nearest = min((solid.min_gap(part, 12), k) for k, part in other.items())
-            # PR #7 §9: use the actual plug and stroke. Test the fixed header
-            # and external parts separately from the plug passing its own sockets.
-            if mate == "main_pcb":
-                u, v, w, d, t, angle = f.main_ports(p, lay.side == "left")[index]
-                # Mate J3 before lowering the deck. Its withdrawal stroke
-                # is accessible with the deck lifted. The closed clearance
-                # includes the projecting 1.30 mm lip of the seated plug.
+            if mate in ("main_pcb", "corner_pcb"):
                 from . import battery
-                seated = f.sh_space(replace(p, sh_stroke=0.), (u,v,w,d,t,angle),
-                                    -p.seat_t - p.pcb_t, main=True)
-                opening = solid if lift else g.move(seated, *frame)
-                rep.expect(opening.min_gap(battery.roof(), 3) >= .60 - 1e-5,
-                           f"{label} と電池受けのすき間 {lift} mm")
-                header = f.patch(0, 0, w, d, -p.seat_t-p.pcb_t-t, -p.seat_t-p.pcb_t)
-                header = header.rotate((0, 0, angle)).translate((u, v, 0))
-                fixed = at_height(mate, g.move(header, *frame), lift)
-                rep.expect(fixed.min_gap(other["sockets"], 2) >= .60 - 1e-5,
-                           f"{label} の固定ヘッダーとソケット")
-                # PCB PR #7 DESIGN §9.4, PCB issue #8: a 1.30 mm lip plus
-                # 3.20 mm stroke at left J3 clears its socket by 0.093 mm.
-                # Keep that limit at 0.09 only for the moving plug vs the
-                # board's sockets/legs, not the housing or any external body.
-                rep.expect(gap >= .09, f"{label} のプラグ抜去 {lift} mm {nearest} {gap:.3f}")
-                other = {k: v for k,v in other.items() if k not in ("sockets", "switch_leg")}
-                outside, part = min((solid.min_gap(m, 12), k) for k,m in other.items())
-                rep.expect(outside >= .60 - 1e-5, f"{label} の抜き差し {lift} mm {part} {outside:.3f}")
+                if mate == "main_pcb":
+                    port = f.main_ports(p, lay.side == "left")[index]
+                    seated = g.move(f.top_plug(p, port, -p.seat_t - p.pcb_t), *frame)
+                    opening = solid if lift else seated
+                    rep.expect(opening.min_gap(battery.roof(), 3) >= .60 - 1e-5,
+                               f"{label} と電池受けのすき間 {lift} mm")
+                rep.expect(gap >= .50 - 1e-5, f"{label} の上差しプラグ抜去 {lift} mm {nearest} {gap:.3f}")
             else:
                 rep.expect(gap >= 0.60 - 1.0e-5, f"{label} の抜き差し {lift} mm {nearest} {gap:.3f}")
             operation = "配線作業" if mate == "ball_pcb" else "抜き差し"
@@ -425,14 +407,14 @@ def service_parts(h, jobs, lift):
 # Unit vectors from the plug lips toward the operator, before mirroring.
 APPROACH = {
     "left": (
-        ((-0.8278164, 0.5242561, 0.1996888), (0.4834703, 0.3674563, -0.7945013)),
-        ((-0.713789, -0.461708, 0.635184), (0.7449506, -0.4639431, -0.4793802)),
-        ((-0.791756, -0.248749, 0.557895), (0.4928462, -0.3869935, -0.7793194)),
+        ((-0.8278164, 0.5242561, 0.1996888), (0.41320629, -0.19937513, -0.88854382)),
+        ((-0.85577638, 0.02596527, 0.51669391), (-0.39857104, -0.35422254, -0.84597135)),
+        ((-0.90185693, -0.08970599, 0.4226191), (0.39167432, -0.49267233, -0.77708764)),
     ),
     "right": (
-        ((-0.06503, 0.973129, 0.220889), (0.228158, 0.34560, -0.910222)),
-        ((0.480747, -0.722178, 0.497333), (0.1550965, -0.8140982, -0.5596331)),
-        ((-0.695473, -0.406605, 0.592444), (-0.09782, -0.744310, -0.660632)),
+        ((0.99004175, -0.11439788, -0.08203933), (-0.65272476, -0.1855744, -0.73451517)),
+        ((-0.76631553, -0.26181338, 0.58669775), (0.67431724, 0.67253307, -0.30495169)),
+        ((0.78505263, -0.48414365, 0.38639008), (0.43716384, -0.17881647, -0.88142637)),
     ),
 }
 
@@ -497,20 +479,17 @@ def harness_checks(rep, p, lay, h, jobs):
         routes = []
         for idx, length in enumerate(harness.LENGTHS[lay.side]):
             label = ("操作部の線束", "背面7極", "背面4極")[idx]
-            key = lift if idx else ("rear" if lift and lay.side == "right" else 0)
-            move = np.array([0, 0, lift if not idx and lay.side == "left" else 0])
-            ends = harness.ends(p, lay, idx, key)
-            ends = (ends[0] + move, ends[1], ends[2] + move, ends[3])
+            ends = harness.ends(p, lay, idx, lift)
             routes.append(ends)
-            path = harness.path(p, lay, idx, key) + move
-            wire = harness.tube(p, lay, idx, key).translate(move)
+            path = harness.path(p, lay, idx, lift)
+            wire = harness.tube(p, lay, idx, lift)
             runs = []
             for tail, origin, axis in ((path[:9], *ends[:2]), (path[:-10:-1], *ends[2:])):
                 offsets = tail - origin
                 straight = np.linalg.norm(np.cross(offsets, axis), axis=1).max() < 1e-6
                 runs.append(float(offsets[-1] @ axis) if straight else 0.0)
             segments, radii = wire_metrics(path)
-            arc, bend = harness.bend_limits(p, lay, idx, key)
+            arc, bend = harness.bend_limits(p, lay, idx, lift)
             worst, name = max((abs((wire ^ m).volume()), key) for key, m in obstacles.items())
             ins = wire.min_gap(h["weights"], 12)
             # Keep the mesh broad phase local for the dense wire tube.

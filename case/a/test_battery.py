@@ -120,6 +120,28 @@ class Hatch(unittest.TestCase):
         gap = hatch.B(16.2, 16.56, 29.97, 30.21, 4.55, 5.85)
         self.assertLess(checks.hit(gap, hatch.coupon()), checks.EPS)
 
+    def test_leads_clear_both_populated_boards_across_thickness_tolerance(self):
+        from omnis_a import fixtures, harness, pcb, shell
+
+        for side in assembly.SIDES:
+            for thickness in (1.44, 1.60, 1.76):
+                p = DEFAULT.with_(pcb_t=thickness)
+                lay = assembly.layout(p, side)
+                face = fixtures.main_datum(p) - thickness
+                parts = {"sockets": fixtures.socket_envelopes(p, lay),
+                         "packages": pcb.components(p, lay), "roof": hatch.roof()}
+                for i, port in enumerate(fixtures.main_ports(p, side == "left")):
+                    plug = fixtures.top_plug(p, port, face, tolerance=0)
+                    parts[f"plug{i}"] = shell.to_world(p, lay, plug)
+                    parts[f"harness{i}"] = harness.tube(p, lay, i)
+                for name, wire, (_, radius) in battery_wires.leads(p, lay):
+                    with self.subTest(side=side, thickness=thickness, lead=name):
+                        self.assertGreaterEqual(radius, 2.50)
+                        for part, body in parts.items():
+                            self.assertLess(checks.hit(wire, body), checks.EPS, part)
+                            self.assertGreaterEqual(wire.min_gap(body, 1), .30 if part == "sockets" else .20, part)
+                    parts[name] = wire
+
     def test_exposed_wire(self):
         exposed = hatch.B(18, 20, 0, 2, 1, 3)
         self.assertEqual(checks.probe(hatch.coupon(), exposed)[0], "hit")

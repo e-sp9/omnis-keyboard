@@ -107,6 +107,7 @@ GROUP_MATERIAL = {
 }
 GROUP_MATERIAL.update(slider="caps", main_pcb="voice", ball_pcb="voice", rear_pcb="voice", sockets="switch", battery="wheel", sensor_chip="switch")
 GROUP_MATERIAL.update(
+    control_frame="caps",
     corner_module="caps",
     corner_pcb="voice",
     encoder="switch",
@@ -354,7 +355,7 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
     lo_r, hi_r = _box(items, "right_", CASE)
     font = _font(26)
     # 枠は、形と寸法線、数字が収まるように決める（背の高い姿勢では、既定の枠より広げる）
-    pad = 24.0 + max(font.getlength(f"{v:.1f} mm") for v in (hi_l[2], hi_r[2]))     # 寸法線から数字の端と余白まで（画素）
+    pad = 24.0 + max(font.getlength(f"{v:.2f} mm") for v in (hi_l[2], hi_r[2]))     # 寸法線から数字の端と余白まで（画素）
     size, width, centre_z = _fit((1500, 520), 290.0, 30.0,
                                  reach=lambda s: max(-lo[0], hi_r[0]) + 7.0 + pad / s,
                                  top=lambda s: hi[2] + 22.0 + 30.0 / s, bottom=lambda s: -7.0 - 42.0 / s)
@@ -369,12 +370,12 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
     _dimension(draw, px(lo[0], -7), px(hi[0], -7), f"{hi[0] - lo[0]:.1f} mm", font)
     _dimension(draw, px(lo_r[0], -7), px(hi_r[0], -7), f"{hi_r[0] - lo_r[0]:.1f} mm", font)
     _dimension(draw, px(lo[0] - 7, 0), px(lo[0] - 7, hi_l[2]), f"{hi_l[2]:.1f} mm", font)
-    _dimension(draw, px(hi_r[0] + 7, 0), px(hi_r[0] + 7, hi_r[2]), f"{hi_r[2]:.1f} mm", font, side="right")
+    _dimension(draw, px(hi_r[0] + 7, 0), px(hi_r[0] + 7, hi_r[2]), f"{hi_r[2]:.2f} mm", font, side="right")
     from omnis_a.section_views import font as jp_font
 
     draw.text(
         px(lo[0] + 4, hi[2] + 22),
-        f"キー面　左右 {p.tilt:g}°・前後 {p.slope:g}°",
+        f"キー面　左右 {p.tilt:g}°・前後 {p.slope:g}°　　高さは左が表示用キャップ込み、右がケースのみ",
         fill=(40, 40, 40),
         font=jp_font(24),
         anchor="lm",
@@ -390,7 +391,7 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
     _lo_all, hi_all = _box(items)
     mid_y = (lo[1] + hi[1]) / 2.0
     font = _font(26)
-    pad = 24.0 + max(font.getlength(f"{v:.1f} mm") for v in (hi_all[2], hi[2]))
+    pad = 24.0 + max(font.getlength(f"{v:.2f} mm") for v in (hi_all[2], hi[2]))
     size, width, centre_z = _fit((1500, 680), 200.0, 36.0,
                                  reach=lambda s: (hi[1] - lo[1]) / 2.0 + 7.0 + pad / s,
                                  top=lambda s: hi_all[2] + 28.0 / s, bottom=lambda s: -7.0 - 42.0 / s)
@@ -406,9 +407,9 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
     from omnis_a.section_views import font as jp_font
 
     _dimension(draw, px(lo[1], -7), px(hi[1], -7), f"{hi[1] - lo[1]:.2f} mm", jp_font(20))
-    footer = "底面からM2ネジで固定。側面にネジ頭やピンは出ません。"
+    footer = "高さは左が表示用キャップ込み、右がケースのみ。底面からM2ネジで固定します。"
     _dimension(draw, px(lo[1] - 7, 0), px(lo[1] - 7, hi_all[2]), f"{hi_all[2]:.1f} mm", font)
-    _dimension(draw, px(hi[1] + 7, 0), px(hi[1] + 7, hi[2]), f"{hi[2]:.1f} mm", font, side="right")
+    _dimension(draw, px(hi[1] + 7, 0), px(hi[1] + 7, hi[2]), f"{hi[2]:.2f} mm", font, side="right")
     framed = Image.new("RGB", (img.width, img.height + 53), (243, 242, 240))
     framed.paste(img, (0, 0))
     ImageDraw.Draw(framed).text(
@@ -483,7 +484,8 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
         h = assembly.half(p, side)
         r, _ = shell.ball_cup_frame(p, assembly.layout(p, side))
         names = (
-            ("corner_module", "wheel", "voice_cap", "click_caps") if side == "left" else ("ball_cup", "ball_bezel", "ball")
+            ("corner_module", "control_frame", "wheel", "voice_cap", "click_caps")
+            if side == "left" else ("ball_cup", "ball_bezel", "ball")
         )
         palette = left_views.PALETTE if side == "left" else v.COLOURS
         v.projection(
@@ -662,6 +664,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "ball_bezel_fit_cup": "ベゼル試験カップ",
             "wheel": "ダイヤル",
             "corner_module": "操作モジュール",
+            "control_frame": "操作部の八角枠",
             "main_pcb_mock": "仮メイン基板",
             "corner_pcb_mock": "仮コーナー基板",
             "ball_pcb_mock": "仮光学基板",
@@ -670,6 +673,10 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "rear_switch_slider": "電源スライダー ×2",
             "roof_fit_test": "角窓の屋根接合部",
             "web_fit_test": "縦リブ横のくさび",
+            "latch_fit_test": "八角枠の爪",
+            "landing_fit_test": "八角枠の受け",
+            "light_fit_test": "親指キーの反射面",
+            "crest_fit_test": "頂部の合わせ目",
             "rear_fit_test": "背面試験片",
             "rear_usb_pcb_mock": "背面基板 ×2",
             "corner_washer": "基板押さえ ×2",

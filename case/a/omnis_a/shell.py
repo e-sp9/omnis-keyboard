@@ -224,10 +224,25 @@ def corner_fans(p: Params, lay: Layout) -> list[tuple[str, float, tuple]]:
     return out
 
 
+def crest(p: Params) -> tuple[Plane, Plane]:
+    """Carry the two diagonal breaks across the deck seam into the shell."""
+    return (Plane.through((1, -1, .20), (p.crest_front, 0, 0)),
+            Plane.through((1, 1, -.15), (p.crest_rear, 0, 0)))
+
+
+def shoulders(p: Params, lay: Layout) -> tuple[Plane, ...]:
+    """Fan out from the ridge, clearing the cup frame and the rear weight stack."""
+    return (*(pl.moved(*frame(p, lay)) for pl in crest(p)),
+            Plane.through((1, .90, .38), (p.shoulder, 0, 0)),
+            Plane.through((1, .52, .315), (p.flank, 0, 0)))
+
+
 def exterior(p: Params, lay: Layout) -> Exterior:
     top = Plane((0.0, 0.0, 1.0), p.top)
     ws = tuple(walls(p, lay, p.tilt_nominal, p.slope_nominal))
-    bands = tuple(geom.chamfer(top, pl, p.chamfer_top) for _n, pl in ws)
+    ws += tuple(("crest", pl) for pl in crest(p))
+    widths = {"cheek": p.crest_bevel, "crest": .55}
+    bands = tuple(geom.chamfer(top, pl, widths.get(name, p.chamfer_top)) for name, pl in ws)
     softs = []
     if p.chamfer_soft > 0.0:
         for (_n, pl), band in zip(ws, bands):
@@ -276,6 +291,7 @@ def plug_solid(p: Params, lay: Layout, shrink: float = 0.0) -> Manifold:
     outline = geom.grow(geom.grow(seam_outline(p, lay), -(inset + corner_r)), corner_r, round_=True)
     straight = geom.prism(outline, p.bottom, w_low + EPS)
     leaning = [pl.shifted(-inset) for _n, pl in walls(p, lay, plug=True) if abs(pl.n[2]) > 1e-9]
+    leaning.extend(pl.shifted(-inset) for pl in crest(p))
     return straight ^ geom.convex(leaning) if leaning else straight
 
 
@@ -562,7 +578,9 @@ def hull_planes(p: Params, lay: Layout) -> tuple[tuple[str, Plane], ...]:
             continue
         match = next(((nm, pl) for nm, pl in named if float(pl.n @ n) > 0.99999 and abs(pl.d - d) < 0.02), None)
         out.append(match if match is not None else ("hull", Plane(n, d)))
-    return tuple(out)
+    # Use the same supporting planes for the exterior and its normal-offset
+    # cavity. In particular the ridge must not uncover the hollow behind it.
+    return tuple(out) + tuple(("hull", pl) for pl in shoulders(p, lay))
 
 
 @lru_cache(maxsize=32)
@@ -688,8 +706,9 @@ def corner_cavity(p: Params, lay: Layout, *, mock_datum=False, roof=True) -> Man
 def ball_window(p: Params, lay: Layout) -> Manifold:
     """ファセットの窓。屋根の水平なブリッジの裏は、印刷で橋として渡せるよう、机に水平にする。"""
     rot_cup, origin = ball_cup_frame(p, lay)
-    cut = (geom.prism(parts.ball_arch_section(p, delta=0.0), -6.0, p.wall + 6.0)
-           + parts.ball_snap_detents(p, expand=0.10))
+    cut = geom.prism(parts.ball_arch_section(p), -6.0, p.wall + 6.0)
+    if lay.side == "right":
+        cut += parts.ball_snap_detents(p, expand=0.10)
     th, y_top = p.ball_win_top_half, parts.ball_window_top(p)
     roof = geom.box(-th, th, y_top - 1.0, y_top + 6.0, -6.0, p.wall + 6.0)
     cut = geom.move(cut, rot_cup, origin)

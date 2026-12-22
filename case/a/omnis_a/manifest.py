@@ -31,7 +31,9 @@ PARTS += ("roof_fit_test", "web_fit_test")
 PARTS += ("plate_key", "rear_switch_slider", "rear_fit_test", "dial_fit_test")
 PARTS += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left_corner_pcb_mock", "left_encoder_retainer")
 BATTERY = tuple(f"{side}_battery_{part}" for side in ("left","right") for part in ("cap","roof","leaf")) + ("battery_fit_test",)
-PARTS += BATTERY + ("right_ball_bezel", "ball_bezel_fit_cup")
+BRUSHUP = ("latch_fit_test", "landing_fit_test", "light_fit_test", "crest_fit_test")
+PARTS += BRUSHUP
+PARTS += BATTERY + ("left_control_frame", "right_ball_bezel", "ball_bezel_fit_cup")
 BASES = ("left_base", "right_base", "left_foot", "right_foot")
 
 
@@ -107,8 +109,9 @@ def registered(folder: Path) -> list[str]:
     return sorted(_load(folder)["files"])
 
 
-# Fixed comparison set from 763ef334 (A-5.8.1-35deg). A clean archive can build offline.
+# Frozen production set at ae7eaeb2 (A-5.9.0-35deg). No Git access required for build.py.
 PREVIOUS = {
+    "ball_bezel_fit_cup.stl": "870329abb7042d1e817a4e447fc3cc269beb6627680a008619983b45d3879af2",
     "battery_fit_test.stl": "18336e75aad2166f5d393841ca4ae73a97463fbfefac6122475e677880a1810b",
     "cap_fit_test.stl": "9cf5dc03ff68a8d50f966ce9ce2146cb1319fb8a74d11e08974cda40e49c35e3",
     "dial_fit_test.stl": "c2aaadae1d6a6e0dc63b73c85762712b0f49c76cc11763575e263e610a77273f",
@@ -137,9 +140,10 @@ PREVIOUS = {
     "rear_switch_slider.stl": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f",
     "rear_usb_pcb_mock.stl": "4a066bdfaf938a30245cbda897d14fcf2ec1dd9e58ffb56e4132caf08af5ff60",
     "right_aa_mock.stl": "b1b35c15c35d290255eedc2ff02214363ec8cf91609f59ae4915b8f07bd562bf",
-    "right_ball_cup.stl": "91d3e172edca395b6f508693313f74115c445a80fd99177e025d47a3927a79c0",
+    "right_ball_bezel.stl": "80dca31336dc0e392451f1c0d759c069a94a1b9bad5246a6181cd7e014c82c2a",
+    "right_ball_cup.stl": "b50e46ca5a4b2d6d0bd63d4063d4bec7840ed5d01f5309c692e0f4019d236949",
     "right_ball_pcb_mock.stl": "abe20fb167e3b27d97f40c9d6fd3a7ee6feab79a3078c69a5de5c796b12e7277",
-    "right_base.stl": "3cc9dba02eea53ac9ea1494c8bad5cb1fe76b0acb7ec530e6e60abcb5d610807",
+    "right_base.stl": "c6abfbd85947295450190bd90629f91459f855726644892f69f50427bd5273b6",
     "right_battery_cap.stl": "6df6c02c1ab92238824e0c29032d89f04a8a19590cf6d5fadf97e43670e87e0c",
     "right_battery_leaf.stl": "a065276a05934dd10f294cf42b9cf0e0c2925e0e4982905b090c23d5c0b94b8a",
     "right_battery_roof.stl": "1d8b25668e2c251e6dae17176a45a7f4c3629ac127e41e3330e99320ed7850fe",
@@ -148,7 +152,7 @@ PREVIOUS = {
     "right_plate.stl": "b8b5a90f1825913120caacbfa982079125729f556e1802ff2ce674deee84d533",
     "right_sensor_mock.stl": "c5d4762c40c6145107738b24c724d681961597c3762dda231c9e2716bfaa01b7",
     "roof_fit_test.stl": "d93a367e059209901aac1f96582d6298a20e2ffd02ad2c9222c9597a563d9980",
-    "web_fit_test.stl": "612af2354c8cf8daa008b622cbf896a22c6cebaa375e3dfaa3acaa9ed132fc8f",
+    "web_fit_test.stl": "612af2354c8cf8daa008b622cbf896a22c6cebaa375e3dfaa3acaa9ed132fc8f"
 }
 
 
@@ -169,7 +173,7 @@ def record(folder: Path, written: dict[str, Params]) -> None:
     sets = {key: value for key, value in sorted(doc["sets"].items()) if key in used}
     same = {name: sha for name, sha in PREVIOUS.items() if files.get(name, {}).get("sha256") == sha}
     out = {"format": FORMAT, "sets": sets, "files": files,
-           "unchanged_sha256_from_A-5.8.1-35deg": same}
+           "unchanged_sha256_from_A-5.9.0-35deg": same}
     (folder / NAME).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
 
 

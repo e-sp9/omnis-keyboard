@@ -1,4 +1,4 @@
-"""Independent gauges from PCB e297799 and the Alps EC12E-085 drawing.
+"""Independent gauges for the production satellites and the Alps EC12E-085 drawing.
 
 The gauges intentionally don't derive acceptance limits from generated parts.
 All contacts are checked after converting printed STL meshes back to assembly.
@@ -160,6 +160,10 @@ def corner(rep, p, lay, parts):
         return wheel + sleeve
 
     fixed, tilted = envelope(0, 0), envelope(sine, eccentric)
+    rim = local(local(parts["control_frame"], frame), transform).translate((0, 0, -p.encoder_board[2]))
+    clearance = tilted.min_gap(rim, 3)
+    rep.expect(clearance > .10 and volume(tilted, rim) < EPS, "傾いたダイヤルと八角枠のすき間")
+    rep.add(f"- ダイヤルを全方位に傾けたときの八角枠までの最小距離 {clearance:.3f} mm。")
     near = [fixed.min_gap(q, 3) for q in (retainer, wall)]
     limits = [tilted.min_gap(q, 3) for q in (retainer, wall)]
     collisions = max(volume(tilted, retainer), volume(tilted, wall), volume(hub, shaft),

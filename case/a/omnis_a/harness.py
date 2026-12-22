@@ -1,4 +1,4 @@
-"""Side-entry connector centre lines. Routes are measured between housing exits."""
+"""Top-entry main and corner, side-entry USB. Routes are measured between housing exits."""
 
 import numpy as np
 from scipy.interpolate import CubicSpline
@@ -8,37 +8,38 @@ from . import fasteners, fixtures, geom, shell
 
 OPEN = 48.0
 STRAIGHT = 3.01
-LENGTHS = {"left": (78.0, 94.0, 115.0), "right": (86.0, 98.0, 115.0)}
+LENGTHS = {"left": (45.0, 94.0, 115.0), "right": (86.0, 98.0, 115.0)}
 
 
 def ends(p, lay, index, lift):
-    # Main board rises normally during removal. For the two rear harnesses
-    # the whole upper case rises vertically from the weighted foot instead.
+    # With all plugs installed the complete upper shell lifts vertically.
     r, o = shell.frame(p, lay)
-    x, y, _, d, h, yaw = fixtures.main_ports(p, lay.side == "left")[index]
-    q = geom.rot_z(yaw)[:, 1]
-    a = o + r @ (np.array([x, y, -p.seat_t - p.pcb_t - h / 2]) + q * d / 2)
+    x, y, *_ = fixtures.main_ports(p, lay.side == "left")[index]
+    end = o + r @ [x, y, -p.seat_t - p.pcb_t - p.sh_mated] + [0., 0., lift]
     if index:
         frame, origin = fasteners.rear_frame(p, lay)
         u, v, _, _ = fasteners.rear_ports()[index - 1]
-        return (
-            origin + frame @ [u, v - 2.125, p.pcb_t + 1.475],
-            np.array([0.0, -1.0, 0.0]),
-            a + [0.0, 0.0, lift],
-            r @ q,
-        )
+        start = origin + frame @ [u, v - 2.125, p.pcb_t + 1.475]
+        return start, np.array([0., -1., 0.]), end, -r[:, 2]
     if lay.side == "left":
         frame, origin = shell.ball_cup_frame(p, lay)
-        u, v, _, d, h = p.corner_fpc
-        b = origin + frame @ [u, v + d / 2, p.corner_datum + p.pcb_t + h / 2]
-    else:
-        opt, centre = fixtures.optical_frame(p)
-        m, t = fasteners.optical_mount(p)
-        frame = opt @ m
-        b = centre + opt @ t + frame @ [p.sensor_port_x, p.sensor_wh[1] / 2, p.sensor_connector[2] / 2]
-    if lift == "rear":
-        return b, frame[:, 1], a + [0.0, 0.0, OPEN], r @ q
-    return b, frame[:, 1], a + lift * r[:, 2], r @ q
+        u, v, *_ = p.corner_fpc
+        start = origin + frame @ [u, v, p.corner_datum + p.pcb_t + p.sh_mated]
+        return start + [0., 0., lift], frame[:, 2], end, -r[:, 2]
+    opt, centre = fixtures.optical_frame(p)
+    m, t = fasteners.optical_mount(p)
+    frame = opt @ m
+    start = centre + opt @ t + frame @ [.63, 11.1, 1.45]
+    return start, frame[:, 1], end, -r[:, 2]
+
+
+def controls(p, lay, index, lift):
+    from .routes import CONTROLS
+
+    if lay.side == "left" and index == 0:
+        frame, origin = shell.ball_cup_frame(p, lay)
+        return np.array(CONTROLS["corner"]) @ frame.T + origin + [0, 0, lift]
+    return CONTROLS[lay.side, index, lift]
 
 
 def spline(endpoints, controls, straight=STRAIGHT):
@@ -65,8 +66,7 @@ def curve(endpoints, controls, samples=161, straight=STRAIGHT):
 
 def bend_limits(p, lay, index, lift):
     """Length and minimum radius of the continuous spline between straight tails."""
-    from .routes import CONTROLS
-    return limits(spline(ends(p, lay, index, lift), CONTROLS[lay.side, index, lift]), STRAIGHT)
+    return limits(spline(ends(p, lay, index, lift), controls(p, lay, index, lift)), STRAIGHT)
 
 
 def limits(bend, straight):
@@ -103,9 +103,7 @@ DIAMETERS = (None, 1.66, 1.35)
 
 
 def path(p, lay, index=0, lift=0):
-    from .routes import CONTROLS
-
-    return curve(ends(p, lay, index, lift), CONTROLS[lay.side, index, lift])
+    return curve(ends(p, lay, index, lift), controls(p, lay, index, lift), 401)
 
 
 def tube(p, lay, index, lift=0):

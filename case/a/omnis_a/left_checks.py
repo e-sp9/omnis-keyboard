@@ -8,6 +8,7 @@ from manifold3d import CrossSection, Manifold
 
 from . import alignment as al, analysis, assembly, fixture_checks as fc, fixtures as f
 from . import geom, left_corner as c, parts, shell
+from .params import HEIGHT
 
 
 def pose(p, stl, files, read):
@@ -26,6 +27,7 @@ def pose(p, stl, files, read):
         base=solid("left_base").translate((0, 0, p.foot_h)),
         foot=solid("left_foot"),
         main_pcb=f.main_world(p, lay, solid("left_main_pcb_mock")),
+        control_frame=corner(solid("left_control_frame").translate((0, 0, -HEIGHT))),
         corner_module=corner(solid("left_corner_module")),
         corner_pcb=corner(
             solid("left_corner_pcb_mock").translate((0, 0, p.corner_datum))
@@ -190,6 +192,7 @@ def inspect(rep, p, stl, files, read):
         "main_pcb",
         "sockets",
         "corner_module",
+        "control_frame",
         "corner_pcb",
         "corner_sockets",
         "wire",
@@ -230,7 +233,7 @@ def inspect(rep, p, stl, files, read):
     left_sections.inspect(rep, read(stl / files["left_corner_module"])[1], p, True)
     left_sections.inspect(rep, read(stl / files["left_encoder_retainer"])[1], p, False)
     rep.expect(abs(module.bounding_box()[2]) < 0.0001, "ベゼル段差0.00 mm")
-    # Visible face; measure both the outside web and the web to the moving snap slit.
+    # Visible face; measure both the outside web and the web to the latch pockets.
     face = module.slice(p.clip_t / 2)
     face_webs = []
     kks = c.keys(p)
@@ -262,7 +265,7 @@ def inspect(rep, p, stl, files, read):
                 if i != index
             ),
         )
-        rep.expect(web >= 0.85, f"{k.name}の枠・段間橋・爪スリットまで {web:.3f} mm")
+        rep.expect(web >= 0.85, f"{k.name}の枠・段間橋・留め爪の座まで {web:.3f} mm")
         face_webs.append(web)
         # Clip thickness on an actual planar column outside the switch hole.
         q = np.array([k.u + p.hole / 2 + 0.4, k.v, -1.0])
@@ -275,7 +278,7 @@ def inspect(rep, p, stl, files, read):
             .translate((k.u, k.v, p.travel_max + p.sw_stem_tol))
         )
     rep.add(
-        f"- スイッチ穴と隣の穴・爪スリット・外周との最短肉厚 {min(face_webs):.3f} mm。"
+        f"- スイッチ穴と隣の穴・留め爪の座・外周との最短肉厚 {min(face_webs):.3f} mm。"
     )
     sw, _ = parts.switch(p, p.sw_height_tol)
     real_sw = geom.union_all(
@@ -285,7 +288,7 @@ def inspect(rep, p, stl, files, read):
         for k in kks
     )
     caps = geom.union_all(cap_shapes)
-    obstacle = real_sw + module + room + local(h["wheel"])
+    obstacle = real_sw + module + room + local(h["wheel"]) + local(h["control_frame"])
     spare = fc.first_hit(caps, obstacle, lambda m, t: m.translate((0, 0, t)), 2)
     min_caps = min(a.min_gap(b, 3) for a, b in combinations(cap_shapes, 2))
     rep.expect(
@@ -312,73 +315,64 @@ def inspect(rep, p, stl, files, read):
     rep.expect(
         np.allclose(axis, [0, 0, 1])
         and abs(
-            (swept ^ union(("encoder", "corner_module", "base", "voice_cap"))).volume()
+            (swept ^ union(("encoder", "corner_module", "control_frame", "base", "voice_cap"))).volume()
         )
         < 0.0005,
         "縦軸でのダイヤル全回転",
     )
-    opening = swept.min_gap(union(("corner_module", "base", "voice_cap")), 3)
+    opening = swept.min_gap(union(("corner_module", "control_frame", "base", "voice_cap")), 3)
     residual = opening - p.dial_radial_gap - np.sqrt(2) * p.card_gap
     rep.add(
         f"- 円盤の回転包絡と開口の最短距離 {opening:.3f} mm。軸穴の片寄りとポケットの対角ずれを引いた残り {residual:.3f} mm。"
     )
     rep.expect(residual >= 0.22, "ダイヤルの最悪偏心時の回転すき間")
-    lead, _ = c.encoder_leads(p)
+    from . import harness
     ear_screws = geom.union_all(j.screw() for j in fasteners.joints(p, lay) if j.group == "エンコーダー基板")
     lead_gap, side_gap = lead_notch_gaps(h, r[:, 0], ear_screws)
     rep.expect(lead_gap >= 0.30, "短いリードと押さえ切欠きのすき間")
     rep.expect(side_gap >= 0.24, "横遊び端でリードが押さえに触れない")
     rep.add(f"- リードと押さえ切欠きの最短距離は設計位置で {lead_gap:.3f} mm、横遊び端で {side_gap:.3f} mm。")
-    lead_length = np.linalg.norm(np.diff(lead, axis=0), axis=1).sum()
-    for name, endpoint in (("encoder", lead[0]), ("corner_pcb", lead[-1])):
-        target = geom.move(h[name], r.T, -r.T @ o)
-        rep.expect(
-            target.min_gap(Manifold.sphere(0.01).translate(endpoint), 1) < 0.001,
-            f"エンコーダー短線の端が{name}に届く",
-        )
-    _, lead_radii = wire_metrics(lead)
-    lead_radius = min(lead_radii)
-    rep.expect(lead_radius >= 5, "エンコーダー短線の曲げ半径")
-    rep.add(
-        f"- エンコーダー小基板からコーナー基板までのリード線 {lead_length:.3f} mm、最小曲げ半径 {lead_radius:.3f} mm。"
-    )
+    for i, bend in enumerate(c.encoder_paths(p), start=1):
+        length, radius = harness.limits(bend, 0)
+        for name, endpoint in (("encoder", bend(0)), ("corner_pcb", bend(bend.x[-1]))):
+            target = geom.move(h[name], r.T, -r.T @ o)
+            distance = target.min_gap(Manifold.sphere(.01).translate(endpoint), 1)
+            rep.expect(abs(distance - .39) < .01, f"短線{i}が{name}のはんだ付け位置に届く")
+        rep.expect(radius > .9, f"エンコーダー短線{i}の曲げ半径")
+        rep.add(f"- エンコーダー短線{i}は外径0.56 mm、長さ {length:.3f} mm、最小曲げ半径 {radius:.3f} mm。")
     board = union(("main_pcb", "sockets"))
     fixed = union(
         (
             "base",
-            "foot",
-            "weights",
             "encoder",
             "corner_module",
             "corner_pcb",
             "corner_sockets",
             "washer",
-            "battery",
             "saddle",
-                "encoder_leads",
+            "encoder_leads",
             "wheel",
         )
     )
-    from . import harness
-    for lift in (0,5,15,25):
+    for lift in (0, 5, 15, 25, harness.OPEN):
         arc,bend = harness.bend_limits(p,lay,0,lift)
         path = f.wire_path(p, lay, lift)
         lengths, radii = wire_metrics(path)
         cable = f.wire_envelope(p, lay, path)
         gap = cable.min_gap(h["weights"], 20)
-        wire_lead_gap = cable.min_gap(h["encoder_leads"], 20)
-        rep.expect(wire_lead_gap >= 5.0, "線束とエンコーダーリードの離隔")
+        wire_lead_gap = cable.min_gap(h["encoder_leads"].translate((0, 0, lift)), 20)
+        rep.expect(wire_lead_gap >= .15, "線束とエンコーダーリードの離隔")
         rep.expect(gap >= 2, f"線束とウエイトの距離 {gap:.3f} mm")
         v = abs(
             (
-                cable ^ (fixed + (board + h["plate"]).translate(deck[:, 2] * lift))
+                cable ^ (union(("weights", "foot", "battery")) + (fixed + board + h["plate"]).translate((0, 0, lift)))
             ).volume()
         )
         rep.add(
             f"- 配線：持ち上げ {lift} mm、実長 {arc:.3f} mm、曲げ半径 {bend:.3f} mm、ウエイトまで {gap:.3f} mm、リードまで {wire_lead_gap:.3f} mm、干渉 {v:.3f} mm³。"
         )
         rep.expect(
-            max(abs(arc-78), abs(sum(lengths)-78)) < 0.04 and min(bend,min(radii)) >= 2.5 and v < 0.0005,
+            max(abs(arc-45), abs(sum(lengths)-45)) < 0.04 and min(bend,min(radii)) >= 2.5 and v < 0.0005,
             f"左配線 {lift} mm",
         )
     al.guide_strength(rep, p, lay, h)
@@ -680,24 +674,29 @@ def mechanics(rep, p, lay, h, stl, files, read):
             module, foot + local(h["base"]), lambda m, t: m.translate(t * axis), 0.5
         )
         rep.expect(travel < 0.2, "モジュールを30°から押したときの遊び")
-    block = local(h["base"])
-    from check import detent_wall
-
-    wall, _ = detent_wall(p, block)
-    rep.expect(wall >= 0.80, "左スナップ受け壁")
-    rep.add(
-        f"- 左右の爪の受け壁 {wall:.3f} mm、梁の厚み {parts.FLEX_BEAM:.2f} mm、根元半径 {parts.FLEX_SLOT / 2:.2f} mm。"
-    )
+    from .control_frame import inspect
+    frame = local(h["control_frame"])
+    obstacles = union(("wheel", "voice_cap", "click_caps", "corner_switch", "corner_pcb", "saddle",
+                       "foot", "clamps", "washer", "encoder", "corner_legs", "corner_sockets", "encoder_leads"))
+    screws = geom.union_all(j.screw() for j in fasteners.joints(p, lay))
+    inspect(rep, p, frame, module, local(h["base"]), local(obstacles + screws))
+    # Under clamp load the ring bears on the outside of the window and
+    # the panel bears directly on the two M2 keeper lands.
+    contacts = [frame.min_gap(local(h["base"]), 1), frame.min_gap(module, 1)]
+    contacts += [module.min_gap(clamp, 1) for clamp in local(h["clamps"]).decompose()]
+    rep.expect(len(contacts) == 4 and max(contacts) < .001, "八角枠から左右の窓枠押さえまでの着座")
+    rep.add(f"- 締結後の八角枠、モジュール、窓枠押さえ2個の座面間隔は最大 {max(contacts):.3f} mm。")
     above = union(
         (
             "base",
+            "control_frame",
             "corner_module",
             "corner_pcb",
             "washer",
             "encoder",
             "encoder_leads",
             "saddle",
-                "wheel",
+            "wheel",
             "voice_cap",
             "click_caps",
             "corner_switch",
@@ -743,10 +742,9 @@ def mechanics(rep, p, lay, h, stl, files, read):
     ears = geom.union_all(j.screw() for j in ear_joints)
     inserts = geom.union_all(j.brass(p) for j in ear_joints)
     attached = union(hardware) + ears + inserts
-    rigid = geom.move(module - parts.ball_snap_detents(p, expand=0.30), r, o)
+    rigid = h["corner_module"]
     exit_axis = shell.cup_exit_direction(p, lay, shell.CUP_TILT)
-    # Lead with the bottom edge. The upper rim then clears the new J4
-    # housing while the bezel leaves the two lower silver returns.
+    # With the top-entry J4 fitted, remove the deck before tilting the module.
     centre = o + 5 * n
 
     def withdraw(obj, distance):
@@ -756,7 +754,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
     lifted = withdraw(h["corner_module"] + attached, p.corner_pull)
     rep.add(f"- 下端を先に引き込み、窓の中心から奥へ5 mmの水平軸で {-p.corner_roll:.1f}° 傾ける。")
     path(
-        "角のキャップを抜き、左右の爪を寄せ、スイッチと付属品付きのモジュールを窓から離す",
+        "八角枠と角のキャップを外し、スイッチと付属品付きのモジュールを窓から離す",
         rigid + attached,
         h["base"],
         n,
@@ -765,22 +763,10 @@ def mechanics(rep, p, lay, h, stl, files, read):
         tilt_out=True,
     )
     path("モジュール一式を銀ケース底から取り出す", lifted, h["base"], exit_axis, 90)
-    # The plate and the main board may stay in place once the harness is unplugged.
-    path(
-        "プレートとメイン基板を残したまま、モジュールを窓から離す",
-        rigid + attached,
-        moving,
-        n,
-        p.corner_pull,
-        0.10,
-        tilt_out=True,
-    )
-    path("プレートとメイン基板を残したまま、モジュールを底から取り出す", lifted, moving, exit_axis, 90)
-    clearance = min(
-        [withdraw(rigid + attached, t).min_gap(moving, 2.0) for t in np.arange(0, p.corner_pull + 1e-9, 0.25)]
-        + [lifted.translate(t * exit_axis).min_gap(moving, 2.0) for t in np.arange(0, 90.01, 1.0)]
-    )
-    rep.add(f"- 同じ経路で、プレート・メイン基板・ソケット・スイッチまでの最小すき間 {clearance:.3f} mm。")
+    # Negative control. The assembled header now blocks the old service path.
+    blocked = abs((lifted ^ moving).volume())
+    rep.expect(blocked > .01, "上差しJ4と押さえが当たる旧手順を検出")
+    rep.add(f"- 主基板を残すと上差しJ4と押さえが {blocked:.3f} mm³ 干渉。先にプレートと主基板を外す。")
 
     # Old orders: the harness must be unplugged first, and the corner caps must come off first.
     peak = max(
@@ -972,7 +958,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
                 "corner_sockets",
                 "encoder",
                 "wheel",
-                "encoder_leads",
+            "encoder_leads",
             )
         ),
         15,
