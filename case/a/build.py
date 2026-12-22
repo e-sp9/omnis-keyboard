@@ -126,6 +126,8 @@ def all_parts(p: Params) -> dict:
     out["light_fit_test"] = out["left_plate"] ^ geom.box(47, 86, -46, -15, -1, 10)
     crest = base ^ geom.box(41, 82, -50, -25, 62, 90)
     out["crest_fit_test"] = crest.translate((0, 0, -62))
+    from omnis_a import seam_fit
+    out.update(seam_fit.coupon(p, base, out["left_foot"]))
     return out
 
 

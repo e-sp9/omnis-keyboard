@@ -1593,6 +1593,9 @@ def main() -> None:
                         f"右 {gaps['right_push']:.4f} mm。")
     dial_fit.inspect(rep, p, load_manifold(stl / files["dial_fit_test"])[1])
     joint_checks.coupon(rep, p, load_manifold(stl / files["insert_fit_test"])[1])
+    from omnis_a import seam_fit
+    seam_fit.inspect(rep, p, *(load_manifold(stl / files[name])[1] for name in ("left_base", "left_foot")),
+                     [load_manifold(stl / files[name])[1] for name in seam_fit.NAMES])
     printing(rep, meshes, files)
     weights(rep, p)
     tipping(rep, p)

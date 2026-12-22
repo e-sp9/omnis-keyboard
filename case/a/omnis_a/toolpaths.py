@@ -601,7 +601,7 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
         layers, feeds = roads
         support = 0  # counted once across the whole plate by _segments
     out = {"support_lines": support}
-    if name.endswith("_foot") and roads is None:
+    if (name.endswith("_foot") or name == "seam_foot_fit_test") and roads is None:
         from . import pad_checks
         out["pad_bridge_ends"] = pad_checks.bridge_ends(layers, name, p)
         out["pad_interface_z"] = pad_checks.support_interfaces(layers, name, p)

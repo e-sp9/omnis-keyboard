@@ -10,18 +10,26 @@ class PadGCodeError(ValueError):
     """ゴム足の天井または自動サポートの造形線が検査条件を満たさない。"""
 
 
+def printed_centres(name, p) -> np.ndarray:
+    """STL座標でのくぼみの中心。右手だけXが反転する。試験片には内側の3か所が入る。"""
+    if name == "seam_foot_fit_test":
+        from . import seam_fit
+
+        return np.array(seam_fit.pads(p))
+    side = name.removesuffix("_foot")
+    return np.array(shell.pad_centres(p, assembly.layout(p, side))) * [-1 if side == "right" else 1, 1]
+
+
 def bridge_ends(layers, name, p):
     """天井を渡る直線の両端が、それぞれ直下の造形線に接することを確かめる。"""
     from .rear_roads import ink
 
-    side = name.removesuffix("_foot")
-    sign = -1 if side == "right" else 1
     floor = round(p.pad_pocket_depth, 3)
     roof = round(floor + p.layer, 3)
     radius = p.pad_pocket_d / 2
     counts = []
-    for xy in shell.pad_centres(p, assembly.layout(p, side)):
-        c = xy * [sign, 1]
+    centres = printed_centres(name, p)
+    for c in centres:
         window = (*c - 2 * radius, *c + 2 * radius)
         previous = ink(layers[floor], c, window)
         pocket = CrossSection.circle(radius, 96)
@@ -46,14 +54,14 @@ def bridge_ends(layers, name, p):
         if not count:
             raise PadGCodeError(f"{name} ゴム足 {c} の橋がない")
         counts.append(count)
-    if len(counts) != 6:
-        raise PadGCodeError(f"{name} ゴム足の天井が6か所ない")
+    if len(counts) != (3 if name == "seam_foot_fit_test" else 6):
+        raise PadGCodeError(f"{name} ゴム足の天井が{len(counts)}か所しかない")
     return counts
 
 
-# A-5.11.0 の配置。Issue #38 から手前と内側の4点を動かし、奥の外側の2点は変えていない。
-CENTRES = ((7.52, -32.05), (81.34, -32.20), (97.62, -8.95),
-           (94.80, 28.50), (7.52, 28.88), (41.00, 36.45))
+# A-5.11.0 の配置。側面を机ぎわ近くまで立てたぶん、奥の3点を外へ寄せて倒れにくくした。
+CENTRES = ((7.52, -32.05), (82.10, -32.16), (96.96, -10.93),
+           (96.90, 28.50), (8.10, 29.68), (54.00, 36.88))
 EPS = 1e-4  # STLのfloat32変換と断面計算の丸め（mm）
 LIP_MIN = 2.0  # 側面を絞った底面で、くぼみの外に残す幅（mm）。0.42 mmの造形線でほぼ5本
 
@@ -97,16 +105,7 @@ def inspect(rep, p, lay, foot):
                        rot, origin)
     # 比較するのは下穴の円筒部。入口の面取りは底から7 mm以上離れている。
     overlap = openings ^ pilots.slice(origin[2] - 1)
-    # 下穴を広げたときだけ、指定座標から生じる投影の重なりを区別する。
-    # 立体の干渉と天井の残肉は下穴径によらず同じ基準で検査する。
-    allowed = CrossSection()
-    if p.insert_hole_d in (3.1, 3.2):
-        rear_pad = CrossSection.circle(4.3, 96).translate(CENTRES[-1])
-        # 背面基板の座標を左右共通の机座標へ戻し、外側の下穴だけを対象にする。
-        sites = (origin + rot @ [x, y, 0] for x, y in p.rear_screws)
-        outer = min(sites, key=lambda site: site[0])
-        allowed = rear_pad ^ fasteners.disc(outer[:2], p.insert_hole_d)
-    rep.expect((overlap - allowed).area() < EPS, f"{side} ゴム足と背面下穴の平面投影")
+    rep.expect(overlap.area() < EPS, f"{side} ゴム足と背面下穴の平面投影")
     penetration = (geom.prism(openings, 0, p.pad_pocket_depth) ^ pilots).volume()
     rep.expect(penetration < 1e-6, f"{side} ゴム足と背面下穴の干渉")
     battery = battery_floor(p)
@@ -141,8 +140,7 @@ def inspect(rep, p, lay, foot):
         error = (hole - disk).area() + (disk - hole).area()
         rep.expect(error < .001, f"{label} の径または円形の輪郭")
         reference = geom.prism(disk, 0, .6)
-        # 下穴径3.1、3.2では奥のくぼみの上に下穴の端が掛かる。
-        # 下穴の底（Z=3.11）まで、全域に少なくとも2.50 mmの樹脂が残るかを調べる。
+        # くぼみの全域で、天井に少なくとも2.50 mmの樹脂が残るかを調べる。
         actual = geom.prism(disk, 0, .6 + 2.5) - foot
         rep.expect((reference - actual).volume() + (actual - reference).volume() < .001,
                    f"{label} の深さまたは天井の残肉")
@@ -166,10 +164,7 @@ def inspect(rep, p, lay, foot):
 
 def support_interfaces(layers, name, p):
     """自動サポート検査だけで生じる界面材。線幅を含む線全体が同じくぼみに収まるか。"""
-    side = name.removesuffix("_foot")
-    centres = np.array(shell.pad_centres(p, assembly.layout(p, side)))
-    if side == "right":
-        centres[:, 0] *= -1
+    centres = printed_centres(name, p)
     seen = set()
     for z, roads in layers.items():
         for a, b, width, kind in roads:

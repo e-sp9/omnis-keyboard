@@ -1,7 +1,8 @@
 """外形、くびれ傾斜台（銀モノリス）、ウエイト内蔵薄型黒ベース（foot）、右手トラックボールのコーナーファセット。
 
 版 A-5.11.0-35deg：八角枠の下の辺から机へ下りる面（pavilion）を、銀モノリスと黒ベースで同じ平面にする。
-面の傾きは、ゴム足のくぼみに残す縁から求める。黒ベースの外面は foot_planes がすべて決める。
+面の傾きは、ゴム足のくぼみに残す縁から求める。黒ベースの外面は foot_planes がすべて決める。奥と外側も
+合わせ目の上と同じ傾きのまま下ろし、机に近い所だけを内へ折る。
 
 版 A-5.3.1-35deg（案 1）：ファセットの向きを facet_yaw・facet_elev（+x から手前へ 35°、上へ 15°）で決め、
 球を奥へ寄せた。凸包はファセットの外面で切る（傾斜台の手前内側の下の角がファセットより外へ出るため）。
@@ -560,7 +561,7 @@ PAD_RIM_Z = 0.9    # くぼみのまわりに残す縁を測る高さ（pad_chec
 
 
 def pavilion(p: Params, lay: Layout) -> tuple[Plane, ...]:
-    """八角枠の下の辺から机へ下りる 3 面と、内側の奥の角を絞る 1 面。
+    """八角枠の下の辺から机へ下りる 3 面。
 
     どの面も、上は枠の辺（1 枚目だけは、辺からファセットの面を bezel_apron だけ下へ延ばした稜）を通り、
     下はゴム足のくぼみに pad_pocket_edge の縁を残す所まで奥へ寄せる。黒ベースは foot_planes で同じ平面を
@@ -599,10 +600,7 @@ def pavilion(p: Params, lay: Layout) -> tuple[Plane, ...]:
     along = geom.unit(pads[3] - pads[2])
     flat = np.array([along[1], -along[0]])
     inner = fall(flat, float(q0[:2] @ flat), float(q0[2]), float(pads[2] @ flat) + keep)
-    yaw = math.radians(p.heel_yaw)
-    flat = np.array([math.cos(yaw), math.sin(yaw)])
-    heel = _tucked(flat, float(pads[3] @ flat) + keep, PAD_RIM_Z, p.heel_deg)
-    return chin, cheek, inner, heel
+    return chin, cheek, inner
 
 
 @lru_cache(maxsize=32)
@@ -818,11 +816,13 @@ def base_cavity_outline(p: Params, lay: Layout) -> CrossSection:
 
 @lru_cache(maxsize=32)
 def foot_planes(p: Params, lay: Layout) -> tuple[Plane, ...]:
-    """黒ベースの側面。銀モノリスの下端の辺ごとに 1 枚。
+    """黒ベースの側面。銀モノリスの下端の辺ごとに、合わせ目をまたいで続く面と、足もとの折り返し。
 
-    下へ行くほど奥へ入る面は、同じ傾きのまま机まで延ばす。垂直か、下へ行くほど外へ出る壁の下は、
-    合わせ目から keel_deg で絞る。どの面も合わせ目で seam_reveal だけ控えるので、嵌合のがたの範囲で
-    黒ベースが動いても、銀モノリスの外へ棚が出ない。
+    どの面も、合わせ目の上と同じ傾きのまま下へ延ばす。下へ行くほど奥へ入る面は、そのまま机まで続く。
+    垂直か、下へ行くほど外へ出る壁（奥、外側、内側の奥の角）だけは、keel_z で折り、そこから机まで
+    keel_deg で絞る。
+    どの面も合わせ目で seam_reveal だけ控えるので、嵌合のがたの範囲で黒ベースが動いても、
+    銀モノリスの外へ棚が出ない。
     """
     ring = np.concatenate(geom.polygons(corner_hull(p, lay).slice(p.foot_h + geom.TINY)))
     out = []
@@ -836,20 +836,24 @@ def foot_planes(p: Params, lay: Layout) -> tuple[Plane, ...]:
         if len(on) < 2 or float(np.ptp(on @ np.array([-flat[1], flat[0]]))) < 0.05:
             continue                                            # 合わせ目まで下りてこない面
         under = math.degrees(math.asin(-float(pl.n[2])))
-        out.append(_tucked(flat, reach - p.seam_reveal, p.foot_h, under if under > 1.0 else p.keel_deg))
+        wall = _tucked(flat, reach - p.seam_reveal, p.foot_h, under)
+        out.append(wall)
+        if under < 1.0:
+            out.append(_tucked(flat, _reach(wall, p.keel_z)[1], p.keel_z, p.keel_deg))
     return tuple(out)
 
 
 def foot_slab(p: Params, lay: Layout) -> Manifold:
     """黒ベースの外形（凸多面体）。上面は合わせ目、下面は机の側。
 
-    上下の面の頂点は z = foot_h と 0 に丸める。溝を foot_h ちょうどまで抜くとき、切断の誤差ぶんの膜が残らない。
+    上下の面と折り目の頂点は z = foot_h、0、keel_z に丸める。溝を foot_h ちょうどまで抜くとき、切断の誤差ぶんの膜が残らない。
     """
     solid = geom.convex((*foot_planes(p, lay), Plane((0.0, 0.0, 1.0), p.foot_h), Plane((0.0, 0.0, -1.0), 0.0)))
     points = np.array(solid.to_mesh64().vert_properties)[:, :3]
-    for z in (0.0, p.foot_h):
+    for z in (0.0, p.keel_z, p.foot_h):
         points[np.abs(points[:, 2] - z) < 1e-6, 2] = z
-    return geom.point_hull(points)
+    # Four faces meet at each end of the fold. Merge the copies left by the cuts.
+    return geom.point_hull(np.unique(points.round(7), axis=0))
 
 
 def foot_outline(p: Params, lay: Layout) -> CrossSection:
@@ -993,10 +997,10 @@ def _ball_lock_pillars(p: Params, lay: Layout) -> Manifold:
 
 
 def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
-    """ゴム足のくぼみの中心。手前の斜辺の両端を支え、奥の追加の1点は背面の左右の下穴の間に置く。
+    """ゴム足のくぼみの中心。手前の斜辺の両端と四隅の近くを支え、奥の中央の1点は背面の左右の下穴の間に置く。
 
-    X=41 の1点は、電池室の突起逃げ直下の床厚1.20 mmと底ネジざぐり周囲の壁厚2.50 mm以上を保ち、
-    既定径の背面インサート下穴の真下も避ける。
+    X=54 の1点は、電池室の床厚1.20 mmと底ネジのざぐりとの壁厚2.50 mm以上を保ち、背面インサートの下穴の
+    真下も避ける。
     """
     return [np.array(site) for site in p.pad_sites]
 

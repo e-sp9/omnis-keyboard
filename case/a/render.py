@@ -676,6 +676,8 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "landing_fit_test": "八角枠の受け",
             "light_fit_test": "親指キーの反射面",
             "crest_fit_test": "頂部の合わせ目",
+            "seam_base_fit_test": "合わせ目（銀側）",
+            "seam_foot_fit_test": "合わせ目（黒側）",
             "rear_fit_test": "背面試験片",
             "rear_usb_pcb_mock": "背面基板 ×2",
             "corner_washer": "基板押さえ ×2",

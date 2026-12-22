@@ -77,6 +77,7 @@ PLATES = {
         row("latch_fit_test", x=68, y=70) + row("landing_fit_test", x=90, y=70)
         + row("light_fit_test", x=66, y=106) + row("crest_fit_test", x=115, y=106)
     ),
+    "07k_silver_seam_fit": row("seam_base_fit_test", x=73) + row("seam_foot_fit_test", x=107),
     "08a_black_left_mock": (
         row("left_main_pcb_mock", y=113) + row("left_corner_pcb_mock", y=42, x=55)
         + row("left_encoder_mock", y=42, x=111)
@@ -217,7 +218,8 @@ def enforcers(part, inset=1.):
     yield "5", "Web", (69 * sign, 11.1, 55.8), (4, 12, 8)
     if part == "right_base":
         # The cropped crest needs a shorter fork to release the tree past the rim.
-        yield "6", "Wing", (-72, -13.5, 69), (23, 23, 10)
+        # X sets where the branch to the rib leaves the trunk. Keep it mid-channel (X=-73..-63).
+        yield "6", "Wing", (-72.1, -13.5, 69), (23, 23, 10)
     else:
         yield "6", "Wing", (65 * sign, -17, 68), (10, 18, 10.8)
 
@@ -752,7 +754,7 @@ def inspect_plate(z, items, offsets, p, stl):
         if part == "cap_fit_test":
             require(lines["cap_fit_layers"]["count"] and len(lines["cap_fit_posts"]) == 12 and
                     all(r["empty_layers"] < r["layers"] for r in lines["cap_fit_posts"]), "Missing posts")
-        if part.endswith("_foot"):
+        if part.endswith("_foot") or part == "seam_foot_fit_test":
             lines["pad_bridge_ends"] = pad_checks.bridge_ends(layers, part, p)
         results.append((part, lines))
     for (a, b), (c, d) in combinations(boxes, 2):
@@ -764,7 +766,7 @@ def inspect_plate(z, items, offsets, p, stl):
 def check_inserts(parts):
     bands = [values for _, values in parts if values.get("inserts")]
     holes = sum(row["inserts"] for row in bands)
-    require(holes == 49, f"Insert count: {holes}")
+    require(holes == 50, f"Insert count: {holes}")
     for key in ("sparse_mm2", "missing_road_mm2"):
         area = sum(row[key] for row in bands)
         require(area == 0, f"Insert {key}: {area:.5f}")
@@ -1213,8 +1215,8 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "56a6f0c05f06", 2.9: "7f5a8f3c26f4", 3.0: "29a324bb4077",
-                    3.1: "f94cbc72e95c", 3.2: "27b069ab7928"}
+    fingerprints = {2.8: "9919e5754db9", 2.9: "529117114add", 3.0: "3bc322cd5546",
+                    3.1: "9b0befe62c90", 3.2: "76acc6b13679"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != 3.0:

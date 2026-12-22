@@ -20,6 +20,10 @@ def bands(p, lay, name):
             )
             for row, depth in enumerate((p.insert_depth, p.encoder_depth)):
                 axes.append((fasteners.pilot(p, depth, d), depth, np.eye(3), [x, 8 * row, depth + 1.2]))
+    if name == "seam_base_fit_test":
+        from . import assembly, seam_fit
+        for j in seam_fit.joints(p, assembly.layout(p, "left")):
+            axes.append((fasteners.pilot(p, j.depth), j.depth, j.rotation, j.origin - [0.0, 0.0, p.foot_h]))
     for j in fasteners.joints(p, lay):
         if name != lay.side + "_" + {"saddle": "encoder_retainer"}.get(j.host, j.host):
             continue

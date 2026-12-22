@@ -33,6 +33,8 @@ PARTS += ("left_corner_module", "left_encoder_mock", "left_main_pcb_mock", "left
 BATTERY = tuple(f"{side}_battery_{part}" for side in ("left","right") for part in ("cap","roof","leaf")) + ("battery_fit_test",)
 BRUSHUP = ("latch_fit_test", "landing_fit_test", "light_fit_test", "crest_fit_test")
 PARTS += BRUSHUP
+SEAM = ("seam_base_fit_test", "seam_foot_fit_test")
+PARTS += SEAM
 PARTS += BATTERY + ("left_control_frame", "right_ball_bezel", "ball_bezel_fit_cup")
 BASES = ("left_base", "right_base", "left_foot", "right_foot")
 
