@@ -93,7 +93,7 @@ def main():
                 print(plate, item["name"], "contact below 60%", item["below_60"], "walls", walls)
                 if any(ratio is not None and ratio < .60 for _, ratio in walls):
                     raise ValueError(f"Insufficient wall support in {plate}: {item}")
-            if item["name"] in ("left_control_frame.stl", "left_corner_module.stl") and item["below_60"]:
+            if item["name"] in ("left_control_frame.stl", "latch_fit_test.stl", "left_corner_module.stl") and item["below_60"]:
                 raise ValueError(f"Insufficient support in {plate}: {item}")
         print(plate, len(items), min(item["minimum"] for item in items.values()))
 

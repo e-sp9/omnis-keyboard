@@ -677,17 +677,19 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
         out["hole_edge_perimeters"] = min(counts)
     if name in ("right_ball_pcb_mock", "right_sensor_mock"):
         out["first_layer_free_radius_mm"] = _clear(first, [np.zeros(2)])
-    if name == "left_control_frame":
+    if name in ("left_control_frame", "latch_fit_test"):
         from .params import HEIGHT
-        from .parts import ball_cup_flange_top_z
-        # Both sides of each beam must carry two or more perimeters.
-        x = p.latch_land + p.latch_clearance
-        counts = [_walls(roads, (sign * (x - .1), y), (sign * (x + p.latch_t + .1), y))
-                  for z, roads in layers.items() if HEIGHT < z < HEIGHT + ball_cup_flange_top_z(p)
-                  for y in p.latch_y for sign in (-1, 1)]
+
+        # The coupon keeps the negative-X hook at the first Y station.
+        sites = [(sign, y) for y in p.latch_y for sign in (-1, 1)]
+        if name == "latch_fit_test":
+            sites = [(-1, p.latch_y[0])]
+        # Include both the tapered root and the return up to the top layer.
+        counts = [_walls(roads, (0, y), (sign * p.ball_win_hw, y))
+                  for z, roads in layers.items() if z > HEIGHT for sign, y in sites]
+        if not counts or min(counts) < 3:
+            raise ValueError(f"{name} の留め爪の壁が3本未満です")
         out["latch_perimeters"] = min(counts)
-        if min(counts) < 2:
-            raise ValueError("左枠の留め爪の壁が2本未満です")
     if name == "left_corner_module":
         from .fasteners import saddle_sites
         out["encoder_boss_perimeters"] = min(

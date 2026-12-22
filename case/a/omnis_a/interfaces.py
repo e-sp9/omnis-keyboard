@@ -382,7 +382,7 @@ def connectors(rep, p, lay, h, jobs):
                     opening = solid if lift else seated
                     rep.expect(opening.min_gap(battery.roof(), 3) >= .60 - 1e-5,
                                f"{label} と電池受けのすき間 {lift} mm")
-                rep.expect(gap > 0, f"{label} の上差しプラグ抜去 {lift} mm {nearest} {gap:.3f}")
+                rep.expect(gap >= .50 - 1e-5, f"{label} の上差しプラグ抜去 {lift} mm {nearest} {gap:.3f}")
             else:
                 rep.expect(gap >= 0.60 - 1.0e-5, f"{label} の抜き差し {lift} mm {nearest} {gap:.3f}")
             operation = "配線作業" if mate == "ball_pcb" else "抜き差し"

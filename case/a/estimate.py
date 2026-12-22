@@ -6,7 +6,7 @@
     .venv/bin/python estimate.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 スライスするのは、STL と同じ場所の build.json（build.py が書く記録）に登録された一式の部品
-（40 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
+（47 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
 別の版で作ってある、build.py が書いたあとで中身が変わっている、のどれかなら、そう知らせて
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
@@ -136,6 +136,11 @@ def reinforcement(name, pilot_d=3.0):
     return settings
 
 
+def latch_settings(name):
+    # Keep the third wall at the tip instead of replacing it with top infill.
+    return {"top_one_wall_type": "not apply"} if name in ("left_control_frame", "latch_fit_test") else {}
+
+
 def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, classic_control=False) -> dict:
     """STL を 1 個スライスして、時間と重さを読む。できなければ {"error": 理由} を返す。"""
     out = work / f"{stl.stem}.3mf"
@@ -145,6 +150,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
         # Reinforce the entire load-bearing host. Never change user presets.
         preset = json.loads(process.read_text())
         preset.update(reinforcement(stl.stem, p.insert_hole_d))
+        preset.update(latch_settings(stl.stem))
         if classic_control:
             preset["wall_generator"] = "classic"
         process = work / "insert-process.json"
@@ -278,10 +284,14 @@ def verify_readme(report, readme, files, mark):
             raise ValueError(f"READMEのファイル名またはリンクが一致しません {file}")
         part = report["parts"][file]
         setting = "壁ループ5" if name.endswith(REINFORCED) else "標準（既定）"
+        if name.endswith("_mock"):
+            setting = "壁ループ2、疎充填の最小面積5,000 mm²"
         if name in manifest.BATTERY:
             setting = "壁ループ4"
         if name in ARACHNE:
             setting += " ＋ Arachne"
+        if latch_settings(name):
+            setting += "（上面も同じ壁数）"
         preset, duration, grams = (cell.strip() for cell in matches[0][3:6])
         if preset != setting or grams != f"{part['grams']:.2f}":
             raise ValueError(f"READMEの設定または重さが一致しません {file}")

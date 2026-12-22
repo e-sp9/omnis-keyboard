@@ -69,8 +69,12 @@ def extract(folder, side):
             return [round(mirror*(x + c*u + s*v - 140), 3), round(100 - y + s*u - c*v, 3)]
 
         if fields(fp, "layer")[0][1] != "B.Cu":
-            if ref != "D23" or "XL-1608WWC-06" not in fp[1]:
-                raise ValueError((ref, fp[1]))
+            # Check the 0603 LED body on F.Fab before adding the gauge allowance.
+            outline = {(float(q[1]), float(q[2])) for poly in fields(fp, "fp_poly")
+                       if fields(poly, "layer")[0][1] == "F.Fab"
+                       for pts in fields(poly, "pts") for q in fields(pts, "xy")}
+            if ref != "D23" or outline != {(u, v) for u in (-.8, .8) for v in (-.4, .4)}:
+                raise ValueError((ref, outline))
             front[ref] = [round((x-140)*mirror, 4), round(100-y, 4), 1.85, 1.05, .60, (deg*mirror) % 360]
             continue
         if ref == "U5":

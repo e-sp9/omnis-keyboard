@@ -78,7 +78,10 @@ def latch_sections(p):
     inner, outer = x + p.latch_clearance, x + p.latch_clearance + p.latch_t
     tip = x - p.latch_engagement
     rate = .65
-    profile = g.section([(inner, -.1), (outer, -.1), (outer, back + 2.3),
+    # Blend the outer root into the ring without moving the bearing face.
+    root = .50
+    profile = g.section([(inner, -.1), (outer + root, -.1), (outer + root, 0),
+                         (outer, root), (outer, back + 2.3),
                          (inner, back + 2.3), (tip, back + 1.3),
                          (tip, back + p.latch_engagement / rate),
                          (inner, back - p.latch_clearance / rate)])

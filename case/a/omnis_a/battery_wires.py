@@ -79,11 +79,6 @@ def leads(p, lay):
                 [30.92, -21.236, 24.861],
                 [31.96, -9.904, 29.014],
                 [29.374, 2.629, 27.316],
-                [29.95, 17.612, 30.901],
-                [30.6843, 16.8893, 33.2109],
-                [32.0948, 4.5619, 29.794],
-                [32.013, 3.8869, 29.4531],
-                [30.6331, 1.5174, 29.361],
             ],
         ),
     ]:
@@ -95,6 +90,18 @@ def leads(p, lay):
         # Meet the quarter circle at its exact tangent. Include the arc
         # and the pad straight when reporting the complete wire length.
         normal = shell.frame(p, lay)[0][:, 2]
+        if neg:
+            # Route the return between left SK7 and the receiver roof. Both
+            # halves share this bend. Follow J1 on the back of the board so
+            # thickness variation cannot tighten the bend at the pad.
+            loop = np.array([
+                [30.296, 17.8147, 30.5916],
+                [31.0045, 16.8548, 32.9554],
+                [31.9173, 4.6729, 29.5554],
+                [31.8826, 3.8796, 29.2613],
+                [30.6548, 1.5452, 29.3271],
+            ])
+            r.extend(loop - (p.pcb_t - 1.60) * normal)
         path, (length, radius) = curve(r + [main[-1]], (1, normal))
         length += p.pad_straights[neg] + np.pi * p.battery_radius / 2
         wire = f.cable_tube(np.vstack((path, main[-2::-1])), p.battery_wire_d)

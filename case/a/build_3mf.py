@@ -119,7 +119,7 @@ def object_settings(part, values):
                              brim_object_gap="0.15", inner_wall_speed="300")
     if part == "right_ball_bezel":
         return values | dict(wall_loops="12")
-    return values
+    return values | estimate.latch_settings(part)
 
 
 def profile(part):
@@ -1213,8 +1213,8 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "b4473aef98d0", 2.9: "a28edfc43c8b", 3.0: "5146ec61469f",
-                    3.1: "b95ddb8e8a64", 3.2: "c50ff84a6c03"}
+    fingerprints = {2.8: "30bc603dc666", 2.9: "b6c0e8155db2", 3.0: "fb8a4e52cfbd",
+                    3.1: "6c77a1072190", 3.2: "6583222f29f3"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != 3.0:

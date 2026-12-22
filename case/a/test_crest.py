@@ -80,6 +80,16 @@ class ControlFrameTest(unittest.TestCase):
             stem = arm.trim_by_plane((0, 0, -1), -ball_cup_flange_top_z(p))
             self.assertLess(abs((stem.translate((0, 0, -.4)) ^ self.panel).volume()), .0005)
 
+    def test_outer_root_tapers_without_moving_the_inner_face(self):
+        inner = p.latch_land + p.latch_clearance
+        for z, extra in ((.1, .4), (.3, .2), (.6, 0)):
+            sections = self.frame.slice(z).to_polygons()
+            self.assertEqual(len(sections), 4)
+            for section in sections:
+                x = abs(section[:, 0])
+                self.assertAlmostEqual(x.min(), inner, places=4)
+                self.assertAlmostEqual(x.max(), inner + p.latch_t + extra, places=4)
+
     def test_seam_closed_even_at_former_detents(self):
         from omnis_a import parts
 

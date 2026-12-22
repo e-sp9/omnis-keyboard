@@ -720,7 +720,7 @@
   },
   "latch_fit_test.stl": {
    "set": "49fc98837b",
-   "sha256": "fed21c8f4b5087e240c1b836625fd3766fad7b8bfd9913c8f318c776f0db14c8"
+   "sha256": "c1451f8c45ab6e177e647ac1abdd13f30ebcc46ab4b3196fd092f203d73e53f0"
   },
   "left_base.stl": {
    "set": "49fc98837b",
@@ -740,7 +740,7 @@
   },
   "left_control_frame.stl": {
    "set": "49fc98837b",
-   "sha256": "da387cbde164c41e05a6a16967d612f3dba1cf6f0a1856646b6f84fc8c25355f"
+   "sha256": "cd3b8b9c496a37d565b144a0678658d52e4104eb8fcfe4b5711fbac01491ecc5"
   },
   "left_corner_clamp.stl": {
    "set": "49fc98837b",
