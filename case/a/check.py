@@ -1482,6 +1482,7 @@ def main() -> None:
     ap.add_argument("--tilt", type=float, help="この左右の傾きで出した傾斜台（left_base_tilt20_slope0.stl など）を確かめる")
     ap.add_argument("--slope", type=float, help="この前後の傾きで出した傾斜台を確かめる")
     ap.add_argument("--report", type=Path, help="表を書くファイル（既定は使い捨ての置き場）")
+    ap.add_argument("--support-gcode", type=Path, nargs="+", help="スライス済み3MFのサポートと移動も検査する")
     ap.add_argument("--rear-gcode", type=Path, help="背面6部品、ダイヤル、レンズ受け、両極の固定溝の造形線も検査する（estimate.py の --work で指定した場所）")
     ap.add_argument("--plate14", type=Path, help="干渉を追加で調べる 14.0 mm 角の右プレート STL（印刷向き）")
     args = ap.parse_args()
@@ -1497,6 +1498,10 @@ def main() -> None:
     rep.add(f"一式の指紋（部品 {len(files)} 個の STL のハッシュをまとめたもの）は `{manifest.fingerprint(stl, files)}`。"
             "estimate.py の出力と同じなら、同じ一式を見ている。")
     rep.add()
+    if args.support_gcode:
+        import estimate
+        for path, result in estimate.replay_support(args.support_gcode):
+            rep.add(f"- サポートの接地と層間の重なり、同じ高さでの横断移動（{path.name}） {result}")
     meshes = shapes(rep, stl, files, p_plate, p)
     check_bezel(rep, p, stl, files)
     read = load_manifold

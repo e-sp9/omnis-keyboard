@@ -354,6 +354,19 @@ def verify_plate_estimate(name, summary, readme):
         raise ValueError(f"3MFとREADMEの差が5秒または0.01 gを超えています {name}")
 
 
+def verify_support(archive):
+    """Run the same physical checks on BambuStudio re-exports and release plates."""
+    from omnis_a import support_stability
+
+    return support_stability.inspect(archive)
+
+
+def replay_support(paths):
+    for path in paths:
+        with zipfile.ZipFile(path) as archive:
+            yield path, verify_support(archive)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("only", nargs="?", default="", help="名前にこの文字を含む部品だけ")
@@ -364,7 +377,14 @@ def main() -> None:
     ap.add_argument("--json", type=Path, help="結果を書くファイル（既定は使い捨ての置き場の estimate.json）")
     ap.add_argument("--support-audit", action="store_true", help="自動サポートを有効にして線数を記録する")
     ap.add_argument("--verify-readme", type=Path, metavar="JSON", help="保存した標準スライスの結果を説明書の表と照合する")
+    ap.add_argument("--support-gcode", type=Path, nargs="+", help="スライス済み3MFのサポートと移動を検査する")
     args = ap.parse_args()
+    if args.support_gcode:
+        if args.only or args.support_audit or args.verify_readme or args.work or args.json:
+            ap.error("--support-gcode はほかの検査と別に実行してください")
+        for path, result in replay_support(args.support_gcode):
+            print(path, json.dumps(result))
+        return
     if args.verify_readme:
         if args.only or args.support_audit or args.work or args.json:
             ap.error("--verify-readme はスライスと別に実行してください")

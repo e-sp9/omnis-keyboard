@@ -51,7 +51,7 @@ class ManualSupports(unittest.TestCase):
     def test_stale_values_are_found(self):
         for old, new, where in (("(−72.1, −13.5, 69)", "(−72, −13.5, 69)", ("right_base", "Wing")),
                                 ("右23 × 23 × 10", "右23 × 22 × 10", ("right_base", "Wing")),
-                                ("(65, −17, 68)", "(65, −17, 69)", ("left_base", "Wing"))):
+                                ("(69, −15.6, 68.9)", "(65, −17, 68)", ("left_base", "Wing"))):
             with self.subTest(new):
                 self.assertEqual(README.count(old), 1)
                 self.assertEqual(self.differences(README.replace(old, new)), [where])
