@@ -111,7 +111,7 @@ def registered(folder: Path) -> list[str]:
     return sorted(_load(folder)["files"])
 
 
-# Frozen production set at 32ef4816 (A-5.10.0-35deg). No Git access required for build.py.
+# Frozen production set at 9cadb895 (A-5.11.0-35deg). No Git access required for build.py.
 PREVIOUS = {
     "ball_bezel_fit_cup.stl": "870329abb7042d1e817a4e447fc3cc269beb6627680a008619983b45d3879af2",
     "battery_fit_test.stl": "18336e75aad2166f5d393841ca4ae73a97463fbfefac6122475e677880a1810b",
@@ -126,7 +126,7 @@ PREVIOUS = {
     "keycap_voice.stl": "52f8a83adc1de93913fcba027731f75a1a5bea9a13dab8e78f45dda3f57518f7",
     "landing_fit_test.stl": "28999889cc5c215fe07a9d6ada5fc51424afc7f3907189f14a946ec03ed6243d",
     "latch_fit_test.stl": "c1451f8c45ab6e177e647ac1abdd13f30ebcc46ab4b3196fd092f203d73e53f0",
-    "left_base.stl": "b9f5cdadb92e4021534000a1b683fa7d75b268624faeeedaaf158762e91b60de",
+    "left_base.stl": "c57c4ed779993c8a820a13d278bf1ebcd2ebbd7ba193de24c73bdb0cb2d912a9",
     "left_battery_cap.stl": "3f20e1e8bc3c53bea872327bb3c39bf42018ebe02242bc23b7c0c23d8b85fa8c",
     "left_battery_leaf.stl": "66fbd55f3a98d7ec5f6993b03a04e33860cfab03e5e8ddde94cfeff311de465b",
     "left_battery_roof.stl": "d0f041b3670c9c7d5a8aba7a5134891b0b0a71b63aa6e56dd5bb8978cb03f5e8",
@@ -137,29 +137,31 @@ PREVIOUS = {
     "left_corner_washer.stl": "af1364f95984d1c4f8d6f061e4ab171560fd5fbf60cb39bb3cddd384dadb14fe",
     "left_encoder_mock.stl": "31f1db675d7f49f1a555b78fe67302afc4f5905b5a4d1fbf7aa1d4460b13574c",
     "left_encoder_retainer.stl": "bba9f7de55b8cd329668b6d07f868ba955e01216c2ad829cc40283b023184365",
-    "left_foot.stl": "a19ad10340b2504f68ec2e2aae768cd123ad2608e7cf763b852e6249caf43291",
-    "left_main_pcb_mock.stl": "fd80dd247cbb5c8421395d093051b4bbadf7a2ecfc1123c29092b2a8bf4fe5b1",
+    "left_foot.stl": "b9410d3b02567825341bc67f9f00cecbd9d91ad4d5ade95cf77727b9300b9450",
+    "left_main_pcb_mock.stl": "145343771d3db4709266ca24ee5694d856f37c8dfd0c704343de83ed520155f6",
     "left_plate.stl": "063a820969e50c341a6f396ac15722eb3134d67600555beff1f3fe4d0e0d84a1",
     "left_wheel.stl": "74002a9797280ee8b965391d7e38d58bf593a2804ed72ea58b2fe9b881121e7b",
     "light_fit_test.stl": "7af1982c7f8ff9aadf983a401564b65a880daf8c38ad7a7d1e461696fb5aea9d",
     "plate_key.stl": "afe22cd2a37a7ab59dc2d15f3ecdea2bf1097b9550ad0109745ff639e5e5f83d",
-    "rear_fit_test.stl": "f6bcdaaf34a353771d08e666f93c4fe6feff66ed9511a54b7d961aab4b0284e0",
+    "rear_fit_test.stl": "4f681b365c704f3f415eff3dc64380940b85fc5a0578e163f44cbc7faa59f433",
     "rear_switch_slider.stl": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f",
     "rear_usb_pcb_mock.stl": "5d1e37e1fc232f3efa467f5e647909def9c1dd25d1ff669fe58945d643679bbe",
     "right_aa_mock.stl": "b1b35c15c35d290255eedc2ff02214363ec8cf91609f59ae4915b8f07bd562bf",
     "right_ball_bezel.stl": "80dca31336dc0e392451f1c0d759c069a94a1b9bad5246a6181cd7e014c82c2a",
     "right_ball_cup.stl": "b50e46ca5a4b2d6d0bd63d4063d4bec7840ed5d01f5309c692e0f4019d236949",
     "right_ball_pcb_mock.stl": "abe20fb167e3b27d97f40c9d6fd3a7ee6feab79a3078c69a5de5c796b12e7277",
-    "right_base.stl": "021253a805a66e1db03aa8d63250732708f4662db0c110d14e4c90e547bb6166",
+    "right_base.stl": "8074e00a6c17afd7b0d939c241e6249b685127494b91ebf41c3c54c190ea2168",
     "right_battery_cap.stl": "6df6c02c1ab92238824e0c29032d89f04a8a19590cf6d5fadf97e43670e87e0c",
     "right_battery_leaf.stl": "a065276a05934dd10f294cf42b9cf0e0c2925e0e4982905b090c23d5c0b94b8a",
     "right_battery_roof.stl": "1d8b25668e2c251e6dae17176a45a7f4c3629ac127e41e3330e99320ed7850fe",
-    "right_foot.stl": "907051df43f19d541b7087e61c58a300257bef61a58533e3e771af4cda2c5588",
-    "right_main_pcb_mock.stl": "9c7c914fbea7df9124ead679ec239dcda1522b7c0dad1100c919de8f9d405b31",
+    "right_foot.stl": "9dc46d137e046304764bca443f18639c477885c02241a19cc99e2afc4be62d3d",
+    "right_main_pcb_mock.stl": "f7d978f85b199dfbf04fe13a1cb64f39b4c7321dcdd0af462b454d71bedfe80a",
     "right_plate.stl": "8aa66768bd3283016a7e8c6771dc7401cba2eff2154b9e3befa2239c9c11023c",
     "right_sensor_mock.stl": "c5d4762c40c6145107738b24c724d681961597c3762dda231c9e2716bfaa01b7",
-    "roof_fit_test.stl": "1e10dfac3e11083cc217c57f20b5817a889dad93b3f796a598582eaed1c38fc1",
-    "web_fit_test.stl": "8644610b0fe8fa391902051a488ac803581b4fd1cc0b4c07ec78db8a88fb2afb"
+    "roof_fit_test.stl": "5d1b36bda52d3f283607b0e4acbcc2dd2207809d28d5cdd48c654209c02dbdec",
+    "seam_base_fit_test.stl": "661c5bd080e8287739fbfbe24f9796941aeadb8d16c7a519ddaed0325396e066",
+    "seam_foot_fit_test.stl": "91d3feedc780814a165eb4dc7012ff29aa1a2f831acc35dfa8a3160cb2e9cde8",
+    "web_fit_test.stl": "ef5ed2efb4e2efceed32b02cf8d1a565393513087a9ca03b302796244fa434cc"
 }
 
 
@@ -180,7 +182,7 @@ def record(folder: Path, written: dict[str, Params]) -> None:
     sets = {key: value for key, value in sorted(doc["sets"].items()) if key in used}
     same = {name: sha for name, sha in PREVIOUS.items() if files.get(name, {}).get("sha256") == sha}
     out = {"format": FORMAT, "sets": sets, "files": files,
-           "unchanged_sha256_from_A-5.10.0-35deg": same}
+           "unchanged_sha256_from_A-5.11.0-35deg": same}
     (folder / NAME).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
 
 

@@ -22,7 +22,6 @@ right_ball_cup.stl そのもので測る 3 点支持）、傾斜台の壁の厚�
 from __future__ import annotations
 
 import argparse
-import itertools
 import math
 import sys
 from pathlib import Path
@@ -975,9 +974,8 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
 # ---- 6. 右手のトラックボール ------------------------------------------------------
 
 SENSOR_R = 10.0         # 余白を測る円柱の半径（mm）。幅 20 mm の基板が入るか
-NUB_PROBE = 0.08        # カップのボウルの面（球のすき間の外側）から、この深さより球の側へ出ている所を支持突起とみる（mm）
-NUB_REACH = (-0.10, 0.05)  # 支持突起の先と球の面の距離の範囲（mm、負は球に食い込む）。この範囲なら球に届いている
-NUB_ANGLE = 2.0         # 支持突起の先の向きと、設計の向きのずれの上限（度。球の面の上で約 1 mm）
+
+
 def _right_world(stl: Path, files: dict, p: Params) -> tuple[Manifold, Manifold, Manifold]:
     """右手の傾斜台・黒フット・カップの STL を、組んだ位置（机の座標、反転する前）へ戻す。"""
     lay = assembly.layout(p, "right")
@@ -1023,25 +1021,6 @@ def _in_cone(down: np.ndarray, dirs: list) -> float:
             n = -n
         margin = min(margin, math.degrees(math.asin(float(np.clip(n @ geom.unit(down), -1.0, 1.0)))))
     return margin
-
-
-def nub_contacts(cup_local: Manifold, p: Params) -> list[tuple[np.ndarray, float, float]]:
-    """カップの STL（印刷の向き＝カップの座標）で、ボウルの面から球の側へ出ている所（支持突起）を測る。
-
-    球のすき間の外側の面（半径 = 球の半径 + ball_gap）から NUB_PROBE より内側にあるカップの形を、
-    かたまりごとに分ける。かたまりごとに、球の中心からいちばん近い頂点への向き、その距離、体積を返す。
-    設計の関数ではなく、納める STL そのものを測るので、突起を削った STL では数が減る。
-    """
-    centre = np.array([0.0, 0.0, parts.ball_cup_centre_z(p)])
-    r_hole = p.ball_d / 2.0 + p.ball_gap
-    probe = Manifold.sphere(r_hole - NUB_PROBE, 192).translate(tuple(centre))
-    out = []
-    for piece in (cup_local ^ probe).decompose():
-        v = np.asarray(piece.to_mesh().vert_properties)[:, :3] - centre
-        r = np.linalg.norm(v, axis=1)
-        i = int(r.argmin())
-        out.append((v[i] / r[i], float(r[i]), piece.volume()))
-    return out
 
 
 def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
@@ -1221,50 +1200,24 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     # カップの取付、球とベゼルの着脱、光学距離と遮光
     bezel_checks.inspect(rep, p, load_manifold(stl / files["ball_bezel_fit_cup"])[0], base, foot)
 
-    # 3 点支持：納める right_ball_cup.stl そのものを測る
-    _m, cup_local = load_manifold(stl / files["right_ball_cup"])
-    cup_local = cup_local.mirror((1, 0, 0))
-    down = shell.ball_cup_down(p, lay)
-    found = nub_contacts(cup_local, p)
-    r_ball = p.ball_d / 2.0
-    rep.add()
-    rep.add(f"カップの中の 3 点支持の突起。`{files['right_ball_cup']}` を読み、ボウルの面（球のすき間の外側）から "
-            f"{NUB_PROBE:g} mm より球の側へ出ている所を、かたまりごとに数えた。それぞれの先（球の中心にいちばん近い所）の"
-            "向きと、球の面までの距離を測り、設計の 3 つの向きと 1 対 1 に対応づけて（ずれの合計がいちばん小さい組み合わせ）、"
-            f"向きのずれが {NUB_ANGLE:g}° 以内かを見た。組んだ姿勢での重力の向きが、3 つの先の向きが作る錐の内側にあれば、"
-            "球は 3 点に載って落ち着く：")
-    rep.add()
-    # 見つけた突起を、設計の 3 つの向きと 1 対 1 に対応づける（ずれの合計がいちばん小さい組み合わせ）
-    design = bezel.SEATS
+    from omnis_a import ceramic_checks, ceramic_roads
 
-    def angle(a: np.ndarray, b: np.ndarray) -> float:
-        return math.degrees(math.acos(float(np.clip(a @ b, -1.0, 1.0))))
-
-    pairs = []
-    if len(found) == 3:
-        best = min(itertools.permutations(range(3)),
-                   key=lambda order: sum(angle(found[j][0], design[i]) for i, j in enumerate(order)))
-        pairs = [(i, found[j], angle(found[j][0], design[i])) for i, j in enumerate(best)]
-    rows = []
-    for i, (d, dist, vol), dev in pairs:
-        el = math.degrees(math.asin(float(d[2])))
-        az = math.degrees(math.atan2(float(d[1]), float(d[0])))
-        rows.append([i + 1, f"{az:.1f}°", f"{el:.1f}°", f"{dev:.2f}°（{math.radians(dev) * r_ball:.2f} mm）",
-                     f"{dist - r_ball:+.3f}", f"{p.ball_d / 2.0 + p.ball_gap - dist:.2f}", f"{vol:.2f}"])
-    rep.table(["突起", "カップの面内の向き（x 軸から）", "奥への傾き", "設計の向きとのずれ（球の面の上の長さ）",
-               "先と球の面の距離（mm、負は食い込み）", "ボウルの面からの出（mm）", "出ている所の体積（mm³）"], rows)
-    margin = _in_cone(down, [d for d, _r, _v in found]) if len(found) == 3 else -math.inf
-    rep.add(f"重力の向きは、カップの面内で {math.degrees(math.atan2(down[1], down[0])):.0f}°、奥へ "
-            f"{math.degrees(math.asin(float(down[2]))):.1f}°。"
-            + (f"3 点の錐の面までの余裕は {margin:.1f}°。" if len(found) == 3 else ""))
-    rep.add()
-    rep.expect(len(found) == 3, f"{files['right_ball_cup']} の支持突起が {len(found)} 個（3 個のはず）")
-    for i, _f, dev in pairs:
-        rep.expect(dev <= NUB_ANGLE, f"支持突起 {i + 1} の向きが設計から {dev:.1f}° ずれている（{NUB_ANGLE:g}° まで）")
-    for d, dist, _v in found:
-        rep.expect(NUB_REACH[0] <= dist - r_ball <= NUB_REACH[1],
-                   f"支持突起の先が球の面から {dist - r_ball:+.3f} mm（{NUB_REACH[0]:+.2f}〜{NUB_REACH[1]:+.2f} mm のはず）")
-    rep.expect(margin > 2.0, f"重力の向きが 3 点支持の内側に入っていない（余裕 {margin:.1f}°）")
+    face = load_manifold(stl / files["right_ball_bezel"])[1].mirror((1, 0, 0))
+    face = face.translate((0, 0, -bezel.HEIGHT))
+    for part in ("right_ball_cup", "ball_bezel_fit_cup"):
+        cup = load_manifold(stl / files[part])[1].mirror((1, 0, 0))
+        centers, rows = ceramic_checks.inspect(cup, face, p)
+        margin = _in_cone(shell.ball_cup_down(p, lay), centers - bezel.C)
+        rep.expect(margin > 2, f"{part} の3点支持の重力方向の余裕 {margin:.2f}°")
+        clips = ceramic_roads.solid_clips(cup)
+        rep.add(f"`{files[part]}` の底と奥の上側2面から求めた直径3 mmの支持球3個の着座位置。"
+                f"重力方向の余裕は {margin:.2f}°。ロック時は大球が手前に0.20 mm浮く条件。")
+        rep.add(f"3座で自重1.154 N、追加押下5 N、接線24方向、摩擦係数0〜0.35の荷重を剛体で支持。"
+                f"STL断面で片側±0.05 mmを見込んだ引き抜き力は最小{clips['pull_N'][0]:.3f} N、"
+                f"着座時の締め代は片側最小{clips['preload_mm'][0]:.3f} mm、"
+                f"最大曲げひずみは{clips['strain_pct'][1]:.3f}%。")
+        rep.table(["球径 mm", "レンズ mm", "基板 mm", "リム最小 mm", "ロック時最小 mm"],
+                  [[f"{v:.3f}" for v in row] for row in rows])
 
     rep.add("球を押したときの倒れにくさ（ゴム足と、傾斜台を黒ベースに固定する前提は「倒れにくさの目安」と同じ）。"
             "右の列は、傾斜台を黒ベースに載せただけのとき、傾斜台が黒ベースから浮き始める力の概算：")

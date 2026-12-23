@@ -169,6 +169,8 @@ def rear(*, gauge=False):
             return g.loft(section(27.7), 14, section(24.7), 21) + prism(section(24.7), 21, BACK)
         pads = union(cheek(s) for s in (-1, 1))
         heel += pads + arc(25, 29.6, 225, 315, 12.5, BACK)
+    else:
+        heel += arc(25, 30.1, 217, 323, 12.5, BACK)
     heel -= M.sphere(27.75, 128).translate(C)
     # Fill the previous snap slots. Keep the original rear clearance and ear planes.
     section = parts.ball_arch_section(p, p.ball_flange) ^ g.rect(0, -12.5, 72, 44)
@@ -183,10 +185,13 @@ def rear(*, gauge=False):
     plate = prism(g.grow(aperture(), -0.19), DEPTH, plate_end) - cyl(
         BORE, 0, plate_end + 1
     )
-    pads = union(M.sphere(SEAT_R, 64).translate(C + (p.ball_d / 2 + SEAT_R) * u) for u in SEATS)
     # Only the integral retaining lands extend beyond the rear envelope.
     envelope = prism(g.grow(aperture(), -0.19), 0, BACK + 1)
-    return g.weld((cup + plate + pads) ^ envelope)
+    from .ceramic import socket
+    body = ((cup + plate) ^ envelope) - M.sphere(28.06, 192).translate(C)
+    for u in SEATS:
+        body = socket(body, C, u)
+    return g.weld(body)
 
 
 def blank():
@@ -348,7 +353,7 @@ def bezel():
     throat += cyl(LIP_R + LIP_BEVEL, -3, start, (0, LIP_Y), 384)
     throat += M.cylinder(0.8, LIP_R + LIP_BEVEL, LIP_R, 384).translate((0, LIP_Y, start))
     throat += revolve(
-        [(24, 0), (25.2, 0), (25.2, 0.23), (26.49, 2.97), (26.49, 4), (24, 4)]
+        [(24, 0), (25.54, 0), (25.54, 0.23), (26.70, 2.97), (26.70, 4), (24, 4)]
     )
     return g.weld(face - throat - cyl(24.1, -2, 5))
 

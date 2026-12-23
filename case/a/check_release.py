@@ -1,4 +1,4 @@
-"""Verify the A-5.11.0 default release against a second build and A-5.10.0."""
+"""Verify the A-5.12.0 default release against a second build and A-5.11.0."""
 
 import argparse
 import hashlib
@@ -9,15 +9,11 @@ from pathlib import Path
 from omnis_a import manifest
 from omnis_a.params import DEFAULT
 
-BASE = "32ef48169d956d3ed1399880482171198f9cad8e"
-CHANGED = {
-    "left_base.stl", "left_foot.stl", "left_main_pcb_mock.stl", "rear_fit_test.stl",
-    "right_base.stl", "right_foot.stl", "right_main_pcb_mock.stl", "roof_fit_test.stl",
-    "web_fit_test.stl",
-}
-ADDED = set(f"{name}.stl" for name in manifest.SEAM)
-CHANGED_PLATES = {"01a", "01b", "02c", "02d", "07b", "07f", "07g", "08a", "08b"}
-ADDED_PLATES = {"07k_silver_seam_fit.3mf"}
+BASE = "9cadb89551c785515fdc60cc62307898cad565f3"
+CHANGED = {"right_ball_cup.stl", "right_ball_bezel.stl", "ball_bezel_fit_cup.stl"}
+ADDED = set()
+CHANGED_PLATES = {"06c", "07i"}
+ADDED_PLATES = set()
 HERE = Path(__file__).resolve().parent
 
 
@@ -53,7 +49,7 @@ def verify(folder, repeat):
     }
     if differences != CHANGED:
         raise ValueError(f"予定との差分 {sorted(differences ^ CHANGED)}")
-    same = json.loads((folder / manifest.NAME).read_text())["unchanged_sha256_from_A-5.10.0-35deg"]
+    same = json.loads((folder / manifest.NAME).read_text())["unchanged_sha256_from_A-5.11.0-35deg"]
     if same != {name: manifest.digest(folder / name) for name in old - differences}:
         raise ValueError("前版と共通のSHA-256が記録と一致しません")
     print(
@@ -83,7 +79,7 @@ def verify_projects(repeat):
             continue
         previous = subprocess.check_output(["git", "show", f"{BASE}:case/a/3mf/{path.name}"], cwd=HERE)
         if (manifest.digest(path) != hashlib.sha256(previous).hexdigest()) != (name.split("_")[0] in CHANGED_PLATES):
-            raise ValueError(f"Unexpected change set since A-5.10.0: {path.name}")
+            raise ValueError(f"Unexpected change set since A-5.11.0: {path.name}")
     print(f"{len(expected)} unsliced projects: identical SHA-256, "
           f"{len(expected) - len(CHANGED_PLATES) - len(ADDED_PLATES)} identical to {BASE[:8]}, {len(ADDED_PLATES)} added")
 

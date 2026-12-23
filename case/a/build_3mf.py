@@ -63,7 +63,8 @@ PLATES = {
         + row("keycap_space", 2, 21, 104) + row("keycap_enter", 2, 21, 32)
     ),
     "06b_copper_voice": row("keycap_voice"),
-    "06c_black_ball_cup": row("right_ball_cup", y=130) + row("right_ball_bezel", y=48),
+    # Rear socket changes the bounding box. Keep the old bayonet centre in bed coordinates.
+    "06c_black_ball_cup": row("right_ball_cup", y=129.43916) + row("right_ball_bezel", y=48),
     "07a_black_insert_fit": row("insert_fit_test"),
     "07b_black_rear_fit": row("rear_fit_test"),
     "07c_black_dial_fit": row("dial_fit_test"),
@@ -97,6 +98,8 @@ VARIABLE = (*estimate.SILVER, *COUPONS)
 
 
 CUPS = ("right_ball_cup", "ball_bezel_fit_cup")
+SOCKET = "ceramic_socket_fit"
+CUP_SETTINGS = (*CUPS, SOCKET)
 RANGES = "Metadata/layer_config_ranges.xml"
 
 
@@ -114,7 +117,7 @@ def layer_ranges():
 
 
 def object_settings(part, values):
-    if part in CUPS:
+    if part in CUP_SETTINGS:
         return values | dict(xy_hole_compensation="0.035", elefant_foot_compensation="0.1",
                              outer_wall_line_width="0.59", brim_type="outer_only", brim_width="5",
                              brim_object_gap="0.15", inner_wall_speed="300")
@@ -161,7 +164,7 @@ def walls(items, pilot_d=3.0):
                         support_interface_top_layers="3", independent_support_layer_height="0",
                         raft_first_layer_expansion="0.1",
                         tree_support_wall_count="2")
-    if part in CUPS:
+    if part in CUP_SETTINGS:
         settings.update(
             minimum_sparse_infill_area="5000",
             brim_type="no_brim",
@@ -194,8 +197,8 @@ def walls(items, pilot_d=3.0):
 
 
 def machine_settings(part):
-    settings = {"z_hop": "0.6"} if part in (*VARIABLE, *CUPS) else {}
-    if part in (*estimate.SILVER, *CUPS):
+    settings = {"z_hop": "0.6"} if part in (*VARIABLE, *CUP_SETTINGS) else {}
+    if part in (*estimate.SILVER, *CUP_SETTINGS):
         settings.update(z_hop_types="Normal Lift", retraction_minimum_travel="0")
     if part == "web_fit_test":
         settings["slow_down_layer_time"] = "2"
@@ -329,10 +332,11 @@ def project_entries(raw, name, items, pilot_d):
     part = names[0]
     if part in CUPS:
         entries[RANGES] = layer_ranges()
-    if part == "right_base" or part in CUPS:
+    if part == "right_base" or part in CUP_SETTINGS:
         settings["curr_bed_type"] = "Textured PEI Plate"
     if part in (*VARIABLE, *CUPS):
         entries[PROFILE] = profile(part)
+    if part in (*VARIABLE, *CUP_SETTINGS):
         for key, value in machine_settings(part).items():
             settings[key] = [value]
         for slot, keys in ((1, ["slow_down_layer_time"]), (2, ["z_hop", "z_hop_types", "retraction_minimum_travel"])):
@@ -424,7 +428,7 @@ def project_entries(raw, name, items, pilot_d):
     return entries
 
 
-def build(target, stl, pilot_d):
+def build(target, stl, pilot_d, plates=PLATES):
     target.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=workdir.scratch()) as folder:
         work = Path(folder).resolve()
@@ -434,7 +438,7 @@ def build(target, stl, pilot_d):
             if kind == "process":
                 preset["enable_support"] = "0"
             (work / f"{kind}.json").write_text(json.dumps(preset))
-        for name, items in PLATES.items():
+        for name, items in plates.items():
             generate(work, target, name, items, stl, pilot_d)
             print(name, len(items), flush=True)
 
@@ -460,7 +464,7 @@ def check_project(path, items, pilot_d=3.0):
         require(settings["reduce_crossing_wall"] == "0", "reduce_crossing_wall")
     require(entries.get(PROFILE) == (profile(part) if part in (*VARIABLE, *CUPS) else None), "Layer profile")
     require(entries.get(RANGES) == (layer_ranges() if part in CUPS else None), "Layer ranges")
-    if part == "right_base" or part in CUPS:
+    if part == "right_base" or part in CUP_SETTINGS:
         require(settings["curr_bed_type"] == "Textured PEI Plate", "Bed type")
     for key, value in machine_settings(part).items():
         require(settings[key] == [value] and key in settings["different_settings_to_system"][1 if key == "slow_down_layer_time" else 2].split(";"), key)
@@ -1206,6 +1210,7 @@ def negative_controls(path, items, offsets, p, original, stl):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--socket-fit", action="store_true", help="standalone 3-way snap gauge in OMNIS_SCRATCH")
     parser.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
     parser.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
     parser.add_argument("--strict-walls", action="store_true",
@@ -1213,10 +1218,23 @@ def main():
     parser.add_argument("--dir", type=Path, default=PROJECTS, help="project directory")
     parser.add_argument("--stl-dir", type=Path, default=STL, help="complete STL set with build.json")
     args = parser.parse_args()
+    if args.socket_fit:
+        if args.verify or args.render_preview or args.strict_walls:
+            parser.error("--socket-fit generates a standalone project")
+        from build import write_stl
+        from omnis_a.ceramic import coupon
+
+        folder = workdir.scratch("socket-fit").resolve()
+        write_stl(coupon(), folder / f"{SOCKET}.stl")
+        name = "fit_black_ceramic_socket"
+        build(folder, folder, 3., {name: row(SOCKET)})
+        check_project(folder / f"{name}.3mf", row(SOCKET))
+        print(folder / f"{name}.3mf")
+        return
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "a47405a2fdc2", 2.9: "ee67087b0c88", 3.0: "c65bab7c2a5d",
-                    3.1: "4142c404c487", 3.2: "12276fa07300"}
+    fingerprints = {2.8: "70d2ae6b1e5b", 2.9: "b02d3c4d32f9", 3.0: "144fd2ae30a0",
+                    3.1: "a78afcb62694", 3.2: "78b57f14a821"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != 3.0:

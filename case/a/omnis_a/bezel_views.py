@@ -4,7 +4,7 @@ from PIL import Image, ImageDraw, ImageFont
 import numpy as np
 
 from .bezel import (
-    AX, C, CAM, CONTACT_R, FOLLOWER, M, O, PRELOAD, R, SEATS, START, TURN,
+    AX, C, CAM, CONTACT_R, FOLLOWER, M, O, PRELOAD, R, SEATS, SEAT_R, START, TURN,
     bayonet, box, g, local, optical, world, xyz,
 )
 
@@ -76,10 +76,10 @@ def mounted(h, step=0):
             color = {"sensor_chip": "aqua", "ball_pcb": "board", "base": "case"}.get(k, "recess")
             if k == "ball_cup":
                 color = "graphite"
-                for u in SEATS:
-                    mask = world(M.sphere(3.25, 32).translate(C + 27.5 * u))
-                    out.append((m ^ mask, "orange"))
-                    m -= mask
+        if k == "ball_cup":
+            for u in SEATS:
+                bead = M.sphere(SEAT_R, 96).translate(C + (27.5 + SEAT_R) * u)
+                out.append((world(bead), "ceramic"))
         out.append((m, color))
     if step == 3:
         out.append((world(optical(box(-27, 27, 43, 44, -25, 25))), "recess"))
@@ -182,7 +182,7 @@ def section(h):
                 0.95,
                 5.5,
             ),
-            ("06   球とリップ", "Ø55 mm の球で最小 0.252 mm", 270, 25.3, 0.05, 5.6),
+            ("06   球とリップ", "Ø55 mm の球で最小 0.588 mm", 270, 25.3, 0.05, 5.6),
         ]
     ):
         x = 36 + 474 * i
@@ -216,8 +216,8 @@ def motion(h):
             162,
         ),
         (
-            "3    座と窓を拭く",
-            "左は支持座 3 点。右は奥の光学窓。",
+            "3    支持球と窓を拭く",
+            "左は支持球 3 個。右は奥の光学窓。",
             [-0.88, -0.49, 0.18],
             7,
             135,
@@ -270,6 +270,7 @@ def render(h, renderer, colors, groups, spp):
     global shoot, samples, materials
     shoot, samples, materials = renderer, spp, groups
     for k, rgb in {
+        "ceramic": [0.93, 0.94, 0.91],
         "recess": [0.026, 0.032, 0.038],
         "paper": [0.78, 0.80, 0.82],
         "graphite": [0.065, 0.075, 0.085],
@@ -290,7 +291,7 @@ def render(h, renderer, colors, groups, spp):
     im = layout(1770, 852, "01    ASSEMBLY", "右の銀ケースにカップを内側から取り付ける",
                 "カップは青緑、ベゼルは橙です。黒ベースを固定すると後部の支柱がカップの抜け止めになります。")
     for i, (title, note, translation) in enumerate([
-        ("1   底から斜めに入れる", "支持座が下を向くように合わせます。", [0, -47, 55]),
+        ("1   底から斜めに入れる", "圧入した支持球を下に向けます。", [0, -47, 55]),
         ("2   窓に向けてまっすぐ進める", "最後の8 mmは窓に垂直に動かします。", [0, 0, 8]),
         ("3   黒ベースを固定する", "球とベゼルは外側から取り付けます。", [0, 0, 0]),
     ]):
