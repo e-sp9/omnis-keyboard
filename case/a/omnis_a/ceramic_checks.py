@@ -20,6 +20,52 @@ def clearance(solid, center, radius):
     return np.linalg.norm(points - center, axis=1).min() - radius
 
 
+# Local forces on one ceramic ball. No compliant contact is available to
+# this solver. Frictionless reactions pass through its centre. For a rolling
+# load include the actual moment arm and an inscribed Coulomb cone at each
+# hard stop. Testing both endpoints covers all intermediate coefficients by
+# convexity, including a static contact with no tangential reaction at all.
+WEIGHT = 1.154
+PRESS = 5.
+SOCKET_MU = .35
+
+
+def equilibrium(contacts, normal, share, socket_mu=SOCKET_MU):
+    from scipy.optimize import nnls
+
+    n = np.asarray(contacts)
+    x = np.array([1., 0., 0.])
+    tangent = np.cross(n, x)
+    tangent /= np.linalg.norm(tangent, axis=1)[:, None]
+    phase = np.arange(32)[:, None, None] * (np.pi / 16)
+    cone = -n + socket_mu * (np.cos(phase) * tangent + np.sin(phase) * np.cross(n, tangent))
+    matrix = np.concatenate([cone, 1.5 * np.cross(n, cone)], axis=2).reshape(-1, 6).T
+    require(share > 0 and np.linalg.matrix_rank(n) == 3, "unstable seat")
+    for angle in range(0, 360, 15):
+        t = np.radians(angle)
+        direction = np.cos(t) * x + np.sin(t) * np.cross(normal, x)
+        for load, mu in [(WEIGHT * share, 0.), (WEIGHT * share, .35),
+                         ((WEIGHT + PRESS) * share, .35), (.5, .2)]:
+            force = load * (normal + mu * direction)
+            moment = np.cross(-1.5 * normal, force)
+            # First rule out translation even if the hard stops are slippery.
+            # A point force with nonzero torque can spin the ball in that limit.
+            reaction = np.linalg.solve(n.T, force)
+            require(reaction.min() > 0, f"stop unloads at {angle}° (mu={mu})")
+            if mu:
+                _, error = nnls(matrix, -np.r_[force, moment])
+                require(error < 1e-8, f"stop torque at {angle}° (mu={mu})")
+
+
+def check_load(u, contacts):
+    from .shell import ball_cup_down
+
+    loads = np.linalg.solve(cad.SEATS.T, ball_cup_down(cad.p, cad.LAY))
+    index = np.argmin(np.linalg.norm(cad.SEATS - u, axis=1))
+    rot, _ = socket.frame(cad.C, u)
+    equilibrium(contacts, rot.T @ u, loads[index])
+
+
 def seat(cup, u):
     rot, origin = socket.frame(cad.C, u)
     local = cad.g.move(cup, rot.T, -rot.T @ origin)
@@ -29,33 +75,35 @@ def seat(cup, u):
         require(bool(rays), f"missing {feature}")
         return np.array(rays[0].position), np.array(rays[0].normal)
 
-    # Intersect the three measured tangent planes offset by the ceramic radius.
-    a = socket.V_ANGLE
-    normals, offsets = [], []
-    for v in ([0, 0, -1], [np.sin(a), np.cos(a), 0], [-np.sin(a), np.cos(a), 0]):
-        q, n = hit([0, 0, 0], np.multiply(v, 3), "seat")
-        require(n @ v < -.9999, "seat normal")
-        normals.append(n)
-        offsets.append(n @ q + 1.5)
-    center = np.linalg.solve(normals, offsets)
-    require(np.linalg.norm(center) < .0001, f"seat height or V error {center}")
-
-    # Check the shank and its free slit on both sides, the lead-in and the
-    # undercut. A loose stub at the crest alone cannot pass this check.
+    floor, up = hit([0, 0, 0], [0, 0, -3], "seat floor")
+    require(up[2] > .9999 and abs(floor[2] + 1.5) < .0001, "seat height")
+    points = [floor]
     for sign in (-1, 1):
-        for z in np.linspace(-socket.LENGTH + .15, .25, 40):
-            y = socket.shift(z, u)
-            start = np.array([sign * 2.3, y, z])
-            q, n = hit(start, [sign * 2, 0, 0], "clip shank")
-            require(n[0] * sign > .99 and 2.8 < abs(q[0]) < 3.05, "clip shank")
-            require(not local.ray_cast(q + [sign * .01, 0, 0], q + [sign * .5, 0, 0]),
-                    "clip slit closed")
-        angle = socket.CLIP_ANGLE
-        direction = np.array([sign * np.cos(angle), -np.sin(angle), 0])
-        for z, lo, hi in [(-.2, 1.51, 1.58), (socket.CREST, 1.405, 1.435), (.95, 1.59, 1.72)]:
-            q, _ = hit([0, 0, z], direction * 3, "clip")
-            require(lo < direction @ q < hi, f"clip profile at {z}")
-    return origin + rot @ center
+        # The lower edge of the vertical land is the contact, not the
+        # adjoining ramp. Recover it by intersecting the measured planes.
+        ray = np.array([sign * socket.COSINE, socket.SINE, 0.])
+        q, wall = hit([0, 0, .82], 3 * ray, "stop")
+        r, ramp = hit([0, 0, .65], 3 * ray, "stop ramp")
+        require(wall @ ray < -.9999 and ramp[2] < -.5, "stop shape")
+        edge = np.linalg.solve([wall, ramp, np.cross(wall, ramp)], [wall @ q, ramp @ r, 0])
+        require(abs(np.linalg.norm(edge) - 1.5) < .0001 and edge[2] > .69, "stop position")
+        points.append(edge)
+        for z in np.linspace(-socket.LENGTH + .1, .8, 45):
+            for offset in (-.65, -.45, -.2):
+                y = socket.shift(z, u) + offset
+                q, _ = hit([sign * 2, y, z], [sign * 3, 0, 0], "clip shank")
+                require(abs(abs(q[0]) - socket.outer_edge(z)) < .002, "clip shank")
+                require(not local.ray_cast(q + [sign * .01, 0, 0], q + [sign * .5, 0, 0]),
+                        "clip slit closed")
+        q, _ = hit([0, -.4, 0], [sign * 3, 0, 0], "clip throat")
+        require(abs(abs(q[0]) - socket.THROAT) < .001, "clip throat")
+    check_load(u, np.array(points) / 1.5)
+    # Sweep a vertical pin from behind the equator past the throat. The
+    # back stays blind, so the release slot cannot pierce the outside wall.
+    tool = cad.cyl(.14, -.2, 10, (0, 1.65))
+    sweep = cad.M.batch_hull([tool, tool.translate((0, -1.25, 0))])
+    require((sweep ^ local).is_empty(), "blocked removal pin")
+    return origin
 
 
 def focus(centers, p):

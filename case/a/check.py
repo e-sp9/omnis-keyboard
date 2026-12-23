@@ -1200,7 +1200,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     # カップの取付、球とベゼルの着脱、光学距離と遮光
     bezel_checks.inspect(rep, p, load_manifold(stl / files["ball_bezel_fit_cup"])[0], base, foot)
 
-    from omnis_a import ceramic_checks
+    from omnis_a import ceramic_checks, ceramic_roads
 
     face = load_manifold(stl / files["right_ball_bezel"])[1].mirror((1, 0, 0))
     face = face.translate((0, 0, -bezel.HEIGHT))
@@ -1209,8 +1209,13 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
         centers, rows = ceramic_checks.inspect(cup, face, p)
         margin = _in_cone(shell.ball_cup_down(p, lay), centers - bezel.C)
         rep.expect(margin > 2, f"{part} の3点支持の重力方向の余裕 {margin:.2f}°")
-        rep.add(f"`{files[part]}` の底とV面から求めた直径3 mmの支持球3個の着座位置。"
+        clips = ceramic_roads.solid_clips(cup)
+        rep.add(f"`{files[part]}` の底と奥の上側2面から求めた直径3 mmの支持球3個の着座位置。"
                 f"重力方向の余裕は {margin:.2f}°。ロック時は大球が手前に0.20 mm浮く条件。")
+        rep.add(f"3座で自重1.154 N、追加押下5 N、接線24方向、摩擦係数0〜0.35の荷重を剛体で支持。"
+                f"STL断面で片側±0.05 mmを見込んだ引き抜き力は最小{clips['pull_N'][0]:.3f} N、"
+                f"着座時の締め代は片側最小{clips['preload_mm'][0]:.3f} mm、"
+                f"最大曲げひずみは{clips['strain_pct'][1]:.3f}%。")
         rep.table(["球径 mm", "レンズ mm", "基板 mm", "リム最小 mm", "ロック時最小 mm"],
                   [[f"{v:.3f}" for v in row] for row in rows])
 

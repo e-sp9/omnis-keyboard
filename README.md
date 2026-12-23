@@ -69,7 +69,7 @@ Omnis（オムニス）はこれ一台あれば何でもできる、自分にと
 
 [BambuStudio用の3MFを選ぶ](#bambustudioで印刷する) ・ [全27枚の配置図](case/a/preview/bambu_plates.png) ・ [STLの一覧](#stl)
 
-A案ケースの現行版は **A-5.12.0-35deg** です。既定下穴径3.0 mmのSTLは49種類で、一式の指紋は `108b91195e0b` です。左右とも角の向きは35°で、右手には直径55 mmの球、左手には水平ダイヤルと1.75uのクリックキー2個、14 mm角の音声入力キーがあります。
+A案ケースの現行版は **A-5.12.0-35deg** です。既定下穴径3.0 mmのSTLは49種類で、一式の指紋は `7d4fc1a9bc13` です。左右とも角の向きは35°で、右手には直径55 mmの球、左手には水平ダイヤルと1.75uのクリックキー2個、14 mm角の音声入力キーがあります。
 
 [左Spaceと右Enter](case/a/preview/layout.jpg)の手前に、暖色のステータスライトを反射する斜面を設けました。[07jの試験片](case/a/3mf/07j_black_corner_fit.3mf)で、八角枠の爪と受け、反射面、頂部の合わせ目を約23分で試せます。[07kの試験片](case/a/3mf/07k_silver_seam_fit.3mf)では、銀ケースと黒ベースの合わせ目、底ネジ、ゴム足のくぼみを約38分で試せます。
 
@@ -222,9 +222,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 
 1ファイルに造形プレート1枚を収めました。表はBambuStudio 02.09.02.65で、`Bambu Lab A1 mini 0.4 nozzle`（180 × 180 mm）、`0.20mm Standard @BBL A1M`、`Bambu PLA Basic @BBL A1M` を使った見積もりです。時間には準備も含みます。環境により時間は数秒、重さは0.01 g程度変わることがあります。プリンターを変えるときは機種とノズルに合うプリセットに切り替え、表の壁設定とベッド内の配置を確認してから再スライスしてください。
 
-27枚を各1回刷ると、試験片や仮組み用の模型、重複する部品を含めて26時間05分34秒、547.11 gの見込みです。
-
-07iは同じ設定で6回スライスしたところ、1時間19分27秒と1時間19分41秒が各3回でした。造形の順序と速度が変わり、各層の押し出し位置、線幅、材料の重さは一致しました。表と合計には最初の見積もりを使いました。
+27枚を各1回刷ると、試験片や仮組み用の模型、重複する部品を含めて26時間08分40秒、547.08 gの見込みです。
 
 <details>
 <summary>全27ファイルの部品、設定、時間、重さ</summary>
@@ -244,7 +242,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 | [05_black_cap_delta.3mf](case/a/3mf/05_black_cap_delta.3mf) | 親指用の1.25uと1u各2 | 2・Classic | 00:17:27 | 3.37 |
 | [06a_black_caps.3mf](case/a/3mf/06a_black_caps.3mf) | 1u×34、1.75uと1.25u各2 | 2・Classic | 01:38:24 | 29.86 |
 | [06b_copper_voice.3mf](case/a/3mf/06b_copper_voice.3mf) | 音声入力キー×1 | 2・Classic | 00:09:36 | 0.51 |
-| [06c_black_ball_cup.3mf](case/a/3mf/06c_black_ball_cup.3mf) | 本体用カップと八角ベゼル各1個（ベゼルは壁12周） | 5・Arachne | 00:55:46 | 16.42 |
+| [06c_black_ball_cup.3mf](case/a/3mf/06c_black_ball_cup.3mf) | 本体用カップと八角ベゼル各1個（ベゼルは壁12周） | 5・Arachne | 00:57:19 | 16.40 |
 | [07a_black_insert_fit.3mf](case/a/3mf/07a_black_insert_fit.3mf) | 圧入試験片×1 | 5・Classic | 00:20:59 | 5.18 |
 | [07b_black_rear_fit.3mf](case/a/3mf/07b_black_rear_fit.3mf) | 背面試験片×1 | 5・Arachne | 00:17:28 | 2.69 |
 | [07c_black_dial_fit.3mf](case/a/3mf/07c_black_dial_fit.3mf) | ダイヤル試験片×1（2列10穴） | 2・Classic | 00:14:04 | 2.72 |
@@ -253,7 +251,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 | [07f_silver_roof_fit.3mf](case/a/3mf/07f_silver_roof_fit.3mf) | 左銀ケースの屋根接合部×1 | 5・Arachne | 00:24:29 | 5.67 |
 | [07g_silver_web_fit.3mf](case/a/3mf/07g_silver_web_fit.3mf) | 左銀ケースのリブ横×1（局所サポート付き） | 5・Arachne | 00:23:56 | 3.99 |
 | [07h_black_battery_fit.3mf](case/a/3mf/07h_black_battery_fit.3mf) | 電池室の試験台と左の蓋、受け、板ばねを各1個 | 4・Arachne | 01:03:02 | 18.70 |
-| [07i_black_ball_bezel_fit.3mf](case/a/3mf/07i_black_ball_bezel_fit.3mf) | 試験カップと八角ベゼル各1個（ベゼルは壁12周） | 5・Arachne | 01:19:27 | 22.78 |
+| [07i_black_ball_bezel_fit.3mf](case/a/3mf/07i_black_ball_bezel_fit.3mf) | 試験カップと八角ベゼル各1個（ベゼルは壁12周） | 5・Arachne | 01:21:00 | 22.77 |
 | [07j_black_corner_fit.3mf](case/a/3mf/07j_black_corner_fit.3mf) | 八角枠の爪と受け、反射面、頂部の試験片各1個 | 5・Arachne | 00:22:36 | 5.02 |
 | [07k_silver_seam_fit.3mf](case/a/3mf/07k_silver_seam_fit.3mf) | 合わせ目の試験片（銀ケース側・黒ベース側）各1個 | 5・Arachne | 00:37:43 | 18.89 |
 | [08a_black_left_mock.3mf](case/a/3mf/08a_black_left_mock.3mf) | 左の仮メイン基板、仮コーナー基板、仮エンコーダー各1 | 2・Classic | 00:51:38 | 16.55 |
@@ -267,7 +265,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 
 単体STLの見積もりはサポートを使わない場合の値です。銀ケースを刷るときは、背面、リブ横、小さい屋根のサポートを設定した[01a・01bの3MF](#bambustudioで印刷する)を使ってください。上の表では01a・01b・07gの見積もりにサポートを含めています。
 
-各STLは印刷する向きで出力しています。必要数を個別に刷ると、試験片15種を含む92個で31時間50分03秒、501.62 g（予備を除く）の見込みです。カップとベゼルは部品ごとに設定が違うため、印刷には06cと07iを使います。ほかの部品も[部品別の設定](case/a/README.md#印刷する部品と見積もり)を確認してください。GitHubでSTLのリンクを開くと、3Dモデルを回して見られます。
+各STLは印刷する向きで出力しています。必要数を個別に刷ると、試験片15種を含む92個で31時間55分48秒、502.00 g（予備を除く）の見込みです。カップとベゼルは部品ごとに設定が違うため、印刷には06cと07iを使います。ほかの部品も[部品別の設定](case/a/README.md#印刷する部品と見積もり)を確認してください。GitHubでSTLのリンクを開くと、3Dモデルを回して見られます。
 
 [背面の拡大図](case/a/preview/rear.jpg)でUSB-Cの開口と電源つまみの位置を確認できます。仮メイン基板の穴は左右それぞれ18キー分の72穴、M2ネジ用の4穴、位置決め用の2穴です。[段付きキーの頭部](case/a/preview/left_section_vertical.png)はプレート裏から0.20 mm引っ込みます。基板をプレート裏に密着させ、ネジ4本と内壁の受け3か所で基板を支えます。[電池受けの断面図](case/a/preview/battery_section.jpg)には板ばねと押し起こしの支点を示しました。[左メイン仮基板の断面図](case/a/preview/left_main_pcb_thumb.png)
 
@@ -300,9 +298,9 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 | [`right_battery_cap.stl`](case/a/stl/right_battery_cap.stl) | 1 | 壁ループ4 ＋ Arachne | 00:12:31 | 3.12 |
 | [`right_battery_roof.stl`](case/a/stl/right_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:13 | 7.72 |
 | [`right_battery_leaf.stl`](case/a/stl/right_battery_leaf.stl) | 1 | 壁ループ4 ＋ Arachne | 00:07:13 | 0.24 |
-| [`right_ball_cup.stl`](case/a/stl/right_ball_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 00:40:49 | 12.12 |
+| [`right_ball_cup.stl`](case/a/stl/right_ball_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 00:43:23 | 12.30 |
 | [`right_ball_bezel.stl`](case/a/stl/right_ball_bezel.stl) | 1 | 壁ループ5 ＋ Arachne | 00:13:32 | 3.50 |
-| [`ball_bezel_fit_cup.stl`](case/a/stl/ball_bezel_fit_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 01:02:26 | 18.27 |
+| [`ball_bezel_fit_cup.stl`](case/a/stl/ball_bezel_fit_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 01:05:37 | 18.47 |
 | [`left_wheel.stl`](case/a/stl/left_wheel.stl) | 1 | 標準（既定） | 00:12:24 | 1.36 |
 | [`fit_test.stl`](case/a/stl/fit_test.stl) | 1 | 標準（既定） | 00:16:34 | 3.63 |
 | [`cap_fit_test.stl`](case/a/stl/cap_fit_test.stl) | 1 | 標準（既定） | 00:34:28 | 13.62 |

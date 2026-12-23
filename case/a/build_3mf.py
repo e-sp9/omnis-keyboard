@@ -1233,8 +1233,8 @@ def main():
         return
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "0df3c73cae01", 2.9: "f5f71dcb555c", 3.0: "108b91195e0b",
-                    3.1: "ae85c1ad83d8", 3.2: "3544f65f7895"}
+    fingerprints = {2.8: "41bb715c35c5", 2.9: "96c3bd332f72", 3.0: "7d4fc1a9bc13",
+                    3.1: "9259efdbd4c4", 3.2: "afa27c63e845"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != 3.0:

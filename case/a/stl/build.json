@@ -698,7 +698,7 @@
  "files": {
   "ball_bezel_fit_cup.stl": {
    "set": "2306086f98",
-   "sha256": "a0b356cc4bcc8d6080272d39d17b8ac46950bf1cad69d6f607c3897d90bd434f"
+   "sha256": "5ea1fb983ef2896fa479fec93f123fdb34f936bfeab03feea28e47364ae1cc8c"
   },
   "battery_fit_test.stl": {
    "set": "2306086f98",
@@ -838,7 +838,7 @@
   },
   "right_ball_cup.stl": {
    "set": "2306086f98",
-   "sha256": "846bbe58568dc43130b934d7229f1206eb9b861e30ccd92dc401ae70479105ff"
+   "sha256": "f0addd92ff1edb91623331f4e4b75ba6296d29d40b45accdb2ce6e0eebd9173d"
   },
   "right_ball_pcb_mock.stl": {
    "set": "2306086f98",
