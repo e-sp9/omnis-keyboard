@@ -151,19 +151,23 @@ def walls(items, pilot_d=3.0):
     if part in COUPONS:
         settings["top_shell_layers"] = "7"
     if part in estimate.SILVER or part == "web_fit_test":
-        settings.update(enable_support="1", support_type="normal(manual)", support_on_build_plate_only="0",
-                        raft_first_layer_expansion="0.5", raft_first_layer_density="100%",
+        settings.update(enable_support="1", support_type="tree(manual)", support_on_build_plate_only="0",
+                        raft_first_layer_expansion="0.1", raft_first_layer_density="100%",
                         support_base_pattern="rectilinear-grid")
     if part in estimate.SILVER:
         # A sparse core leaves the crest roof bridging at Z=74.64 on the left.
         settings.update(reduce_infill_retraction_mode="Disabled", minimum_sparse_infill_area="5000")
     if part == "right_base":
-        settings.update(outer_wall_line_width="0.43",
-                        support_type="tree(manual)", support_interface_spacing="0.1",
-                        support_object_xy_distance="0.32", tree_support_branch_diameter="3.2",
+        settings.update(outer_wall_line_width="0.43")
+    if part in estimate.SILVER or part == "web_fit_test":
+        settings.update(support_interface_spacing="0.1",
+                        support_object_xy_distance="0.32" if part == "right_base" else "0.34",
+                        tree_support_branch_diameter="3.2",
                         support_interface_top_layers="3", independent_support_layer_height="0",
-                        raft_first_layer_expansion="0.1",
                         tree_support_wall_count="2")
+    if part in ("left_base", "web_fit_test"):
+        settings.update(support_speed="70", support_interface_speed="40",
+                        reduce_infill_retraction_mode="Disabled")
     if part in CUP_SETTINGS:
         settings.update(
             minimum_sparse_infill_area="5000",
@@ -198,7 +202,7 @@ def walls(items, pilot_d=3.0):
 
 def machine_settings(part):
     settings = {"z_hop": "0.6"} if part in (*VARIABLE, *CUP_SETTINGS) else {}
-    if part in (*estimate.SILVER, *CUP_SETTINGS):
+    if settings:
         settings.update(z_hop_types="Normal Lift", retraction_minimum_travel="0")
     if part == "web_fit_test":
         settings["slow_down_layer_time"] = "2"
@@ -215,8 +219,9 @@ def enforcers(part, inset=1.):
     x, y, _ = DEFAULT.rear_origin
     # The reflection in rear_frame cancels the final right-hand STL reflection.
     origin = x if part == "left_base" else -x
-    yield "3", "Bezel", (origin + 6.05, y + 1.50, 5.2), (24.0 - inset, 0.60, 10.4)
-    # A second tower changes the last asynchronous grid layer. Keep Web at Z=59.44.
+    # Shift the left rear tree away from the brim so each trunk releases separately.
+    rear_y = y + (1.75 if part == "left_base" else 1.50)
+    yield "3", "Bezel", (origin + 6.05, rear_y, 5.2), (24.0 - inset, 0.60, 10.4)
     sign = 1 if part == "left_base" else -1
     yield "5", "Web", (69 * sign, 11.1, 55.8), (4, 12, 8)
     if part == "right_base":
@@ -224,7 +229,8 @@ def enforcers(part, inset=1.):
         # X sets where the branch to the rib leaves the trunk. Keep it mid-channel (X=-73..-63).
         yield "6", "Wing", (-72.1, -13.5, 69), (23, 23, 10)
     else:
-        yield "6", "Wing", (65 * sign, -17, 68), (10, 18, 10.8)
+        # Share one broad root with the rib. A longer fork catches under the lip.
+        yield "6", "Wing", (69, -15.6, 68.9), (22, 18.8, 10)
 
 
 def add_enforcers(part, mesh_root, parent, obj, path, uid):
@@ -332,7 +338,7 @@ def project_entries(raw, name, items, pilot_d):
     part = names[0]
     if part in CUPS:
         entries[RANGES] = layer_ranges()
-    if part == "right_base" or part in CUP_SETTINGS:
+    if part in (*VARIABLE, *CUP_SETTINGS):
         settings["curr_bed_type"] = "Textured PEI Plate"
     if part in (*VARIABLE, *CUPS):
         entries[PROFILE] = profile(part)
@@ -464,7 +470,7 @@ def check_project(path, items, pilot_d=3.0):
         require(settings["reduce_crossing_wall"] == "0", "reduce_crossing_wall")
     require(entries.get(PROFILE) == (profile(part) if part in (*VARIABLE, *CUPS) else None), "Layer profile")
     require(entries.get(RANGES) == (layer_ranges() if part in CUPS else None), "Layer ranges")
-    if part == "right_base" or part in CUP_SETTINGS:
+    if part in (*VARIABLE, *CUP_SETTINGS):
         require(settings["curr_bed_type"] == "Textured PEI Plate", "Bed type")
     for key, value in machine_settings(part).items():
         require(settings[key] == [value] and key in settings["different_settings_to_system"][1 if key == "slow_down_layer_time" else 2].split(";"), key)
@@ -531,7 +537,7 @@ def check_header(gcode, values):
         require(settings[key].strip('"') == value, f"G-code {key}: expected {value}, got {settings[key]}")
 
 
-def support_audit(roads, layers, part, p):
+def support_audit(roads, layers, part, p, *, tree=False):
     """Check actual interface ink beneath each bridge, in rear PCB coordinates."""
     import numpy as np
     from omnis_a import geom, rear_roads
@@ -551,7 +557,7 @@ def support_audit(roads, layers, part, p):
     from omnis_a import roof_audit
     pad = roof_audit.ink(roads[.2])
     require(pad.area < 210, "Oversized bezel pad")
-    if part == "right_base":
+    if tree:
         # Three tree trunks support the same continuous rear interface.
         import shapely as sh
         pads = sh.get_parts(pad)
@@ -598,6 +604,17 @@ def check_brim(brim, layers, rear):
     require(gap >= .10, f"Brim too close to body: {gap:.4f} mm")
     require(0 < overlap <= .75, f"Unexpected brim-to-support joint: {overlap:.4f} mm²")
     return dict(body_gap_mm=gap, pad_overlap_mm2=overlap)
+
+
+def split_trees(supports):
+    """Separate the rear USB supports from the shared window and rib tree."""
+    from collections import defaultdict
+
+    rear, trees = defaultdict(list), defaultdict(list)
+    for h, group in supports.items():
+        for road in group:
+            (rear if road[0][1] > 30 else trees)[h].append(road)
+    return rear, trees
 
 
 def inspect_plate(z, items, offsets, p, stl):
@@ -648,7 +665,7 @@ def inspect_plate(z, items, offsets, p, stl):
     expected = walls(items, p.insert_hole_d) | machine_settings(host)
     if silver:
         expected["reduce_crossing_wall"] = "0"
-    if host in CUPS or host == "right_base":
+    if host in (*CUPS, *VARIABLE):
         expected.update(curr_bed_type="Textured PEI Plate", textured_plate_temp="65",
                         textured_plate_temp_initial_layer="65")
     check_header(gcode, expected)
@@ -687,53 +704,34 @@ def inspect_plate(z, items, offsets, p, stl):
         require(edge.min() >= 5.25 and edge.max() <= 174.75, "Brim too close to bed edge")
     high = sum(len(group) for h, group in supports.items() if h > 73.6)
     require(not high, f"High support above 73.6 mm: {high}")
-    if host == "right_base":
+    if supports:
         from omnis_a import bezel_support
 
-        rear, trees = defaultdict(list), defaultdict(list)
-        for h, group in supports.items():
-            for road in group:
-                (rear if road[0][1] > 30 else trees)[h].append(road)
-        audit = support_audit(rear, layers, host, p)
-        audit.update(bezel_support.frame_roads(layers))
-        audit.update(bezel_support.tree_web(trees))
+        rear, trees = split_trees(supports)
+        audit = support_audit(rear, layers, host, p, tree=True)
+        audit.update(estimate.verify_support(z))
         audit.update(bezel_support.tree_extraction(layers, supports))
-        audit.update(bezel_support.tree_air(layers, supports))
-        audit.update(roof_audit.walls(layers, trees, tree=True))
         gap = roof_audit.support_gap(layers, trees)
         require(.15 <= gap < np.inf, f"Tree clearance {gap:.4f} mm")
-        counts = roof_audit.travel_audit(z, offsets[0], host, stl)
-        roof_audit.check_travel(counts)
-        audit.update(counts)
         audit.update(roof_audit.tree_travel(gcode, offsets[0], layers))
-        local = [(a - offsets[0], b - offsets[0], w, kind) for a, b, w, kind in brim]
-        audit.update(first_layer=check_brim(local, layers, rear), above_73_6=high,
-                     support_segments=sum(map(len, supports.values())), tree_gap_mm=gap,
-                     rear_max_z=max(rear), max_support_z=max(supports))
-    else:
-        wing, rest = roof_audit.partition_wing(supports)
-        require(bool(wing) == silver, "Missing or unexpected wing")
-        web, rear = roof_audit.split(rest)
-        audit = support_audit(rear, layers, host, p)
-        if silver or host == "web_fit_test":
-            require(web and min(web) == .2 and max(web) <= (59.44 if silver else 3.96), "Missing or high web")
-            audit.update(roof_audit.clearance(layers, web))
-            audit["support_segments"] += sum(map(len, web.values()))
-            if silver:
-                audit["above_73_6"] = high
-                audit.update(roof_audit.wing_clearance(layers, wing))
-                counts = roof_audit.travel_audit(z, offsets[0], host, stl)
-                roof_audit.check_travel(counts)
-                audit.update(counts)
-                audit["support_segments"] += sum(map(len, wing.values()))
-                local = [(a - offsets[0], b - offsets[0], w, kind) for a, b, w, kind in brim]
-                audit["first_layer"] = check_brim(local, layers, rear)
-                require(audit["tip_wrap_z"] == [59.2, 59.44], f"Changed rib tip: {audit['tip_wrap_z']}")
-                audit.update(roof_audit.walls(layers, web))
-                audit["rear_max_z"] = audit["max_support_z"]
-                audit["max_support_z"] = max(supports)
+        if silver:
+            if host == "right_base":
+                audit.update(bezel_support.frame_roads(layers))
+            audit.update(bezel_support.tree_web(trees))
+            audit.update(bezel_support.tree_air(layers, supports))
+            audit.update(roof_audit.walls(layers, trees, tree=True))
+            counts = roof_audit.travel_audit(z, offsets[0], host, stl)
+            roof_audit.check_travel(counts)
+            audit.update(counts)
+            local = [(a - offsets[0], b - offsets[0], w, kind) for a, b, w, kind in brim]
+            audit.update(first_layer=check_brim(local, layers, rear), rear_max_z=max(rear))
         else:
-            require(not web, "Unexpected web")
+            require(host == "web_fit_test" and max(trees) <= 4.16, "Unexpected support")
+        audit.update(above_73_6=high, support_segments=sum(map(len, supports.values())),
+                     tree_gap_mm=gap, max_support_z=max(supports))
+    else:
+        require(not boxes, "Missing local support")
+        audit = dict(support_segments=0)
     if host in CUPS:
         from omnis_a import bezel_roads
         audit["bayonet"] = bezel_roads.audit(objects, supports, brim, gcode)
@@ -839,7 +837,7 @@ def verify_plate(args):
             print(name, part, lines["bridge_examples"], lines["single_zones"], flush=True)
         if "pad_bridge_ends" in lines:
             summary["pad_bridge_ends"] = lines["pad_bridge_ends"]
-    if p.insert_hole_d == 3.0 and name.startswith(("03_", "04_", "07c_", "08a_")):
+    if p.insert_hole_d == 3.0 and name.startswith(("01a_", "01b_", "07f_", "07g_", "03_", "04_", "07c_", "08a_")):
         estimate.verify_plate_estimate(name, summary, (HERE / "README.md").read_text())
     print(name, summary, flush=True)
     return name, results, summary
@@ -940,14 +938,13 @@ def reject_control(z, key, items, offsets, p):
             layers[h].append((a - origin, b - origin, w, kind))
 
     toolpaths._segments(z, (), collect=collect)
-    reasons = {"enable_support": "Missing local support", "support_type": "High support",
-               "short_bezel": "Missing local support", "raft_first_layer_expansion": "Oversized bezel pad"}
+    reasons = {"enable_support": "Missing local support", "support_type": "Missing rear tree trunk",
+               "short_bezel": "Missing rear tree trunk", "raft_first_layer_expansion": "Oversized bezel pad"}
     for name, _, layers in objects.values():
         if key in reasons:
             try:
-                from omnis_a import roof_audit
-                _, rear = roof_audit.split(roof_audit.partition_wing(supports)[1])
-                support_audit(rear, layers, name, p)
+                rear, _ = split_trees(supports)
+                support_audit(rear, layers, name, p, tree=True)
             except ValueError as error:
                 require(str(error).startswith(reasons[key]), str(error))
                 print(f"Rejected {key}: {error}")
@@ -1054,11 +1051,17 @@ def roof_controls(path, offsets, part, stl):
                 require(counts["flat_3_to_9"] and counts["flat_1mm"], f"Missed reset: {counts}")
                 print(f"Rejected {path.stem} {key}: {counts}", flush=True)
                 continue
+            if key == "wing":
+                try:
+                    estimate.verify_support(sliced)
+                except ValueError as error:
+                    require(str(error).startswith("Floating overhang"), str(error))
+                    print(f"Rejected {path.stem} {key}: {error}", flush=True)
+                    continue
+                raise ValueError("Missed missing roof support")
             toolpaths._segments(sliced, (), collect=collect)
         require(layers, "Empty control")
-        if key == "wing":
-            count = int(not roof_audit.partition_wing(supports)[0])
-        elif key == "profile":
+        if key == "profile":
             levels = sorted(layers)
             count = sum(roof_audit.bends(layers[z], layers[prev])
                         for prev, z in zip(levels, levels[1:]) if z >= 45)
@@ -1066,19 +1069,17 @@ def roof_controls(path, offsets, part, stl):
             count = sum(roof_audit.crossings(g) for z, g in layers.items() if z >= 45)
         elif key == "brim_type":
             count = int(not brim)
-        elif key == "short_web":
-            web, _ = roof_audit.split(roof_audit.partition_wing(supports)[1])
-            tips = roof_audit.clearance(layers, web)["tip_wrap_z"]
-            require(max(web) >= 59 and not tips, f"Shortened web still wraps tip: {tips}")
+        elif key in ("short_web", "web"):
+            _, trees = split_trees(supports)
             try:
-                roof_audit.walls(layers, web)
+                roof_audit.walls(layers, trees, tree=True)
             except ValueError as error:
                 require(str(error).startswith("Missing wedge interface"), str(error))
-                print(f"Rejected {path.stem} {key}: no tip wrap, {error}", flush=True)
+                print(f"Rejected {path.stem} {key}: {error}", flush=True)
                 continue
             count = 0
         elif key == "brim_object_gap":
-            _, rear = roof_audit.split(roof_audit.partition_wing(supports)[1])
+            rear, _ = split_trees(supports)
             try:
                 check_brim(brim, layers, rear)
             except ValueError as error:
@@ -1087,7 +1088,7 @@ def roof_controls(path, offsets, part, stl):
                 continue
             count = 0
         else:
-            count = int(not roof_audit.partition_wing(supports)[1] and any(58.56 <= z <= 59.04 for z in layers))
+            raise ValueError(key)
         require(count, f"Missed roof control: {key}")
         print(f"Rejected {path.stem} {key}: {count}", flush=True)
 

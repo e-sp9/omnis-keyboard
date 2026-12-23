@@ -239,6 +239,11 @@ def frame_roads(layers):
 
 def tree_web(trees):
     """The web grows diagonally from the window trunk, then forks at the rib."""
+    # In print coordinates the left trunk is at positive X. Its broader pad
+    # extends under the diagonal stem. Constrain the approach to the pad
+    # projection and the fork to the same narrow rib channel on both sides.
+    pad = roof_audit.ink(trees[min(trees)])
+    left = pad.bounds[0] > 0
     rear = -np.inf
     top = 0
     for z, roads in trees.items():
@@ -254,8 +259,9 @@ def tree_web(trees):
         top = max(top, z)
         roof_audit.require(z <= 59.44, f"High tree web at Z={z}")
         # Allow the stem 1 mm of lateral approach below the fork.
-        limit = -64 if z >= 51.8 else -63
-        roof_audit.require(np.all((web[:, 0] >= -73) & (web[:, 2] <= limit))
+        near, far = (web[:, 0], web[:, 2]) if left else (-web[:, 2], -web[:, 0])
+        limit = 64 if z >= 51.8 else (pad.bounds[0] if left else 63)
+        roof_audit.require(np.all((far <= 73) & (near >= limit))
                            and (z < 51.8 or np.all(web[:, 1] >= 1)), f"Support outside web at Z={z}")
     roof_audit.require(top >= 59.2, "Missing tree web")
     return dict(web_max_z=top, web_rear_mm=round(float(rear), 3))

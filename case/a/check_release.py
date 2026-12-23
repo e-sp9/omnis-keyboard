@@ -12,7 +12,7 @@ from omnis_a.params import DEFAULT
 BASE = "9cadb89551c785515fdc60cc62307898cad565f3"
 CHANGED = {"right_ball_cup.stl", "right_ball_bezel.stl", "ball_bezel_fit_cup.stl"}
 ADDED = set()
-CHANGED_PLATES = {"06c", "07i"}
+CHANGED_PLATES = {"01a", "06c", "07f", "07g", "07i"}
 ADDED_PLATES = set()
 HERE = Path(__file__).resolve().parent
 

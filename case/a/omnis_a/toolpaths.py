@@ -70,8 +70,8 @@ def _segments(archive, wanted, *, feeds=None, collect=None, travel=None):
                 epos = epos + delta
             arc = line.startswith(("G2 ", "G3 ")) and ("I" in args or "J" in args)
             start_z, nozzle_z = nozzle_z, args.get("Z", nozzle_z)
-            flat = (travel is not None and z is not None and 60 <= z <= 75.6 and
-                    delta == 0 and not wipe and feature != "Custom" and max(start_z, nozzle_z) <= z + .001)
+            flat = (travel is not None and z is not None and
+                    delta == 0 and not wipe and feature != "Custom" and round(max(start_z, nozzle_z) - z, 6) <= .001)
             if z is not None and (delta > 0 or flat) and (np.any(pos != end) or arc):
                 if not flat and "support" in feature.lower():
                     supported += 1
