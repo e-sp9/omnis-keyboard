@@ -24,10 +24,22 @@ class Seam(unittest.TestCase):
         cls.base = check.load_manifold(HERE / "stl/left_base.stl")[1].translate((0, 0, P.foot_h))
         cls.foot = check.load_manifold(HERE / "stl/left_foot.stl")[1]
 
-    def inspect(self, foot, base=None):
+    def inspect(self, foot, base=None, side="left"):
         rep = check.Report()
-        seam_checks.inspect(rep, P, "left", self.base if base is None else base, foot)
+        seam_checks.inspect(rep, P, side, self.base if base is None else base, foot)
         return "\n".join(rep.failures)
+
+    @staticmethod
+    def desk(side):
+        """配布STLの銀ケースと黒ベースを、鏡映を戻した机座標で返す。"""
+        base, foot = (check.load_manifold(HERE / f"stl/{side}_{part}.stl")[1] for part in ("base", "foot"))
+        if side == "right":
+            base, foot = base.mirror((1, 0, 0)), foot.mirror((1, 0, 0))
+        return base.translate((0, 0, P.foot_h)), foot
+
+    @staticmethod
+    def lengths(runs):
+        return sorted(b - a for a, b in runs)
 
     @staticmethod
     def tilt(plane, z, deg):
@@ -44,11 +56,9 @@ class Seam(unittest.TestCase):
 
     def test_reference(self):
         for side in ("left", "right"):
-            base, foot = (check.load_manifold(HERE / f"stl/{side}_{part}.stl")[1] for part in ("base", "foot"))
-            if side == "right":
-                base, foot = base.mirror((1, 0, 0)), foot.mirror((1, 0, 0))
+            base, foot = self.desk(side)
             rep = check.Report()
-            seam_checks.inspect(rep, P, side, base.translate((0, 0, P.foot_h)), foot)
+            seam_checks.inspect(rep, P, side, base, foot)
             self.assertEqual(rep.failures, [])
             rows = [row for row in rep.lines if "° | " in row]
             self.assertEqual(len(rows), 12)
@@ -93,7 +103,7 @@ class Seam(unittest.TestCase):
         reach = [max((loop @ flat).max() for loop in geom.polygons(self.foot.slice(z))) for z in (0.01, P.keel_z - 0.1)]
         self.assertAlmostEqual(math.degrees(math.atan2(reach[1] - reach[0], P.keel_z - 0.11)), P.keel_deg, delta=0.1)
         self.assertEqual((corner["kind"], corner["fold"]), ("ridge", None))
-        self.assertAlmostEqual(corner["ridge"], P.keel_z, places=3)
+        np.testing.assert_allclose(corner["lines"]["ridge"].runs, [(0.0, 2.0283)], atol=0.001)
         self.assertEqual(len(whole["folds"]), 6)
         self.assertEqual(len(shell.foot_planes(P, self.lay)), 18)
 
@@ -110,7 +120,7 @@ class Seam(unittest.TestCase):
 
     def test_lost_fold(self):
         # 折り返しを1面だけ外す。広い面は机まで下りたまま、狭い面は折り目より下で1点に狭まる。
-        for yaw, message in ((180.0, "180.0° の辺：足もとの折り返しが 0.00°"), (149.191, "149.2° の辺：高さ 1.151 mm で1点に狭まり")):
+        for yaw, message in ((180.0, "180.0° の辺：足もとの折り返しが 0.00°"), (149.191, "149.2° の辺：高さ 1.151 mm で1点に狭まる")):
             flat = np.array([math.cos(math.radians(yaw)), math.sin(math.radians(yaw))])
             faces = [f for f in shell.foot_planes(P, self.lay)
                      if self.under(f) < P.keel_deg - 1 or float(geom.unit(f.n[:2]) @ flat) < 0.999]
@@ -148,15 +158,14 @@ class Seam(unittest.TestCase):
     def test_fold_edge_is_shared(self):
         # 配布STLの折り目は、両端の頂点の間を1本の辺で結ぶ。
         for side in ("left", "right"):
-            base, foot = (check.load_manifold(HERE / f"stl/{side}_{part}.stl")[1] for part in ("base", "foot"))
-            if side == "right":
-                base, foot = base.mirror((1, 0, 0)), foot.mirror((1, 0, 0))
-            rows, _ = seam_checks.measure(base.translate((0, 0, P.foot_h)), foot, P)
+            rows, _ = seam_checks.measure(*self.desk(side), P, side)
             found = {round(r["yaw"] % 360, 1): r for r in rows if r["kind"] == "fold"}
             for yaw, length in {16.1: 4.032, 42.0: 11.656, 90.0: 75.786, 118.6: 21.702, 149.2: 2.681, 180.0: 70.696}.items():
                 row = found.pop(yaw)
-                for key in ("edge", "upper", "lower", "span", "full"):
-                    self.assertAlmostEqual(row[key], length, delta=0.001, msg=f"{side} {yaw} {key}")
+                for key in ("fold", "upper", "lower"):
+                    line = row["lines"][key]
+                    for runs in (line.runs, [line.ends], line.ideal):
+                        np.testing.assert_allclose(self.lengths(runs), [length], atol=0.001, err_msg=f"{side} {yaw} {key}")
             self.assertEqual(found, {})
 
     def test_fold_touching_only_at_its_ends(self):
@@ -173,24 +182,24 @@ class Seam(unittest.TestCase):
                 shared = self.adjacent(raw)
                 self.assertEqual(len(shared), len(left))
                 np.testing.assert_allclose(shared, left, atol=0.001)
-                row = self.hem_row(foot, 180.0)
-                self.assertAlmostEqual(row["span"], 70.696, places=3)
-                self.assertAlmostEqual(row["edge"], max(left, default=0.0), delta=0.001)
-                self.assertIn(f"180.0° の辺：折り目で上下の面が続けて共有する辺が {row['edge']:.3f} mm しかない",
-                              self.inspect(foot))
+                line = self.hem_row(foot, 180.0)["lines"]["fold"]
+                np.testing.assert_allclose(self.lengths([line.ends]), [70.696], atol=0.001)
+                np.testing.assert_allclose(self.lengths(line.runs), left, atol=0.001)
+                self.assertIn("180.0° の辺：折り目で上下の面が続けて共有する辺が、隣の面から求めた区間と合わない", self.inspect(foot))
 
     def test_fold_cut_from_one_end(self):
-        # 奥の折り目を片端から削る。削った面の幅は残った辺と同じ長さまで縮むので、反対側の面の幅か、隣の面から求めた幅と比べる。
+        # 奥の折り目を片端から削る。残った頂点の両端も同じだけ縮むので、隣の面から求めた区間と比べる。
         whole, left = 75.786, 1.608
         for name, z, upper, lower, span in (("上の面だけ", (2.0, 2.5), left, whole, whole),
                                             ("下の面だけ", (1.5, 2.0), whole, left, whole),
                                             ("両方の面", (1.5, 2.5), left, left, left)):
             with self.subTest(name):
                 foot = self.reload(self.foot - geom.box(19.25, 93.5, 43.8, 45, *z))[1]
-                row = self.hem_row(foot, 90.0)
-                for key, value in {"upper": upper, "lower": lower, "span": span, "edge": left, "full": whole}.items():
-                    self.assertAlmostEqual(row[key], value, delta=0.001, msg=key)
-                self.assertIn("90.0° の辺：折り目で上下の面が続けて共有する辺が 1.608 mm しかない", self.inspect(foot))
+                lines = self.hem_row(foot, 90.0)["lines"]
+                for runs, value in ((lines["upper"].runs, upper), (lines["lower"].runs, lower), (lines["fold"].runs, left),
+                                    ([lines["fold"].ends], span), (lines["fold"].ideal, whole)):
+                    np.testing.assert_allclose(self.lengths(runs), [value], atol=0.001)
+                self.assertIn("90.0° の辺：折り目で上下の面が続けて共有する辺が、隣の面から", self.inspect(foot))
 
     @staticmethod
     def chip(face, z, end, low, high):
@@ -206,10 +215,10 @@ class Seam(unittest.TestCase):
         # 折り目以外の辺も、どちらの端から欠けても見つける。端の頂点ごと削るので、残った頂点の両端の距離も一緒に縮む。
         rows, _ = seam_checks.measure(self.base, self.foot, P)
         for row in rows:
-            cases = [("base", row["face"], P.foot_h, (5.5, 6.1), "合わせ目の高さで銀ケースの辺が欠けている"),
-                     ("foot", row["under"], P.foot_h, (5.1, 5.7), "合わせ目の高さで黒ベースの辺が欠けている")]
+            cases = [("base", row["face"], P.foot_h, (5.5, 6.1), "合わせ目の高さで銀ケースの辺が"),
+                     ("foot", row["under"], P.foot_h, (5.1, 5.7), "合わせ目の高さで黒ベースの辺が")]
             if row["kind"] != "ridge":
-                cases.append(("foot", row["foot"], 0.0, (-1.0, 0.3), "机ぎわで続く辺が"))
+                cases.append(("foot", row["fold"] or row["under"], 0.0, (-1.0, 0.3), "机ぎわで続く辺が"))
             for part, face, z, heights, message in cases:
                 for end in (-1, 1):
                     with self.subTest(yaw=round(row["yaw"], 1), message=message, end=end):
@@ -224,6 +233,52 @@ class Seam(unittest.TestCase):
                            ("窓を半分ふさぐ", self.base + geom.box(41, 60, 44, back, P.foot_h, 6.1))):      # 窓は x = 41.22〜70.88
             with self.subTest(name):
                 self.assertIn("90.0° の辺：合わせ目の高さで銀ケースの辺が", self.inspect(self.foot, self.reload(base)[1]))
+
+    def test_window_offsets_do_not_cancel(self):
+        # 窓の外を欠いた分だけ窓を狭めた形と、窓の幅を保って横へずらした形は、辺の長さの合計が設計値と同じになる。
+        def cut(solid, x):
+            return solid - geom.box(x - 0.15, x + 0.15, 44, 46, 5.5, 6.1)
+
+        def fill(solid, x):
+            return solid + geom.box(x - 0.15, x + 0.15, 44.7, solid.bounding_box()[4], P.foot_h, 6.1)
+
+        for side, low, high in (("left", 41.22, 70.88), ("right", 29.12, 58.78)):      # 窓の両端のX座標
+            base, foot = self.desk(side)
+            for name, steps, count in (("窓の外を欠いて窓を狭める", ((cut, 25.0), (fill, low), (fill, high)), 3),
+                                       ("窓を +X へずらす", ((cut, high), (fill, low)), 2),
+                                       ("窓を −X へずらす", ((cut, low), (fill, high)), 2)):
+                with self.subTest(name, side=side):
+                    worn = base
+                    for change, x in steps:       # 1か所ずつ読み直す。まとめて変えると、STLの丸めで右手の形が閉じない。
+                        worn = self.reload(change(worn, x))[1]
+                    rows, _ = seam_checks.measure(worn, foot, P, side)
+                    line = next(r for r in rows if seam_checks.turn(r["yaw"], 90.0) < 0.1)["lines"]["silver"]
+                    self.assertEqual(len(line.runs), count)
+                    self.assertAlmostEqual(sum(self.lengths(line.runs)), sum(self.lengths(line.ideal)), delta=0.001)
+                    np.testing.assert_allclose(line.ends, (line.ideal[0][0], line.ideal[-1][1]), atol=0.001)
+                    self.assertIn(" 90.0° の辺：合わせ目の高さで銀ケースの辺が", self.inspect(foot, worn, side))
+
+    def test_window_side(self):
+        # 窓の設計位置は左右で違う。取り違えると、配布STLでも合わない。
+        for side, other in (("left", "right"), ("right", "left")):
+            base, foot = self.desk(side)
+            self.assertEqual(self.inspect(foot, base, side), "")
+            self.assertIn(" 90.0° の辺：合わせ目の高さで銀ケースの辺が", self.inspect(foot, base, other))
+
+    def test_line_matches_each_end(self):
+        # 区間の本数、始点、終点のどれか1つでも違えば、長さの合計が同じでも不合格にする。
+        one, two = [(0.0, 10.0)], [(0.0, 4.0), (6.0, 10.0)]
+        ends = (0.0, 10.0)
+        for runs, at, ideal, fits in ((one, ends, one, True), (two, ends, two, True),
+                                      ([(0.0009, 10.0009)], (0.0009, 10.0009), one, True),
+                                      ([(0.0011, 10.0011)], (0.0011, 10.0011), one, False),       # 横へずれる
+                                      ([(0.0, 5.0), (5.1, 10.0)], ends, one, False),               # 途中で切れる
+                                      ([(0.0, 4.1), (6.1, 10.0)], ends, two, False),               # 切れ目がずれる
+                                      ([(0.0, 1.5), (1.6, 4.05), (5.95, 10.0)], ends, two, False),  # 切れ目が増える
+                                      (one, (0.0, 10.1), one, False),                              # 外に頂点が残る
+                                      ([], (math.nan, math.nan), one, False), ([], (math.nan, math.nan), [], False)):
+            with self.subTest(runs=runs, ends=at):
+                self.assertIs(seam_checks.Line(runs, at, ideal).fits, fits)
 
     def test_ridges_between_the_faces(self):
         # 上下の辺に触れない高さで面どうしの稜線を欠いても、面の面積で見つける。
@@ -242,7 +297,7 @@ class Seam(unittest.TestCase):
         # 机ぎわの辺を0.5 mmだけ欠く。折り返しの下端でも、机まで1枚で続く面の下端でも見つける。
         for yaw in (180.0, 0.1):
             row = self.hem_row(self.foot, yaw)
-            low = row["foot"].corners(0.0)[1]
+            low = (row["fold"] or row["under"]).corners(0.0)[1]
             x, y = low[:, 0].mean(), low[:, 1].mean()
             foot = self.reload(self.foot - geom.box(x - 0.1, x + 0.1, y - 0.25, y + 0.25, -1, 0.1))[1]
             with self.subTest(yaw):
