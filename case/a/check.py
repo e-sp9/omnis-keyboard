@@ -48,6 +48,7 @@ CANTILEVER_MAX = 0.8    # 支えなしで張り出してよい量（mm）。0.42
 BASE_SLOPE_MAX = 45.0      # 下向きの斜面の最大（度、天井を除く）。三角形の座標の丸めぶん 0.01° を許す
 BASE_CEILING_MAX = 144.0   # 天井の面積（mm²）
 BASE_BRIDGE_MAX = 9.8      # 橋の長さの最大（mm）。丸めぶん 0.001 mm を許す
+CHIN_MIN = 8.0          # 八角枠の下から机へ下りる面の、鉛直からの傾きの下限（度）。これより立つと、枠の下が絶壁に見える
 RIM_MIN = 0.7           # プレートの差し込み部の側面に残す壁の厚み（mm）
 HOOK_MIN = 0.005        # 爪が板に掛かる幅がこれ以下なら、届いていないとみなす（mm）
 TOL = 1e-4              # 余裕を測るときの、測り方の細かさ（mm）。これより大きい不足は不合格にする
@@ -169,18 +170,10 @@ def _to_segments(points: np.ndarray, poly: np.ndarray) -> np.ndarray:
     return np.linalg.norm(points[:, None, :] - near, axis=2).min(axis=1)
 
 
-def foot_profile(base: Manifold, foot: Manifold, flat: np.ndarray, at: np.ndarray, p: Params) -> dict:
-    """傾斜台（印刷向きを机座標へ戻したもの）と別体黒ベースから、段差と底板の厚みを測る。"""
-    band = geom.box(5.0, 35.0, -geom.BIG, geom.BIG, -1.0, 60.0)    # 壁の外側寄り（右手の角の張り出しを避ける）
-
-    def reach(solid: Manifold, z: float) -> float:
-        return float(max((poly @ flat).max() for poly in geom.polygons((solid ^ band).slice(z))))
-
-    wall = reach(base, max(p.foot_h + 0.2, p.front_under_z + 0.5))
-    riser = reach(foot, 0.5)
-    height = float(base.bounding_box()[2])
+def foot_profile(base: Manifold, foot: Manifold, at: np.ndarray, p: Params) -> dict:
+    """傾斜台（印刷向きを机座標へ戻したもの）と別体黒ベースから、台の高さと底板の厚みを測る。"""
     column = foot ^ geom.box(at[0] - 0.5, at[0] + 0.5, at[1] - 0.5, at[1] + 0.5, -1.0, p.foot_h + 1.0)
-    return {"height": height, "step": wall - riser, "inset": wall - riser,
+    return {"height": float(base.bounding_box()[2]),
             "riser": float(foot.bounding_box()[5] - foot.bounding_box()[2]),
             "floor": float(column.bounding_box()[5])}
 
@@ -270,9 +263,8 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
                    f"{side} のケーブルの窓が設計値と違う")
     rep.table(["側", "底の台の面積（mm²）", "底を貫く穴の数", "ゴム足のくぼみの面積（mm²）",
                "ケーブルの窓 幅 × 高さ（mm）", "底の板の上面から窓の下端まで（mm）"], rows)
-    rep.add("別体黒フットの引っ込みと、傾斜台の底板の厚みは、STL を測った。段差は外側寄りの x = 5〜35 mm で、"
-            "左手は手前の壁、右手は奥の壁で測る（右手の手前は角の凸包と、それに合わせて広げた黒ベースになる）。"
-            "底の板の厚みは、ウエイトの溝の外側 8 mm で測る（右手は背面ロック支柱を避けて、溝の奥の端から 10 mm 手前）：")
+    rep.add("台の高さと底の板の厚みは、STL を測った。底の板は、左手は x = 90 mm・y = 5 mm、右手は x = 85 mm・y = 0 mm の、"
+            "支柱もウエイトの溝もない所で測る：")
     rep.add()
     rows = []
     for side in assembly.SIDES:
@@ -282,26 +274,12 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         if side == "right":
             base, foot = base.mirror((1.0, 0.0, 0.0)), foot.mirror((1.0, 0.0, 0.0))
         base = base.translate((0.0, 0.0, p.foot_h))
-        wall = dict(shell._world_sides(p, lay))["back" if lay.has_corner else "front"]
-        flat, _dist = shell._reach(wall, p.foot_h)
-        # 底の厚みはウエイトの溝の外側で測る（右手は位置決めのリブが内側の壁ぎわを通るので、壁から離す。
-        # y = 0 には右手の背面ロック支柱が立つので、右手は溝の奥の端から 10 mm 手前で測る）
-        bays = shell.weight_bays(p, lay)
-        wing_y = max(b[3] for b in bays) - 10.0 if lay.has_corner else 0.0
-        wing_pt = (
-            np.array([85.0, 0.0]) if lay.has_corner else np.array([max(b[1] for b in bays) + 8.0, wing_y])
-        )
-        if side == "left":
-            wing_pt = np.array([90.0, 5.0])  # Flat floor beyond the reinforced lower support.
-        got = foot_profile(base, foot, flat[:2], wing_pt, p)
-        rows.append([JP[side], f"{got['height']:.2f}", f"{got['step']:.2f}", f"{got['inset']:.2f}",
-                     f"{got['riser']:.2f}", f"{got['floor']:.2f}"])
-        for key, want, label in (("height", p.foot_h, "底の台の高さ"), ("step", p.foot_step, "底の台の水平な段差"),
-                                 ("inset", p.foot_inset, "底の台の引っ込み"),
-                                 ("floor", p.floor_t, "底の板の厚み")):
+        wing_pt = np.array([90.0, 5.0] if side == "left" else [85.0, 0.0])
+        got = foot_profile(base, foot, wing_pt, p)
+        rows.append([JP[side], f"{got['height']:.2f}", f"{got['riser']:.2f}", f"{got['floor']:.2f}"])
+        for key, want, label in (("height", p.foot_h, "底の台の高さ"), ("floor", p.floor_t, "底の板の厚み")):
             rep.expect(abs(got[key] - want) < 0.02, f"{side} の傾斜台：{label}が {got[key]:.2f} mm（設計値 {want:.2f}）")
-    rep.table(["側", "台の高さ＝壁の下端（mm）", "水平な段差（mm）", "まっすぐな側面の引っ込み（mm）",
-               "フット全高（ボス含む、mm）", "底の板の厚み（mm）"], rows)
+    rep.table(["側", "台の高さ＝壁の下端（mm）", "フット全高（ボス含む、mm）", "底の板の厚み（mm）"], rows)
     rep.add("傾斜台（銀ケース）の壁の厚み。外形（右手は凸包）と空洞のいちばん近い所の距離で、"
             "窓・ケーブルの窓・プレートの座ぐりのように壁を貫く切り欠きと、底の縁（黒フットに載る面）、"
             "上の縁（プレートの座ぐりの斜面）は除いた：")
@@ -1097,9 +1075,9 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.add("球（直径 {:.0f} mm）は、手前内側の角に設けた平らなコーナーファセットに、外側から入れて八角ベゼルで留める。".format(p.ball_d)
             + "座標は、右手を反転する前の机の座標（内側が +x、手前が -y）。ファセットの法線は、机の +x から手前へ "
             f"{p.facet_yaw:g}°、水平から上へ {p.facet_elev:g}° の向き（facet_yaw、facet_elev）。ファセットは窓より広いので、"
-            "合わせ目で切った傾斜台、ファセットの八角形の枠、枠から黒ベースへ下りるスカートの凸包を、ファセットの外面で"
-            "切ったものを、右手の銀ケースにしてある（凹みのない凸多面体）。右手では、手前の壁、内側の壁（下の 38° の"
-            "くびれを含む）が、ファセットと凸包の面に置き換わり、元の向きの面は残らない。左手と同じ向きのまま残る面は "
+            "合わせ目で切った傾斜台とファセットの八角形の枠の凸包を、枠の下の辺から机へ下りる面とファセットの外面で"
+            "切ったものを、右手の銀ケースにしてある（凹みのない凸多面体）。右手では、手前の壁と内側の壁が、"
+            "ファセットと凸包の面に置き換わり、元の向きの面は残らない。左手と同じ向きのまま残る面は "
             + "、".join(kept) + "。")
     rep.add()
     rows = [["球の中心（x, y, z）", f"{c[0]:.1f}, {c[1]:.1f}, {c[2]:.1f} mm"],
@@ -1156,7 +1134,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.expect(base_bb[5] <= ridge + 0.01,
                f"右の銀ケースの上端 {base_bb[5]:.2f} mm が、天面の稜線 {ridge:.2f} mm より高い")
 
-    # 外形が凸か、スカートと下向きの外面の傾き、ファセットの窓のまわりの枠
+    # 外形が凸か、枠の下の面と下向きの外面の傾き、ファセットの窓のまわりの枠
     rep.add()
     cuts = (shell.cavity(p, lay) + shell.to_world(p, lay, shell.seat_solid(p, lay).translate((0,0,-.008))) + shell.cable_window(p, lay)
             + shell.ball_window(p, lay) + geom.union_all(bezel.window_cuts(p, lay)))
@@ -1166,15 +1144,19 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     # Subtract only the designed internal reliefs, clipped inside the shell.
     filled += shell.monolith(p,lay) - fasteners.base(p,lay,shell.monolith(p,lay))
     dent = (geom.point_hull(np.asarray(base.to_mesh().vert_properties)[:, :3]) - filled).volume()
+    # 枠の下の辺の真下で、ファセットの面から机へ折れる稜の位置と、そこから下の傾き
     f = shell.facet_frame(p, lay)
-    low = f[np.argsort(f[:, 2])[:2]]
-    down, skirt = [], []
+    low = f[np.argsort(f[:, 2])[:2]].mean(axis=0)
+    ahead = geom.unit(n_f[:2])
+    down, chin = [], []
     for _name, pl in shell.hull_planes(p, lay):
         if pl.n[2] < -0.05 and pl.n[2] > -0.99:
             ang = math.degrees(math.asin(-float(pl.n[2])))
             down.append(ang)
-            if np.abs(low @ pl.n - pl.d).max() < 0.05:
-                skirt.append(ang)
+            if float(geom.unit(pl.n[:2]) @ ahead) > 0.9999:
+                apron = shell._reach(pl, float(low[2]))[1] - float(low[:2] @ ahead)
+                drop = apron / (math.tan(math.asin(float(n_f[2]))) + math.tan(math.radians(ang)))
+                chin.append((ang, apron, drop))
     local = geom.move(base, rot_cup.T, -rot_cup.T @ origin).slice(p.wall / 2.0)
     polys = geom.polygons(local)
     outer = max(polys, key=lambda poly: abs(_signed_area(poly)))
@@ -1204,13 +1186,15 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
             "凸包の面から、窓のまわりの枠の幅はファセットの壁の厚みの中ほど（外面から "
             f"{p.wall / 2.0:.1f} mm）で切った STL の断面から測った（フランジ受けを含む）：")
     rep.add()
-    rep.table(["凹み（mm³）", "スカートの実オーバーハング", "下向きの外面の最大", "窓の枠：左右", "窓の枠：屋根の上",
+    rep.table(["凹み（mm³）", "枠の下の面の傾き", "枠の下の辺から折れる稜まで（mm）", "下向きの外面の最大", "窓の枠：左右", "窓の枠：屋根の上",
                "窓の枠：下", "窓の枠：いちばん細い所"],
-              [[f"{dent:.2f}", " / ".join(f"{k:.1f}°" for k in skirt) or "なし", f"{max(down):.1f}°"]
+              [[f"{dent:.2f}", " / ".join(f"{a:.1f}°" for a, _r, _d in chin) or "なし",
+                " / ".join(f"{d:.2f}" for _a, _r, d in chin) or "なし", f"{max(down):.1f}°"]
                + [f"{frame.get(k, float('nan')):.2f} mm" for k in ("左右", "屋根", "下", "いちばん細い所")]])
     rep.expect(dent < 1.0, f"右の銀ケースの外形に {dent:.1f} mm³ の凹みがある")
-    rep.expect(len(skirt) >= 1 and all(36.0 <= k <= 38.0 for k in skirt),
-               f"スカートの斜面が {', '.join(f'{k:.1f}°' for k in skirt) or '見つからない'}（36〜38° のはず）")
+    rep.expect(len(chin) == 1 and all(a >= CHIN_MIN and abs(r - p.bezel_apron) < 0.02 for a, r, _d in chin),
+               f"枠の下から机へ下りる面が {', '.join(f'{a:.1f}°（水平に {r:.2f} mm）' for a, r, _d in chin) or '見つからない'}"
+               f"（1 枚で {CHIN_MIN:g}° 以上、{p.bezel_apron:g} mm のはず）")
     rep.expect(max(down) <= 42.0, f"右の銀ケースの下向きの外面が {max(down):.1f}°（42° まで）")
     rep.expect(window is not None and all(math.isfinite(v) for v in frame.values())
                and frame["いちばん細い所"] >= bezel.FRAME_MIN,
@@ -1579,11 +1563,13 @@ def main() -> None:
     from omnis_a import left_checks
     stiffness = left_checks.inspect(rep, p, stl, files, read)
     from omnis_a import dial_fit, joint_checks, pad_checks, rear_checks, satellite_checks
+    from omnis_a import seam_checks
     halves = []
     for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, read)
         halves.append((lay, h))
+        seam_checks.inspect(rep, p, side, h["base"], h["foot"])
         pad_checks.inspect(rep, p, lay, h["foot"])
         joint_checks.inspect(rep, p, lay, h)
         joint_checks.boundaries(rep, p, lay, h)
@@ -1607,6 +1593,9 @@ def main() -> None:
                         f"右 {gaps['right_push']:.4f} mm。")
     dial_fit.inspect(rep, p, load_manifold(stl / files["dial_fit_test"])[1])
     joint_checks.coupon(rep, p, load_manifold(stl / files["insert_fit_test"])[1])
+    from omnis_a import seam_fit
+    seam_fit.inspect(rep, p, *(load_manifold(stl / files[name])[1] for name in ("left_base", "left_foot")),
+                     [load_manifold(stl / files[name])[1] for name in seam_fit.NAMES])
     printing(rep, meshes, files)
     weights(rep, p)
     tipping(rep, p)

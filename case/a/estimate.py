@@ -78,7 +78,7 @@ ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "r
 ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear_usb_pcb_mock", "left_corner_clamp", "left_corner_washer", "right_aa_mock", "right_sensor_mock")
 
 
-ORDER += manifest.BRUSHUP
+ORDER += manifest.BRUSHUP + manifest.SEAM
 ORDER += manifest.BATTERY + ("left_control_frame",)
 ORDER += ("roof_fit_test", "web_fit_test")
 ORDER += ("plate_key", "rear_switch_slider", "rear_fit_test")
@@ -103,8 +103,8 @@ BEZELS = ("left_foot", "right_foot", "rear_fit_test")
 SILVER = ("left_base", "right_base")
 CORNER = ("left_corner_module", "left_encoder_retainer")  # plate 03, one preset
 BAYONET = ("right_ball_cup", "right_ball_bezel", "ball_bezel_fit_cup")
-ARACHNE = (*manifest.BRUSHUP, "left_control_frame", *BAYONET, *manifest.BATTERY, *CORNER, *SILVER, "left_plate", "right_plate", *BEZELS)
-REINFORCED = (*manifest.BRUSHUP, "left_control_frame", *BAYONET, "roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")
+ARACHNE = (*manifest.BRUSHUP, *manifest.SEAM, "left_control_frame", *BAYONET, *manifest.BATTERY, *CORNER, *SILVER, "left_plate", "right_plate", *BEZELS)
+REINFORCED = (*manifest.BRUSHUP, *manifest.SEAM, "left_control_frame", *BAYONET, "roof_fit_test", "web_fit_test", "_base", "_plate", "_foot", "corner_module", "encoder_retainer", "insert_fit_test", "rear_fit_test")
 
 
 def reinforcement(name, pilot_d=3.0):
@@ -112,7 +112,7 @@ def reinforcement(name, pilot_d=3.0):
                 "wall_generator": "arachne" if name in ARACHNE else "classic"}
     if name.endswith("_mock"):
         settings["minimum_sparse_infill_area"] = "5000"
-    if name.endswith("_foot"):
+    if name.endswith("_foot") or name in manifest.SEAM:
         # Fill the entire 5.60 mm slab, including the four pilot lands.
         settings["bottom_shell_layers"] = "28"
     if name in manifest.BATTERY:
@@ -120,6 +120,10 @@ def reinforcement(name, pilot_d=3.0):
     # Cover the two oblique inserts at Z=7.8 and 8.0 with solid infill.
     if name == "left_base":
         settings["top_shell_layers"] = "7"
+        # At Ø2.8 the pocket between the two boss walls turns sparse at print z=7.6,
+        # inside the oblique pressure bands. The 01a project fills it at every pilot.
+        if pilot_d == 2.8:
+            settings["minimum_sparse_infill_area"] = "50"
     # The two ear pilots of the encoder retainer print on their side: fill 1.4 mm under and over
     # them, and let Arachne close the small gaps between the wall loops round them. The corner
     # module shares plate 03 and so its preset.
@@ -160,6 +164,10 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
            "--load-filaments", str(settings["filament"]),
            "--orient", "0", "--arrange", "1", "--slice", "0",
            "--outputdir", str(work), "--export-3mf", out.name, str(stl)]
+    if support_audit and stl.stem.endswith("_foot"):
+        # The road audit reads STL coordinates. With supports on, the default arrangement turned
+        # left_foot by 90°. A turned foot still fails the audit.
+        cmd.insert(-1, "--allow-rotations=0")
     # CLI は実行した場所に result.json を書くので、作業用のフォルダで動かす。STL と作業用の
     # フォルダは絶対パスで渡してあるので、どこから呼んでも同じファイルを読む。
     try:
@@ -209,7 +217,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
                     return {"error": "角窓試験片の自動サポート区間数が基準と異なる", **lines}
             elif support_audit and not stl.stem.endswith(("_base", "_plate")) and lines["support_sections"]:
                 # 黒ベースは造形線の種類、高さ、位置、幅を toolpaths.inspect で照合済み。
-                if not (stl.stem in ("left_foot", "right_foot")
+                if not (stl.stem in ("left_foot", "right_foot", "seam_foot_fit_test")
                         and lines["support_sections"] == lines["support_interface_sections"]
                         == len(lines["pad_interface_z"])):
                     return {"error": "想定外の自動サポートがある", **lines}
@@ -313,7 +321,7 @@ def verify_guides(case, root, mark):
     for text in (case, root):
         if f"一式の指紋は `{mark}`" not in text:
             raise ValueError("READMEの指紋がSTL一式と一致しません")
-    for suffix, count in ((".stl`](", 47), (".3mf](", 26)):
+    for suffix, count in ((".stl`](", 49), (".3mf](", 27)):
         local = rows(case, suffix)
         if len(local) != count or local != rows(root.replace("](case/a/", "]("), suffix):
             raise ValueError(f"ルートとcase/aのREADMEで見積もりが一致しません（{count}行）")
@@ -334,7 +342,7 @@ def verify_guides(case, root, mark):
             raise ValueError(f"3MFの設定または穴数が一致しません {name}")
     if projects:
         raise ValueError(f"READMEにない3MFがあります {sorted(projects)}")
-    print("両READMEのSTL 47行、3MF 26行と配布用の壁設定を照合しました。")
+    print("両READMEのSTL 49行、3MF 27行と配布用の壁設定を照合しました。")
 
 
 def verify_plate_estimate(name, summary, readme):
@@ -441,8 +449,8 @@ def main() -> None:
     total = "合計" if not failed else f"合計（見積もれた {len(todo) - len(failed)} 個ぶん）"
     print(f"| {total} | {clock(seconds)} | {grams:.2f} | | |")
     bands = [r for r in results.values() if r.get("inserts")]
-    if not args.only and not failed and sum(r["inserts"] for r in bands) != 49:
-        failed.append("圧入穴の検査数が本体32か所と試験片17か所の合計に一致しない")
+    if not args.only and not failed and sum(r["inserts"] for r in bands) != 50:
+        failed.append("圧入穴の検査数が本体32か所と試験片18か所の合計に一致しない")
     if bands:
         print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレート、銀ケース、黒ベース、背面試験片、操作モジュールと押さえはArachne。"
               f"幅1.20 mmの帯に入る疎充填 {sum(r['sparse_mm2'] for r in bands):.5f} mm²、"

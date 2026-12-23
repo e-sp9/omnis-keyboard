@@ -134,9 +134,10 @@ def notch(side):
 
 
 def bezel(p):
-    wall = panel() ^ g.box(-10, 21, 0.60, 2.4, -2.38, 10)
+    wall = panel() ^ g.box(-10, 21, 0.60, 2.4, -2.36, 10)
     wall -= g.box(-10, 22, -1, 1.12, 6.47, 10)
-    root = along_x([(0.05, -4.5), (0.78, -4.5), (2.4, -2.36), (2.4, -2.2), (0.05, -2.2)], LEFT, RIGHT)
+    # Below the seam the panel stands on the upright rear face of the foot, above its fold.
+    root = g.box(LEFT, RIGHT, 0.05, 2.4 - p.seam_reveal, -4.5, -2.2)
     rail = g.box(8.5, 17.5, 0.32, 0.75, -2.3, 2.22)
     rail += along_x(
         [(0.32, 1.70), (0.75, 1.70), (0.75, 2.22), (-0.18, 2.22), (-0.18, 2.02), (0, 2.02)], 8.5, 17.5

@@ -1,5 +1,9 @@
 """外形、くびれ傾斜台（銀モノリス）、ウエイト内蔵薄型黒ベース（foot）、右手トラックボールのコーナーファセット。
 
+版 A-5.11.0-35deg：八角枠の下の辺から机へ下りる面（pavilion）を、銀モノリスと黒ベースで同じ平面にする。
+面の傾きは、ゴム足のくぼみに残す縁から求める。黒ベースの外面は foot_planes がすべて決める。奥と外側も
+合わせ目の上と同じ傾きのまま下ろし、机に近い所だけを内へ折る。
+
 版 A-5.3.1-35deg（案 1）：ファセットの向きを facet_yaw・facet_elev（+x から手前へ 35°、上へ 15°）で決め、
 球を奥へ寄せた。凸包はファセットの外面で切る（傾斜台の手前内側の下の角がファセットより外へ出るため）。
 凸包は 3 点の組から面を求めて作る（QuickHull が枠の角を落とすことがあるため）。黒ベースは、ファセットの側を
@@ -24,7 +28,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
-from manifold3d import CrossSection, JoinType, Manifold
+from manifold3d import CrossSection, Manifold
 
 from . import geom, layout as lay_mod, parts
 from .geom import EPS, Plane
@@ -547,6 +551,58 @@ def _raw_hull(p: Params, lay: Layout) -> Manifold:
                                                    skirt_plane(p, lay), facet_plane(p, lay)])
 
 
+def _tucked(flat: np.ndarray, reach: float, z: float, deg: float) -> Plane:
+    """水平な向き flat へ、高さ z で reach まで出て、下へ行くほど鉛直から deg だけ奥へ入る面。"""
+    a = math.radians(deg)
+    return Plane.through((*(math.cos(a) * flat), -math.sin(a)), (*(reach * flat), z))
+
+
+PAD_RIM_Z = 0.9    # くぼみのまわりに残す縁を測る高さ（pad_checks と同じ。くぼみの天井より上の断面）
+
+
+def pavilion(p: Params, lay: Layout) -> tuple[Plane, ...]:
+    """八角枠の下の辺から机へ下りる 3 面。
+
+    どの面も、上は枠の辺（1 枚目だけは、辺からファセットの面を bezel_apron だけ下へ延ばした稜）を通り、
+    下はゴム足のくぼみに pad_pocket_edge の縁を残す所まで奥へ寄せる。黒ベースは foot_planes で同じ平面を
+    机まで延ばすので、合わせ目に段も棚も出ない。
+    """
+    f = facet_frame(p, lay)
+    ahead = geom.unit(facet_normal(p, lay)[:2])
+    side = np.array([-ahead[1], ahead[0]])                     # ファセットに沿って内側の奥へ
+    low = f[f[:, 2] < f[:, 2].min() + 1e-6]
+    q1 = low[int((low[:, :2] @ side).argmax())]                 # 下の辺の、内側の端
+    q0 = f[int((f[:, :2] @ side - 1e-3 * f[:, 2]).argmax())]    # 内側の縦の辺の、下の端
+    pads = np.array(p.pad_sites)
+    keep = p.pad_pocket_d / 2.0 + p.pad_pocket_edge + p.seam_reveal
+
+    def fall(flat: np.ndarray, top: float, z: float, bottom: float) -> Plane:
+        return _tucked(flat, top, z, math.degrees(math.atan2(top - bottom, z - PAD_RIM_Z)))
+
+    chin = fall(ahead, float(q1[:2] @ ahead) + p.bezel_apron, float(q1[2]),
+                float((pads[1:3] @ ahead).max()) + keep)
+    # The plane through the slanted edge q0-q1 that is tangent to the third pocket's rim.
+    edge = q0 - q1
+
+    def tangent(yaw: float) -> tuple[float, np.ndarray, float]:
+        flat = np.array([math.cos(yaw), math.sin(yaw)])
+        run = float(edge[:2] @ flat) / float(edge[2])
+        return float(q1[:2] @ flat) - run * (q1[2] - PAD_RIM_Z) - float(pads[2] @ flat) - keep, flat, run
+
+    lo, hi = math.atan2(ahead[1], ahead[0]), 0.0                # 枠の正面から真横までの間で、縁がちょうど残る向き
+    if not tangent(lo)[0] > 0.0 > tangent(hi)[0]:
+        raise ValueError("八角枠の斜めの辺から、ゴム足の縁を残して机へ下りる面がありません")
+    for _ in range(60):
+        mid = (lo + hi) / 2.0
+        lo, hi = (mid, hi) if tangent(mid)[0] > 0.0 else (lo, mid)
+    _gap, flat, run = tangent(lo)
+    cheek = _tucked(flat, float(q1[:2] @ flat), float(q1[2]), math.degrees(math.atan(run)))
+    along = geom.unit(pads[3] - pads[2])
+    flat = np.array([along[1], -along[0]])
+    inner = fall(flat, float(q0[:2] @ flat), float(q0[2]), float(pads[2] @ flat) + keep)
+    return chin, cheek, inner
+
+
 @lru_cache(maxsize=32)
 def hull_planes(p: Params, lay: Layout) -> tuple[tuple[str, Plane], ...]:
     """右手の銀モノリス（凸包）の外面の平面。
@@ -578,9 +634,12 @@ def hull_planes(p: Params, lay: Layout) -> tuple[tuple[str, Plane], ...]:
             continue
         match = next(((nm, pl) for nm, pl in named if float(pl.n @ n) > 0.99999 and abs(pl.d - d) < 0.02), None)
         out.append(match if match is not None else ("hull", Plane(n, d)))
+    # The bezel and thumb sides run in single planes from the octagon to the desk.
+    out = [(name, pl) for name, pl in out
+           if name == "bottom" or pl.n[2] > -0.02 or pl.n[0] < 0.5 * math.hypot(*pl.n[:2])]
     # Use the same supporting planes for the exterior and its normal-offset
     # cavity. In particular the ridge must not uncover the hollow behind it.
-    return tuple(out) + tuple(("hull", pl) for pl in shoulders(p, lay))
+    return tuple(out) + tuple(("hull", pl) for pl in (*pavilion(p, lay), *shoulders(p, lay)))
 
 
 @lru_cache(maxsize=32)
@@ -755,78 +814,60 @@ def base_cavity_outline(p: Params, lay: Layout) -> CrossSection:
     return cavity(p, lay, roof=False).slice(p.foot_h + 0.05).simplify(geom.TINY)
 
 
-FOOT_CORNER = 2.2   # 黒ベースの角の C 面
+@lru_cache(maxsize=32)
+def foot_planes(p: Params, lay: Layout) -> tuple[Plane, ...]:
+    """黒ベースの側面。銀モノリスの下端の辺ごとに、合わせ目をまたいで続く面と、足もとの折り返し。
 
-
-def _foot_main(p: Params, lay: Layout) -> CrossSection:
-    """傾斜台の下の黒ベースの輪郭（凸）。
-
-    外側・手前・奥は銀ケースの最大幅より foot_inset 引っ込め、内側（親指側）は
-    foot_wing_x まで薄くスマートに張り出して 50° チルトの転倒防止支点とする。
+    どの面も、合わせ目の上と同じ傾きのまま下へ延ばす。下へ行くほど奥へ入る5面は、そのまま机まで続く。
+    垂直か、下へ行くほど外へ出る7面のうち6面（奥、外側、内側の奥の角）は、keel_z で折り、そこから机まで
+    keel_deg で絞る。残る小指側の手前の角は、下へ行くほど幅が狭まり、keel_z のすぐ上で1点になる。
+    その下では手前の面と小指側の面が稜線でつながるので、この角には折り返しの面を作らない。
+    どの面も合わせ目で seam_reveal だけ控えるので、嵌合のがたの範囲で黒ベースが動いても、
+    銀モノリスの外へ棚が出ない。
     """
-    sides = dict(_world_sides(p, lay))
-    # 外・手前・奥・斜め奥は壁下端（foot_h）から foot_inset 引っ込む（手前はくびれ前で測る）
-    planes = []
-    for name, pl in sides.items():
-        if name == "cheek":
-            # 内側は転倒防止ウイング（foot_wing_x）まで広げる
-            _, reach_cheek = _reach(pl, p.foot_h)
-            wing = max(p.foot_wing_x, reach_cheek - p.foot_inset)
-            planes.append(Plane((1.0, 0.0, 0.0), wing))
-        elif "-" in name and "cheek" in name:
-            # 内側角の面取りはウイング角へ移す（後で角落とし）
+    ring = np.concatenate(geom.polygons(corner_hull(p, lay).slice(p.foot_h + geom.TINY)))
+    out = []
+    for name, pl in hull_planes(p, lay):
+        level = math.hypot(*pl.n[:2])
+        if name in ("seam", "bottom") or level < 1e-6:
             continue
-        else:
-            planes.append(_riser(pl, p.foot_h, p.foot_inset))
-    # 内側ウイングの手前・奥角も C 面で揃える
-    front_r = _riser(sides["front"], p.foot_h, p.foot_inset)
-    back_r = _riser(sides["back"], p.foot_h, p.foot_inset)
-    wing_pl = next(pl for pl in planes if abs(pl.n[0] - 1.0) < 1e-6)
-    planes += [geom.chamfer(front_r, wing_pl, FOOT_CORNER), geom.chamfer(wing_pl, back_r, FOOT_CORNER)]
-    slab = geom.convex(planes + [Plane((0.0, 0.0, 1.0), p.foot_h), Plane((0.0, 0.0, -1.0), 0.0)])
-    return slab.slice(0.1).simplify(geom.TINY)
+        flat, reach = _reach(pl, p.foot_h)
+        flat = flat[:2]
+        on = ring[np.abs(ring @ flat - reach) < 0.03]
+        if len(on) < 2 or float(np.ptp(on @ np.array([-flat[1], flat[0]]))) < 0.05:
+            continue                                            # 合わせ目まで下りてこない面
+        under = math.degrees(math.asin(-float(pl.n[2])))
+        wall = _tucked(flat, reach - p.seam_reveal, p.foot_h, under)
+        out.append((wall, flat, under < 1.0))
+    # Fold only the walls that still have an edge at keel_z. A wall that has run out there
+    # gives way to the ridge between its neighbours.
+    ring = np.concatenate(geom.polygons(geom.convex(
+        [wall for wall, _, _ in out] + [Plane((0.0, 0.0, 1.0), p.foot_h), Plane((0.0, 0.0, -1.0), 0.0)]).slice(p.keel_z)))
+    planes = []
+    for wall, flat, folds in out:
+        planes.append(wall)
+        reach = _reach(wall, p.keel_z)[1]
+        if folds and np.count_nonzero(np.abs(ring @ flat - reach) < 1e-4) >= 2:
+            planes.append(_tucked(flat, reach, p.keel_z, p.keel_deg))
+    return tuple(planes)
 
 
-def foot_main(p: Params, lay: Layout) -> CrossSection:
-    """傾斜台の下の黒ベースの輪郭（左手と同じ形。右手は角の下まで広げる前の形）。"""
-    return _foot_main(p, lay)
+def foot_slab(p: Params, lay: Layout) -> Manifold:
+    """黒ベースの外形（凸多面体）。上面は合わせ目、下面は机の側。
 
-
-def _foot_corner(p: Params, lay: Layout) -> CrossSection:
-    """右手の黒ベースの輪郭（凸な多角形）。
-
-    傾斜台の下の黒ベースの輪郭と、銀モノリス（凸包）を真上から見た影をほかの辺と同じ foot_inset だけ
-    引っ込めた輪郭の凸包をとり、角を C 面で落とす。凹みのない多角形になる。
-
-    銀モノリスはファセットの外面で切ってあるので、傾斜台の下の輪郭の手前内側の角は、ファセットの側で
-    影より外へ出る。ファセットの側は影の端で切り、黒ベースが球の下へはみ出さないようにする（内側の
-    転倒防止の張り出しは残る）。
+    上下の面と折り目の頂点は z = foot_h、0、keel_z に丸める。溝を foot_h ちょうどまで抜くとき、切断の誤差ぶんの膜が残らない。
     """
-    shadow = geom.grow(corner_hull(p, lay).project().simplify(geom.TINY), -p.foot_inset)
-    pts = np.concatenate(geom.polygons(_foot_main(p, lay)) + geom.polygons(shadow))
-    hull = CrossSection.hull_points(pts)
-    ahead = geom.unit(facet_normal(p, lay)[:2])
-    side = np.array([-ahead[1], ahead[0]])
-    edge = max(float((poly @ ahead).max()) for poly in geom.polygons(shadow)) * ahead
-    big = geom.BIG
-    corners = np.array([edge - side * big, edge + side * big, edge + side * big - ahead * big,
-                        edge - side * big - ahead * big])
-    x, y = corners[:, 0], corners[:, 1]
-    if float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))) < 0.0:     # 反時計回りにそろえる
-        corners = corners[::-1]
-    hull = hull ^ geom.section(corners)
-    inner = geom.grow(hull, -FOOT_CORNER)
-    return inner.offset(FOOT_CORNER, JoinType.Square).simplify(geom.TINY)
-
-
-def foot_pieces(p: Params, lay: Layout) -> list[CrossSection]:
-    """黒ベースの輪郭（凸）。右手は角の下まで広げた凸な多角形。"""
-    return [_foot_corner(p, lay) if lay.has_corner else _foot_main(p, lay)]
+    solid = geom.convex((*foot_planes(p, lay), Plane((0.0, 0.0, 1.0), p.foot_h), Plane((0.0, 0.0, -1.0), 0.0)))
+    points = np.array(solid.to_mesh64().vert_properties)[:, :3]
+    for z in (0.0, p.keel_z, p.foot_h):
+        points[np.abs(points[:, 2] - z) < 1e-6, 2] = z
+    # Four faces meet at each end of the fold. Merge the copies left by the cuts.
+    return geom.point_hull(np.unique(points.round(7), axis=0))
 
 
 def foot_outline(p: Params, lay: Layout) -> CrossSection:
-    """薄型黒ベースプレートの接地輪郭（z = 0）。右手は角の凸包の影まで凸な多角形に広げる。"""
-    return geom.union_all(foot_pieces(p, lay)).simplify(geom.TINY)
+    """黒ベースの底面の輪郭（z = 0）。"""
+    return foot_slab(p, lay).slice(0.0).simplify(geom.TINY)
 
 
 def weight_bays(p: Params, lay: Layout) -> list[tuple[float, float, float, float]]:
@@ -965,27 +1006,12 @@ def _ball_lock_pillars(p: Params, lay: Layout) -> Manifold:
 
 
 def pad_centres(p: Params, lay: Layout) -> list[np.ndarray]:
-    """手前の斜辺の両端を支え、奥の追加の1点は背面の左右の下穴の間に置く。"""
-    reach = geom.grow(foot_outline(p, lay), -(p.pad_pocket_d / 2.0 + p.pad_pocket_edge))
-    pts = geom.polygons(reach)[0]
-    lo, hi = pts.min(axis=0), pts.max(axis=0)
-    out = []
-    for corner in ((lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])):
-        d = np.linalg.norm(pts - np.asarray(corner), axis=1)
-        out.append(pts[int(d.argmin())])
-    if lay.has_corner:
-        ahead = geom.unit(facet_normal(p, lay)[:2])
-        edges = np.roll(pts, -1, axis=0) - pts
-        outward = np.stack([edges[:, 1], -edges[:, 0]], axis=1) / np.linalg.norm(edges, axis=1)[:, None]
-        if float(np.sum(pts[:, 0] * edges[:, 1] - pts[:, 1] * edges[:, 0])) < 0.0:     # 時計回りの輪郭
-            outward = -outward
-        i = int((outward @ ahead).argmax())
-        out[1:2] = [pts[i], pts[(i + 1) % len(pts)]]
-        # 奥は背面下穴の中点より電池室側に支点を寄せる。X=41なら電池室の
-        # 突起逃げ直下の床厚1.20 mmと底ネジざぐり周囲の壁厚2.50 mm以上を保ち、
-        # 既定径の背面インサート下穴の真下も避けられる。
-        out.append(np.array([41.0, hi[1]]))
-    return out
+    """ゴム足のくぼみの中心。手前の斜辺の両端と四隅の近くを支え、奥の中央の1点は背面の左右の下穴の間に置く。
+
+    X=54 の1点は、電池室の床厚1.20 mmと底ネジのざぐりとの壁厚2.50 mm以上を保ち、背面インサートの下穴の
+    真下も避ける。
+    """
+    return [np.array(site) for site in p.pad_sites]
 
 
 def pad_pockets(p: Params, lay: Layout) -> Manifold:
@@ -998,14 +1024,7 @@ def pad_pockets(p: Params, lay: Layout) -> Manifold:
 
 def foot(p: Params, lay: Layout) -> Manifold:
     """薄型ウエイト内蔵黒ベース（印刷向きも同じ。底面にゴム足用のくぼみ、上面にウエイト溝＋位置決めリブ＋右ボールロック支柱）。"""
-    b = p.foot_bevel
-    slab = None
-    for outline in foot_pieces(p, lay):
-        piece = geom.prism(outline, 0.0, p.foot_h - b)
-        if b > 0.0:
-            piece += geom.loft(outline, p.foot_h - b, geom.grow(outline, -b), p.foot_h)
-        slab = piece if slab is None else slab + piece
-    m = slab + _foot_lip(p, lay)
+    m = foot_slab(p, lay) + _foot_lip(p, lay)
     # 上面開きウエイトポケット（底板 p.foot_h - p.weight_bay_d = 1.4 mm 残し、ブリッジゼロ）
     z_floor = p.foot_h - p.weight_bay_d
     for x0, x1, y0, y1 in weight_bays(p, lay):

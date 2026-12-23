@@ -66,7 +66,11 @@ from dataclasses import dataclass, replace
 #          ダイヤルのハブをパッド3か所の締まりばめにした。
 #   A-5.9.0-35deg  右の窓を拡げ、球を外から着脱する回転ベゼルを追加（D-075）。
 #   A-5.10.0-35deg  頂部と背面の面取り、親指キー下の反射面、左八角枠と主基板の角カット（D-080）。
-MODEL = "A-5.10.0-35deg"
+#   A-5.11.0-35deg  銀ケースと黒ベースを1つの多面体に見せる（D-083）。角の八角枠の下の辺ごとに1枚の面を
+#          机まで通し、奥と外側も合わせ目の上と同じ傾きのまま下ろして、底から2.0 mmの所だけを37°内へ折る。
+#          黒ベースの張り出しと上縁のC面はなくした。ゴム足6点を置き直し、合わせ目の試験片を加えた。
+#          高さ30 mm以上の外形、窓、基板まわりは変えない。
+MODEL = "A-5.11.0-35deg"
 
 # Fixed tooling shared by the full case, cell gauge and fit coupon.
 AA_X, AA_Y, AA_Z = 23.8, 29.0, 9.35
@@ -167,10 +171,9 @@ class Params:
 
     # ---- 薄型ウエイト内蔵黒ベース（foot：市販 5g バランスウエイトとゴム足）--
     foot_h: float = 5.6         # 黒ベースの厚み（底床 1.4 mm + ウエイト溝 4.2 mm）
-    foot_inset: float = 1.5     # 外側・手前・奥の水平引っ込み（銀ケース下端から）
-    foot_step: float = 1.5
-    foot_wing_x: float = 104.0  # 内側へ張り出す薄型ベース端（机座標 x。50° 転倒防止の支点）
-    foot_bevel: float = 1.0     # 黒ベース上縁のシャープな 45° C面
+    seam_reveal: float = 0.15   # 合わせ目で黒ベースを控える水平量。嵌合のがたで黒ベースが外へ出ない値
+    keel_z: float = 2.0         # 銀ケースの壁が内へすぼまらない外側・奥で、黒ベースの面を内へ折る高さ（底面から）
+    keel_deg: float = 37.0      # 同じ所で、折り目から机ぎわまでを絞る角度（鉛直から）
     floor_t: float = 5.6        # 底板全体の厚み
     foot_lip_h: float = 1.4     # 銀モノリス底開口の内側へ嵌る面取り付き位置決めリブの高さ
     foot_lip_w: float = 1.4     # 位置決めリブの幅
@@ -190,6 +193,9 @@ class Params:
     pad_pocket_d: float = 8.6
     pad_pocket_depth: float = 0.6
     pad_pocket_edge: float = 2.6
+    # くぼみの中心（左の机座標）。2番目と3番目を結ぶ線は、右 Enter の転倒力を決める 35° の線に載せる。
+    pad_sites: tuple = ((7.52, -32.05), (82.10, -32.16), (96.96, -10.93),
+                        (96.90, 28.50), (8.10, 29.68), (54.00, 36.88))
     cable_w: float = 9.6
     cable_h: float = 4.0
     cable_sill: float = 1.7  # 旧版との互換用。長丸穴の高さは背面基板の座面から決まる。
@@ -330,7 +336,8 @@ class Params:
     ball_snap: float = 0.45         # カップの左右の爪が窓の縁より外へ出る量（窓の縁の受け溝に掛かる。0.4 mm ノズルの線幅より大きく）
     ball_flange: float = 1.8        # カップのフランジが窓より外へ出る幅（左右と下だけ。屋根側は窓の輪郭で止める）
     ball_chan_gap: float = 0.6      # カップと、角の空洞のカップを差し込む通路のすき間（切妻の天井と左右）
-    facet_skirt: float = 37.0       # ファセットの枠の下から黒ベースへ下りるスカートの実オーバーハング角（度）
+    facet_skirt: float = 37.0       # 手前の壁から枠の下へ回り込む面を決めるスカートの実オーバーハング角（度）
+    bezel_apron: float = 1.5        # 八角枠の下の辺より下へ、ファセットの面を延ばす水平量（ここから下を絞る）
 
     # ---- 仮基板、部品外形、背面固定（長さは mm）---------------------------------
     # The same joint data drives the cutters, assembly, gauges and section views.

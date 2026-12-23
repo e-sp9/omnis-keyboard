@@ -307,8 +307,9 @@ def deck_lugs(p, lay):
 
 def base_pillars(p, lay):
     z, d = p.foot_h, p.insert_boss_d
+    # 内側奥の受けは、角を落とす42°の壁へ直角に突き当てる。離すと、壁との間に位置決めリブが薄く残る。
     shapes = []
-    for q, end in zip(p.base_screws, [(24, -43), (28.5, 45), (94, 35)], strict=True):
+    for q, end in zip(p.base_screws, [(24, -43), (28.5, 45), (97.4, 43.0)], strict=True):
         post = shaft(d, z, z + 8.0, q)
         web = shaft(d, z, z + 8.0, end)
         shapes.append(Manifold.batch_hull([post, web]))

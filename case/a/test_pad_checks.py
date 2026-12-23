@@ -42,16 +42,17 @@ class Pads(unittest.TestCase):
         self.assertIn("くぼみが5か所", self.inspect(self.foot + geom.prism(disk, 0, .65)))
         self.assertIn("径または円形", self.inspect(self.foot - fasteners.shaft(8.61, -1, .6, c)))
         self.assertIn("橋が10 mm", self.inspect(self.foot - fasteners.shaft(10.1, -1, .6, c)))
-        self.assertIn("ざぐりとの壁厚", self.inspect(self.foot - fasteners.shaft(4.7, -1, 2.6, P.base_screws[2])))
+        self.assertIn("ざぐりとの壁厚", self.inspect(self.foot - fasteners.shaft(7.8, -1, 2.6, P.base_screws[2])))
         self.assertIn("深さ", self.inspect(self.foot - geom.prism(disk, .5, .61)))
         self.assertIn("深さ", self.inspect(self.foot + geom.prism(disk, .59, .65)))
 
     def test_position(self):
         for index, delta, expected in (
-            (0, (-.01, 0), "外周余白"),
-            (3, (-.1, 0), "ざぐりとの壁厚"),
+            (1, (.01, 0), "の外周余白"),
+            (4, (0, .06), "底面での外周余白"),
+            (3, (-1.3, 1.4), "ざぐりとの壁厚"),
             (5, P.base_screws[1] - self.centres[5], "ドライバーの干渉"),
-            (5, (-.02, 0), "背面下穴の平面投影"),
+            (5, (6.5, -1), "背面下穴の平面投影"),
         ):
             with self.subTest(expected):
                 centres = np.array(self.centres)
@@ -66,12 +67,18 @@ class Pads(unittest.TestCase):
                             self.assertIn(expected, self.inspect(moved, P.with_(insert_hole_d=diameter)))
 
     def test_rear_pilot_position(self):
-        # 下穴を左右から中央に寄せる。許容範囲は背面基板の配置に追従する。
-        screws = tuple((.995 * x, y) for x, y in P.rear_screws)
-        for diameter in (3.0, 3.1, 3.2):
-            p = P.with_(rear_screws=screws, insert_hole_d=diameter)
-            errors = self.inspect(self.foot, p)
-            self.assertEqual("背面下穴の平面投影" in errors, diameter == 3.0)
+        # 奥のゴム足は、背面の下穴をどの径にしても平面投影で重ならない。下穴が近づけば見つける。
+        rot, origin = fasteners.rear_frame(P, self.lay)
+        for diameter in (2.8, 3.0, 3.2):
+            p = P.with_(insert_hole_d=diameter)
+            self.assertEqual(self.inspect(self.foot, p), "")
+            near = rot.T @ (np.array([*self.centres[5], origin[2]]) - origin)
+            close = p.with_(rear_screws=((near[0] + 5.5, near[1]), *P.rear_screws[1:]))
+            errors = self.inspect(self.foot, close)
+            self.assertIn("背面下穴の平面投影", errors)
+            self.assertNotIn("背面下穴の干渉", errors)
+            # 深くしてくぼみに届けば、立体の干渉も見つける。
+            self.assertIn("背面下穴の干渉", self.inspect(self.foot, close.with_(insert_depth=7.5)))
 
     def test_floor(self):
         for c, label in (((20, 31), "電池室"), ((41, 10), "ウエイト室")):
@@ -79,8 +86,6 @@ class Pads(unittest.TestCase):
         for h in (1.20, 1.19):
             errors = self.inspect(self.foot - fasteners.shaft(1, h, 10, (20, 31)))
             self.assertEqual("床厚" in errors, h < 1.20)
-        deeper = P.with_(insert_depth=7.5, insert_hole_d=3.2)
-        self.assertIn("背面下穴の干渉", self.inspect(self.foot, deeper))
 
     def test_bridge_length(self):
         with patch.object(check, "PRINTED", ("left_foot",)):
