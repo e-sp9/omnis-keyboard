@@ -78,7 +78,7 @@ class CeramicTest(unittest.TestCase):
 
         def center(floor, width):
             stock = [(-1.7, floor, base, np.array([.2])),
-                     (.7, .9, walls, np.full(2, width / 2))]
+                     (ceramic.STOP_Z, ceramic.STOP_Z + .2, walls, np.full(2, width / 2))]
             return roads.bearing_center(stock)[0]
 
         np.testing.assert_allclose(center(-1.5, .4), 0, atol=1e-7)
@@ -92,6 +92,15 @@ class CeramicTest(unittest.TestCase):
         for u in cad.SEATS:
             with self.assertRaisesRegex(ValueError, "stop unloads.*mu=0.0"):
                 check.check_load(u, old)
+
+    def test_low_stops_allow_rolling_off_floor_despite_static_balance(self):
+        height, sine = .70, .475
+        y = sine * np.sqrt(1.5**2 - height**2)
+        x = np.sqrt(1.5**2 - height**2 - y**2)
+        stops = np.array([[0, 0, -1.5], [-x, y, height], [x, y, height]]) / 1.5
+        for u in cad.SEATS:
+            with self.subTest(seat=u), self.assertRaisesRegex(ValueError, "stop pivot at mu=0.35"):
+                check.check_load(u, stops)
 
     def test_central_seat_rolls_out_only_under_tangential_force(self):
         # A V and an upper stop hold static weight. Friction toward -Z can
@@ -112,6 +121,11 @@ class CeramicTest(unittest.TestCase):
         tie = self.at_center(cad.box(-.9, .9, 1.4, 2, 2, 3))
         with self.assertRaisesRegex(ValueError, "removal pin"):
             check.inspect(self.cup + tie, self.face, cad.p)
+
+    def test_slot_fits_thin_pin_only(self):
+        lip = self.at_center(cad.box(.24, .7, 1.25, 1.75, 1.2, 2))
+        with self.assertRaisesRegex(ValueError, "removal pin"):
+            check.inspect(self.cup + lip, self.face, cad.p)
 
     def test_unsupported_short_inner_road(self):
         road = [(np.array([0., 0.]), np.array([.13, 0.]), .35, "Inner wall")]

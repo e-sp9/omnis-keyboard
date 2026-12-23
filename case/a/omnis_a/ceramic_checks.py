@@ -28,6 +28,27 @@ def clearance(solid, center, radius):
 WEIGHT = 1.154
 PRESS = 5.
 SOCKET_MU = .35
+BALL_MU = .35
+PIN_R = .32  # Ø0.60 plus radial clearance
+PIN_Z = 1.
+PIN_START = 1.45
+PIN_STROKE = 1.2
+
+
+def check_pivot(contacts, normal, load):
+    """Minimum closing moment over the full disk of tangential forces."""
+    floor, left, right = 1.5 * np.asarray(contacts)
+    axis = cad.g.unit(right - left)
+    # Orient the axis so positive rotation moves the centre into the floor.
+    if np.cross(axis, -left) @ floor < 0:
+        axis = -axis
+    # axis · (arm × force) = (axis × arm) · force. The worst drag is
+    # opposite the projection of this lever onto the ball's tangent plane.
+    lever = np.cross(axis, -1.5 * normal - left)
+    closing = lever @ normal
+    tangent = np.linalg.norm(lever - closing * normal)
+    margin = load * (closing - BALL_MU * tangent)
+    require(margin > 0, f"stop pivot at mu={BALL_MU}: {margin:.5f} N mm")
 
 
 def equilibrium(contacts, normal, share, socket_mu=SOCKET_MU):
@@ -44,8 +65,8 @@ def equilibrium(contacts, normal, share, socket_mu=SOCKET_MU):
     for angle in range(0, 360, 15):
         t = np.radians(angle)
         direction = np.cos(t) * x + np.sin(t) * np.cross(normal, x)
-        for load, mu in [(WEIGHT * share, 0.), (WEIGHT * share, .35),
-                         ((WEIGHT + PRESS) * share, .35), (.5, .2)]:
+        for load, mu in [(WEIGHT * share, 0.), (WEIGHT * share, BALL_MU),
+                         ((WEIGHT + PRESS) * share, BALL_MU), (.5, .2)]:
             force = load * (normal + mu * direction)
             moment = np.cross(-1.5 * normal, force)
             # First rule out translation even if the hard stops are slippery.
@@ -55,6 +76,8 @@ def equilibrium(contacts, normal, share, socket_mu=SOCKET_MU):
             if mu:
                 _, error = nnls(matrix, -np.r_[force, moment])
                 require(error < 1e-8, f"stop torque at {angle}° (mu={mu})")
+    for load in (WEIGHT, WEIGHT + PRESS):
+        check_pivot(n, normal, load * share)
 
 
 def check_load(u, contacts):
@@ -82,11 +105,12 @@ def seat(cup, u):
         # The lower edge of the vertical land is the contact, not the
         # adjoining ramp. Recover it by intersecting the measured planes.
         ray = np.array([sign * socket.COSINE, socket.SINE, 0.])
-        q, wall = hit([0, 0, .82], 3 * ray, "stop")
-        r, ramp = hit([0, 0, .65], 3 * ray, "stop ramp")
+        q, wall = hit([0, 0, socket.STOP_Z + .12], 3 * ray, "stop")
+        r, ramp = hit([0, 0, socket.STOP_Z - .05], 3 * ray, "stop ramp")
         require(wall @ ray < -.9999 and ramp[2] < -.5, "stop shape")
         edge = np.linalg.solve([wall, ramp, np.cross(wall, ramp)], [wall @ q, ramp @ r, 0])
-        require(abs(np.linalg.norm(edge) - 1.5) < .0001 and edge[2] > .69, "stop position")
+        require(abs(np.linalg.norm(edge) - 1.5) < .0001 and
+                abs(edge[2] - socket.STOP_Z) < .0001, "stop position")
         points.append(edge)
         for z in np.linspace(-socket.LENGTH + .1, .8, 45):
             for offset in (-.65, -.45, -.2):
@@ -98,10 +122,10 @@ def seat(cup, u):
         q, _ = hit([0, -.4, 0], [sign * 3, 0, 0], "clip throat")
         require(abs(abs(q[0]) - socket.THROAT) < .001, "clip throat")
     check_load(u, np.array(points) / 1.5)
-    # Sweep a vertical pin from behind the equator past the throat. The
-    # back stays blind, so the release slot cannot pierce the outside wall.
-    tool = cad.cyl(.14, -.2, 10, (0, 1.65))
-    sweep = cad.M.batch_hull([tool, tool.translate((0, -1.25, 0))])
+    # Sweep the pin from behind the upper hemisphere past the throat.
+    require(np.hypot(PIN_START - PIN_R, PIN_Z) > 1.5, "pin hits seated ball")
+    tool = cad.cyl(PIN_R, PIN_Z, 10, (0, PIN_START))
+    sweep = cad.M.batch_hull([tool, tool.translate((0, -PIN_STROKE, 0))])
     require((sweep ^ local).is_empty(), "blocked removal pin")
     return origin
 

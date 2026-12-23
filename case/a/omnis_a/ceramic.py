@@ -7,9 +7,9 @@ from .params import SEAT_R
 LENGTH = 9.7
 THROAT = 1.335
 HALF = 4.08
-STOP_Z = .7
+STOP_Z = 1.1
 STOP_R = np.sqrt(SEAT_R**2 - STOP_Z**2)
-SINE = .475
+SINE = .521
 COSINE = np.sqrt(1 - SINE**2)
 
 
@@ -72,15 +72,16 @@ def socket(cup, center, direction, bias=0.):
 
     # Both horizontal cuts are tangent to the ball at STOP_Z, where a
     # ramp meets a vertical land. The preceding layer must clear the
-    # wider circle at z=.5, including the whole height of its bead.
+    # wider circle at z=.9, including the whole height of its bead.
     def wedge(z):
-        r = STOP_R + np.interp(z, [.3, .6, STOP_Z], [.24, .11, 0.])
+        r = STOP_R + np.interp(z, [.3, .8, 1., STOP_Z], [.55, .33, .185, 0.])
 
         def x(y):
             return (r - y * SINE) / COSINE
         return g.section([(-x(-1), -1), (x(-1), -1), (x(1.8), 1.8), (-x(1.8), 1.8)])
 
-    slot += loft(wedge, [-SEAT_R, .3, .6, STOP_Z, 15.])
+    slot += loft(wedge, [-SEAT_R, .3, .8, 1., STOP_Z, 15.])
+    slot += g.box(-.4, .4, 0, 1.8, .5, 15)
 
     def web(z):
         return g.rect(0, .42 + shift(z, direction), 1.58, 1.62)

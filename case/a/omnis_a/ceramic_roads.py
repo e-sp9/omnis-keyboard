@@ -6,7 +6,8 @@ from scipy.optimize import root
 
 from . import bezel as cad, ceramic as socket
 from .bezel_checks import sphere
-from .ceramic_checks import LIFT, RADII, RIM_MIN, focus, check_load
+from .ceramic_checks import (LIFT, PIN_R, PIN_START, PIN_STROKE, PIN_Z,
+                             RADII, RIM_MIN, focus, check_load)
 from .roof_audit import geometry, require
 
 # Additional allowances, beyond the commanded full line width. These are
@@ -198,9 +199,9 @@ def bearing_center(stock):
     require(abs(floor + 1.5) < .0005, f"printed seat height {floor}")
     halves = [[], []]
     for lo, hi, lines, r in stock:
-        if hi > -.2:
-            slot = sh.LineString([(0, 1.65), (0, .4)])
-            require(np.all(sh.distance(slot, lines) - r >= .14), "blocked printed pin")
+        if hi > PIN_Z:
+            slot = sh.LineString([(0, PIN_START), (0, PIN_START - PIN_STROKE)])
+            require(np.all(sh.distance(slot, lines) - r >= PIN_R), "blocked printed pin")
         dz = np.clip(0, lo, hi)
         if abs(dz) >= 1.5 - 1e-6:
             continue
