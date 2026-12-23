@@ -25,8 +25,8 @@ RIGHT_FILL = {
     "plate": 19.58 / (PLA * 18568.58422),
     "base": 42.40 / (PLA * 39295.40346),
     "foot": 69.12 / (PLA * 60517.52484),
-    "ball_cup": 12.48 / (PLA * 10574.29664),
-    "ball_bezel": 3.81 / (PLA * 3090.84443),
+    "ball_cup": 12.12 / (PLA * 10378.86960),
+    "ball_bezel": 3.50 / (PLA * 2838.59587),
     "main_pcb": 12.54 / (PLA * 10048.03411),
     "ball_pcb": 1.0740753,
     "rear_pcb": 1.65 / (PLA * 1282.35159),
@@ -141,6 +141,11 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                 grams, nominal = LEFT_PRINT_MASSES[LEFT_STL[name]]
                 density = grams / nominal
             items.append((vol * density, c))
+    if side == "right":
+        from . import bezel
+        # Three 3 mm bearings at assumed zirconia density 6 g/cm³.
+        for u in bezel.SEATS:
+            items.append((.006 * 4 * math.pi * bezel.SEAT_R**3 / 3, bezel.R @ (bezel.C + 29 * u) + bezel.O))
     from . import fasteners, rear
     if not loose:
         slider = geom.move(rear.slider().translate((p.switch_x, 0, 0)), *fasteners.rear_frame(p, lay))

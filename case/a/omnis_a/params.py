@@ -70,7 +70,8 @@ from dataclasses import dataclass, replace
 #          机まで通し、奥と外側も合わせ目の上と同じ傾きのまま下ろして、底から2.0 mmの所だけを37°内へ折る。
 #          黒ベースの張り出しと上縁のC面はなくした。ゴム足6点を置き直し、合わせ目の試験片を加えた。
 #          高さ30 mm以上の外形、窓、基板まわりは変えない。
-MODEL = "A-5.11.0-35deg"
+#   A-5.12.0-35deg  右カップに直径3 mmのセラミック球を3個圧入し、ベゼル内周を広げた（#58）。
+MODEL = "A-5.12.0-35deg"
 
 # Fixed tooling shared by the full case, cell gauge and fit coupon.
 AA_X, AA_Y, AA_Z = 23.8, 29.0, 9.35
@@ -513,7 +514,9 @@ DEFAULT = Params()
 # D-075. Right window only. The left insert, common hull and internal
 # opening locators still use ball_win_* above. Dimensions in mm and degrees.
 WINDOW_HW, WINDOW_KNEE, WINDOW_TOP_HALF = 29.55, 11.79, 7.07
-SEAT_R, SEAT_FRONT, SEAT_SPREAD = 1.60, 7.0, 40.0
+# Put the three 3 mm seat floors on layer boundaries (Z=14.6, 19.6, 19.6).
+# Solve the optical constraint in bezel.seat_directions for the side elevation.
+SEAT_R, SEAT_FRONT, SEAT_SPREAD = 1.50, 7.13097512, 39.67096442
 TURN = 18
 DEPTH, BORE, OD, TIP = 3.6, 27.99, 27.70, 28.74
 # Each slot takes a rigid lug. A separate, bed-supported leaf is part
@@ -532,15 +535,17 @@ BEAM_R, BEAM_W, BEAM_H = 28.57, 1.493, 1.0
 ARM_LENGTH = math.radians(sum(FOLLOWER) / 2 - ROOT) * (BEAM_R + BEAM_W / 2)
 CONTACT_R, LEDGE, PRELOAD = 27.83, 28.31, 0.2
 SHOE = (-4.28, 15.17)
-CAM = [(-2.58, OD), (-1.44, CONTACT_R + 0.232), (-0.55, CONTACT_R + 0.232), (1.25, OD)]
+# The enlarged throat changes the sliced cam. Advance the lead-in by
+# 0.003 degrees to retain the three 0.027–0.031 mm locked deflections.
+CAM = [(-2.583, OD), (-1.44, CONTACT_R + 0.232), (-0.55, CONTACT_R + 0.232), (1.25, OD)]
 WELL = 30.6
 HEIGHT, BEVEL, LIP_BEVEL = 1.60, 0.35, 0.50
 REVEAL, LAP = 0.15, 0.86
-LIP_R, LIP_Y = 24.805, 0.028
+LIP_R, LIP_Y = 25.18, 0.028
 RIM = 3.8
 
 STAND_ANGLE = 15
-STAND_Y = -36.8
+STAND_Y = -37.6
 FLANGE = 1.10
 BEVEL_Z = 0.9
 FLANGE_FACES = ((0, 17, WINDOW_HW), (180, 17, WINDOW_HW), (270, 31, 29.422))

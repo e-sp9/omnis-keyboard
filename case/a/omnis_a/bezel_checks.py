@@ -422,7 +422,7 @@ def motion_checks(pair, result, tests, obs, big):
         )
         > 0.01
     )
-    # Recessing the silver rim cannot restore the lost ball clearance.
+    # Keep the former press stroke clear of the ball even though the case still blocks it.
     result["push_controls_mm3"] = {
         str(u): {
             k: contact(m.translate((0, 0, u)), other)
@@ -438,8 +438,8 @@ def motion_checks(pair, result, tests, obs, big):
         str(u): m.translate((0, 0, u)).min_gap(big, 1) for u in (0.25, 0.30, 0.40)
     }
     assert (
-        max(result["push_gap_mm"].values()) < 0.12
-        and result["push_controls_mm3"]["0.4"]["ball"] > EPS
+        min(result["push_gap_mm"].values()) > 0.25
+        and result["push_controls_mm3"]["0.4"]["ball"] < EPS
     )
     # Exact planar distance between the projected grooves and all facets
     # of the constant octagonal blank, including the entrance corners.
@@ -462,6 +462,7 @@ def motion_checks(pair, result, tests, obs, big):
     result["heel_inward_control_mm3"] = contact(cup.translate((0, 0, 0.2)), obs["foot"])
     result["entry_radial_clearance_mm"] = RACK - TIP
     result["vertex_catch_mm"] = 27.425 - LIP_R
+    assert result["vertex_catch_mm"] >= 2.2
     # Check the supporting polygon of the printed feet and the vertical
     # projection of the seated ball. The loose trial has no case underneath.
     points = np.asarray(trial().rotate((STAND_ANGLE, 0, 0)).to_mesh().vert_properties)
@@ -542,7 +543,7 @@ def cover_checks(items, obs):
         sweep_gaps[d] = np.hypot(bound, center[2]) - r
     assert sweep_gaps["55.15"] >= 0.12
     for values in (gaps, analytic):
-        assert 0.20 <= values["55.0"] <= 0.26 and values["55.15"] >= 0.12, values
+        assert 0.55 <= values["55.0"] <= 0.61 and values["55.15"] >= 0.44, values
     return dict(
         height_mm=HEIGHT,
         overlap_mm=LAP,

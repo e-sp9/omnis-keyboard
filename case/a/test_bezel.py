@@ -72,15 +72,15 @@ class BezelTest(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 verify.preload(widths, cad.PRELOAD, d)
 
-    def test_no_push_clearance(self):
+    def test_push_clearance(self):
         ball = verify.sphere(verify.MAX)[0]
         face = cad.bezel()
-        self.assertLess(face.translate((0, 0, 0.25)).min_gap(ball, 1), 0.12)
-        self.assertGreater(verify.contact(face.translate((0, 0, 0.4)), ball), 0.01)
+        self.assertGreater(face.translate((0, 0, 0.25)).min_gap(ball, 1), 0.30)
+        self.assertLess(verify.contact(face.translate((0, 0, 0.4)), ball), verify.EPS)
 
-    def test_recess_only_solves_the_case_collision(self):
+    def test_recess_clears_octagon_through_turn(self):
         # Cut a full circular relief in a copy of the shell. It clears
-        # all rotating corners, but the lip is still too close to the ball.
+        # all rotating corners. Check the deeper lip relief over the same arc.
         silver = cad.local(cad.assembly.base_world(cad.p, "right"))
         ball = verify.sphere(verify.MAX)[0]
         for travel in (0.25, 0.30, 0.40):
@@ -88,7 +88,7 @@ class BezelTest(unittest.TestCase):
             for t in np.linspace(0, cad.TURN, 19):
                 sample = verify.pose(t).translate((0, 0, travel))
                 self.assertLess(verify.contact(sample, recessed), verify.EPS)
-                self.assertLess(sample.min_gap(ball, 1), 0.12)
+                self.assertGreater(sample.min_gap(ball, 1), 0.25)
 
     def test_moving_flange_bound(self):
         bound = verify.motion_envelope(False)

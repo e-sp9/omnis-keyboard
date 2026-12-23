@@ -3,7 +3,8 @@
 from collections import Counter, defaultdict
 import numpy as np
 import shapely as sh
-from . import bezel_support as ceiling, roof_audit
+from . import bezel_support as ceiling, roof_audit, ceramic_roads
+from .ceramic_checks import RIM_MIN
 from .bezel import (
     START, TURN, BEAM_R, BEAM_H, PRELOAD, LEDGE, ROOT, FOLLOWER, SHOULDER,
     STOP, SHOE, REVEAL, LIP_Y, aperture, g, DEPTH, FLANGE_FACES, BACK, GAUGE_Z, HEIGHT,
@@ -260,10 +261,8 @@ def ceiling_check(part, layers, supports, feeds, gcode, brim):
             ("gauge", [r for r in rows if r["z"] > 27]),
         ):
             stats[f"weakest_{name}"] = min(band, key=lambda r: r["min_fraction"] or 0)
-        section = roof_audit.ink(layers[min(levels, key=lambda z: abs(z - 20))])
-        stats["root_components"] = len(sh.get_parts(section))
-        if stats["root_components"] != 1:
-            failures.append("separate gauge roots")
+        z = min(levels, key=lambda h: abs(h - 20))
+        stats["root_components"] = ceramic_roads.gauge_backbone(roof_audit.ink(layers[z]), z)
     stats.update(passed=not failures, failures=failures)
     return stats, rows
 
@@ -408,8 +407,8 @@ def lip_clearance(layers):
     def bound(push):
         return np.hypot(dr, np.asarray(dz) - push).min() - MAX
 
-    roof_audit.require(bound(0) >= .12 and bound(.25) < .02 and bound(.4) < 0,
-                       "Unexpected sliced ball clearance")
+    roof_audit.require(bound(0) >= .44 and bound(.4) > .25,
+                       "Insufficient swept lip clearance")
     return float(bound(0))
 
 
@@ -418,6 +417,9 @@ def audit(objects, supports, brim, gcode):
 
     labels = {label: (part, origin) for label, (part, origin, *_) in objects.items()}
     paths = profile_paths(gcode, labels)
+    cup_layers, = [layers for part, _, layers, _ in objects.values() if part in CUPS]
+    clips, seats = ceramic_roads.clips(cup_layers)
+    positions = [position for _, position, _, _ in seats]
     parts = {}
     for part, origin, layers, feeds in objects.values():
         local = [(a - origin, b - origin, w, kind) for a, b, w, kind in brim]
@@ -426,7 +428,14 @@ def audit(objects, supports, brim, gcode):
         roof_audit.require(stats["passed"] and air["passed"], str(stats["failures"] + air["failures"]))
         parts[part] = dict(layers=len(layers), air_mm=air["total_mm"],
                            weak_mm=stats["longest_weak"]["weak_mm"])
+        clearance = ceramic_roads.gaps(layers, part == FACE, positions)
+        parts[part]["sphere_gaps"] = clearance
+        roof_audit.require(min(clearance["worst_mm"]) > 0, f"Locked pinch: {part} {clearance}")
         if part in CUPS:
+            roof_audit.require(min(clearance["seated_mm"] + clearance["raised_mm"]) >= RIM_MIN,
+                               f"Socket rim too close: {clearance}")
+            parts[part]["clips"] = clips
+            parts[part]["focus_mm"] = [[lens, pcb] for _, _, lens, pcb in seats]
             parts[part]["brim_gap_mm"] = stats["brim_gap_mm"]
             roof_audit.require(stats["brim_gap_mm"] < .25, "Cup brim too far away")
         else:
