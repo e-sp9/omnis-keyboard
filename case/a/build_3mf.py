@@ -148,6 +148,10 @@ def walls(items, pilot_d=3.0):
                         overhang_2_4_speed="35", overhang_3_4_speed="22", overhang_4_4_speed="12")
     if part in COUPONS:
         settings["top_shell_layers"] = "7"
+    if part == "roof_fit_test":
+        # Same setting as 01a. Above the first layer it cuts the unlifted moves of 1 mm or more
+        # from 295 on Auto to 1. 01a makes none.
+        settings["reduce_infill_retraction_mode"] = "Disabled"
     if part in estimate.SILVER or part == "web_fit_test":
         settings.update(enable_support="1", support_type="tree(manual)", support_on_build_plate_only="0",
                         raft_first_layer_expansion="0.1", raft_first_layer_density="100%",
@@ -746,7 +750,7 @@ def inspect_plate(z, items, offsets, p, stl):
                      tree_gap_mm=gap, max_support_z=max(supports))
     else:
         require(not boxes, "Missing local support")
-        audit = dict(support_segments=0)
+        audit = estimate.verify_support(z, **estimate.support_options(part for part, _, _ in items))
     if host in CUPS:
         from omnis_a import bezel_roads
         audit["bayonet"] = bezel_roads.audit(objects, supports, brim, gcode)

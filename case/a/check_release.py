@@ -14,7 +14,7 @@ BASE = "7a2cf53a15a1e6f131c383e9961e01539dd41f0a"
 CHANGED = {"keycap_1u.stl", "keycap_voice.stl", "cap_fit_test.stl"}
 ADDED = {"keycap_home.stl", "keycap_thumb_main.stl", "keycap_thumb_sub.stl", "keycap_click.stl"}
 REMOVED = {"keycap_space.stl", "keycap_enter.stl"}
-CHANGED_PLATES = {"05", "06a", "06b", "07e"}
+CHANGED_PLATES = {"05", "06a", "06b", "07e", "07f"}
 ADDED_PLATES = set()
 HERE = Path(__file__).resolve().parent
 
