@@ -58,12 +58,20 @@ def bed(archive, hue):
 
 def wall_label(archive, settings):
     config = ET.fromstring(archive.read("Metadata/model_settings.config"))
-    loops = set()
+    by_generator = {}
     for obj in config.findall("object"):
-        override = obj.find("metadata[@key='wall_loops']")
-        loops.add(int(override.get("value") if override is not None else settings["wall_loops"]))
-    counts = " + ".join(map(str, sorted(loops)))
-    return f"{counts} walls    /    {settings['wall_generator'].title()}"
+        def setting(key):
+            override = obj.find(f"metadata[@key='{key}']")
+            return override.get("value") if override is not None else settings[key]
+
+        name = setting("wall_generator").title()
+        by_generator.setdefault(name, set()).add(int(setting("wall_loops")))
+    if len(by_generator) == 1:
+        (name, loops), = by_generator.items()
+        counts = " + ".join(map(str, sorted(loops)))
+        return f"{counts} walls    /    {name}"
+    return " + ".join("/".join(map(str, sorted(loops))) + " " + name
+                      for name, loops in sorted(by_generator.items()))
 
 
 def render(folder, plates, readme, output):

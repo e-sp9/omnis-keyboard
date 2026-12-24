@@ -1195,6 +1195,21 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
                 assisted |= slope | flat | returns
             mesh = mesh.copy()
             mesh.update_faces(~assisted)
+        if name == "left_control_frame":
+            # The general 0.20 mm slope rule does not describe the variable
+            # layers at the dial mouth. Check actual mid-layer footprints.
+            x, y, z = mesh.triangles_center.T
+            taper = (abs(x - 2.5) < 11.46) & (y >= 15.04) & (y <= 25.01) & (z > .15) & (z < .61)
+            solid = Manifold(Mesh(np.asarray(mesh.vertices, np.float32), np.asarray(mesh.faces, np.uint32)))
+            previous = solid.slice(.10)
+            for i in range(10):
+                section = solid.slice(.24 + .08 * i)
+                missing = (section - geom.grow(previous, .34, True)).area()
+                rep.expect(missing < .0005, f"ダイヤル窓の第{i+2}層が前層から0.34 mm以上張り出す")
+                previous = section
+            rep.add("- ダイヤル窓の面取りは初層0.20 mm、次の10層は0.08 mm。各層の張り出しを0.34 mm以内に制限。")
+            mesh = mesh.copy()
+            mesh.update_faces(~taper)
         oh = analysis.overhang(mesh)
         rows.append([f"`{files[name]}`", f"{oh.steepest:.0f}°", f"{oh.over_limit:.0f}", f"{oh.ceiling:.0f}",
                      f"{oh.bridge:.1f}" if oh.bridge > 0 else "なし",

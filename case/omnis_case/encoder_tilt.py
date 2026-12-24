@@ -1,4 +1,4 @@
-"""D-056: tilt of the left encoder card and dial when the exposed rim is pushed.
+"""Tilt of the left encoder card and dial when the exposed rim is pushed.
 
 Card frame (left_corner.encoder_transform): x across, y towards the bezel, z up the dial axis,
 z = 0 at the bottom of the card. The card, the encoder and the dial move as one rigid stack.
@@ -48,7 +48,7 @@ def pushes(p):
     """Opposing pairs of (label, point on the exposed rim, unit force)."""
     rd, od = c.dial_frame(p)
     re, oe = c.encoder_transform(p)
-    top = float((re.T @ (od + rd @ [0.0, 0.0, p.dial_t] - oe))[2])  # dial top above the card bottom (15.70)
+    top = float((re.T @ (od + rd @ [0.0, 0.0, p.dial_t] - oe))[2])  # dial top above the card bottom
     rim = p.dial_d / 2
     mid = top - p.dial_t / 2
     return (
@@ -311,13 +311,20 @@ REFERENCE_SHA256 = {
 }
 
 
+def reference_params(p):
+    return p.with_(dial_d=20.4, dial_t=5.6, dial_teeth=48, dial_knurl=.44, dial_gap=.81,
+                   dial_hub_d=9.2, brow_depth=2.8)
+
+
 def old_parts(p):
     """Reference retainer (seat only), gauge and clearance dial, in their print poses and SHA-256."""
-    p = p.with_(dial_measured_d=0., dial_axle_d=6.05, dial_socket_d=3.10, dial_flat_y=.55, dial_outer_flat_y=2.20,
-                dial_radial_gap=.035, dial_flat_gap=.060, dial_key_gap=.095, dial_inner_flat_gap=.042,
-                dial_engagement=2.40, dial_hub_d=9.2, encoder_seat_gap=.10)
+    p = reference_params(p).with_(
+        dial_measured_d=0., dial_axle_d=6.05, dial_socket_d=3.10, dial_flat_y=.55, dial_outer_flat_y=2.20,
+        dial_radial_gap=.035, dial_flat_gap=.060, dial_key_gap=.095, dial_inner_flat_gap=.042,
+        dial_engagement=2.40, encoder_seat_gap=.10,
+    )
     retainer = c.reference_retainer(p).rotate((180, 0, 0)).translate((0, 0, p.encoder_head_z - p.encoder_seat_gap))
-    wheel = c.dial_print(p, c.dial(p, ribs=False))
+    wheel = c.dial_print(p, c.dial_core(p, ribs=False, facets=192))
     gauge = c.encoder_core(p, chamfer=2.8)
     return {"retainer": retainer, "wheel": wheel, "gauge": gauge}
 
@@ -375,7 +382,7 @@ def inspect(rep, p, lay, h, stiffness=None):
     new_stack = to_card(h["encoder"] + h["wheel"])
     carrier = to_card(h["saddle"])
     screws = g.union_all(to_card(j.screw()) for j in b.joints(p, lay) if j.group == "エンコーダー基板")
-    rep.add("## 左エンコーダーの倒れ（持ち上がりを含む、D-056）")
+    rep.add("## 左エンコーダーの倒れ（持ち上がりを含む）")
     rep.add()
     rep.add(f"ダイヤルの露出した外周を押す6方向で調べた。基準：±0.5 Nで往復させたときの外周の遊び {PLAY_LIMIT:.2f} mm以下、"
             f"{FORCE:g} Nで外周の変位 {RIM_LIMIT:.2f} mm以下かつ傾き {TILT_LIMIT:g}°以下。EC12E 自身の軸のがたは含めない。")
@@ -396,9 +403,13 @@ def inspect(rep, p, lay, h, stiffness=None):
     r, o = shell.ball_cup_frame(p, lay)
     world = lambda m: g.move(m, r, o)
     old_saddle = to_card(world(old["retainer"].translate((0, 0, -(p.encoder_head_z - p.encoder_seat_gap))).rotate((180, 0, 0))))
-    old_stack = to_card(world(g.move(old["gauge"], *c.encoder_transform(p))) +
-                        world(g.move(c.dial_print(p, old["wheel"]), *c.dial_frame(p))))
-    old_rows = case(p, lay, old_stack, old_saddle, module, corner, Manifold())
+    # Pair the seat-only control with its own aperture and load points:
+    # its thicker wheel cannot seat in the production window.
+    ref = reference_params(p)
+    old_module = to_card(world(c.module(ref, lay)))
+    old_stack = to_card(world(g.move(old["gauge"], *c.encoder_transform(ref))) +
+                        world(g.move(c.dial_print(ref, old["wheel"]), *c.dial_frame(ref))))
+    old_rows = case(ref, lay, old_stack, old_saddle, old_module, corner, Manifold())
     rows = []
     peak, tilt_bound, pt, direction, down = worst_load(p, C, x0)
     rep.add(f"- 外周全周の上下端で荷重方向を特異値分解。最大の点 {pt.round(3)}、方向 {direction.round(3)}。"

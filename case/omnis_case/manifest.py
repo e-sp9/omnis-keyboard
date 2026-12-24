@@ -8,7 +8,7 @@ build.py が書き、check.py、render.py、estimate.py が読む。STL ごと�
 （既定値と違う寸法しか残っていない）は、作ったときの寸法が分からない。どちらも、読む前に
 そう知らせて止まる。
 
-    {"format": 2,
+    {"format": 2, "code_digest": "組立照合用のコード指紋",
      "sets":  {"<寸法の組の名前>": {"model": "REV.0", "params": {すべての寸法}}},
      "files": {"left_plate.stl": {"set": "<寸法の組の名前>", "sha256": "..."}}}
 """
@@ -106,6 +106,15 @@ def registered(folder: Path) -> list[str]:
     return sorted(_load(folder)["files"])
 
 
+def code_digest():
+    """Geometry lock shared with PCB assembly checks, which verify routes separately."""
+    h = hashlib.sha256()
+    for path in sorted(Path(__file__).parent.glob("*.py")):
+        if path.name != "routes.py":
+            h.update(path.name.encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    return h.hexdigest()[:12]
+
+
 def record(folder: Path, written: dict[str, Params]) -> None:
     """書き出した STL の寸法、コードの版、中身のハッシュを記録する。
 
@@ -121,7 +130,7 @@ def record(folder: Path, written: dict[str, Params]) -> None:
     files = {name: entry for name, entry in sorted(doc["files"].items()) if (folder / name).exists()}
     used = {entry.get("set") for entry in files.values()}
     sets = {key: value for key, value in sorted(doc["sets"].items()) if key in used}
-    out = {"format": FORMAT, "sets": sets, "files": files}
+    out = {"format": FORMAT, "code_digest": code_digest(), "sets": sets, "files": files}
     (folder / NAME).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
 
 

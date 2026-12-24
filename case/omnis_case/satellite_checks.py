@@ -68,9 +68,16 @@ def corner(rep, p, lay, parts):
             profile = wall.ray_cast([x, 5, z], [x, 12, z])
             if len(profile) >= 2:
                 first, last = [q.position[1] for q in profile[:2]]
-                distances.append([first, (last - first) * np.cos(np.radians(p.facet_elev))])
-    face, thickness = np.min(distances or [[0, 0]], axis=0)
-    rep.expect(len(distances) == 260 and face >= 6.80 - 1e-5 and thickness >= 1.2
+                # Below the hub, only the rounded clearance can intersect
+                # the 1.2 mm front wall. Bound it from the shaft drawing.
+                dz = 6.10 - z
+                radius = 7.0 + np.sqrt(.82**2 - dz**2) if dz < .82 else 0.
+                relief = np.sqrt(max(0., radius**2 - x**2))
+                cosine = np.cos(np.radians(p.facet_elev))
+                distances.append([first, (last - first) * cosine, first - relief])
+    face, thickness = np.min([row[:2] for row in distances] or [[0, 0]], axis=0)
+    rep.expect(len(distances) == 260 and face >= 6.80 - 1e-5 and thickness >= .37
+               and all(width >= 1.2 or excess <= .001 for _, width, excess in distances)
                and volume(wall, front + body) < EPS, "EC12Eの段付き正面と残肉")
     detects(rep, volume(wall, front.translate((0, .10, 0))) > EPS, "EC12E正面を0.10 mm詰めると検出")
 
@@ -94,7 +101,7 @@ def corner(rep, p, lay, parts):
     # The opposing D faces limit backlash even with a displaced axis. If the
     # outer D rotates against its stop, the reverse corner of the inner D
     # moves against the other stop. Add both inequalities to cancel Y offset.
-    # D-031 can change both diameters and both shaft flats. The gauge
+    # Calibration can change both diameters and both shaft flats. The gauge
     # and the measured hub must use the same calibrated shaft dimensions.
     axle, outer_flat = p.dial_axle_d/2, p.dial_outer_flat_y
     socket, inner_flat = p.dial_socket_d/2, p.dial_flat_y
@@ -170,11 +177,11 @@ def corner(rep, p, lay, parts):
                      volume(hub.translate((0,0,-.05)), b.shaft(6.70, 5, 5.85)))
     rep.expect(min(near) >= .30 and min(limits) > .10 and collisions < EPS, "着座と最大傾きでの押さえ、窓と肩")
     for name, gauge, minimum in (("着座", fixed, .30), ("傾き", tilted, .10)):
-        lip = g.box(-1, 1, -8., -7., 6.5, 8.45 - minimum + .10 - (10.2*sine if gauge is tilted else 0))
+        lip = g.box(-1, 1, -8., -7., 6.5, 8.45 - minimum + .10 - (p.dial_d/2*sine if gauge is tilted else 0))
         detects(rep, gauge.min_gap(retainer+lip, 2) < minimum, name+"時のすき間を下限から0.10 mm減らす")
     detects(rep, volume(hub.translate((0, 0, -.30)), b.shaft(6.70,5,5.85)) > EPS and depth-.20 < 2,
             "ハブを0.30 mm延ばすと肩に当たり、0.20 mm短くすると掛かり不足")
-    rep.add(f"- EC12Eの受けは軸から {face:.3f} mm、前壁 {thickness:.3f} mm。ハブ下端 h={bottom:.3f} mm、"
+    rep.add(f"- EC12Eの受けは軸から {face:.3f} mm、前壁はハブの逃げを除き1.20 mm以上、逃げの縁で {thickness:.3f} mm。ハブ下端 h={bottom:.3f} mm、"
             f"掛かりは公称 {seat-bottom:.3f} mm、面取りを除き {depth:.3f} mm。"
             f"軸肩まで最小 {bottom-.05-5.85:.3f} mm。内外のD面による片側の回転遊び上限 {angle:.3f}°。")
     rep.add(f"- 軸先端に着座したときの押さえ／モジュールまでの距離 {near[0]:.3f}／{near[1]:.3f} mm。"

@@ -1,4 +1,4 @@
-"""D-080 interfaces, in each half's coordinates before mirroring."""
+"""Crest interfaces, in each half's coordinates before mirroring."""
 import unittest
 
 import numpy as np

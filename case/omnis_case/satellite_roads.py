@@ -14,6 +14,74 @@ def require(test, label):
         raise ValueError("造形線の不足または食い込み " + label)
 
 
+def wall_loops(roads, centre, seam):
+    """Find contiguous, closed extrusion paths enclosing one feature."""
+    from shapely import Point, Polygon
+
+    paths = []
+    for a, b, width, kind in roads:
+        if "wall" not in kind.lower():
+            continue
+        if not paths or np.linalg.norm(paths[-1][-1][1] - a) > 1e-5:
+            paths.append([])
+        paths[-1].append((a, b, width, kind))
+
+    for path in paths:
+        points = np.array([path[0][0], *(seg[1] for seg in path)])
+        if len(points) < 4 or np.linalg.norm(points[0] - points[-1]) > seam:
+            continue
+        poly = Polygon(points)
+        if poly.is_valid and poly.contains(Point(centre)):
+            yield poly, min(seg[2] for seg in path), {seg[3] for seg in path}
+
+
+def window_walls(layers, p):
+    """Verify every lip layer, including the transition back to 0.20 mm."""
+    from shapely import hausdorff_distance
+    from .params import HEIGHT
+
+    levels = sorted(z for z in layers if z <= HEIGHT)
+    expected = [.2 + .08 * i for i in range(11)] + [1.2, 1.4, 1.6]
+    require(len(levels) == len(expected) and np.allclose(levels, expected), "八角枠の可変積層")
+    previous = None
+    counts = []
+    for z in levels:
+        paths = wall_loops(layers[z], (p.dial_x, 20.), 1e-5)
+        loops = sorted((q for q in paths if q[0].bounds[1] > 10), key=lambda q: q[0].area)
+        counts.append(len(loops))
+        label = f"ダイヤル窓 z={z:g} mm"
+        require(4 <= len(loops) <= 5 and "Outer wall" in loops[0][2] and "Inner wall" in loops[1][2], label)
+        for (a, _, _), (b, _, _) in zip(loops, loops[1:]):
+            require(b.contains(a) and b.boundary.distance(a.boundary) > .24, label + " 壁の間隔")
+        poly, width, _ = loops[0]
+        if previous is not None:
+            step = hausdorff_distance(poly.boundary, previous.boundary, densify=.1)
+            require(step < (width + last_width) / 2, label + " 前層との重なり")
+        previous, last_width = poly, width
+    return counts
+
+
+def tooth_walls(layers, feeds, p):
+    """The slicer's 0.06 mm seam is smaller than the width of one bead."""
+    pitch = 2 * np.pi / p.dial_teeth
+    count = round(p.dial_t / p.layer)
+    for i in range(1, count + 1):
+        z = round(i * p.layer, 3)
+        loops = wall_loops(layers[z], (0., 0.), .065)
+        outer = [poly for poly, width, kinds in loops if "Outer wall" in kinds and width > .065]
+        require(len(outer) == 1, f"ダイヤル外周 z={z:g} mm")
+        xy = np.asarray(outer[0].exterior.coords)
+        indices = np.rint(np.arctan2(xy[:, 1], xy[:, 0]) / pitch).astype(int) % p.dial_teeth
+        peaks = np.zeros(p.dial_teeth)
+        np.maximum.at(peaks, indices, np.linalg.norm(xy, axis=1))
+        require(peaks.min() > p.dial_d / 2 - .30, f"ダイヤルの山先 z={z:g} mm")
+    for feature, upper in (("Outer wall", 25.), ("Inner wall", 30.)):
+        speeds = [v for z, roads in layers.items() for road, v in zip(roads, feeds[z], strict=True)
+                  if road[3] == feature]
+        require(speeds and min(speeds) >= 24.99 and max(speeds) <= upper + .01, "ダイヤルの壁速度")
+    return count
+
+
 def hub(lines, p, ceiling):
     roads = ink(lines, np.zeros(2), (-4,-5,4,5))
     slit = g.rect(0, 0, .04, 9)
@@ -35,12 +103,13 @@ def press_fit(layers, name, p, rep):
     x, y, base = 0., 0., p.dial_t
     target = p.dial_rib_tip_d
     wall = p.dial_axle_d + 2 * p.dial_radial_gap
-    pad_layers, values = [], []
+    pad_layers, values, diameters = [], [], []
     for index in range(1, round(p.dial_engagement / p.layer) + 1):
         z = round(base + index * p.layer, 3)
         lines = layers[z]
         material = ink(lines, np.array([x, y]), (x-5, y-5, x+5, y+5))
         tips, walls = fit.diameters(material)
+        diameters.extend(walls)
         label = f"{name} 軸穴 z={z:g} mm"
         require(np.max(abs(walls - wall)) < .020, label + " 丸面")
         if not c.PAD_START < z - base - p.layer/2 < c.PAD_START + c.PAD_LENGTH:
@@ -59,7 +128,8 @@ def press_fit(layers, name, p, rep):
     forces = [fit.insertion_force(pad_layers, d, p.layer) for d in fit.shaft_sizes(p)]
     require(high < min(fit.shaft_sizes(p)) and 0 < min(forces) and max(forces) < 40.,
             f"{name} 締め代または推定圧入力 {forces}")
-    result = dict(target=target, min_mm=round(float(low), 4), max_mm=round(float(high), 4),
+    result = dict(bore_mm=np.round([min(diameters), max(diameters)], 5).tolist(),
+                  target=target, min_mm=round(float(low), 4), max_mm=round(float(high), 4),
                   force_N=[round(float(load), 2) for load in forces])
     if rep is not None:
         rep.add(f"- {name} 圧入パッド3か所×2層。設計 Ø{target:.2f}、造形線 Ø{low:.4f}〜{high:.4f} mm。"
