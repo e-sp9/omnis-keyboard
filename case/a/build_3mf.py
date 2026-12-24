@@ -14,7 +14,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import estimate
-from omnis_a import manifest, workdir
+from omnis_a import manifest, workdir, cap_plates, cap_stand, keycaps
 
 HERE = Path(__file__).resolve().parent
 STL = HERE / "stl"
@@ -56,20 +56,13 @@ PLATES = {
         + row("left_corner_clamp", 2, 96, 21, 69) + row("left_corner_washer", 2, 96, 21, 111)
         + row("left_wheel", y=124)
     ),
-    "05_black_cap_delta": row("keycap_enter", 2, 76, 32) + row("keycap_1u", 2, 104, 32),
-    "06a_black_caps": (
-        [item for y in (44, 67, 90, 113, 136) for item in row("keycap_1u", 6, y)]
-        + row("keycap_1u", 4, 159)
-        + row("keycap_space", 2, 21, 104) + row("keycap_enter", 2, 21, 32)
-    ),
-    "06b_copper_voice": row("keycap_voice"),
+    **{name: cap_plates.items(name) for name in cap_plates.ROWS},
     # Rear socket changes the bounding box. Keep the old bayonet centre in bed coordinates.
     "06c_black_ball_cup": row("right_ball_cup", y=129.43916) + row("right_ball_bezel", y=48),
     "07a_black_insert_fit": row("insert_fit_test"),
     "07b_black_rear_fit": row("rear_fit_test"),
     "07c_black_dial_fit": row("dial_fit_test"),
     "07d_black_fit": row("fit_test"),
-    "07e_black_cap_fit": row("cap_fit_test"),
     "07f_silver_roof_fit": row("roof_fit_test"),
     "07g_silver_web_fit": row("web_fit_test"),
     "07h_black_battery_fit": row("battery_fit_test", x=30) + battery_parts("left", 75, 90),
@@ -117,6 +110,8 @@ def layer_ranges():
 
 
 def object_settings(part, values):
+    if part in keycaps.KINDS:
+        return {}
     if part in CUP_SETTINGS:
         return values | dict(xy_hole_compensation="0.035", elefant_foot_compensation="0.1",
                              outer_wall_line_width="0.59", brim_type="outer_only", brim_width="5",
@@ -140,6 +135,9 @@ def profile(part):
 
 
 def walls(items, pilot_d=3.0):
+    if items[0][0] in keycaps.KINDS:
+        require(all(name in keycaps.KINDS for name, _, _ in items), "Mixed cap presets")
+        return {k: v[0] if isinstance(v, list) else v for k, v in cap_plates.PROCESS.items()}
     settings = estimate.reinforcement(items[0][0], pilot_d)
     require(all(estimate.reinforcement(name, pilot_d) == settings for name, _, _ in items), "Mixed presets")
     part = items[0][0]
@@ -308,9 +306,18 @@ def write_project(path, entries):
 def generate(work, target, name, items, stl, pilot_d):
     # Export each distinct STL once. Reuse its mesh for repeated build items.
     names = list(dict.fromkeys(part for part, _, _ in items))
+    if names[0] in keycaps.KINDS:
+        for part in names:
+            if part == "cap_fit_test":
+                continue
+            kind = keycaps.KINDS[part]
+            # The print solid includes the stand. Refuse a stale finished STL.
+            require(keycaps.to_mesh(cap_stand.shape(kind)).export(file_type="stl") ==
+                    (stl / f"{part}.stl").read_bytes(), f"Unexpected keycap: {part}")
+            keycaps.to_mesh(cap_stand.printable(kind)).export(work / f"{part}.stl")
     run_cli(work, "--load-settings", f"{work}/machine.json;{work}/process.json",
             "--load-filaments", work / "filament.json", "--orient", "0", "--arrange", "0",
-            "--export-3mf", "raw.3mf", *(stl / f"{part}.stl" for part in names))
+            "--export-3mf", "raw.3mf", *((work if part in manifest.CAPS.values() else stl) / f"{part}.stl" for part in names))
     with zipfile.ZipFile(work / "raw.3mf") as z:
         entries = project_entries(z, name, items, pilot_d)
     write_project(target / f"{name}.3mf", entries)
@@ -351,6 +358,10 @@ def project_entries(raw, name, items, pilot_d):
                 settings["different_settings_to_system"][slot] = ";".join(overrides)
     for key, value in values.items():
         settings[key] = [value] if isinstance(settings[key], list) else value
+    if part in keycaps.KINDS:
+        for slot, group in enumerate((cap_plates.PROCESS, cap_plates.FILAMENT, cap_plates.MACHINE)):
+            settings["different_settings_to_system"][slot] = ";".join(sorted(group))
+            settings.update(group)
     settings["filament_colour"] = [COLORS[name.split("_")[1]]]
     entries[SETTINGS] = json.dumps(settings, sort_keys=True, indent=1).encode()
 
@@ -466,6 +477,10 @@ def check_project(path, items, pilot_d=3.0):
                            filament_colour=[COLORS[path.stem.split("_")[1]]]).items():
         require(settings[key] == ([value] if key in values and isinstance(settings[key], list) else value), key)
     part = items[0][0]
+    if part in keycaps.KINDS:
+        for slot, group in enumerate((cap_plates.PROCESS, cap_plates.FILAMENT, cap_plates.MACHINE)):
+            require(group.items() <= settings.items() and
+                    set(settings["different_settings_to_system"][slot].split(";")) == set(group), "Cap overrides")
     if part in estimate.SILVER:
         require(settings["reduce_crossing_wall"] == "0", "reduce_crossing_wall")
     require(entries.get(PROFILE) == (profile(part) if part in (*VARIABLE, *CUPS) else None), "Layer profile")
@@ -753,9 +768,6 @@ def inspect_plate(z, items, offsets, p, stl):
         body = load_manifold(stl / f"{part}.stl")[1] if variable else None
         lines.update(audit_layers(layers, body))
         require(not lines["floating_islands"] and not estimate.failed_roads(lines, part), f"Road audit: {part} {lines}")
-        if part == "cap_fit_test":
-            require(lines["cap_fit_layers"]["count"] and len(lines["cap_fit_posts"]) == 12 and
-                    all(r["empty_layers"] < r["layers"] for r in lines["cap_fit_posts"]), "Missing posts")
         if part.endswith("_foot") or part == "seam_foot_fit_test":
             lines["pad_bridge_ends"] = pad_checks.bridge_ends(layers, part, p)
         results.append((part, lines))
@@ -822,6 +834,12 @@ def verify_plate(args):
     path = folder / f"{name}.3mf"
     offsets = check_project(path, items, p.insert_hole_d)
     sliced = slice_project(path, workdir.scratch("roundtrip", name).resolve())
+    if name in cap_plates.ROWS:
+        summary = estimate.audit_caps(path, sliced)
+        by_seat = {seat: part for seat, (part, _, _) in zip(cap_plates.seats(name), items, strict=True)}
+        results = [(by_seat[tuple(o["item"])], o) for o in summary["objects"]]
+        print(name, summary["seconds"], summary["grams"], flush=True)
+        return name, results, summary
     with zipfile.ZipFile(sliced) as z:
         results, summary = inspect_plate(z, items, offsets, p, stl)
         negative_controls(path, items, offsets, p, z.read("Metadata/plate_1.gcode").decode(), stl)
@@ -845,6 +863,9 @@ def verify_plate(args):
 
 def check_walls(parts, stl, *, strict):
     for part, values in parts:
+        if part in keycaps.KINDS:
+            require(values["shape"] and values["slot"] and values["housing"], f"Missing cap audit: {part}")
+            continue
         count = values["single_3layers_samples"]
         require(not count, f"Single extrusion across 3 layers: {part} ({count} samples)")
 
@@ -860,6 +881,9 @@ def verify(folder, p, files, stl, *, strict=False):
             parts.extend(results)
     audit_parts(parts, files, p)
     for name, plate in report.items():
+        if name in cap_plates.ROWS:
+            require(len(plate["objects"]) == len(PLATES[name]), "Incomplete keycap audit")
+            continue
         require(not plate["unanchored_ends"], f"Unsupported bridge end: {name} {plate}")
     compare_coupons(folder, report)
     workdir.scratch("plates.json").write_text(json.dumps(report, indent=2))
@@ -1234,8 +1258,8 @@ def main():
         return
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "70d2ae6b1e5b", 2.9: "b02d3c4d32f9", 3.0: "144fd2ae30a0",
-                    3.1: "a78afcb62694", 3.2: "78b57f14a821"}
+    fingerprints = {2.8: "cfddedba64b0", 2.9: "88fe2b30f862", 3.0: "51f06eb41304",
+                    3.1: "376ceb2d9067", 3.2: "21b943a6b74e"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != 3.0:

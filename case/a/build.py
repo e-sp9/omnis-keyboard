@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from omnis_a import assembly, control_frame, manifest, parts, plate, shell  # noqa: E402
-from omnis_a.layout import Key, _voice_key  # noqa: E402
+from omnis_a import keycaps, cap_stand  # noqa: E402
 from omnis_a.params import DEFAULT, MODEL, Params  # noqa: E402
 
 
@@ -39,7 +39,8 @@ def to_trimesh(manifold) -> trimesh.Trimesh:
 def write_stl(manifold, path: Path) -> trimesh.Trimesh:
     """STL に書き、読み直して閉じた形か確かめる。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    to_trimesh(manifold).export(path)
+    mesh = keycaps.to_mesh(manifold) if path.stem in keycaps.KINDS else to_trimesh(manifold)
+    mesh.export(path)
     back = trimesh.load(path)
     if not (back.is_watertight and back.is_winding_consistent and back.volume > 0):
         raise SystemExit(f"{path.name}: 閉じた形になっていません")
@@ -63,18 +64,10 @@ def plate_parts(p: Params) -> dict:
 
 
 def keycap_parts(p: Params) -> dict:
-    """印刷するキーキャップ（任意）。上面を下にした向き。"""
-    from omnis_a import left_corner
-    left, right = assembly.layout(p, "left"), assembly.layout(p, "right")
-    one = Key("1u", "alpha", 0.0, 0.0, cap_w=p.cap, cap_d=p.cap)
-    return {
-        "keycap_1u": parts.keycap_printable(p, one),
-        # 名前は旧版のまま。版 A-5.5.0 からは左手の角の 1.75u のクリック 2 個に使う。
-        "keycap_space": parts.keycap_printable(p, left_corner.click_key(p)),
-        # 右 Enter と左 Space（どちらも 1.25u）に共通。
-        "keycap_enter": parts.keycap_printable(p, right.key("enter")),
-        "keycap_voice": parts.keycap_printable(p, _voice_key(p, left.alphas)),
-    }
+    """Finished surfaces in switch coordinates, plus one supported C1 for a fit test."""
+    if (p.sw_stem, p.stem_depth, p.stem_slot) != (DEFAULT.sw_stem, DEFAULT.stem_depth, DEFAULT.stem_slot):
+        raise ValueError("Cap sockets require the production switch dimensions")
+    return {part: cap_stand.shape(k) for k, part in keycaps.FILES.items()}
 
 
 def all_parts(p: Params) -> dict:
@@ -95,7 +88,7 @@ def all_parts(p: Params) -> dict:
     out["left_corner_pcb_mock"] = left_corner.board_print(p)
     out.update(keycap_parts(p))
     out["fit_test"] = parts.fit_test(p)
-    out["cap_fit_test"] = parts.cap_fit_test(p)
+    out["cap_fit_test"] = cap_stand.printable("c1")
     from omnis_a import fixtures
     lay = assembly.layout(p, "right")
     out["left_main_pcb_mock"] = fixtures.main_print(p, left)

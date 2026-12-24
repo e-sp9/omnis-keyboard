@@ -108,27 +108,19 @@ def pcb(rep, p, board, sockets, keys, mirrored, angle):
 
 
 def corner_caps(rep, p, stl, files, read):
-    """The corner keys use the existing printed caps unchanged: keycap_space.stl and keycap_voice.stl."""
+    from . import keycaps
     for k in c.keys(p):
-        name = "keycap_voice" if k.kind == "voice" else "keycap_space"
-        z0, z1 = parts.cap_heights(p, k)
-        printed = read(stl / files[name])[1].translate((0, 0, -z1)).rotate((180, 0, 0))
-        model = parts.keycap(p, k)
+        name = keycaps.FILES[keycaps.kind(k)]
+        printed = read(stl / files[name])[1]
+        model = Manifold(parts.keycap(p, k).to_mesh())
         diff = abs((printed - model).volume()) + abs((model - printed).volume())
-        # The stem slot is a cross, so a cap fits a switch body turned by any multiple of 90°.
-        stem = Manifold.cylinder(p.stem_depth + 1, p.stem_post / 2 + 0.5, p.stem_post / 2 + 0.5, 64).translate(
-            (0, 0, p.sw_stem - p.stem_depth - 0.5)
-        )
-        slot = printed ^ stem
-        turned = slot.rotate((0, 0, c.switch_turn(k)))
-        mismatch = abs((slot - turned).volume()) + abs((turned - slot).volume())
-        rep.expect(diff < 0.001 and mismatch < 0.001, f"{k.name}のキャップが{name}.stlのまま載る")
-        rep.add(
-            f"- {k.name}：{name}.stl（{k.cap_w:.2f} × {k.cap_d:.2f} mm）を印刷向きから戻した形と組立の形の差 {diff:.4f} mm³。"
-            f"スイッチ本体の向きはキャップに対して {c.switch_turn(k):+.0f}°、ファセットに対して {(k.rot + c.switch_turn(k)) % 360:+.0f}°で、"
-            f"この回しに対する十字穴の差 {mismatch:.4f} mm³。"
-            f"キャップの下端と天面はベゼル面から {z0:.2f}／{z1:.2f} mm。"
-        )
+        # Gauge the turned switch cross itself. The printed lead-in is directional.
+        cross = geom.rect(0, 0, keycaps.ARM, 1.30) + geom.rect(0, 0, 1.30, keycaps.ARM)
+        plug = geom.prism(cross.rotate(c.switch_turn(k)), keycaps.POST, keycaps.TIP)
+        mismatch = abs((plug ^ printed).volume())
+        rep.expect(diff < 0.001 and mismatch < 1e-5, f"{k.name}のキャップが{name}.stlのまま載る")
+        rep.add(f"- {k.name} {name}.stl、組立との差 {diff:.4f} mm³、"
+                f"スイッチを{c.switch_turn(k):+.0f}°回したときの軸との重なり {mismatch:.5f} mm³。")
 
 
 def wire_metrics(path):

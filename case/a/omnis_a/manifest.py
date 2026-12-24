@@ -19,12 +19,13 @@ import hashlib
 import json
 from pathlib import Path
 
+from .keycaps import FILES as CAPS
 from .params import DEFAULT, MODEL, Params
 
 NAME = "build.json"
 FORMAT = 2
 PARTS = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "right_foot",
-         "right_ball_cup", "left_wheel", "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice", "fit_test",
+         "right_ball_cup", "left_wheel", *CAPS.values(), "fit_test",
          "cap_fit_test")
 PARTS += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear_usb_pcb_mock", "left_corner_clamp", "left_corner_washer", "right_aa_mock", "right_sensor_mock")
 PARTS += ("roof_fit_test", "web_fit_test")
@@ -111,9 +112,9 @@ def registered(folder: Path) -> list[str]:
     return sorted(_load(folder)["files"])
 
 
-# Frozen production set at 9cadb895 (A-5.11.0-35deg). No Git access required for build.py.
+# Frozen production set at 7a2cf53a (A-5.12.0-35deg). No Git access required for build.py.
 PREVIOUS = {
-    "ball_bezel_fit_cup.stl": "870329abb7042d1e817a4e447fc3cc269beb6627680a008619983b45d3879af2",
+    "ball_bezel_fit_cup.stl": "6db6af89cbbc93422a383d71262120a55cabd6e028391608f92f6df0e087b310",
     "battery_fit_test.stl": "18336e75aad2166f5d393841ca4ae73a97463fbfefac6122475e677880a1810b",
     "cap_fit_test.stl": "9cf5dc03ff68a8d50f966ce9ce2146cb1319fb8a74d11e08974cda40e49c35e3",
     "crest_fit_test.stl": "6dc2ea73476ce7addc6cc0116673277a39390da389a49425151d43d873fad3c2",
@@ -147,8 +148,8 @@ PREVIOUS = {
     "rear_switch_slider.stl": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f",
     "rear_usb_pcb_mock.stl": "5d1e37e1fc232f3efa467f5e647909def9c1dd25d1ff669fe58945d643679bbe",
     "right_aa_mock.stl": "b1b35c15c35d290255eedc2ff02214363ec8cf91609f59ae4915b8f07bd562bf",
-    "right_ball_bezel.stl": "80dca31336dc0e392451f1c0d759c069a94a1b9bad5246a6181cd7e014c82c2a",
-    "right_ball_cup.stl": "b50e46ca5a4b2d6d0bd63d4063d4bec7840ed5d01f5309c692e0f4019d236949",
+    "right_ball_bezel.stl": "6bc47f5e56ed7516490c3c9798c7198e5fd14ef7e0921c01610051b602ce2b6a",
+    "right_ball_cup.stl": "17926a375864997bbb67849c0126acce9bc685e08b9ee22a45ec677de9fab1a1",
     "right_ball_pcb_mock.stl": "abe20fb167e3b27d97f40c9d6fd3a7ee6feab79a3078c69a5de5c796b12e7277",
     "right_base.stl": "8074e00a6c17afd7b0d939c241e6249b685127494b91ebf41c3c54c190ea2168",
     "right_battery_cap.stl": "6df6c02c1ab92238824e0c29032d89f04a8a19590cf6d5fadf97e43670e87e0c",
@@ -182,7 +183,7 @@ def record(folder: Path, written: dict[str, Params]) -> None:
     sets = {key: value for key, value in sorted(doc["sets"].items()) if key in used}
     same = {name: sha for name, sha in PREVIOUS.items() if files.get(name, {}).get("sha256") == sha}
     out = {"format": FORMAT, "sets": sets, "files": files,
-           "unchanged_sha256_from_A-5.11.0-35deg": same}
+           "unchanged_sha256_from_A-5.12.0-35deg": same}
     (folder / NAME).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
 
 

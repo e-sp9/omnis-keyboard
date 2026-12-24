@@ -418,85 +418,6 @@ def _bead(a, b, width, sides=12):
     return out
 
 
-def _layer_heights(archive):
-    """G-code の各層の上端の高さ（Z_HEIGHT）と層の厚み（LAYER_HEIGHT）。"""
-    out, z = [], None
-    for line in archive.read("Metadata/plate_1.gcode").decode().splitlines():
-        if line.startswith("; Z_HEIGHT:"):
-            z = round(float(line.split(":")[1]), 3)
-        elif line.startswith("; LAYER_HEIGHT:") and z is not None:
-            out.append((z, float(line.split(":")[1])))
-            z = None
-    return out
-
-
-def cap_fit_layers(archive, p):
-    """cap_fit_test.stl の十字穴の断面を切った、G-code に実際にある層（上端の高さ）。
-
-    スライサーは層のまん中の高さのすぐ下で形を切るので、その高さが十字穴の底と柱の先の間にある層を選ぶ。
-    寸法を 0.2 mm の倍数でない値に変えた一式でも、G-code の層の高さから選ぶ。
-    """
-    z1 = p.cap_top
-    bottom, tip = z1 - p.sw_stem, z1 - (p.sw_stem - p.stem_depth)
-    return sorted({z for z, h in _layer_heights(archive) if bottom < z - h / 2.0 - 1e-4 < tip})
-
-
-def cap_fit_posts(layers, p, zs):
-    """cap_fit_test.stl の 12 本の柱の、十字穴のある層（zs）の線の入り方。
-
-    層ごとに、柱のまわりの線を幅つきの通り道にして重ね、次を数える。
-      cover  腕先の壁（十字穴の端より外の、腕の幅の帯。柱の 48 角形の内側）を線が覆う割合（%）
-      pieces 柱の線が、層の中でいくつのかたまりに分かれるか（1 ならひとつながり）
-      outer  線の外側で測った柱の外径（x と y の向きの幅の平均、mm）
-      reach  柱の中心からいちばん遠い線の縁までの 2 倍（mm）。継ぎ目や線の端が外へ出ると大きくなる
-      empty  その柱のまわりに線が 1 本もなかった層の数
-    """
-    from manifold3d import CrossSection, FillRule
-
-    if not zs:
-        return []
-    a = p.stem_slot[0]
-    out = []
-    for j, post in enumerate(parts.CAP_FIT_POSTS):
-        for i, slot in enumerate(parts.CAP_FIT_SLOTS):
-            c = np.array(parts.cap_fit_centre(i, j))
-            body = CrossSection.circle(post / 2.0, 48)
-            length = post / 2.0 - a / 2.0 + 1.0
-            strips = None
-            for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                mid = (a / 2.0 + length / 2.0)
-                strip = (CrossSection.square((length, slot), True).translate((sx * mid, 0.0)) if sx
-                         else CrossSection.square((slot, length), True).translate((0.0, sy * mid)))
-                strips = strip if strips is None else strips + strip
-            tips = body ^ strips
-            cover, pieces, outer, reach, empty = [], [], [], [], 0
-            for z in zs:
-                polys = []
-                for s0, s1, width, _feature in layers.get(z, ()):
-                    q0, q1 = s0 - c, s1 - c
-                    if min(np.hypot(*q0), np.hypot(*q1)) < post / 2.0 + 1.0:
-                        polys += _bead(q0, q1, width)
-                if not polys:
-                    empty += 1
-                    cover.append(0.0)
-                    pieces.append(0)
-                    outer.append(0.0)
-                    reach.append(0.0)
-                    continue
-                lines = CrossSection(polys, FillRule.NonZero)
-                cover.append(100.0 * (lines ^ tips).area() / tips.area())
-                pieces.append(len(lines.decompose()))
-                b = lines.bounds()
-                outer.append(((b[2] - b[0]) + (b[3] - b[1])) / 2.0)
-                reach.append(2.0 * max(float(np.hypot(*q.T).max()) for q in lines.to_polygons()))
-            out.append({"post_d": post, "slot_w": slot, "layers": len(zs), "empty_layers": empty,
-                        "tip_cover_pct": [round(min(cover), 1), round(max(cover), 1)],
-                        "pieces_per_layer": [min(pieces), max(pieces)],
-                        "outer_d_mm": [round(min(outer), 3), round(max(outer), 3)],
-                        "reach_d_mm": [round(min(reach), 3), round(max(reach), 3)]})
-    return out
-
-
 def archive_shape(archive):
     """Read the single sliced mesh and restore its component placement in STL space."""
     from manifold3d import Manifold, Mesh
@@ -593,7 +514,6 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
     )
     from . import insert_audit
     zones = list(insert_audit.bands(p, lay, name))
-    slot_layers = cap_fit_layers(archive, p) if name == "cap_fit_test" else []
     feeds = {} if name.endswith("_base") else None
     if roads is None:
         layers, support = _segments(archive, None, feeds=feeds)
@@ -806,10 +726,6 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
                 _walls(layers[14.0], mid - 0.12 * normal, mid + 1.15 * normal)
             )
         out["lower_tower_perimeters"] = min(counts)
-    if name == "cap_fit_test":
-        out["cap_fit_layers"] = {"count": len(slot_layers),
-                                 "z_mm": [slot_layers[0], slot_layers[-1]] if slot_layers else []}
-        out["cap_fit_posts"] = cap_fit_posts(layers, p, slot_layers)
     if name == "left_wheel":
         # The wheel is printed face down. Probe the annulus between
         # the D key and the sleeve halfway along the engagement.

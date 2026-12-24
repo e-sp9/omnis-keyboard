@@ -8,7 +8,7 @@ import estimate
 
 
 class ReadmeEstimates(unittest.TestCase):
-    def verify(self, duration, grams="13.62", setting="標準（既定）"):
+    def verify(self, duration, grams="13.62", setting="壁ループ24 ＋ Arachne（支え込み）"):
         file = "cap_fit_test.stl"
         report = {"enable_support": 0, "model": estimate.MODEL, "fingerprint": "test",
                   "parts": {file: {"seconds": 3600, "grams": 13.62}}}

@@ -15,6 +15,24 @@ def road(x1, x2, y=0, kind="Support"):
 
 
 class Stability(unittest.TestCase):
+    def test_disabled_support_cannot_excuse_a_missing_silver_case_pad(self):
+        gcode = """; enable_support = 0
+M83
+M73 P1 R31
+; Z_HEIGHT: 0.2
+G1 Z.2
+; FEATURE: Outer wall
+G1 X4 E1
+"""
+        with zipfile.ZipFile(BytesIO(), "w") as archive:
+            archive.writestr("3D/3dmodel.model",
+                             '<model><build><item transform="1 0 0 0 1 0 0 0 1 0 0 0"/></build></model>')
+            archive.writestr("Metadata/project_settings.config", '{"enable_support":"0"}')
+            archive.writestr("Metadata/plate_1.gcode", gcode)
+            with self.assertRaisesRegex(ValueError, "Missing support pad"):
+                estimate.verify_support(archive)
+            self.assertEqual(estimate.verify_support(archive, allow_no_support=True)["support_segments"], 0)
+
     def test_tall_island_needs_a_real_joint(self):
         # 2 mm wide, 9 mm high. A corner touching the brim cannot brace it.
         base = sh.box(0, 0, 3, 2)

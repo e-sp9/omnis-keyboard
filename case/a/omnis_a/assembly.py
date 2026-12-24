@@ -62,7 +62,7 @@ def half(p: Params, side: str, press: float = 0.0, knurl: bool = True, tall: flo
     sw_g = geom.union_all(parts.legs(p, q, mirror)[1] for q in parts.QUARTERS)
     stem = parts.stem(p, press)
     for key in lay.keys:
-        cap = parts.place_on_key(p, key, parts.keycap_look(p, key) if look else parts.keycap(p, key), press)
+        cap = parts.place_on_key(p, key, parts.keycap(p, key), press)
         if key.kind == "voice":
             voice = cap
         else:

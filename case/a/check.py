@@ -8,7 +8,7 @@
 から読む。古い形式の記録や、別の版のコードで作った STL は、同じ形を作り直せないので、確かめる前に
 そう知らせて止まる。
 確かめること：STL が記録どおりの寸法の形か、閉じた形か、外寸、底の台と上面の角の形、スイッチ穴と爪の掛かり、
-キャップの柱と十字穴の試し刷り cap_fit_test.stl（12 本の柱の外径・十字穴の幅と深さ、数字の線の幅、挿したスイッチと隣の当たり）、
+キーキャップ6種類の全ストロークと光源面の直視、
 親指 3 キーと左手の角の 1.75u クリックが回って当たるまでの角度、Rev C ソケットとランドの重なり、
 左右のプレート（親指キーを含むキー配置、穴、STL の形）の鏡面対称、姿勢と壁の向き、部品どうしの当たり（キャップを押し切ったときの余裕は、STL を積層に切った形でも測る）、
 プレートの着脱と固定、右手のトラックボール（ファセットの向き、銀ケース・プレート・カップがファセットの外面より外へ
@@ -34,7 +34,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import build  # noqa: E402
-from omnis_a import analysis, assembly, geom, manifest, parts, plate as plate_mod, shell, workdir  # noqa: E402
+from omnis_a import keycaps, analysis, assembly, geom, manifest, parts, plate as plate_mod, shell, workdir  # noqa: E402
 from omnis_a.layout import Key  # noqa: E402
 from omnis_a.params import MODEL, Params  # noqa: E402
 
@@ -234,7 +234,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         half = assembly.half(p, side, knurl=False)
         case = half["plate"] + half["base"] + half["foot"]
         full = case + half["caps"]
-        for extra in ("voice_cap", "ball_cup", "ball_bezel", "ball", "wheel"):
+        for extra in ("voice_cap", "click_caps", "ball_cup", "ball_bezel", "ball", "wheel"):
             if extra in half:
                 full += half[extra]
         for label, m in (("ケースだけ", case), ("キーキャップと球まで", full)):
@@ -737,37 +737,6 @@ def key_label(name: str) -> str:
     return f"{int(col) + 1} 列めの {int(row) + 1} 段め"
 
 
-def as_printed(solid: Manifold, layer: float) -> Manifold:
-    """印刷する向きの形を、スライサーが切るとおりの層の重なりに直した形。
-
-    スライサーは、層ごとに、その層のまん中の高さで形を切った断面を、層の厚みぶん積む。
-    面が層の途中にあると、刷り上がりでは、その面が上か下の層の境目へずれる。
-    面がちょうど層のまん中の高さにあるときは、まん中のすぐ下で切ったのと同じ結果になる
-    （BambuStudio 2.9.1 が出した G-code の層と突き合わせて確かめた）ので、ここでもそう切る。
-    """
-    bb = solid.bounding_box()
-    out = None
-    for i in range(math.ceil((bb[5] - bb[2]) / layer - 1e-6)):
-        cs = solid.slice(bb[2] + (i + 0.5) * layer - 1e-4)
-        if cs.area() < 1e-9:
-            continue
-        slab = cs.extrude(layer).translate((0.0, 0.0, bb[2] + i * layer))
-        out = slab if out is None else out + slab
-    return out
-
-
-def cap_stl(key) -> str:
-    """そのキーに付ける印刷用のキャップの部品の名前。"""
-    if key.kind == "voice":
-        return "keycap_voice"
-    return {"space": "keycap_enter", "enter": "keycap_enter"}.get(key.name, "keycap_1u")
-
-
-def off_grid(value: float, layer: float) -> float:
-    """高さが、積層の境目（layer の整数倍）からどれだけ外れているか。"""
-    return abs(value - round(value / layer) * layer)
-
-
 def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.add("## 部品どうしの当たり")
     rep.add()
@@ -779,11 +748,7 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
             "軸の先端が低いぶん、キャップも低い位置に座る。")
     rep.add("スイッチの脚（電気の端子 2 本と、端子でない脚 1 本）は、挿せる 4 つの向きを重ねた形で確かめた。")
     rep.add()
-    rows, spare = [], []
-    printed = {}                                      # 印刷用のキャップの STL を、積層に切った形に直したもの
-    for name in ("keycap_1u", "keycap_space", "keycap_enter", "keycap_voice"):
-        _mesh, cap = load_manifold(stl / files[name])
-        printed[name] = as_printed(cap, p.layer)
+    rows = []
     for side in assembly.SIDES:
         jp = JP[side]
         rest = assembly.half(p, side, knurl=False)
@@ -818,37 +783,6 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
             ("公差の端で押し切ったとき", "プレート と キーキャップ", rest["plate"], caps_of(edge), 0.3),
             ("公差の端で押し切ったとき", "スイッチのハウジング と キーキャップ", edge["switch_upper"], caps_of(edge), 0.2),
         ]
-        # 押し切った位置から、キャップがハウジングに当たるまでに、あとどれだけ下がれるか
-        def spare_travel(housing: Manifold, caps: Manifold) -> float:
-            lo, hi = 0.0, 3.0
-            for _ in range(26):
-                mid = (lo + hi) / 2.0
-                if (housing ^ caps.translate(tuple(push * mid))).volume() > 1e-7:
-                    hi = mid
-                else:
-                    lo = mid
-            return hi                                  # 当たり始める位置（測り方の細かさは 3 / 2^26 mm）
-
-        # STL を積層に切った形のキャップを、公差の端で押し切った位置に置く
-        sliced = {"caps": None, "voice_cap": None}
-        for key in lay.keys:
-            _z0, z1 = parts.cap_heights(p, key)
-            cap = geom.move(printed[cap_stl(key)], geom.rot_x(180.0), np.array([0.0, 0.0, z1]))   # 印刷の向きから戻す
-            cap = parts.place_on_key(p, key, cap, p.travel_max + p.sw_stem_tol)
-            group = "voice_cap" if key.kind == "voice" else "caps"
-            sliced[group] = cap if sliced[group] is None else sliced[group] + cap
-        for label, group in (("文字キーと親指キーのキャップ", "caps"), ("音声入力キーのキャップ", "voice_cap")):
-            if sliced[group] is None:
-                continue
-            cells = [spare_travel(half["switch_upper"], half[group]) for half in (down, edge)]
-            cells.append(spare_travel(edge["switch_upper"], shell.to_world(p, lay, sliced[group])))
-            spare.append([jp, label] + [f"{c:.3f}" for c in cells])
-            rep.expect(cells[1] >= p.cap_margin - TOL,
-                       f"{side}: {label}は、公差の端のスイッチを押し切ると、ハウジングまで {cells[1]:.3f} mm しか残らない"
-                       f"（要るのは {p.cap_margin:.2f} mm 以上）")
-            rep.expect(cells[2] >= p.cap_margin - TOL,
-                       f"{side}: {label}は、STL を {p.layer:.2f} mm の積層に切った形では、公差の端のスイッチを押し切ると、"
-                       f"ハウジングまで {cells[2]:.3f} mm しか残らない（要るのは {p.cap_margin:.2f} mm 以上）")
         if "wheel" in rest:
             pairs += [
                 ("押していないとき", "プレート と ホイール（窓のまん中）", rest["plate"], rest["wheel"], p.wheel_play),
@@ -879,39 +813,6 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
             rep.expect(overlap < 0.05, f"{side}: {label}（{state}）が {overlap:.3f} mm³ 重なっている")
             rep.expect(gap >= need - GAP_TOL, f"{side}: {label}（{state}）のすき間が {gap:.3f} mm（要るのは {need:.3f} mm 以上）")
     rep.table(["側", "状態", "組み合わせ", "重なり（mm³）", "すき間（mm）"], rows)
-    rep.add("上の表の「スイッチのハウジング と キーキャップ」は、キャップの内側の角とハウジングの角の、横のすき間。")
-    rep.add("押し切ったキャップの下端がハウジングに当たるまでの残りは、キャップをさらに押し下げて測った。"
-            f"公差の端でも {p.cap_margin:.2f} mm 以上が残るように、キャップの下端の高さを決めている。"
-            f"{p.cap_margin:.2f} mm に少しでも足りなければ不合格にする（測り方の細かさ {TOL:g} mm までは見ない）。")
-    rep.add(f"キャップは上面を造形面に置いて、{p.layer:.2f} mm の積層で印刷する。スライサーは層のまん中の高さで形を切るので、"
-            "面が層の途中にあると、刷り上がりは 1 層ぶん丸められる。右の列は、印刷用のキャップの STL を、その切り方で"
-            "層の重なりに直した形で測った残り。")
-    rep.add()
-    rep.table(["側", "キャップ", f"公称の寸法（ストローク {p.sw_travel:.1f} mm、軸の先端 {p.sw_stem:.2f} mm）で押し切ったあとの残り（mm）",
-               f"公差の端（ストローク {p.travel_max:.2f} mm、ハウジング＋{p.sw_height_tol:.2f} mm、軸の先端 {p.stem_low:.2f} mm）"
-               "で押し切ったあとの残り（mm）", f"同じ公差の端で、STL を {p.layer:.2f} mm の積層に切った形での残り（mm）"], spare)
-    rep.add("キャップの、印刷の向きに効く面の高さ（上面を造形面に置いたときの、造形面からの高さ）。どれも積層の境目に"
-            "載っていれば、刷り上がりの高さは STL と同じになる：")
-    rep.add()
-    rows_grid = []
-    seen = set()
-    for side in assembly.SIDES:
-        for key in assembly.layout(p, side).keys:
-            name = cap_stl(key)
-            if name in seen:
-                continue
-            seen.add(name)
-            z0, z1 = parts.cap_heights(p, key)
-            faces = {"下端": z1 - z0, "十字の穴の底": z1 - p.sw_stem, "筒の先": z1 - (p.sw_stem - p.stem_depth),
-                     "天井の下面": p.cap_roof}
-            worst = max(off_grid(v, p.layer) for v in faces.values())
-            rows_grid.append([f"`{files[name]}`"] + [f"{v:.2f}" for v in faces.values()]
-                             + ["はい" if worst < 1e-6 else f"いいえ（{worst:.2f} mm ずれている）"])
-            rep.expect(worst < 1e-6, f"{files[name]}：印刷の向きに効く面が、{p.layer:.2f} mm の積層の境目から {worst:.2f} mm "
-                                     "ずれている（刷り上がりの余裕が、スライサーの丸め方で変わる）")
-    rep.table(["ファイル", "下端（mm）", "十字の穴の底（mm）", "筒の先（mm）", "天井の下面（mm）", "積層の境目に載っているか"],
-              rows_grid)
-
     rep.add("配線のすき間。スイッチは 4 つの向きに挿せるので、向きごとに、脚から傾斜台（壁、底の隅の斜面、底の板）までの"
             "いちばん狭い所を測った。向きは、スイッチのまん中寄りの端子が来る側で呼ぶ。配線に使えるのは、電気の端子のまわりのすき間：")
     rep.add()
@@ -1246,6 +1147,13 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
     rows, bases = [], []
     for name in PRINTED:
         mesh = meshes[name]
+        if name in keycaps.KINDS:
+            from omnis_a import cap_mechanics
+            # The assembly-coordinate STL has no bed face. Measure the standing key instead.
+            _, sections = cap_mechanics.body(keycaps.KINDS[name])
+            rep.expect(sections[:, 1].min() >= 4, f"{name} の造形中の断面積が不足")
+            rep.add(f"- {name} は奥の側面で立てて造形。最小断面積 {sections[:, 1].min():.2f} mm²。")
+            continue
         if name.endswith("_base"):
             # Only the new continuous, manually supported bezel ceiling.
             # Keep the existing unsupported-geometry limits everywhere else.
@@ -1368,7 +1276,7 @@ def tipping(rep: Report, p: Params) -> None:
     rep.add("押す位置がキーの中央からずれると、力の向きが机に届く点もずれる。キャップの端を押した場合は、下の別の表に書く。")
     rep.add(
         "左右とも底のネジで傾斜台と黒ベースを固定したときは、両者とウエイトが一緒に動くとして計算した。"
-        "左の印刷部品は標準15%充填で各STLを単体スライスした質量を使い、各部品内の密度を一様とした。ウエイトは左右別の枚数と重心を使う。"
+        "キャップは支えを外した体積にPLAの密度を掛けた。ウエイトは左右別の枚数と重心を使う。"
         "載せただけのときの値は、この節の最後の表に書く。"
     )
     count = "、".join(f"{JP[side]}{len(shell.pad_centres(p, assembly.layout(p, side)))}個" for side in assembly.SIDES)
@@ -1376,7 +1284,7 @@ def tipping(rep: Report, p: Params) -> None:
             "無圧縮で頂点だけが机に触れる場合を下限、圧縮で貼付面と同じ直径まで接触が広がる場合を上限とした。"
             f"接触範囲の違いを比べるため、底面の浮きは両方とも{p.pad_lift:g} mmに固定した。"
             "実際の圧縮量や接触面積は未測定。各列と親指キーの表は頂点接触で計算した。")
-    rep.add(f"左右の印刷部品は標準15%充填の個別スライス質量を使い、各部品の幾何重心に置いた。電池と交換機構の質量は除き、"
+    rep.add(f"ほかの印刷部品は標準15%充填の個別スライス質量を使い、各部品の幾何重心に置いた。電池と交換機構の質量は除き、"
             f"スイッチは1個 {analysis.SWITCH_G} g として見積もった。")
     rep.add()
     rows, notes = [], []
@@ -1508,8 +1416,7 @@ def main() -> None:
     assembled(rep, p, stl, files)
     holes(rep, p, stl)
     from omnis_a import cap_checks
-    cap_checks.keycap_stems(rep, p, stl, files, read)
-    cap_checks.cap_fit(rep, p, stl, files, read)
+    cap_checks.inspect(rep, p, stl, files)
     mirror_symmetry(rep, p, stl)
     posture(rep, p, meshes)
     clearances(rep, p, stl, files)

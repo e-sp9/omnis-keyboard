@@ -27,8 +27,7 @@ stl/ の一式は preview/ に、それ以外は使い捨ての置き場（環�
 ~/.cache/omnis-case-a）に出す。描画用の一時ファイルは、使い捨ての置き場の下に実行のたびに
 作る専用のフォルダー（render-＊）に書き、終わるときにそのフォルダーだけを消す。
 
-キーキャップは、参考画像に近い丸みのある形で描く（parts.keycap_look）。印刷用のキャップ
-（stl/keycap_*.stl）の形とは違い、描くだけのもの。部品の図（parts）だけは印刷用の形で描く。
+キーキャップは組立と同じ形を描く。
 """
 
 from __future__ import annotations
@@ -440,7 +439,7 @@ def _flat_plate(p: Params, side_name: str) -> list[tuple[str, str, object]]:
     caps = housings = None
     upper = parts.switch(p)[0]
     for key in lay.keys:
-        cap = parts.place_on_key(p, key, parts.keycap_look(p, key)).translate(lift)
+        cap = parts.place_on_key(p, key, parts.keycap(p, key)).translate(lift)
         if key.kind == "voice":
             items.append(("voice", "voice", cap))
         else:
@@ -476,7 +475,7 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
     im.paste(decks)
     for i, (side, label) in enumerate(
         (
-            ("left", "左コーナー　ダイヤル・1.75uクリック2段・音声入力"),
+            ("left", "左コーナー　ダイヤル・奥1uと手前1.75uのクリック・音声入力"),
             ("right", "右コーナー　55 mmトラックボール"),
         )
     ):
@@ -691,10 +690,12 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "battery_fit_test": "電池室の試験台",
             "sensor_mock": "センサー外形",
             "fit_test": "スイッチ試験片",
-            "cap_fit_test": "キャップ嵌合試験片",
-            "keycap_1u": "1uキャップ ×34",
-            "keycap_space": "1.75uクリック×2",
-            "keycap_enter": f"{p.enter_w:g}u 右Enter・左Space",
+            "cap_fit_test": "支え付きC1試験片",
+            "keycap_1u": "4方向深皿 ×29",
+            "keycap_home": "F・J ×2",
+            "keycap_click": "1.75uクリック ×1",
+            "keycap_thumb_main": "右Enter・左Space ×2",
+            "keycap_thumb_sub": "副親指キー ×4",
             "keycap_voice": "音声入力キャップ",
         }
         side = "左" if name.startswith("left_") else "右" if name.startswith("right_") else ""
