@@ -2,14 +2,17 @@
 
 import argparse
 import hashlib
+import io
 import json
 import re
 import subprocess
+import zipfile
 from pathlib import Path
 
 from omnis_case import manifest
 from omnis_case.params import DEFAULT
 
+PROJECT_BASE = "4a501a414bd794181d41a711c1bb5b4a9b09480d"
 BASE = "08e8552a3ad256d4a630bde39a86733be3332fad"
 CORNER = {
     "left_wheel.stl": "e4352d969a242653d748c3baea9d357f865803963a54e74a89436d330c9f3df8",
@@ -117,11 +120,23 @@ def verify_projects(repeat):
         check_project(path, items)
         if manifest.digest(path) != manifest.digest(repeat / path.name):
             raise ValueError(f"3MF build differs: {path.name}")
-        if not any(f"{part}.stl" in CORNER for part, _, _ in items):
-            original = subprocess.check_output(["git", "show", f"{BASE}:case/3mf/{path.name}"], cwd=HERE.parent)
+        original = subprocess.check_output(["git", "show", f"{PROJECT_BASE}:case/3mf/{path.name}"], cwd=HERE.parent)
+        if name != "06_keycaps":
             if manifest.digest(path) != hashlib.sha256(original).hexdigest():
                 raise ValueError(f"Unexpected project change: {path.name}")
-    print(f"{len(expected)} unsliced projects reproducible, all non-corner projects identical to {BASE}")
+            continue
+        # check_project validates each painted face. All other bytes of every
+        # member, including vertices, placements and settings, must be unchanged.
+        with zipfile.ZipFile(io.BytesIO(original)) as old, zipfile.ZipFile(path) as new:
+            if old.namelist() != new.namelist():
+                raise ValueError("Keycap project members changed")
+            for member in new.namelist():
+                data = new.read(member)
+                if member.startswith("3D/Objects/"):
+                    data = re.sub(rb'(<triangle) paint_seam="[48]"', rb'\1', data)
+                if data != old.read(member):
+                    raise ValueError(f"Unexpected change beyond paint_seam: {member}")
+    print(f"{len(expected)} unsliced projects reproducible, only keycap seam paint differs from {PROJECT_BASE}")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Omnis REV.0の造形と組み立て
 
-左右のケースと39個のキーキャップを、同じ色のPLAで造形します。Bambu Lab A1 mini用の[3MF全12枚](3mf/)を各1回印刷すると、1台分の造形部品がそろいます。所要時間は約31時間44分、材料は約425 gです。
+左右のケースと39個のキーキャップを、同じ色のPLAで造形します。Bambu Lab A1 mini用の[3MF全12枚](3mf/)を各1回印刷すると、1台分の造形部品がそろいます。所要時間は約31時間45分、材料は約425 gです。
 
 [用意する部品](#用意する部品) ・ [組み立て](#組み立てる) ・ [球の清掃](#球の着脱と清掃) ・ [電池交換](#電池を交換する) ・ [STL一覧](#stlの一覧) ・ [再生成と検査](#再生成と検査)
 
@@ -30,8 +30,8 @@ BambuStudio 02.09.02.65の `0.20mm Standard @BBL A1M` を基に、部品ごと�
 | [04b_left_corner_bezel.3mf](3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne | 00:23:10 | 3.82 |
 | [04c_small_parts.3mf](3mf/04c_small_parts.3mf) | ダイヤル・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:36:07 | 7.97 |
 | [05_right_trackball.3mf](3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 00:57:23 | 16.42 |
-| [06_keycaps.3mf](3mf/06_keycaps.3mf) | キーキャップ39個（Voiceを含む） | 24・Arachne | 15:21:01 | 61.44 |
-| **合計** | **12枚** | | **31:44:18** | **425.24** |
+| [06_keycaps.3mf](3mf/06_keycaps.3mf) | キーキャップ39個（Voiceを含む） | 24・Arachne | 15:21:49 | 61.44 |
+| **合計** | **12枚** | | **31:45:06** | **425.24** |
 
 - 04cで造形する段付きキー6個と電源スライダー4個のうち、左右合わせて段付きキー4個とスライダー2個を使います。残りの各2個は予備です。
 - 05の壁はカップが5周、ベゼルが12周です。表にはプロジェクトの既定値を示しました。
@@ -76,7 +76,7 @@ BambuStudio 02.09.02.65の `0.20mm Standard @BBL A1M` を基に、部品ごと�
 
 ## キーキャップの印刷と支えの外し方
 
-[06の3MF](3mf/06_keycaps.3mf)では奥の側面を下にしてキャップを立て、裏側に支えを付けます。Voiceは接地面を広げるために奥の側面を0.08 mm削っています。個別のSTLは支えを外した状態の形です。
+[06の3MF](3mf/06_keycaps.3mf)では奥の側面を下にしてキャップを立て、裏側に支えを付けます。天面や側面に継ぎ目が出にくいよう、シームの位置を裏側に指定しています。Voiceは接地面を広げるために奥の側面を0.08 mm削っています。個別のSTLは支えを外した状態の形です。
 
 | 形状 | 個数 | 取り付ける位置 | 裾と指の当たる面 |
 | --- | ---: | --- | --- |
@@ -287,11 +287,11 @@ M2のインサートナット（外径3.2〜3.5 mm、長さ4 mm）を32個、M2�
 | [`right_battery_cap.stl`](stl/right_battery_cap.stl) | 1 | 壁ループ4 ＋ Arachne | 00:12:31 | 3.12 |
 | [`right_battery_roof.stl`](stl/right_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:13 | 7.72 |
 | [`right_battery_leaf.stl`](stl/right_battery_leaf.stl) | 1 | 壁ループ4 ＋ Arachne | 00:07:13 | 0.24 |
-| [`keycap_1u.stl`](stl/keycap_1u.stl) | 28 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
-| [`keycap_home.stl`](stl/keycap_home.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:51 | 1.59 |
-| [`keycap_thumb_main.stl`](stl/keycap_thumb_main.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:39:23 | 1.96 |
+| [`keycap_1u.stl`](stl/keycap_1u.stl) | 28 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:53 | 1.59 |
+| [`keycap_home.stl`](stl/keycap_home.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
+| [`keycap_thumb_main.stl`](stl/keycap_thumb_main.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:39:21 | 1.96 |
 | [`keycap_thumb_sub.stl`](stl/keycap_thumb_sub.stl) | 4 | 壁ループ24 ＋ Arachne（支え込み） | 00:36:10 | 1.68 |
-| [`keycap_click.stl`](stl/keycap_click.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:44:06 | 2.35 |
+| [`keycap_click.stl`](stl/keycap_click.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:44:01 | 2.35 |
 | [`keycap_voice.stl`](stl/keycap_voice.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み） | 00:27:54 | 1.14 |
 
 ## 再生成と検査
@@ -318,11 +318,12 @@ python check.py
 python -m pytest -q
 ```
 
-単体テストは228件です。`check_release.py` は再生成したSTL、`build.json`、3MFを配布ファイルと照合します。検査には次の2つのコミットまでの履歴が必要です。
+単体テストは234件です。`check_release.py` は再生成したSTL、`build.json`、3MFを配布ファイルと照合します。検査には次の3つのコミットまでの履歴が必要です。
 
 | 対象 | 比較する内容 | 基準コミット |
 | --- | --- | --- |
-| 左操作モジュール、八角枠、ダイヤル以外のSTL 25点と、04a〜04c以外の3MF 9枚 | SHA-256 | `08e8552a3ad256d4a630bde39a86733be3332fad` |
+| 左操作モジュール、八角枠、ダイヤル以外のSTL 25点 | SHA-256 | `08e8552a3ad256d4a630bde39a86733be3332fad` |
+| 3MF全12枚 | 06は三角形のシーム指定だけを除いて展開後の全ファイルを照合。ほかの11枚はSHA-256 | `4a501a414bd794181d41a711c1bb5b4a9b09480d` |
 | 左右のアッパーケース | 3方向の外形と合わせ面 | `435b5dec8936153d2298dda8962306d51be32abc` |
 
 左操作モジュール、八角枠、ダイヤルのSTLは、それぞれの基準ハッシュと照合します。
@@ -355,6 +356,7 @@ python check.py --rear-gcode "$OMNIS_SCRATCH/estimate" \
 - 圧入穴32か所の周囲で、幅1.20 mmの帯に疎充填やノズル径以上の空白がないことを確認します。
 - 01aと01bではツリーの接地面、層間の重なり、移動時の横断を調べます。
 - 06では底板どうしの最小間隔が約1.00 mmでした。全39個の全層で、途中から現れる孤立島、支えの少ない箇所での速度超過、軸筒外壁の途切れはありませんでした。高さ2.0 mm以上でノズルを持ち上げずに壁を横切った回数も0回でした。
+- 06のG-codeで閉じた外壁ループの始点を調べたところ、天面・上縁・側面に露出するシームは全39個で0か所でした。裾の下端から0.35 mm以内には、Voiceで1か所、ほかの形状で1個あたり2〜3か所残ります。同じ層で後から引く線が始点の幅全体を覆う場合は、露出に数えません。
 
 外観と組み立て図を更新するには `python render.py` を実行します。プレート配置図は見積もりを更新してから `python build_3mf.py --render-preview` で描き直します。
 

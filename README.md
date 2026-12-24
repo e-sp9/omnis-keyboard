@@ -58,8 +58,8 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 | [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne | 00:23:10 | 3.82 |
 | [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ダイヤル・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:36:07 | 7.97 |
 | [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 00:57:23 | 16.42 |
-| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ39個（Voiceを含む） | 24・Arachne | 15:21:01 | 61.44 |
-| **合計** | **12枚** | | **31:44:18** | **425.24** |
+| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ39個（Voiceを含む） | 24・Arachne | 15:21:49 | 61.44 |
+| **合計** | **12枚** | | **31:45:06** | **425.24** |
 
 04cの表には既定の壁設定を示しました。ダイヤルはArachneで2周、エンコーダー押さえはArachneで5周です。04bの八角枠は窓の面取りに合わせて積層ピッチを変えています。[部品ごとの設定](case/README.md#プレートごとの注意点)を保って造形してください。
 
@@ -92,18 +92,18 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 | [`right_battery_cap.stl`](case/stl/right_battery_cap.stl) | 1 | 壁ループ4 ＋ Arachne | 00:12:31 | 3.12 |
 | [`right_battery_roof.stl`](case/stl/right_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:13 | 7.72 |
 | [`right_battery_leaf.stl`](case/stl/right_battery_leaf.stl) | 1 | 壁ループ4 ＋ Arachne | 00:07:13 | 0.24 |
-| [`keycap_1u.stl`](case/stl/keycap_1u.stl) | 28 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
-| [`keycap_home.stl`](case/stl/keycap_home.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:51 | 1.59 |
-| [`keycap_thumb_main.stl`](case/stl/keycap_thumb_main.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:39:23 | 1.96 |
+| [`keycap_1u.stl`](case/stl/keycap_1u.stl) | 28 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:53 | 1.59 |
+| [`keycap_home.stl`](case/stl/keycap_home.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
+| [`keycap_thumb_main.stl`](case/stl/keycap_thumb_main.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:39:21 | 1.96 |
 | [`keycap_thumb_sub.stl`](case/stl/keycap_thumb_sub.stl) | 4 | 壁ループ24 ＋ Arachne（支え込み） | 00:36:10 | 1.68 |
-| [`keycap_click.stl`](case/stl/keycap_click.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:44:06 | 2.35 |
+| [`keycap_click.stl`](case/stl/keycap_click.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:44:01 | 2.35 |
 | [`keycap_voice.stl`](case/stl/keycap_voice.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み） | 00:27:54 | 1.14 |
 
 </details>
 
 ## 設計と検査
 
-ケースの単体テストは228件です。左のダイヤルは厚さ4.60 mmで、軸穴と基板の位置ずれに加え、5 Nで押したときの変位を見込んでも、回転時に0.51 mmのすき間が残ります。
+ケースの単体テストは234件です。左のダイヤルは厚さ4.60 mmで、軸穴と基板の位置ずれに加え、5 Nで押したときの変位を見込んでも、回転時に0.51 mmのすき間が残ります。
 
 [ケースの説明書](case/README.md)に、部品の調達、組み立て、分解、データの再生成と検査の手順をまとめました。全39キーを上端の公差を含む＋0.15 mmから−3.60 mmまで動かす計算では、周囲の部品との干渉は0.000 mm³でした。造形後のはまり具合や打鍵感、電池の持ち、光学センサーがグレーの球の動きを追えるかどうかは実機で確認する予定です。
 
