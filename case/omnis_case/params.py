@@ -305,6 +305,12 @@ class Params:
     plate_screws: tuple = ((-2.3, -26.5), (18.5, 38.5), (32.0, -13.0), (69.5, -13.0))
     plate_locators: tuple = ((-10.35, 15.6), (47.0, -35.20))
     tongues: tuple = (3.0, 29.0)
+    pcb_relief: float = 0.20
+
+    @property
+    def support_z(self):
+        return -self.seat_t - self.pcb_t - self.pcb_relief
+
     def supports(self,side):
         # Opposite socket orientations leave different gaps between the pins.
         return ((-7.6, 11.), (26.55 if side=='right' else 25., 40.), (72.25, 18.40 if side == "left" else 18.55))

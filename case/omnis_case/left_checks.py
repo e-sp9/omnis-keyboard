@@ -579,7 +579,7 @@ def min_slide(mass, directions, mu):
 
 
 def corner_relief():
-    """PR #12 (941fb6a3) left_corner Edge.Cuts in module coordinates.
+    """Left corner board Edge.Cuts in module coordinates.
 
     Only the top edge (y up to 9.50) can approach the encoder. Fill the rest of
     the 49 mm board width conservatively. The two KiCad arcs are mirror images.
@@ -624,7 +624,7 @@ def card_access(rep, p, enc, retainer, inserts):
         rep.add(f"- インサートを入れた押さえから小基板をEの+Zへ25 mm連続掃引（{label}）。干渉 {hit:.3f} mm³。")
     gap = geom.move(enc, *c.encoder_transform(p)).min_gap(corner_relief(), 2.)
     rep.expect(.25 <= gap < 2., f"実基板の外形間距離 {gap:.4f} mm")
-    rep.add(f"- 小基板の前辺 {width:.3f} mm（面取り2 mm）。基板 #12 のコーナー基板の外形まで最短 {gap:.3f} mm。")
+    rep.add(f"- 小基板の前辺 {width:.3f} mm（面取り2 mm）。コーナー基板の外形まで最短 {gap:.3f} mm。")
 
 
 def mechanics(rep, p, lay, h, stl, files, read):
@@ -758,7 +758,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
     # Negative control. The assembled header now blocks the old service path.
     blocked = abs((lifted ^ moving).volume())
     rep.expect(blocked > .01, "上差しJ4と押さえが当たる旧手順を検出")
-    rep.add(f"- 主基板を残すと上差しJ4と押さえが {blocked:.3f} mm³ 干渉。先にプレートと主基板を外す。")
+    rep.add(f"- メイン基板を残すと上差しJ4と押さえが {blocked:.3f} mm³ 干渉。先にプレートとメイン基板を外す。")
 
     # Old orders: the harness must be unplugged first, and the corner caps must come off first.
     peak = max(

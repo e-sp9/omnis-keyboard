@@ -256,13 +256,13 @@ def inspect(rep, p, lay, parts):
     antenna = shell.to_world(p, lay, g.box(u-4,u+4,v-7.9,v-4.4,z-2.5,z+p.pcb_t))
     gap = antenna.min_gap(swept, 30)
     rep.expect(gap >= 7.0, f"U5と単三の離隔 {gap:.3f} mm")
-    rep.add(f"- 主基板の部品は{len(data['bodies'])}点。U5の禁止域と単三の距離は {gap:.3f} mm。")
+    rep.add(f"- メイン基板の部品は{len(data['bodies'])}点。U5の禁止域と単三の距離は {gap:.3f} mm。")
     board = local(parts["main_pcb"], shell.frame(p, lay))
     for target, port in zip(expected, f.main_ports(p, lay.side == "left"), strict=True):
         x, y, w, d, t, angle = port
         gauge = g.prism(g.rect(*target[:4], target[5]), -3.8-t, -3.8)
         rep.expect(np.allclose(target[:2]+target[5:], [x, y, angle], atol=.0001, rtol=0)
-                   and (gauge-board).volume() < EPS, f"PR #7のSH実座標 {target}")
+                   and (gauge-board).volume() < EPS, f"SHコネクターの取付位置 {target}")
         detects(rep, (gauge.translate(.1 * g.rot_z(angle)[:, 1])-board).volume() > EPS, f"SH {target} を0.10 mm移動")
     tip = p.left_wire_tip_xy if lay.side == "left" else p.wire_guide_xy
     probe = b.shaft(2.2, -18.95, -18.8, tip)

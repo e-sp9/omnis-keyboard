@@ -34,7 +34,7 @@ def main_pcb_thumb_view(p, lay, printed, out):
     holes = sum(alignment.signed_area(loop) < 0 for loop in board.slice(mid).to_polygons())
     assert holes == 4 * len(lay.keys) + len(p.plate_screws) + len(p.plate_locators), f"Expected four holes per key, found {holes} holes"
     im = v.sheet(
-        "左主基板の親指キー",
+        "左のメイン基板の親指キー",
         f"基板のモデルを板厚の中央で切り、キー側から見た図です。{len(lay.keys)}キーの脚穴と取付穴を合わせて{holes}穴あります。",
     )
     draw = ImageDraw.Draw(im)
