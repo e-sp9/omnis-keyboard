@@ -12,8 +12,8 @@ from .params import HEIGHT
 
 
 def click_key(p, name="click", u=0.0, v=0.0, rot=180.0, turn=-90.0):
-    """1.75u click. The same cap as keycap_space.stl (tall profile, symmetric cross)."""
-    w = p.click_w * p.pitch - (p.pitch - p.cap)
+    """The shared corner opening has a 1u rear key and a 1.75u front key."""
+    w = p.cap if name == "click1" else p.click_w * p.pitch - (p.pitch - p.cap)
     return Key(name, "thumb", u, v, rot=rot, cap_w=w, cap_d=p.cap, turn=turn)
 
 

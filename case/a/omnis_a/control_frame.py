@@ -12,7 +12,7 @@ def control_windows(p):
 
     upper, lower, voice = keys(p)
     margin = p.control_clearance
-    x = upper.u + upper.cap_w / 2 + margin
+    x = max(k.u + k.cap_w / 2 for k in (upper, lower)) + margin
     left = voice.u - p.sw_flange / 2 - margin
     top = upper.v + upper.cap_d / 2 + margin
     bottom = lower.v - lower.cap_d / 2 - margin

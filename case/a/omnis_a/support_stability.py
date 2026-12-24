@@ -166,5 +166,10 @@ def inspect(archive):
         if sh.crosses(line, roof.geometry(supports[z][:count])[0]).any():
             hits.append((z, round(line.length, 3)))
     roof.require(not hits, f"Unlifted support crossings: {len(hits)} moves, last {hits[-3:]}")
+    if not supports:
+        import json
+        settings = json.loads(archive.read("Metadata/project_settings.config"))
+        roof.require(settings["enable_support"] == "0" and layers, "Missing support pad")
+        return dict(support_crossings=0, pads=[], support_segments=0)
     result = stack(supports, layers, roof.ink(layers[bed]))
     return result | dict(support_crossings=len(hits), max_overhang_gap_mm=overhang_gap(layers, supports))

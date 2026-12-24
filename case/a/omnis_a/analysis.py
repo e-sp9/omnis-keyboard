@@ -39,8 +39,7 @@ LEFT_STL = {"plate": "left_plate", "base": "left_base", "foot": "left_foot", "wh
             "main_pcb": "left_main_pcb_mock", "corner_module": "left_corner_module",
             "control_frame": "left_control_frame",
             "corner_pcb": "left_corner_pcb_mock", "encoder": "left_encoder_mock", "saddle": "left_encoder_retainer",
-            "clamps": "left_corner_clamp", "washer": "left_corner_washer", "rear_pcb": "rear_usb_pcb_mock",
-            "click_caps": "keycap_space", "voice_cap": "keycap_voice"}
+            "clamps": "left_corner_clamp", "washer": "left_corner_washer", "rear_pcb": "rear_usb_pcb_mock"}
 
 
 def centroid(manifold) -> tuple[np.ndarray, float]:
@@ -110,6 +109,7 @@ class Stability:
     landing: dict               # キーの名前 -> 押す力の向きが机に届く点が、支えの外に出る量（mm）
 
 
+@lru_cache(maxsize=8)
 def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.ndarray]:
     """片手ぶんの重さ（g）と重心（机の座標）。
 
@@ -126,18 +126,12 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                           ("main_pcb", PLA), ("ball_pcb", PLA), ("rear_pcb", PLA),
                           ("control_frame", PLA), ("corner_module", PLA), ("click_caps", PLA), ("corner_pcb", PLA), ("clamps", PLA),
                           ("encoder", PLA), ("saddle", PLA), ("washer", PLA), ("sensor_chip", PLA)):
-        if name == "caps":
-            for key in lay.keys:
-                m = shell.to_world(p, lay, parts.place_on_key(p, key, parts.keycap(p, key)))
-                c, vol = centroid(m)
-                grams, nominal = LEFT_PRINT_MASSES["keycap_enter" if key.name in ("space", "enter") else "keycap_1u"]
-                items.append((grams * vol / nominal, c))
-            continue
+        # The caps have solid walls and their detachable stands are removed before assembly.
         if name in half and not (loose and name in ("foot", "ball_pcb", "rear_pcb", "battery", "sensor_chip")):
             c, vol = centroid(half[name])
             if side == "right" and name in RIGHT_FILL:
                 density = PLA * RIGHT_FILL[name]
-            if side == "left":
+            if side == "left" and name not in ("caps", "click_caps", "voice_cap"):
                 grams, nominal = LEFT_PRINT_MASSES[LEFT_STL[name]]
                 density = grams / nominal
             items.append((vol * density, c))
@@ -166,7 +160,9 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
         stack = weight_stack(p, side)
         items.append((sum(col.pieces for col in stack) * p.weight_unit_g, weight_centroid(p, side)))
     mass = sum(m for m, _ in items)
-    return mass, sum(m * c for m, c in items) / mass
+    centre = sum(m * c for m, c in items) / mass
+    centre.setflags(write=False)
+    return mass, centre
 
 
 # ---- ウエイトの積み方 -------------------------------------------------------------

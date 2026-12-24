@@ -6,7 +6,7 @@
     .venv/bin/python estimate.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 スライスするのは、STL と同じ場所の build.json（build.py が書く記録）に登録された一式の部品
-（47 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
+（51 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
 別の版で作ってある、build.py が書いたあとで中身が変わっている、のどれかなら、そう知らせて
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
@@ -23,14 +23,7 @@ CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き�
 左右のプレートは各17区間まで。黒ベースはゴム足のくぼみに収まる界面材だけを高さ0.2、0.4 mmに各1区間まで
 認める。橋の両端は界面材を除いて検査する。ほかの部品では1区間でも出たら不合格。
 
-cap_fit_test.stl は、12 本の柱の十字穴のある層で、腕先の壁（十字穴の端より外の、腕の幅の帯）を線が覆う割合、
-柱の線が層の中でいくつのかたまりに分かれるか、線の外側で測った外径を G-code から数えて表に出す。層は G-code の
-層の高さと厚みから、十字穴の断面を切った層を選ぶ（既定の寸法では 19 層）。数えた値は記録するだけで、終了コードには
-関わらない（標準の Classic では、外径 5.0 mm の段の腕先の壁に線がほとんど入らない）。ただし、十字穴の層を 1 層も
-選べないときと、線を 1 本も拾えない柱があるときは、集計できなかったとして見積もりを失敗にする。
-
-終了コード：すべて見積もれたら 0。部品の読み込みやスライスにひとつでも失敗したら 1。
-BambuStudio が入っていない環境では「見積もりなし」と出して 0 で終わる（何も試していないため）。
+キャップは支えを含めて1個ずつ造形設定を適用する。--projects は配布する3MFを全個体検査する。
 """
 
 from __future__ import annotations
@@ -72,7 +65,7 @@ SUPPORT_AUDIT_BASE = {
 # 表に出す順（README の部品の番号と同じ）
 ORDER = ("left_plate", "right_plate", "left_base", "right_base", "left_foot", "right_foot",
          "right_ball_cup", "right_ball_bezel", "ball_bezel_fit_cup", "left_wheel", "fit_test", "cap_fit_test",
-         "keycap_1u", "keycap_space", "keycap_enter", "keycap_voice")
+         *manifest.CAPS.values())
 
 
 ORDER += ("right_main_pcb_mock", "right_ball_pcb_mock", "insert_fit_test", "rear_usb_pcb_mock", "left_corner_clamp", "left_corner_washer", "right_aa_mock", "right_sensor_mock")
@@ -147,6 +140,9 @@ def latch_settings(name):
 
 def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, classic_control=False) -> dict:
     """STL を 1 個スライスして、時間と重さを読む。できなければ {"error": 理由} を返す。"""
+    from omnis_a import keycaps
+    if stl.stem in keycaps.KINDS:
+        return slice_cap(stl, work, settings)
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
     process = settings["process"]
@@ -199,14 +195,6 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
             lines["support_interface_sections"] = sum(
                 line.startswith(b"; FEATURE: Support interface") for line in gcode
             )
-            audit = lines.get("cap_fit_layers")
-            if audit is not None and not audit["count"]:
-                return {"error": "cap_fit_test.stl の十字穴の断面を切った層を G-code から 1 層も選べず、柱の線の入り方を"
-                                 "集計できなかった", **lines}
-            blind = [r for r in lines.get("cap_fit_posts", []) if r["empty_layers"] == r["layers"]]
-            if blind:
-                return {"error": f"cap_fit_test.stl の柱 {len(blind)} 本のまわりに、十字穴の層の線を 1 本も拾えず、"
-                                 "集計できなかった", **lines}
             if support_audit and stl.stem.endswith("_plate") and lines["support_sections"] > 17:
                 return {"error": "プレートの支持区間が17を超えた", **lines}
             # The two cropped roofs deliberately contain unsupported overhangs.
@@ -300,6 +288,8 @@ def verify_readme(report, readme, files, mark):
             setting += " ＋ Arachne"
         if latch_settings(name):
             setting += "（上面も同じ壁数）"
+        if name in manifest.CAPS.values() or name == "cap_fit_test":
+            setting = "壁ループ24 ＋ Arachne（支え込み）"
         preset, duration, grams = (cell.strip() for cell in matches[0][3:6])
         if preset != setting or grams != f"{part['grams']:.2f}":
             raise ValueError(f"READMEの設定または重さが一致しません {file}")
@@ -321,7 +311,7 @@ def verify_guides(case, root, mark):
     for text in (case, root):
         if f"一式の指紋は `{mark}`" not in text:
             raise ValueError("READMEの指紋がSTL一式と一致しません")
-    for suffix, count in ((".stl`](", 49), (".3mf](", 27)):
+    for suffix, count in ((".stl`](", len(manifest.PARTS)), (".3mf](", 27)):
         local = rows(case, suffix)
         if len(local) != count or local != rows(root.replace("](case/a/", "]("), suffix):
             raise ValueError(f"ルートとcase/aのREADMEで見積もりが一致しません（{count}行）")
@@ -342,7 +332,7 @@ def verify_guides(case, root, mark):
             raise ValueError(f"3MFの設定または穴数が一致しません {name}")
     if projects:
         raise ValueError(f"READMEにない3MFがあります {sorted(projects)}")
-    print("両READMEのSTL 49行、3MF 27行と配布用の壁設定を照合しました。")
+    print("両READMEのSTL 51行、3MF 27行と配布用の壁設定を照合しました。")
 
 
 def verify_plate_estimate(name, summary, readme):
@@ -352,6 +342,46 @@ def verify_plate_estimate(name, summary, readme):
     h, m, s = map(int, duration.split(":"))
     if abs(h * 3600 + m * 60 + s - summary["seconds"]) > 5 or abs(float(grams) - summary["grams"]) > .01001:
         raise ValueError(f"3MFとREADMEの差が5秒または0.01 gを超えています {name}")
+
+
+def slice_cap(stl, work, settings):
+    """Print one supported key at an integer seat using the exact plate preset."""
+    import build_3mf as bs
+    from omnis_a import cap_plates, keycaps
+    from xml.etree import ElementTree as ET
+    import shutil
+
+    kind = keycaps.KINDS[stl.stem]
+    name = "single_" + ("copper" if kind == "voice" else "black") + "_" + stl.stem
+    items = [(stl.stem, *(cap_plates.middle(kind) + [90, 90]))]
+    for field, source in settings.items():
+        shutil.copyfile(source, work / (field + ".json"))
+    bs.generate(work, work, name, items, stl.parent, 3.)
+    path = work / (name + ".3mf")
+    bs.check_project(path, items)
+    sliced = bs.slice_project(path, work)
+    report = audit_caps(path, sliced, [(kind, 90, 90)])
+    with zipfile.ZipFile(sliced) as archive:
+        filament = ET.fromstring(archive.read("Metadata/slice_info.config")).find(".//filament")
+        report["meters"] = float(filament.get("used_m"))
+    sliced.replace(work / (stl.stem + ".3mf"))
+    return report | dict(support="false", support_sections=0, support_interface_sections=0)
+
+
+def audit_caps(path, sliced, seats=None):
+    from omnis_a import cap_roads
+    plate, = json.loads((sliced.parent / "result.json").read_text())["sliced_plates"]
+    report = cap_roads.verify(path, sliced, plate, seats)
+    with zipfile.ZipFile(sliced) as archive:
+        from xml.etree import ElementTree as ET
+        support = verify_support(archive)
+        info = {m.get("key"): m.get("value") for m in
+                ET.fromstring(archive.read("Metadata/slice_info.config")).findall(".//plate/metadata")}
+        if info["outside"] != "false" or info["support_used"] != "false":
+            raise ValueError("Unexpected support or object outside bed")
+        report.update(seconds=int(info["prediction"]), grams=float(info["weight"]),
+                      support_stability=support)
+    return report
 
 
 def verify_support(archive):
@@ -375,10 +405,21 @@ def main() -> None:
     ap.add_argument("--slope", type=float, help="この前後の傾きで出した傾斜台を見積もる")
     ap.add_argument("--work", type=Path, help="CLI が書くものの置き場（既定は使い捨ての置き場の estimate/）")
     ap.add_argument("--json", type=Path, help="結果を書くファイル（既定は使い捨ての置き場の estimate.json）")
+    ap.add_argument("--projects", action="store_true", help="配布3MFをスライスし、全個体の造形線を検査する")
     ap.add_argument("--support-audit", action="store_true", help="自動サポートを有効にして線数を記録する")
     ap.add_argument("--verify-readme", type=Path, metavar="JSON", help="保存した標準スライスの結果を説明書の表と照合する")
     ap.add_argument("--support-gcode", type=Path, nargs="+", help="スライス済み3MFのサポートと移動を検査する")
     args = ap.parse_args()
+    if args.projects:
+        import build_3mf as bs
+        if args.only or args.support_gcode or args.verify_readme or args.work or args.json:
+            ap.error("--projects は一式で実行してください")
+        _, p, files = manifest.load_intact_set(args.stl)
+        bs.verify(bs.PROJECTS, p, files, args.stl, strict=True)
+        if args.support_audit:
+            for path, result in replay_support(workdir.scratch("roundtrip", n, "out.3mf") for n in bs.PLATES):
+                print(path, json.dumps(result))
+        return
     if args.support_gcode:
         if args.only or args.support_audit or args.verify_readme or args.work or args.json:
             ap.error("--support-gcode はほかの検査と別に実行してください")
@@ -487,19 +528,6 @@ def main() -> None:
             plate_audit.audit(results, files, p.layer)
         except (KeyError, ValueError) as error:
             failed.append(f"段付きキーと舌片の造形線を検査できない（{error}）")
-    capfit = results.get(files.get("cap_fit_test", ""), {})
-    posts, audited = capfit.get("cap_fit_posts"), capfit.get("cap_fit_layers")
-    if posts and audited and audited["count"]:
-        z0, z_last = audited["z_mm"]
-        print(f"\n`cap_fit_test.stl` の柱の十字穴のある層（G-code の {audited['count']} 層、上端 z = {z0:g}〜{z_last:g} mm）の"
-              "線の入り方（記録だけで、合否には使わない）：\n")
-        print("| 柱の外径（mm） | 十字穴の幅（mm） | 腕先の壁を線が覆う割合（%） | 1 層の線のかたまりの数 | 線の外側の外径 x・y の向き（mm）"
-              " | 中心からいちばん遠い線の縁の 2 倍（mm） | 線のない層 |")
-        print("| --- | --- | --- | --- | --- | --- | --- |")
-        for r in posts:
-            span = lambda v, f: f"{v[0]:{f}}" if v[0] == v[1] else f"{v[0]:{f}}〜{v[1]:{f}}"
-            print(f"| {r['post_d']:.1f} | {r['slot_w']:.2f} | {span(r['tip_cover_pct'], '.1f')} | {span(r['pieces_per_layer'], 'd')}"
-                  f" | {span(r['outer_d_mm'], '.3f')} | {span(r['reach_d_mm'], '.3f')} | {r['empty_layers']} |")
     if args.support_audit:
         counted = [(f, r) for f, r in results.items() if r.get("support_sections")]
         print("\n自動サポートの区間（支持材＋界面）：" + ("、".join(

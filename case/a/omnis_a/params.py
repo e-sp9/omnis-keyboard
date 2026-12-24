@@ -71,7 +71,8 @@ from dataclasses import dataclass, replace
 #          黒ベースの張り出しと上縁のC面はなくした。ゴム足6点を置き直し、合わせ目の試験片を加えた。
 #          高さ30 mm以上の外形、窓、基板まわりは変えない。
 #   A-5.12.0-35deg  右カップに直径3 mmのセラミック球を3個圧入し、ベゼル内周を広げた（#58）。
-MODEL = "A-5.12.0-35deg"
+#   A-5.13.0-35deg  専用キーキャップ6種類を奥の側面で立てて造形する。
+MODEL = "A-5.13.0-35deg"
 
 # Fixed tooling shared by the full case, cell gauge and fit coupon.
 AA_X, AA_Y, AA_Z = 23.8, 29.0, 9.35
@@ -206,7 +207,7 @@ class Params:
     enter_rot: float = -11.0    # 主親指キー（右 Enter・左 Space）
     thumb2_rot: float = -5.5
     thumb3_rot: float = 0.0
-    click_w: float = 1.75       # 左手の角のクリック（1.75u、keycap_space.stl）
+    click_w: float = 1.75       # 左手の角のクリック（手前は1.75u、奥は1u）
     enter_w: float = 1.25
     voice_cap: float = 14.0
     voice_sink: float = 1.8
@@ -459,14 +460,8 @@ class Params:
     compression_modulus: float = 2000.0    # N/mm², assumed effective PLA wall modulus
     layer: float = 0.2
     # ---- キーキャップ（印刷用の実形状＝プレビューでもこのまま使う）------------------
-    cap_skirt: float = 4.8
     cap_margin: float = 0.25
-    cap_top: float = 12.0
-    cap_taper: float = 2.2
-    cap_wall: float = 0.9
-    cap_roof: float = 1.4
-    cap_round: float = 1.6
-    voice_cap_h: float = 2.8
+    cap_round: float = 1.75
     stem_post: float = 5.2
     stem_slot: tuple[float, float] = (4.15, 1.32)
     stem_depth: float = 3.8

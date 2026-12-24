@@ -7,7 +7,7 @@ import math
 import numpy as np
 from manifold3d import CrossSection, Manifold
 
-from . import geom, layout as lay_mod
+from . import keycaps, cap_stand, geom, layout as lay_mod
 from .geom import EPS
 from .layout import Key, Layout
 from .params import Params
@@ -15,99 +15,19 @@ from .params import Params
 
 # ---- キーキャップ ---------------------------------------------------------------
 
-def _rounded(w: float, d: float, r: float) -> CrossSection:
-    r = min(r, w / 2.0 - 0.05, d / 2.0 - 0.05)
-    return geom.grow(geom.rect(0.0, 0.0, w - 2 * r, d - 2 * r), r, round_=True)
-
-
-def _stack(levels) -> Manifold:
-    pts = []
-    for cs, z in levels:
-        for poly in cs.to_polygons():
-            pts += [(x, y, z) for x, y in poly]
-    return Manifold.hull_points(np.asarray(pts, dtype=float))
-
-
 def cap_heights(p: Params, key: Key) -> tuple[float, float]:
-    if key.kind == "voice":
-        need = p.sw_top + p.sw_height_tol + p.travel_max + p.sw_stem_tol + p.cap_margin
-        skirt = p.sw_stem + math.ceil((need - p.sw_stem) / p.layer - 1e-9) * p.layer
-        return round(skirt, 6), round(skirt + p.voice_cap_h, 6)
-    return p.cap_skirt, p.cap_top
-
-
-CAP_EDGE_1 = 0.40
-CAP_EDGE_2 = 0.45
-CAP_EDGE_1_IN = 0.38
-CAP_EDGE_2_IN = 0.32
-VOICE_TAPER = 1.0
+    name = keycaps.kind(key)
+    return keycaps.hem(name), keycaps.height(name, 0., 0.)
 
 
 def cap_flat(p: Params, key: Key) -> tuple[float, float, float]:
-    taper = p.cap_taper if key.kind != "voice" else VOICE_TAPER
-    edge = CAP_EDGE_1_IN + CAP_EDGE_2_IN if key.kind != "voice" else 0.55
-    half_w, half_d = key.cap_w / 2.0 - (taper + edge), key.cap_d / 2.0 - (taper + edge)
-    return half_w, half_d, min(max(0.4, p.cap_round - edge * 0.5), half_w - 0.05, half_d - 0.05)
+    name = keycaps.kind(key)
+    radius = keycaps.CORNER - 0.64 * (keycaps.TAPER + keycaps.fit(name, "edge"))
+    return *keycaps.span(name), radius
 
 
 def keycap(p: Params, key: Key) -> Manifold:
-    w, d = key.cap_w, key.cap_d
-    z0, z1 = cap_heights(p, key)
-    r = p.cap_round
-    if key.kind == "voice":
-        taper = VOICE_TAPER
-        band = min(0.7, (z1 - z0) / 4.0)
-        outer = _stack([
-            (_rounded(w, d, r), z0),
-            (_rounded(w, d, r), z0 + band),
-            (_rounded(w - 2 * taper, d - 2 * taper, max(0.6, r - 0.3)), z1 - 0.6),
-            (_rounded(w - 2 * (taper + 0.55), d - 2 * (taper + 0.55), max(0.5, r - 0.6)), z1),
-        ])
-    else:
-        taper = p.cap_taper
-        band = min(1.0, (z1 - z0) / 4.0)
-        e1, e2 = CAP_EDGE_1, CAP_EDGE_2
-        i1, i2 = CAP_EDGE_1_IN, CAP_EDGE_2_IN
-        outer = _stack([
-            (_rounded(w, d, r), z0),
-            (_rounded(w, d, r), z0 + band),
-            (_rounded(w - 2 * taper, d - 2 * taper, r), z1 - (e1 + e2)),
-            (_rounded(w - 2 * (taper + i2), d - 2 * (taper + i2), max(0.5, r - 0.25)), z1 - e1),
-            (_rounded(w - 2 * (taper + i1 + i2), d - 2 * (taper + i1 + i2), max(0.4, r - 0.45)), z1),
-        ])
-    t = p.cap_wall
-    r_in = max(0.4, r - t)
-    inner = _stack([
-        (_rounded(w - 2 * t, d - 2 * t, r_in), z0 - 1.0),
-        (_rounded(w - 2 * t, d - 2 * t, r_in), z0 + band),
-        (_rounded(w - 2 * (taper + t), d - 2 * (taper + t), r_in), z1 - p.cap_roof),
-    ])
-    return (outer - inner) + stem_socket(p, z1)
-
-
-def stem_socket(p: Params, z1: float, post_d: float | None = None, slot: tuple | None = None) -> Manifold:
-    """キャップの柱と十字穴（キャップの座標。z1 は天面の高さ）。
-
-    柱は天井の下面（z1 - cap_roof）に 0.2 mm 食い込み、スイッチが載る面から sw_stem - stem_depth の高さまで
-    下りる。十字穴は柱の先から stem_depth の深さ。cap_fit_test.stl も、柱の径と十字穴の幅だけを変えてこれを使う。
-    """
-    post_d = p.stem_post if post_d is None else post_d
-    a, b = p.stem_slot if slot is None else slot
-    z_post = p.sw_stem - p.stem_depth
-    post = Manifold.cylinder(z1 - p.cap_roof + 0.2 - z_post, post_d / 2.0, post_d / 2.0, 48)
-    post = post.translate((0.0, 0.0, z_post))
-    cut = geom.box(-a / 2, a / 2, -b / 2, b / 2, z_post - 1.0, p.sw_stem)
-    cut += geom.box(-b / 2, b / 2, -a / 2, a / 2, z_post - 1.0, p.sw_stem)
-    return post - cut
-
-
-def keycap_printable(p: Params, key: Key) -> Manifold:
-    _z0, z1 = cap_heights(p, key)
-    return geom.move(keycap(p, key), geom.rot_x(180.0), np.array([0.0, 0.0, z1]))
-
-
-def keycap_look(p: Params, key: Key) -> Manifold:
-    return keycap(p, key)
+    return cap_stand.shape(keycaps.kind(key))
 
 
 def place_on_key(p: Params, key: Key, m: Manifold, press: float = 0.0) -> Manifold:
@@ -407,22 +327,9 @@ def fit_test(p: Params) -> Manifold:
     return m
 
 
-# ---- キャップの柱と十字穴の試し刷り（cap_fit_test.stl）------------------------------
-# 床板（キャップの天井と同じ厚み cap_roof）に、柱の径と十字穴の幅を変えた柱を 4 段 × 3 列に立てる。印刷の向きは
-# キャップと同じで、床板を造形面に置き、柱は上を向く（柱の根元から先までの高さ、十字穴の深さ、柱が床板に
-# 食い込む量はキャップと同じ）。上の見出しが十字穴の幅、左の見出しが柱の外径。どちらも浮き彫りの数字。
-# 板の 4 辺は十字の腕と平行で、各柱のまわりには、スイッチのつば（15 mm 角）の外形を 0.3 mm 外へ広げた角の目印を置く。
-
-CAP_FIT_POSTS = (5.0, 5.1, 5.2, 5.3)    # 段（上から）：柱の外径（mm）。5.3 が A-5.5.0 のキャップ
-CAP_FIT_SLOTS = (1.30, 1.35, 1.40)      # 列（左から）：十字穴の幅（mm）。1.35 が A-5.5.0 のキャップ
-CAP_FIT_PITCH = 20.0                    # 柱の中心の間隔。スイッチのつば 15 mm 角を挿しても、隣と 5 mm 空く
-CAP_FIT_HEAD = (12.0, 9.0)              # 左の見出しの幅、上の見出しの高さ
-CAP_FIT_EDGE = 1.0                      # 右と下の縁
-CAP_FIT_MARK = 0.6                      # 数字と目印の浮き彫りの高さ（0.2 mm の層 3 枚）
+# Raised numerals shared by the remaining gauges.
 CAP_FIT_STROKE = 1.0                    # 数字と目印の線の幅（0.42 mm の線 2 本が入る）
 CAP_FIT_DIGIT = (3.6, 6.0)              # 数字 1 文字の幅と高さ
-CAP_FIT_FRAME = 0.3                     # スイッチのつばの外形から、角の目印の内側まで
-CAP_FIT_ARM = 3.0                       # 角の目印の腕の長さ
 
 SEGMENTS = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd",
             "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg"}
@@ -462,90 +369,6 @@ def digits(text: str, x: float, y: float, stroke: float = CAP_FIT_STROKE) -> Cro
 def text_width(text: str, stroke: float = CAP_FIT_STROKE) -> float:
     w, _h = CAP_FIT_DIGIT
     return sum(stroke if ch == "." else w for ch in text) + 0.9 * (len(text) - 1)
-
-
-def cap_fit_size() -> tuple[float, float]:
-    lw, th = CAP_FIT_HEAD
-    return (lw + CAP_FIT_PITCH * len(CAP_FIT_SLOTS) + CAP_FIT_EDGE,
-            CAP_FIT_EDGE + CAP_FIT_PITCH * len(CAP_FIT_POSTS) + th)
-
-
-def cap_fit_centre(i: int, j: int) -> tuple[float, float]:
-    """列 i（十字穴の幅）、段 j（柱の外径、上から）の柱の中心。印刷の向きの座標。"""
-    lw, _th = CAP_FIT_HEAD
-    return (lw + CAP_FIT_PITCH * (i + 0.5),
-            CAP_FIT_EDGE + CAP_FIT_PITCH * (len(CAP_FIT_POSTS) - j - 0.5))
-
-
-def _cap_fit_labels() -> list[tuple[str, str, float, float]]:
-    """見出しの数字。(呼び名, 文字列, 左下の x, y)。上の見出し（十字穴の幅）、左の見出し（柱の外径）の順。"""
-    lw, th = CAP_FIT_HEAD
-    _w, h = CAP_FIT_DIGIT
-    _width, depth = cap_fit_size()
-    out = []
-    for i, slot in enumerate(CAP_FIT_SLOTS):
-        cx, _cy = cap_fit_centre(i, 0)
-        text = f"{slot:.2f}"
-        out.append((f"上の見出し {i + 1}", text, cx - text_width(text) / 2.0, depth - th + (th - h) / 2.0))
-    for j, post in enumerate(CAP_FIT_POSTS):
-        _cx, cy = cap_fit_centre(0, j)
-        text = f"{post:.1f}"
-        out.append((f"左の見出し {j + 1}", text, (lw - text_width(text)) / 2.0, cy - h / 2.0))
-    return out
-
-
-def _cap_fit_brackets(p: Params) -> list[tuple[str, list]]:
-    """柱ごとに 4 か所の角の目印。(呼び名, L 字の 2 本の長方形)。"""
-    half = p.sw_flange / 2.0 + CAP_FIT_FRAME
-    s, arm = CAP_FIT_STROKE, CAP_FIT_ARM
-    out = []
-    for j in range(len(CAP_FIT_POSTS)):
-        for i in range(len(CAP_FIT_SLOTS)):
-            cx, cy = cap_fit_centre(i, j)
-            for sx in (-1.0, 1.0):
-                for sy in (-1.0, 1.0):
-                    xs = sorted((cx + sx * (half - arm), cx + sx * (half + s)))
-                    ys = sorted((cy + sy * half, cy + sy * (half + s)))
-                    first = _box2(*xs, *ys)
-                    xs = sorted((cx + sx * half, cx + sx * (half + s)))
-                    ys = sorted((cy + sy * (half - arm), cy + sy * (half + s)))
-                    corner = ("左" if sx < 0 else "右") + ("下" if sy < 0 else "上")
-                    out.append((f"段 {j + 1} 列 {i + 1} の{corner}の目印", [first, _box2(*xs, *ys)]))
-    return out
-
-
-def cap_fit_marks(p: Params) -> CrossSection:
-    """浮き彫りにする数字と、角の目印（平面）。"""
-    shapes = [digits(text, x, y) for _name, text, x, y in _cap_fit_labels()]
-    for _name, boxes in _cap_fit_brackets(p):
-        shapes += boxes
-    return geom.union_all(shapes)
-
-
-def cap_fit_mark_items(p: Params) -> list[tuple[str, CrossSection]]:
-    """浮き彫りを 1 文字（小数点を含む）と 1 つの目印ずつに分けたもの。検査で 1 つずつ照らす。"""
-    items = []
-    for name, text, x, y in _cap_fit_labels():
-        for k, (ch, boxes) in enumerate(_glyphs(text, x, y)):
-            items.append((f"{name}（{text}）の {k + 1} 文字め「{ch}」", geom.union_all(boxes)))
-    for name, boxes in _cap_fit_brackets(p):
-        items.append((name, geom.union_all(boxes)))
-    return items
-
-
-def cap_fit_test(p: Params) -> Manifold:
-    """キャップの柱の外径と十字穴の幅の組み合わせを、実物のスイッチで選ぶ試し刷り（印刷の向き）。"""
-    width, depth = cap_fit_size()
-    m = geom.box(0.0, width, 0.0, depth, 0.0, p.cap_roof)
-    m += geom.prism(cap_fit_marks(p), p.cap_roof - EPS, p.cap_roof + CAP_FIT_MARK)
-    z1 = p.cap_top
-    a, _b = p.stem_slot
-    for j, post in enumerate(CAP_FIT_POSTS):
-        for i, slot in enumerate(CAP_FIT_SLOTS):
-            cx, cy = cap_fit_centre(i, j)
-            socket = stem_socket(p, z1, post, (a, slot))
-            m += geom.move(socket, geom.rot_x(180.0), np.array([cx, cy, z1]))
-    return m
 
 
 def insert_fit_test(p: Params) -> Manifold:
