@@ -1,0 +1,309 @@
+"""Clearance in yaw, cross play, and full-stroke fit of the six finished caps."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from manifold3d import CrossSection, Manifold
+
+from . import keycaps, assembly, geom, layout as lay_mod, left_corner as c, parts, plate as plate_mod, shell
+from .params import HEIGHT, Params
+
+YAW_LIMIT = 8.0         # これより大きく回しても当たらなければ「8° まで当たらない」
+YAW_STEP = 0.25         # 当たる角度を探すときの刻み（度）。当たったら YAW_TOL まで詰める
+YAW_TOL = 0.005
+TOUCH = 1e-5            # 重なりとみなす体積（mm³）
+THUMB_YAW_MIN = 3.0     # 親指キーが回ってくぼみの壁などに当たるまでの角度の下限
+NARROW_YAW_MIN = 2.2    # くぼみが片側 0.10 mm 狭く刷れたときの下限
+NARROW = 0.10
+CLICK_GAP_MIN = 0.90    # 左手の クリック 2 個の間のすき間の下限
+CLICK_YAW_MIN = 2.0     # クリック 2 個が逆向きに回ったとき、それぞれが回れる角度の下限
+WEDGE_THIN_MAX = 0.02   # 親指のくぼみのまわりで幅 0.84 mm 未満になる面積の上限（mm²、層ごと）
+
+
+def onset(make, obstacle: Manifold, limit: float = YAW_LIMIT) -> float | None:
+    """make(角度) の形が obstacle と重なり始める角度（度）。limit まで当たらなければ None。"""
+    if (make(0.0) ^ obstacle).volume() > TOUCH:
+        return 0.0
+    prev, a = 0.0, YAW_STEP
+    while a <= limit + 1e-9:
+        if (make(a) ^ obstacle).volume() > TOUCH:
+            lo, hi = prev, a
+            while hi - lo > YAW_TOL:
+                mid = (lo + hi) / 2.0
+                if (make(mid) ^ obstacle).volume() > TOUCH:
+                    hi = mid
+                else:
+                    lo = mid
+            return hi
+        prev, a = a, a + YAW_STEP
+    return None
+
+
+def worst(values) -> float | None:
+    hits = [v for v in values if v is not None]
+    return min(hits) if hits else None
+
+
+def deg(value: float | None) -> str:
+    return f"{YAW_LIMIT:g}° まで当たらない" if value is None else f"{value:.2f}°"
+
+
+def yaw_in_well(w: float, d: float, gap: float, r: float) -> float:
+    """角の丸み r の w × d のキャップが、片側 gap だけ広い長方形のくぼみの中で回り、角が壁に届く角度（度）。"""
+    lo, hi = 0.0, 45.0
+    cx, cy = w / 2.0 - r, d / 2.0 - r
+    for _ in range(60):
+        mid = (lo + hi) / 2.0
+        t = math.radians(mid)
+        x = cx * math.cos(t) + cy * math.sin(t) + r
+        y = cx * math.sin(t) + cy * math.cos(t) + r
+        if x > w / 2.0 + gap or y > d / 2.0 + gap:
+            hi = mid
+        else:
+            lo = mid
+    return lo
+
+
+def housing(p: Params) -> Manifold:
+    """スイッチの上ハウジングと下ハウジング（軸の円柱は抜く。軸はキャップの十字穴に入る）。"""
+    upper, lower = parts.switch(p)
+    return upper + lower - parts.stem(p).translate((0.0, 0.0, -3.0))
+
+
+def _plate_local(read, stl, files: dict, side: str, p: Params) -> Manifold:
+    m = read(stl / files[f"{side}_plate"])[1]
+    if side == "right":
+        m = m.mirror((1.0, 0.0, 0.0))
+    return m.translate((0.0, 0.0, -p.seat_t))
+
+
+GAP_REACH = 3.0         # くぼみの壁を探す範囲（キャップの縁から外へ、mm）。この中に壁がなければ「壁なし」
+
+
+def _well_gaps(section: CrossSection, key, cap_w: float, cap_d: float) -> list[float | None]:
+    """キーの中心から 4 つの向き（+幅、-幅、+奥、-奥）に、くぼみの壁までの距離からキャップの半幅を引いた、片側のすき間。
+
+    キャップの縁から外へ 0.01 mm 刻みで進み、最初に壁に入った所を詰める。GAP_REACH までに壁がなければ None
+    （文字キーのように、隣のくぼみとつながっている向き）。
+    """
+    a = math.radians(key.rot)
+    ux, uy = np.array([math.cos(a), math.sin(a)]), np.array([-math.sin(a), math.cos(a)])
+    centre = np.array([key.u, key.v])
+
+    def solid(t, direction):
+        q = centre + t * direction
+        return (section ^ geom.rect(q[0], q[1], 0.002, 0.002)).area() > 1e-9
+
+    out = []
+    for direction, half in ((ux, cap_w / 2), (-ux, cap_w / 2), (uy, cap_d / 2), (-uy, cap_d / 2)):
+        found = None
+        for t in np.arange(half, half + GAP_REACH, 0.01):
+            if solid(t, direction):
+                found = t
+                break
+        if found is None:
+            out.append(None)
+            continue
+        lo, hi = found - 0.01, found
+        for _ in range(30):
+            mid = (lo + hi) / 2.0
+            if solid(mid, direction):
+                hi = mid
+            else:
+                lo = mid
+        out.append(lo - half)
+    return out
+
+
+def thumb_walls(rep, p: Params, lay, plate: Manifold) -> None:
+    """面取りより下の各層で、幅 0.42 mm の線が 2 本入らない薄いひれを探す。"""
+    region = geom.union_all(k.cap_section(lay_mod.well_gap(p, k) + 3.0) for k in lay.thumbs)
+    lost = 0.0
+    for z in np.arange(p.well_step + p.layer / 2, p.top - p.well_chamfer, p.layer):
+        section = plate.slice(z)
+        opened = geom.grow(geom.grow(section, -0.42), 0.42)
+        lost = max(lost, ((section - opened) ^ region).area())
+    rep.expect(lost <= WEDGE_THIN_MAX, f"{lay.side} 親指のくぼみに幅 0.84 mm 未満の壁が {lost:.4f} mm² ある")
+
+    # 2 辺の角度の二等分線を縦にすると、くさびの平端は切り欠きの最も奥の水平な辺になる。
+    joins = plate_mod.well_joins(p, lay)
+    width = 0.0
+    if joins is not None:
+        angle = -(p.enter_rot + p.thumb2_rot) / 2
+        x0, _, x1, y = joins.rotate(angle).bounds()
+        z = (p.well_step + p.top - p.well_chamfer) / 2
+        points = np.vstack(plate.slice(z).rotate(angle).to_polygons())
+        xs = points[np.abs(points[:, 1] - y) < 1e-4, 0]
+        edge = xs[(xs > x0) & (xs < x1)]
+        if len(edge) >= 2:
+            width = float(np.ptp(edge))
+    rep.expect(abs(width - plate_mod.THIN_WALL) < 0.01,
+               f"{lay.side} 主親指キーと第2親指キーの仕切りの先端幅が {width:.4f} mm")
+    side = "左" if lay.side == "left" else "右"
+    rep.add(f"- {side}プレートの主親指キーと第2親指キーの仕切りは先端幅 {width:.4f} mm。"
+            f"親指3キーのくぼみから 3 mm 以内で、床から面取りの下までの各層を幅 0.84 mm で開閉した差は"
+            f"最大 {lost:.4f} mm²。")
+
+
+def wide_thumbs(rep, p: Params, stl, files: dict, read) -> None:
+    rep.add("## 幅広キーが回ったときの余裕（ヨー）")
+    rep.add()
+    rep.add("キャップは軸 1 本に載るので、十字の遊びの範囲で上から見て回る。同じ角度でも、幅の広いキャップほど角が大きく"
+            "動く。キャップのSTLを組み付け位置に置き、軸のまわりに回して、くぼみの壁・自分のスイッチの"
+            "上ハウジング・隣のキャップに重なり始める角度を測った（左右どちらへ回しても、小さいほう）。"
+            f"押し下げの位置は、押していないとき、公称のストローク {p.sw_travel:.1f} mm、公差の端 "
+            f"{p.travel_max + p.sw_stem_tol:.2f} mm の 3 つ。押すほどキャップがくぼみに入るので、角度は公差の端で"
+            "いちばん小さくなる。")
+    rep.add(f"「片側 {NARROW:.2f} mm 狭く刷れたとき」は、STL で測ったくぼみの片側のすき間から {NARROW:.2f} mm 引いて、"
+            f"角の丸み {p.cap_round:.1f} mm の長方形が回って壁に届く角度を計算した値。")
+    rep.add()
+    rows = []
+    up = housing(p)
+    presses = (0.0, p.sw_travel, p.travel_max + p.sw_stem_tol)
+    caps_local = {name: read(stl / files[name])[1] for name in keycaps.FILES.values()}
+    for side in assembly.SIDES:
+        lay = assembly.layout(p, side)
+        plate = _plate_local(read, stl, files, side, p)
+        thumb_walls(rep, p, lay, plate)
+        section = plate.slice((p.well_step + p.top - p.well_chamfer) / 2.0)
+        main = "space" if side == "left" else "enter"
+        for key in (*lay.thumbs, lay.key("c2r1")):
+            name = key.name
+            cap_name = keycaps.FILES[keycaps.kind(key)]
+            cap = caps_local[cap_name]
+            box = geom.box(key.u - 25, key.u + 25, key.v - 25, key.v + 25, -10, 20)
+            obstacle = (plate ^ box) + parts.place_on_key(p, key, up)
+            rest = parts.place_on_key(p, key, cap)
+            for other in lay.keys:
+                if other is key or other.kind == "voice":
+                    continue
+                cap_o = parts.place_on_key(p, other, caps_local[keycaps.FILES[keycaps.kind(other)]])
+                if rest.min_gap(cap_o, 8.0) < 8.0:
+                    obstacle += cap_o
+            angles = []
+            for press in presses:
+                angles.append(worst(onset(lambda a, s=s, t=press: parts.place_on_key(
+                    p, key, cap.rotate((0.0, 0.0, s * a)), t), obstacle) for s in (1.0, -1.0)))
+            gaps = _well_gaps(section, key, key.cap_w, key.cap_d)
+            walled = [g for g in gaps if g is not None]
+            gap = min(walled) if len(walled) == 4 else None
+            calc = None if gap is None else yaw_in_well(key.cap_w, key.cap_d, gap, p.cap_round)
+            narrow = None if gap is None else yaw_in_well(key.cap_w, key.cap_d, gap - NARROW, p.cap_round)
+            label = {"space": f"主親指キー（左 Space、{p.enter_w:g}u）", "enter": f"主親指キー（右 Enter、{p.enter_w:g}u）",
+                     "thumb2": "第2親指キー（1u）", "thumb3": "第3親指キー（1u）",
+                     "c2r1": "文字キー（3 列めの 2 段め、1u）"}[name]
+            rows.append([("左" if side == "left" else "右"), label, f"`{cap_name}.stl`",
+                         " / ".join("壁なし" if g is None else f"{g:.3f}" for g in gaps)] + [deg(a) for a in angles]
+                        + ["—" if calc is None else f"{calc:.2f}°", "—" if narrow is None else f"{narrow:.2f}°"])
+            if key.kind == "thumb":
+                least = worst(angles)
+                rep.expect(least is None or least >= THUMB_YAW_MIN - 1e-6,
+                           f"{side} {label}：回って当たるまで {deg(least)}（{THUMB_YAW_MIN:g}° 以上にする）")
+                target = lay_mod.well_gap(p, key)
+                rep.expect(gap is not None and all(abs(g - target) < 0.005 for g in walled),
+                           f"{side} {label}：くぼみの片側のすき間が {gaps} mm（設計値 {target:.2f}）")
+            if name == main:
+                rep.expect(narrow is not None and narrow >= NARROW_YAW_MIN,
+                           f"{side} {label}：くぼみが片側 {NARROW:.2f} mm 狭く刷れると {deg(narrow)} で当たる"
+                           f"（{NARROW_YAW_MIN:g}° 以上にする）")
+    rep.add()
+    rep.table(["側", "キー", "キャップ", "くぼみの片側のすき間 +幅 / -幅 / +奥 / -奥（mm、STL）",
+               "回って当たる角度：押していないとき", f"同：{p.sw_travel:.1f} mm 押したとき",
+               f"同：公差の端 {p.travel_max + p.sw_stem_tol:.2f} mm", "同（計算）",
+               f"片側 {NARROW:.2f} mm 狭く刷れたとき（計算）"], rows)
+
+
+# ---- 左手の角の 1.75u クリック ---------------------------------------------------------
+
+def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
+    lay = assembly.layout(p, "left")
+    r, o = shell.ball_cup_frame(p, lay)
+    local = lambda m: geom.move(m, r.T, -r.T @ o)
+    module = read(stl / files["left_corner_module"])[1]
+    module += read(stl / files["left_control_frame"])[1].translate((0, 0, -HEIGHT))
+    base = local(read(stl / files["left_base"])[1].translate((0.0, 0.0, p.foot_h)))
+    wheel = geom.move(c.dial_print(p, read(stl / files["left_wheel"])[1]), *c.dial_frame(p))
+    keys = {k.name: k for k in c.keys(p)}
+    caps = {k.name: read(stl / files[keycaps.FILES[keycaps.kind(k)]])[1] for k in keys.values()}
+    up = housing(p)
+
+    def cap(name, angle=0.0, press=0.0):
+        k = keys[name]
+        shape = caps[name]
+        return shape.rotate((0.0, 0.0, angle)).rotate((0.0, 180.0, k.rot)).translate((k.u, k.v, press))
+
+    def switch(name):
+        k = keys[name]
+        return up.rotate((0.0, 180.0, k.rot + c.switch_turn(k))).translate((k.u, k.v, 0.0))
+
+    clicks = [k.name for k in c.clicks(p)]
+    a, b = clicks
+    pitch = abs(keys[a].v - keys[b].v)
+    gap = cap(a).min_gap(cap(b), 5.0)
+    edge = p.travel_max + p.sw_stem_tol
+    rep.add("左手の角のクリック2個（奥は1u、手前は1.75u）。上のクリックと下のクリックの間のすき間と、回って当たる"
+            "角度を、ファセットの上で測った。相手はもう一方のクリックのキャップ、コーナーモジュール、アッパーケース、ダイヤル、"
+            "音声入力キーのキャップ、自分のスイッチ。「片方だけ」はもう一方を止めたまま回したとき、「逆向き」は 2 個が"
+            "同じ角度だけ互いに近づく向きへ回ったとき（どちらの組み合わせでも、小さいほう）。")
+    rep.add()
+    rows = []
+    for name in clicks:
+        other = b if name == a else a
+        obstacle = module + base + wheel + cap("voice") + cap(other) + switch(name)
+        single = [worst(onset(lambda t, s=s, q=press: cap(name, s * t, q), obstacle) for s in (1.0, -1.0))
+                  for press in (0.0, edge)]
+        rows.append([name, f"({keys[name].u:g}, {keys[name].v:g})", deg(single[0]), deg(single[1])])
+    # 2 個を同じ角度だけ逆向きに回し、キャップどうしが重なり始める角度
+    both, space = [], Manifold.cube((400.0, 400.0, 400.0), True)
+    for press in (0.0, edge):
+        both.append(worst(onset(lambda t, s=s, q=press: cap(a, s * t, q) ^ cap(b, -s * t, q), space)
+                          for s in (1.0, -1.0)))
+    rep.table(["クリック", "位置（ファセットの座標）", "片方だけ回って当たる角度：押していないとき",
+               f"同：公差の端 {edge:.2f} mm まで押したとき"], rows)
+    rep.add(f"クリックの縦ピッチ {pitch:.2f} mm、キャップの間のすき間 {gap:.3f} mm（各キャップのSTL を、"
+            "params.py の corner_keys の位置に置いて測った値。コーナーモジュールの STL の穴の位置は、「各 STL の形と外寸」の"
+            f"検査で記録の寸法と照らしている）。2 個が逆向きに回ると、押していないときはそれぞれ {deg(both[0])}、2 個とも公差の端"
+            f"まで押したときは {deg(both[1])} で触れる。")
+    rep.add()
+    rep.expect(gap >= CLICK_GAP_MIN - 1e-6, f"左手のクリックの間のすき間が {gap:.3f} mm（{CLICK_GAP_MIN:.2f} mm 以上にする）")
+    least = worst(both)
+    rep.expect(least is None or least >= CLICK_YAW_MIN - 1e-6,
+               f"左手のクリック 2 個が逆向きに {deg(least)} 回ると触れる（{CLICK_YAW_MIN:g}° 以上にする）")
+
+
+# ---- 十字軸の遊びと全ストローク ---------------------------------------------------------
+
+def _cross(length: float, width: float, angle: float = 0.0) -> CrossSection:
+    arms = geom.rect(0.0, 0.0, length, width) + geom.rect(0.0, 0.0, width, length)
+    return arms.rotate(angle)
+
+
+def stem_play(slot: tuple[float, float], cross: tuple[float, float]) -> float:
+    """十字が十字穴の中で回れる角度（度）。十字が穴より太ければ 0（押し込み）。"""
+    hole = _cross(*slot)
+    if (_cross(*cross) - hole).area() > 1e-6:
+        return 0.0
+    lo, hi = 0.0, 20.0
+    for _ in range(40):
+        mid = (lo + hi) / 2.0
+        if (_cross(*cross, mid) - hole).area() > 1e-6:
+            hi = mid
+        else:
+            lo = mid
+    return lo
+
+
+def inspect(rep, p, stl, files):
+    from . import cap_fit
+    report = cap_fit.verify(p, stl, files)
+    rep.add("## キーキャップの全ストロークと光源面の直視")
+    for side, half in report["case"].items():
+        light = report["light"][side]["source"]
+        rep.add(f"- {side} {len(half['keys'])}キー、{report['swept_mm']} mm、"
+                f"最大干渉 {max(half['overlap_mm3'].values()):.3f} mm³、"
+                f"光源面の直視 {light['direct']}/{light['rays']} 本。")
+    for k, v in report["caps"].items():
+        rep.add(f"- {keycaps.FILES[k]} 公差端のハウジングとのすき間 {v['limit_gap_mm']:.4f} mm、"
+                f"軸筒とリングのすき間 {v['post_in_ring_mm']:.3f} mm。")
