@@ -111,7 +111,7 @@ A案ケースの現行版は **A-5.13.0-35deg** です。既定下穴径3.0 mm�
 
 電源スイッチの上面の突起を黒いスライダーで挟み、背面から左右に動かします。通常はスイッチ内部のストッパーで突起が止まり、中心からの移動量は左右各1.00 mmです。幅5.10 mmのスリットはつまみの抜け止めと移動範囲の制限を兼ねます。ガイドの中でつまみが傾いても、突起を片側1.05 mm押せる設計です。
 
-黒ベースを刷る前に、[背面試験片](case/a/stl/rear_fit_test.stl)（17分28秒、2.69 g）と[スライダー](case/a/stl/rear_switch_slider.stl)（1個7分41秒、0.16 g）を刷ります。スライダーを内側から先に入れてください。つまみに軽く指を添え、上下の中央か少し上に保つと、背面基板を奥まで滑らせやすくなります。基板をピンに下ろし、M2×5を2本締めます。実部品を載せてケーブルを抜き挿しし、スリットの奥が見えないか確認してください。つまみの先端の片側だけを爪で横に押しても、両端でカチッと切り替わることを確かめます。[試刷りの手順](case/a/README.md#黒ベースを刷る前に背面を試す)
+黒ベースを刷る前に、[背面試験片](case/a/stl/rear_fit_test.stl)（17分27秒、2.69 g）と[スライダー](case/a/stl/rear_switch_slider.stl)（1個7分41秒、0.16 g）を刷ります。スライダーを内側から先に入れてください。つまみに軽く指を添え、上下の中央か少し上に保つと、背面基板を奥まで滑らせやすくなります。基板をピンに下ろし、M2×5を2本締めます。実部品を載せてケーブルを抜き挿しし、スリットの奥が見えないか確認してください。つまみの先端の片側だけを爪で横に押しても、両端でカチッと切り替わることを確かめます。[試刷りの手順](case/a/README.md#黒ベースを刷る前に背面を試す)
 
 仮メイン基板は左右とも18キー用で、左の角に別の基板で3キーを加えます。左右の主親指キー（左Space・右Enter）は1.25uです。[設計の詳細と組み立て方](case/a/README.md)を参照してください。
 
@@ -230,7 +230,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 
 1ファイルに造形プレート1枚を収めました。表はBambuStudio 02.09.02.65で、`Bambu Lab A1 mini 0.4 nozzle`（180 × 180 mm）、`0.20mm Standard @BBL A1M`、`Bambu PLA Basic @BBL A1M` を使った見積もりです。時間には準備も含みます。環境により時間は数秒、重さは0.01 g程度変わることがあります。プリンターを変えるときは機種とノズルに合うプリセットに切り替え、表の壁設定とベッド内の配置を確認してから再スライスしてください。
 
-27枚を各1回刷ると、試験片や仮組み用の模型、重複する部品を含めて42時間1分37秒、575.99 gの見込みです。
+27枚を各1回刷ると、試験片や仮組み用の模型、重複する部品を含めて42時間1分36秒、575.99 gの見込みです。
 
 <details>
 <summary>全27ファイルの部品、設定、時間、重さ</summary>
@@ -245,7 +245,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 | [02d_black_right_foot.3mf](case/a/3mf/02d_black_right_foot.3mf) | 右黒ベース×1 | 5・Arachne | 02:16:55 | 69.12 |
 | [02e_black_battery_parts.3mf](case/a/3mf/02e_black_battery_parts.3mf) | 左右の蓋、受け、板ばねを各1個 | 4・Arachne | 01:06:46 | 21.57 |
 | [03_black_corner.3mf](case/a/3mf/03_black_corner.3mf) | 左の操作モジュール、エンコーダー押さえ各1 | 5・Arachne（上下各7層） | 01:08:34 | 21.74 |
-| [03b_black_control_frame.3mf](case/a/3mf/03b_black_control_frame.3mf) | 左の八角枠1個 | 5・Arachne | 00:20:39 | 3.92 |
+| [03b_black_control_frame.3mf](case/a/3mf/03b_black_control_frame.3mf) | 左の八角枠1個 | 5・Arachne | 00:20:38 | 3.92 |
 | [04_black_small.3mf](case/a/3mf/04_black_small.3mf) | 段付きキー×6、電源スライダー×4、窓枠押さえと左基板押さえ各2、ダイヤル×1 | 2・Classic | 00:17:44 | 2.77 |
 | [05_black_cap_delta.3mf](case/a/3mf/05_black_cap_delta.3mf) | 主親指×2、副親指×2 | 24・Arachne | 01:51:30 | 7.06 |
 | [06a_black_caps.3mf](case/a/3mf/06a_black_caps.3mf) | 通常×29、F・J各1、主親指×2、副親指×4、幅広クリック×1 | 24・Arachne | 14:55:44 | 59.61 |
@@ -273,7 +273,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 
 単体STLの見積もりは自動サポートを使わず、キャップには専用の支えを付けた場合の値です。銀ケースを刷るときは、背面、リブ横、小さい屋根のサポートを設定した[01a・01bの3MF](#bambustudioで印刷する)を使ってください。上の表では01a・01b・07gの見積もりにサポートを含めています。
 
-`keycap_*.stl` は取り付け時の形状なので、印刷には支え付きの3MFを使ってください。必要数を個別に刷ると、試験片15種を含む92個で47時間59分18秒、520.24 g（予備を除く）の見込みです。カップとベゼルは部品ごとに設定が違うため、印刷には06cと07iを使います。ほかの部品も[部品別の設定](case/a/README.md#印刷する部品と見積もり)を確認してください。GitHubでSTLのリンクを開くと、3Dモデルを回して見られます。
+`keycap_*.stl` は取り付け時の形状なので、印刷には支え付きの3MFを使ってください。必要数を個別に刷ると、試験片15種を含む92個で47時間59分17秒、520.24 g（予備を除く）の見込みです。カップとベゼルは部品ごとに設定が違うため、印刷には06cと07iを使います。ほかの部品も[部品別の設定](case/a/README.md#印刷する部品と見積もり)を確認してください。GitHubでSTLのリンクを開くと、3Dモデルを回して見られます。
 
 [背面の拡大図](case/a/preview/rear.jpg)でUSB-Cの開口と電源つまみの位置を確認できます。仮メイン基板の穴は左右それぞれ18キー分の72穴、M2ネジ用の4穴、位置決め用の2穴です。[段付きキーの頭部](case/a/preview/left_section_vertical.png)はプレート裏から0.20 mm引っ込みます。基板をプレート裏に密着させ、ネジ4本と内壁の受け3か所で基板を支えます。[電池受けの断面図](case/a/preview/battery_section.jpg)には板ばねと押し起こしの支点を示しました。[左メイン仮基板の断面図](case/a/preview/left_main_pcb_thumb.png)
 
@@ -308,7 +308,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 | [`right_battery_leaf.stl`](case/a/stl/right_battery_leaf.stl) | 1 | 壁ループ4 ＋ Arachne | 00:07:13 | 0.24 |
 | [`right_ball_cup.stl`](case/a/stl/right_ball_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 00:43:16 | 12.32 |
 | [`right_ball_bezel.stl`](case/a/stl/right_ball_bezel.stl) | 1 | 壁ループ5 ＋ Arachne | 00:13:32 | 3.50 |
-| [`ball_bezel_fit_cup.stl`](case/a/stl/ball_bezel_fit_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 01:05:46 | 18.49 |
+| [`ball_bezel_fit_cup.stl`](case/a/stl/ball_bezel_fit_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 01:05:47 | 18.49 |
 | [`left_wheel.stl`](case/a/stl/left_wheel.stl) | 1 | 標準（既定） | 00:12:24 | 1.36 |
 | [`fit_test.stl`](case/a/stl/fit_test.stl) | 1 | 標準（既定） | 00:16:34 | 3.63 |
 | [`keycap_1u.stl`](case/a/stl/keycap_1u.stl) | 29 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
@@ -320,23 +320,23 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 | [`cap_fit_test.stl`](case/a/stl/cap_fit_test.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
 | [`right_main_pcb_mock.stl`](case/a/stl/right_main_pcb_mock.stl) | 1 | 壁ループ2、疎充填の最小面積5,000 mm² | 00:41:08 | 12.54 |
 | [`right_ball_pcb_mock.stl`](case/a/stl/right_ball_pcb_mock.stl) | 1 | 壁ループ2、疎充填の最小面積5,000 mm² | 00:09:42 | 0.88 |
-| [`insert_fit_test.stl`](case/a/stl/insert_fit_test.stl) | 1 | 壁ループ5 | 00:20:59 | 5.18 |
+| [`insert_fit_test.stl`](case/a/stl/insert_fit_test.stl) | 1 | 壁ループ5 | 00:20:58 | 5.18 |
 | [`rear_usb_pcb_mock.stl`](case/a/stl/rear_usb_pcb_mock.stl) | 2 | 壁ループ2、疎充填の最小面積5,000 mm² | 00:11:45 | 1.65 |
 | [`rear_switch_slider.stl`](case/a/stl/rear_switch_slider.stl) | 2 | 標準（既定） | 00:07:41 | 0.16 |
-| [`rear_fit_test.stl`](case/a/stl/rear_fit_test.stl) | 1 | 壁ループ5 ＋ Arachne | 00:17:28 | 2.69 |
+| [`rear_fit_test.stl`](case/a/stl/rear_fit_test.stl) | 1 | 壁ループ5 ＋ Arachne | 00:17:27 | 2.69 |
 | [`left_corner_clamp.stl`](case/a/stl/left_corner_clamp.stl) | 2 | 標準（既定） | 00:08:07 | 0.30 |
 | [`left_corner_washer.stl`](case/a/stl/left_corner_washer.stl) | 2 | 標準（既定） | 00:08:41 | 0.33 |
 | [`right_aa_mock.stl`](case/a/stl/right_aa_mock.stl) | 2 | 壁ループ2、疎充填の最小面積5,000 mm² | 00:37:47 | 10.27 |
 | [`right_sensor_mock.stl`](case/a/stl/right_sensor_mock.stl) | 1 | 壁ループ2、疎充填の最小面積5,000 mm² | 00:10:39 | 0.92 |
 | [`plate_key.stl`](case/a/stl/plate_key.stl) | 4 | 標準（既定） | 00:06:43 | 0.08 |
 | [`left_corner_module.stl`](case/a/stl/left_corner_module.stl) | 1 | 壁ループ5 ＋ Arachne | 00:53:32 | 17.17 |
-| [`left_control_frame.stl`](case/a/stl/left_control_frame.stl) | 1 | 壁ループ5 ＋ Arachne（上面も同じ壁数） | 00:20:39 | 3.92 |
+| [`left_control_frame.stl`](case/a/stl/left_control_frame.stl) | 1 | 壁ループ5 ＋ Arachne（上面も同じ壁数） | 00:20:38 | 3.92 |
 | [`left_encoder_mock.stl`](case/a/stl/left_encoder_mock.stl) | 1 | 壁ループ2、疎充填の最小面積5,000 mm² | 00:13:14 | 1.97 |
 | [`left_main_pcb_mock.stl`](case/a/stl/left_main_pcb_mock.stl) | 1 | 壁ループ2、疎充填の最小面積5,000 mm² | 00:40:17 | 12.45 |
 | [`left_corner_pcb_mock.stl`](case/a/stl/left_corner_pcb_mock.stl) | 1 | 壁ループ2、疎充填の最小面積5,000 mm² | 00:14:09 | 2.28 |
 | [`left_encoder_retainer.stl`](case/a/stl/left_encoder_retainer.stl) | 1 | 壁ループ5 ＋ Arachne | 00:23:12 | 4.64 |
 | [`dial_fit_test.stl`](case/a/stl/dial_fit_test.stl) | 1 | 標準（既定） | 00:14:04 | 2.72 |
-| [`roof_fit_test.stl`](case/a/stl/roof_fit_test.stl) | 1 | 壁ループ5 | 00:17:12 | 5.36 |
+| [`roof_fit_test.stl`](case/a/stl/roof_fit_test.stl) | 1 | 壁ループ5 | 00:17:13 | 5.36 |
 | [`web_fit_test.stl`](case/a/stl/web_fit_test.stl) | 1 | 壁ループ5 | 00:17:46 | 3.70 |
 | [`latch_fit_test.stl`](case/a/stl/latch_fit_test.stl) | 1 | 壁ループ5 ＋ Arachne（上面も同じ壁数） | 00:10:18 | 0.32 |
 | [`landing_fit_test.stl`](case/a/stl/landing_fit_test.stl) | 1 | 壁ループ5 ＋ Arachne | 00:11:23 | 0.43 |
