@@ -22,6 +22,35 @@ CLICK_YAW_MIN = 2.0     # クリック 2 個が逆向きに回ったとき、そ
 WEDGE_THIN_MAX = 0.02   # 親指のくぼみのまわりで幅 0.84 mm 未満になる面積の上限（mm²、層ごと）
 
 
+def check_cap_sizes(p: Params, stl, files, read) -> int:
+    """Compare both STL axes with the nominal skirt at each position, before merging wells."""
+    sizes = {name: read(stl / files[part])[0].extents[:2] for name, part in keycaps.FILES.items()}
+    positions = []
+    for side in assembly.SIDES:
+        lay = assembly.layout(p, side)
+        for key, (_, _, w, d, _) in zip(lay.keys, lay_mod.well_rects(p, lay), strict=True):
+            gap = lay_mod.well_gap(p, key)
+            positions.append((side, key, (w - 2 * gap, d - 2 * gap)))
+
+    # The corner has one shared opening. Derive the nominal size from the role,
+    # independently of both the assigned STL and the placement rectangle.
+    click = p.cap + (p.click_w - 1) * p.pitch
+    expected = {"click": (click, p.cap), "voice": (p.voice_cap, p.voice_cap)}
+    for key, spec in zip(c.keys(p), p.corner_keys, strict=True):
+        positions.append(("left", key, expected[spec[1]]))
+
+    keycaps.require(len(positions) == 39, "key count", len(positions))
+    for side, key, target in positions:
+        name = keycaps.kind(key)
+        width, depth = sizes[name]
+        # The main thumb skirt is deliberately 0.09 mm narrower than nominal.
+        tolerance = (0.10 if key.name in ("space", "enter") else 0.01, 0.01)
+        if not np.allclose((width, depth), target, rtol=0, atol=tolerance):
+            raise ValueError(f"{side} {key.name}: {keycaps.FILES[name]}.stl "
+                             f"{width:.2f} × {depth:.2f} mm、想定 {target[0]:.2f} × {target[1]:.2f} mm")
+    return len(positions)
+
+
 def onset(make, obstacle: Manifold, limit: float = YAW_LIMIT) -> float | None:
     """make(角度) の形が obstacle と重なり始める角度（度）。limit まで当たらなければ None。"""
     if (make(0.0) ^ obstacle).volume() > TOUCH:
@@ -243,7 +272,7 @@ def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
     pitch = abs(keys[a].v - keys[b].v)
     gap = cap(a).min_gap(cap(b), 5.0)
     edge = p.travel_max + p.sw_stem_tol
-    rep.add("左手の角のクリック2個（奥は1u、手前は1.75u）。上のクリックと下のクリックの間のすき間と、回って当たる"
+    rep.add("左手の角のクリック2個（どちらも1.75u）。上のクリックと下のクリックの間のすき間と、回って当たる"
             "角度を、ファセットの上で測った。相手はもう一方のクリックのキャップ、コーナーモジュール、アッパーケース、ダイヤル、"
             "音声入力キーのキャップ、自分のスイッチ。「片方だけ」はもう一方を止めたまま回したとき、「逆向き」は 2 個が"
             "同じ角度だけ互いに近づく向きへ回ったとき（どちらの組み合わせでも、小さいほう）。")
@@ -307,3 +336,9 @@ def inspect(rep, p, stl, files):
     for k, v in report["caps"].items():
         rep.add(f"- {keycaps.FILES[k]} 公差端のハウジングとのすき間 {v['limit_gap_mm']:.4f} mm、"
                 f"軸筒とリングのすき間 {v['post_in_ring_mm']:.3f} mm。")
+    click = report["caps"]["click"]
+    gaps = report["case"]["left"]["clearance_mm"]
+    rep.add(f"- クリックを逆向きに各 {click['play_deg']}° 回したときの最小すき間（mm）は、"
+            f"相互 {gaps['turned_pair']}、八角枠 {gaps['turned_control_frame']}、"
+            f"モジュール {gaps['turned_corner_module']}、音声入力 {gaps['turned_voice']}、"
+            f"ダイヤル {gaps['turned_wheel']}、ハウジング {click['turned_gap_mm']}。")

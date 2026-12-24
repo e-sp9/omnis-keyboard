@@ -25,9 +25,7 @@ KINDS = {v: k for k, v in FILES.items()}
 
 
 def kind(key):
-    if key.name == "click1":
-        return "c1"
-    if key.name in ("click", "click2"):
+    if key.name in ("click", "click1", "click2"):
         return "click"
     if key.kind == "alpha":
         return "home" if key.name == "c3r1" else "c1"

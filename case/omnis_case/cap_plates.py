@@ -66,7 +66,7 @@ ROWS = {
     "06_keycaps": [
         *[["c1"] * 6 for _ in range(4)],
         ["home", "c1", "c1", "c1", "c1", "home"],
-        ["click", "thumb_main", "c1", "thumb_main", "thumb_sub"],
+        ["click", "thumb_main", "click", "thumb_main", "thumb_sub"],
         ["thumb_sub", "voice", "thumb_sub", "thumb_sub"],
     ],
 }

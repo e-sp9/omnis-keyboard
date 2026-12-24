@@ -150,7 +150,7 @@ class Params:
     enter_rot: float = -11.0    # 主親指キー（右 Enter・左 Space）
     thumb2_rot: float = -5.5
     thumb3_rot: float = 0.0
-    click_w: float = 1.75       # 左手の角のクリック（手前は1.75u、奥は1u）
+    click_w: float = 1.75       # 左手の角のクリック（奥も手前も1.75u）
     enter_w: float = 1.25
     voice_cap: float = 14.0
     voice_sink: float = 1.8

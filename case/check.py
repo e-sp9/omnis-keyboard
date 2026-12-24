@@ -1422,6 +1422,9 @@ def main() -> None:
     rep.add(f"一式の指紋（部品 {len(files)} 個の STL のハッシュをまとめたもの）は `{manifest.fingerprint(stl, files)}`。"
             "estimate.py の出力と同じなら、同じ一式を見ている。")
     rep.add()
+    from omnis_case import cap_checks
+    checked = cap_checks.check_cap_sizes(p, stl, files, load_manifold)
+    rep.add(f"- {checked}キーの位置ごとに、くぼみの設計寸法とキャップのSTLの幅・奥行きを照合した。")
     if args.support_gcode:
         import estimate
         for path, result in estimate.replay_support(args.support_gcode):
@@ -1431,7 +1434,6 @@ def main() -> None:
     read = load_manifold
     assembled(rep, p, stl, files)
     holes(rep, p, stl)
-    from omnis_case import cap_checks
     cap_checks.inspect(rep, p, stl, files)
     mirror_symmetry(rep, p, stl)
     posture(rep, p, meshes)
