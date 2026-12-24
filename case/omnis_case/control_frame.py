@@ -6,9 +6,9 @@ from . import geom as g
 from .params import BEVEL, HEIGHT, LAP, LIP_BEVEL
 
 
-def control_windows(p):
+def key_window(p):
     """A single clipped aperture for the two clicks and the voice switch."""
-    from .left_corner import keys, dial_frame
+    from .left_corner import keys
 
     upper, lower, voice = keys(p)
     margin = p.control_clearance
@@ -25,15 +25,28 @@ def control_windows(p):
                         (x, top - c), (x - c, top), (left + c, top),
                         (left, top - c), (left, ledge + c), (left + c, ledge),
                         (knee - 2 * c, ledge), (knee, ledge - 2 * c), (knee, bottom + c)])
-    # The outer face of the tilted dial leans towards the upper arch.
-    r, origin = dial_frame(p)
-    mid = origin + r[:, 2] * (p.dial_t / 2)
-    centre = mid[1] + r[1, 1] * (-HEIGHT / 2 - mid[2]) / r[2, 1]
-    w, h = p.dial_d / 2, p.dial_t / 2 + p.dial_window_gap
-    dial = g.section([(-w + c, -h), (w - c, -h), (w, -h + c), (w, h - c),
-                      (w - c, h), (-w + c, h), (-w, h - c), (-w, -h + c)])
-    dial = dial.translate((p.dial_x, centre))
-    return window, dial
+    return window
+
+
+def dial_window(p):
+    """Blend a flat octagonal mouth into the module's rearward sweep."""
+    from .left_corner import dial_channel
+
+    # Inset by less than a micron to absorb rounding on export to float32.
+    throat = dial_channel(p).slice(0.).offset(-.00045).simplify(.00001)
+    left, right = p.dial_x - p.dial_window_w / 2, p.dial_x + p.dial_window_w / 2
+    bottom, top = p.dial_window_bottom, p.dial_window_top
+    lo, hi = 2.55, 2.35
+    mouth = g.section([(left + lo, bottom), (right - lo, bottom),
+                       (right, bottom + lo), (right, top - hi),
+                       (right - hi, top), (left + hi, top),
+                       (left, top - hi), (left, bottom + lo)])
+    if (throat - mouth).area() > 1e-7:
+        raise ValueError("Dial window does not cover the module opening")
+    stop = HEIGHT - p.dial_lip
+    head = g.prism(mouth, -.50, .16)
+    taper = g.Manifold.batch_hull([head, g.prism(throat, stop - .03, stop)])
+    return taper + g.prism(throat, stop - .02, HEIGHT + 1)
 
 
 def control_frame(p):
@@ -47,22 +60,23 @@ def control_frame(p):
     ring += g.loft(face, p.layer, outline, p.layer + BEVEL / 0.65)
     ring += g.prism(outline, p.layer + BEVEL / 0.65, thickness)
     # Bevel every edge independently. Lofting the whole L would fill its notch.
-    for opening in control_windows(p):
-        cut = g.prism(opening, -1, thickness + 1)
-        pts, = opening.to_polygons()
-        expanded, = g.grow(opening, LIP_BEVEL).to_polygons()
-        i = np.linalg.norm(expanded - pts[0], axis=1).argmin()
-        expanded = np.roll(expanded, -i, axis=0)
-        for i, a in enumerate(pts):
-            b = pts[i-1]
-            # Offset in the outward normal for the mitres at the concave corners.
-            normal = g.unit((a[1] - b[1], b[0] - a[0]))
-            rim = g.section([a, b, expanded[i-1], expanded[i]])
-            slope = g.Plane.through([*normal, 0.65], [*a, p.layer + LIP_BEVEL / 0.65])
-            cut += g.prism(rim, -0.1, thickness) ^ g.convex([slope])
-        ring -= cut
+    opening = key_window(p)
+    cut = g.prism(opening, -1, thickness + 1)
+    pts, = opening.to_polygons()
+    expanded, = g.grow(opening, LIP_BEVEL).to_polygons()
+    i = np.linalg.norm(expanded - pts[0], axis=1).argmin()
+    expanded = np.roll(expanded, -i, axis=0)
+    for i, a in enumerate(pts):
+        b = pts[i-1]
+        # Offset in the outward normal for the mitres at the concave corners.
+        normal = g.unit((a[1] - b[1], b[0] - a[0]))
+        rim = g.section([a, b, expanded[i-1], expanded[i]])
+        slope = g.Plane.through([*normal, 0.65], [*a, p.layer + LIP_BEVEL / 0.65])
+        cut += g.prism(rim, -0.1, thickness) ^ g.convex([slope])
+    ring -= cut
     beam, _ = latch_sections(p)
-    return g.weld(ring + pair(p, beam).translate((0, 0, HEIGHT)))
+    blank = g.weld(ring + pair(p, beam).translate((0, 0, HEIGHT)))
+    return g.weld(blank - dial_window(p))
 
 
 def latch_sections(p):

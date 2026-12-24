@@ -53,21 +53,35 @@ class PublishedGuides(unittest.TestCase):
                 estimate.verify_guides(self.case, self.root.replace(old, new), self.mark)
 
     def test_plate_times(self):
-        row = "| [04a_left_corner.3mf](3mf/04a_left_corner.3mf) | 1 | 5 | 01:00:00 | 22.17 |"
+        row = "| [04a_left_corner_module.3mf](3mf/04a_left_corner_module.3mf) | 1 | 5 | 01:00:00 | 22.17 |"
         for sec, grams in ((3606, 22.17), (3600, 22.19)):
             with self.subTest(seconds=sec, grams=grams), self.assertRaises(ValueError):
-                estimate.verify_plate_estimate("04a_left_corner", dict(seconds=sec, grams=grams), row)
+                estimate.verify_plate_estimate("04a_left_corner_module", dict(seconds=sec, grams=grams), row)
 
-    def test_small_infill_pockets_at_29(self):
+    def test_module_insert_pockets(self):
         import build_3mf
 
-        items = build_3mf.PLATES["04a_left_corner"]
+        items = build_3mf.PLATES["04a_left_corner_module"]
         for d in (2.8, 2.9, 3.0, 3.1, 3.2):
             profile = build_3mf.walls(items, d)
             for name, _, _ in items:
                 self.assertEqual(profile, estimate.reinforcement(name, d))
-            self.assertEqual(profile.get("minimum_sparse_infill_area"), "50" if d == 2.9 else None)
+            self.assertEqual(profile.get("minimum_sparse_infill_area"), "50")
             self.assertEqual((profile["top_shell_layers"], profile["bottom_shell_layers"]), ("7", "7"))
+
+    def test_mixed_plate_keeps_retainer_shells_and_wheel_fit(self):
+        import build_3mf as bs
+
+        items = bs.PLATES["04c_small_parts"]
+        values = bs.walls(items)
+        wheel = bs.object_settings("left_wheel", values)
+        retainer = bs.object_settings("left_encoder_retainer", values)
+        self.assertTrue({"left_wheel", "left_encoder_retainer"} <= {part for part, _, _ in items})
+        self.assertEqual((wheel["wall_generator"], wheel["wall_loops"], wheel["xy_hole_compensation"]),
+                         ("arachne", "2", "0.006"))
+        self.assertEqual((retainer["wall_loops"], retainer["top_shell_layers"], retainer["bottom_shell_layers"]),
+                         ("5", "7", "7"))
+        self.assertEqual(retainer["minimum_sparse_infill_area"], "50")
 
     def test_facet_boss_pocket_at_28(self):
         import build_3mf

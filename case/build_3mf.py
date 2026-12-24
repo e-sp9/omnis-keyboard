@@ -49,12 +49,12 @@ PLATES = {
     "03a_left_bottom": row("left_foot"),
     "03b_right_bottom": row("right_foot"),
     "03c_battery_parts": battery_parts("left", 51, 58) + battery_parts("right", 51, 122),
-    "04a_left_corner": row("left_corner_module", y=106) + row("left_encoder_retainer", y=52),
+    "04a_left_corner_module": row("left_corner_module"),
     "04b_left_corner_bezel": row("left_control_frame"),
     "04c_small_parts": (
         row("plate_key", 6, 56, 15) + row("rear_switch_slider", 4, 74, 21)
         + row("left_corner_clamp", 2, 96, 21, 69) + row("left_corner_washer", 2, 96, 21, 111)
-        + row("left_wheel", y=124)
+        + row("left_wheel", x=61, y=124) + row("left_encoder_retainer", x=107, y=124)
     ),
     # Rear socket changes the bounding box. Keep the old bayonet centre in bed coordinates.
     "05_right_trackball": row("right_ball_cup", y=129.43916) + row("right_ball_bezel", y=48),
@@ -68,12 +68,19 @@ CUPS = ("right_ball_cup",)
 RANGES = "Metadata/layer_config_ranges.xml"
 
 
-def layer_ranges():
+BEZEL = "left_control_frame"
+SMALL = "plate_key"
+
+
+def layer_ranges(part):
     # BambuStudio uses one-based ordinal object indices for variable layers.
     from omnis_case.params import HEIGHT, REVEAL
     root = ET.Element("objects")
-    for i, spans in enumerate(([(19.6, 20.8, .08)],
-                               [(HEIGHT - .4, HEIGHT - REVEAL, .25), (HEIGHT - REVEAL, HEIGHT, .15)]), 1):
+    bands = ([(.2, 1., .08)],) if part == BEZEL else (
+        [(19.6, 20.8, .08)],
+        [(HEIGHT - .4, HEIGHT - REVEAL, .25), (HEIGHT - REVEAL, HEIGHT, .15)],
+    )
+    for i, spans in enumerate(bands, 1):
         obj = ET.SubElement(root, "object", id=str(i))
         for lo, hi, step in spans:
             band = ET.SubElement(obj, "range", min_z=f"{lo:g}", max_z=f"{hi:g}")
@@ -88,12 +95,17 @@ def object_settings(part, values):
         return values | dict(xy_hole_compensation="0.035", elefant_foot_compensation="0.1",
                              outer_wall_line_width="0.59", brim_type="outer_only", brim_width="5",
                              brim_object_gap="0.15", inner_wall_speed="300")
+    if part in ("left_wheel", "left_encoder_retainer"):
+        return estimate.reinforcement(part) | ({"minimum_sparse_infill_area": "50"}
+                                               if part == "left_encoder_retainer" else {})
     if part == "right_ball_bezel":
         return values | dict(wall_loops="12")
     return values | estimate.latch_settings(part)
 
 
 def profile(part):
+    if part == BEZEL:
+        return b"object_id=1|0;0.2;0.2;0.2;0.2;0.08;1;0.08;1;0.2;17.2;0.2\n"
     if part in CUPS:
         from omnis_case.bezel import BACK, HEIGHT, DEPTH, REVEAL
         end = BACK
@@ -110,8 +122,16 @@ def walls(items, pilot_d=3.0):
         require(all(name in keycaps.KINDS for name, _, _ in items), "Mixed cap presets")
         return {k: v[0] if isinstance(v, list) else v for k, v in cap_plates.PROCESS.items()}
     settings = estimate.reinforcement(items[0][0], pilot_d)
-    require(all(estimate.reinforcement(name, pilot_d) == settings for name, _, _ in items), "Mixed presets")
     part = items[0][0]
+    if part == SMALL:
+        # Preserve the standard small fasteners. The wheel and retainer
+        # carry their own wall generator, speeds and shell counts.
+        return settings | dict(resolution="0.001", enable_arc_fitting="0", initial_layer_speed="25")
+    require(all(estimate.reinforcement(name, pilot_d) == settings for name, _, _ in items), "Mixed presets")
+    if part == BEZEL:
+        settings.update(seam_gap="0%", outer_wall_line_width="0.52", resolution="0.001",
+                        enable_arc_fitting="0", overhang_1_4_speed="40", overhang_2_4_speed="30",
+                        overhang_3_4_speed="25", overhang_4_4_speed="20")
     if part in VARIABLE:
         settings.update(wall_generator="arachne", sparse_infill_pattern="crosshatch",
                         brim_type="outer_only", brim_width="8",
@@ -166,6 +186,8 @@ def walls(items, pilot_d=3.0):
 
 
 def machine_settings(part):
+    if part == SMALL:
+        return {"slow_down_min_speed": "25"}
     settings = {"z_hop": "0.6"} if part in (*VARIABLE, *CUPS) else {}
     if settings:
         settings.update(z_hop_types="Normal Lift", retraction_minimum_travel="0")
@@ -304,15 +326,15 @@ def project_entries(raw, name, items, pilot_d):
     values = walls(items, pilot_d)
     settings["different_settings_to_system"][0] = ";".join(k for k, v in values.items() if settings[k] != v)
     part = names[0]
-    if part in CUPS:
-        entries[RANGES] = layer_ranges()
+    if part in (*CUPS, BEZEL):
+        entries[RANGES] = layer_ranges(part)
     settings["curr_bed_type"] = "Textured PEI Plate"
-    if part in (*VARIABLE, *CUPS):
+    if part in (*VARIABLE, *CUPS, BEZEL):
         entries[PROFILE] = profile(part)
-    if part in (*VARIABLE, *CUPS):
+    if machine_settings(part):
         for key, value in machine_settings(part).items():
             settings[key] = [value]
-        for slot, keys in ((1, ["slow_down_layer_time"]), (2, ["z_hop", "z_hop_types", "retraction_minimum_travel"])):
+        for slot, keys in ((1, ["slow_down_layer_time", "slow_down_min_speed"]), (2, ["z_hop", "z_hop_types", "retraction_minimum_travel"])):
             overrides = [k for k in keys if k in machine_settings(part)]
             if overrides:
                 settings["different_settings_to_system"][slot] = ";".join(overrides)
@@ -443,11 +465,11 @@ def check_project(path, items, pilot_d=3.0):
                     set(settings["different_settings_to_system"][slot].split(";")) == set(group), "Cap overrides")
     if part in estimate.UPPER_CASES:
         require(settings["reduce_crossing_wall"] == "0", "reduce_crossing_wall")
-    require(entries.get(PROFILE) == (profile(part) if part in (*VARIABLE, *CUPS) else None), "Layer profile")
-    require(entries.get(RANGES) == (layer_ranges() if part in CUPS else None), "Layer ranges")
+    require(entries.get(PROFILE) == (profile(part) if part in (*VARIABLE, *CUPS, BEZEL) else None), "Layer profile")
+    require(entries.get(RANGES) == (layer_ranges(part) if part in (*CUPS, BEZEL) else None), "Layer ranges")
     require(settings["curr_bed_type"] == "Textured PEI Plate", "Bed type")
     for key, value in machine_settings(part).items():
-        require(settings[key] == [value] and key in settings["different_settings_to_system"][1 if key == "slow_down_layer_time" else 2].split(";"), key)
+        require(settings[key] == [value] and key in settings["different_settings_to_system"][1 if key.startswith("slow_down_") else 2].split(";"), key)
     different = settings["different_settings_to_system"][0].split(";")
     for key, default in (("wall_generator", "classic"), ("wall_loops", "2")):
         require((key in different) == (values[key] != default), f"Preset difference: {key}")
@@ -605,20 +627,21 @@ def inspect_plate(z, items, offsets, p, stl):
     variable = host in VARIABLE
     boxes = list(enforcers(host))
     require(info["outside"] == "false" and info["support_used"] == str(bool(boxes)).lower(), "Bed or support")
-    if host in CUPS:
+    if host in (*CUPS, BEZEL, SMALL, "left_corner_module"):
         # The CLI serializes config objects in either order. Match by name,
         # then independently verify instance IDs and real layer heights.
         configs = [metadata(obj) for obj in ET.fromstring(z.read(CONFIG)).findall("object")]
         by_name = {obj["name"]: obj for obj in configs}
-        require(len(configs) == len(by_name) == len(items), "Duplicate re-exported object")
+        require(len(configs) == len(by_name) == len({part for part, _, _ in items}), "Duplicate re-exported object")
         for part, _, _ in items:
             expected = object_settings(part, walls(items, p.insert_hole_d))
             require(expected.items() <= by_name[f"{part}.stl"].items(), f"Lost {part} object settings")
+    if host in (*CUPS, BEZEL):
         def ranges(data):
             return [(obj.get("id"), float(span.get("min_z")), float(span.get("max_z")),
                      opt.get("opt_key"), float(opt.text))
                     for obj in ET.fromstring(data) for span in obj for opt in span]
-        require(ranges(z.read(RANGES)) == ranges(layer_ranges()), "Lost cup or bezel layer ranges")
+        require(ranges(z.read(RANGES)) == ranges(layer_ranges(host)), "Lost cup or bezel layer ranges")
         for actual, expected in zip(z.read(PROFILE).decode().splitlines(), profile(host).decode().splitlines(), strict=True):
             key, vals = actual.split("|")
             name, steps = expected.split("|")
@@ -705,6 +728,7 @@ def inspect_plate(z, items, offsets, p, stl):
         from omnis_case import bezel_roads
         audit["bayonet"] = bezel_roads.audit(objects, supports, brim, gcode)
     audit["brim_segments"] = len(brim)
+    from omnis_case import satellite_roads
     boxes, results = [], []
     for part, origin, layers, feeds in objects.values():
         # A disjoint XY bounding box per copy is stricter than testing individual layers.
@@ -716,11 +740,16 @@ def inspect_plate(z, items, offsets, p, stl):
         high = (points + radius).max(axis=(0, 1))
         require(np.all(low >= 5) and np.all(high <= 175), f"Bed margin: {part} {low}, {high}")
         boxes.append((low, high))
-        lines = toolpaths.inspect(z, part, p, stl / f"{part}.stl", roads=(layers, feeds), variable=variable or host in CUPS)
+        lines = toolpaths.inspect(z, part, p, stl / f"{part}.stl", roads=(layers, feeds), variable=variable or host in (*CUPS, BEZEL))
         from omnis_case.layer_audit import roads as audit_layers
         from check import load_manifold
-        body = load_manifold(stl / f"{part}.stl")[1] if variable else None
+        body = load_manifold(stl / f"{part}.stl")[1] if variable or host == BEZEL else None
         lines.update(audit_layers(layers, body))
+        if part == BEZEL:
+            audit["window_walls"] = satellite_roads.window_walls(layers, p)
+        if part == "left_wheel":
+            audit["tooth_layers"] = satellite_roads.tooth_walls(layers, feeds, p)
+            audit["bore"] = {k: lines[k] for k in ("dial_flats_mm", "hub_layers", "pads")}
         require(not lines["floating_islands"] and not estimate.failed_roads(lines, part), f"Road audit: {part} {lines}")
         if part.endswith("_foot"):
             lines["pad_bridge_ends"] = pad_checks.bridge_ends(layers, part, p)
@@ -894,6 +923,8 @@ def reject_control(z, key, items, offsets, p):
                 print(f"Rejected {key}: {error}")
                 return
         elif key == "top_shell_layers":
+            if items[0][0] == SMALL and name != "left_encoder_retainer":
+                continue
             bands = list(insert_audit.bands(p, assembly.layout(p, "left"), name))
             result = insert_audit.inspect(bands, layers, p.layer)
             if result["sparse_mm2"] or result["missing_road_mm2"]:
@@ -1105,6 +1136,24 @@ def negative_controls(path, items, offsets, p, original, stl):
     defaults = dict(wall_loops="2", wall_generator="classic", top_shell_layers="5",
                     xy_contour_compensation="0", filter_out_gap_fill="0", support_type="tree(auto)",
                     enable_support="0", raft_first_layer_expansion="-1")
+    if items[0][0] == SMALL:
+        # Only the retainer has horizontal insert bores. Revert its solid
+        # shells and small-pocket fill together, then inspect the printed bands.
+        work = workdir.scratch("controls", path.stem, "retainer").resolve()
+        work.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path) as z:
+            entries = {k: z.read(k) for k in z.namelist()}
+        config = ET.fromstring(entries[CONFIG])
+        obj, = [o for o in config.findall("object") if metadata(o)["name"] == "left_encoder_retainer.stl"]
+        for key in ("top_shell_layers", "minimum_sparse_infill_area"):
+            obj.remove(obj.find(f"metadata[@key='{key}']"))
+        entries[CONFIG] = xml(config)
+        write_project(work / path.name, entries)
+        with zipfile.ZipFile(slice_project(work / path.name, work)) as z:
+            reject_control(z, "top_shell_layers", items, offsets, p)
+    if items[0][0] == "left_corner_module":
+        # Its insert axes are vertical. The horizontal bore control runs on 04c.
+        del defaults["top_shell_layers"]
     for key, default in defaults.items():
         if expected.get(key, default) == default:
             continue
@@ -1162,8 +1211,8 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "b391855e214f", 2.9: "757009cfe4be", 3.0: "5e7f2563ded5",
-                    3.1: "310e4bc3518b", 3.2: "58b5cf2e25f7"}
+    fingerprints = {2.8: "a443defa06c5", 2.9: "b3b3ece743e2", 3.0: "54e7eb8b6208",
+                    3.1: "df621de48b49", 3.2: "d7d2fe4a4a1d"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != 3.0:

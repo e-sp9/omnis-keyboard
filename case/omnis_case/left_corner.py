@@ -67,8 +67,8 @@ def shaft_key(p, gap=0.0, flat_gap=0.0):
     return disk - geom.rect(0, p.dial_flat_y - flat_gap + 2, 6, 4)
 
 
-def outer_shaft(p, radial=0., flat=0.):
-    circle = CrossSection.circle(p.dial_axle_d / 2 + radial, 192)
+def outer_shaft(p, radial=0., flat=0., facets=192):
+    circle = CrossSection.circle(p.dial_axle_d / 2 + radial, facets)
     return circle - geom.rect(0, p.dial_outer_flat_y + flat + 2, 8, 4)
 
 
@@ -98,14 +98,15 @@ def rib_press(p, lay):
     return geom.move(geom.move(ribs, *dial_frame(p)), *shell.ball_cup_frame(p, lay))
 
 
-def dial(p, ribs=True):
+def dial_core(p, ribs, facets):
+    """Keyed hub and tooth roots, also used without a rim in the seat-only gauge."""
     angles = np.arange(p.dial_teeth * 2) * np.pi / p.dial_teeth
     radii = p.dial_d / 2 - (np.arange(len(angles)) % 2) * p.dial_knurl
     rim = geom.section(
         np.column_stack((radii * np.cos(angles), radii * np.sin(angles)))
     )
     # The end of the shaft seats directly against the annulus at z=0.
-    bore = outer_shaft(p, p.dial_radial_gap, p.dial_flat_gap)
+    bore = outer_shaft(p, p.dial_radial_gap, p.dial_flat_gap, facets)
     low = -p.dial_engagement
     ceiling = 0.
     skirt = CrossSection.circle(p.dial_hub_d / 2, 96)
@@ -116,8 +117,22 @@ def dial(p, ribs=True):
     return disk + geom.prism(shaft_key(p, p.dial_key_gap, p.dial_inner_flat_gap), low, ceiling + 0.05)
 
 
+def dial(p, ribs=True):
+    """Flat tooth tips and a continuous rim overlapping the keyed core."""
+    radius = p.dial_d / 2
+    half = p.dial_tip_width / (2 * radius)
+    pitch = 2 * np.pi / p.dial_teeth
+    angles = np.arange(p.dial_teeth)[:, None] * pitch
+    a = (angles + np.array([-half, half, pitch / 2])).ravel()
+    radii = np.tile([radius, radius, radius - p.dial_knurl], p.dial_teeth)
+    ring = geom.section(np.column_stack([np.cos(a), np.sin(a)]) * radii[:, None])
+    # Overlap the roots by 0.35 mm at the valleys to avoid coplanar joins.
+    rim = geom.prism(ring - CrossSection.circle(7.25, 128), 0, p.dial_t)
+    return geom.weld(dial_core(p.with_(dial_d=16.4), ribs, 144) + rim)
+
+
 def ear_sites(p):
-    """Centres of the two M2 holes in the rear ears (encoder frame, D-056)."""
+    """Centres of the two M2 holes in the rear ears (encoder frame)."""
     x, y = p.encoder_ear_xy
     return ((-x, y), (x, y))
 
@@ -170,16 +185,17 @@ def encoder_core(p, chamfer=2.0):
 def dial_frame(p):
     # +z in the dial frame maps exactly to desk vertical.
     r = geom.rot_x(-(90.0 + p.facet_elev))
-    depth = p.dial_d / 2 * np.cos(np.radians(p.facet_elev)) - p.dial_projection
+    # Fixed card datum and shaft seating plane, independent of rim size.
+    depth = 10.2 * np.cos(np.radians(p.facet_elev)) - 4.0
     mid = np.array(
         [
             p.dial_x,
             p.dial_y - p.dial_register_drop,
-            depth + p.dial_t / 2 * np.sin(np.radians(p.facet_elev)),
+            depth + 2.8 * np.sin(np.radians(p.facet_elev)),
         ]
     )
     lift = p.encoder_tip - (p.encoder_whd[2] + p.encoder_neck)
-    return r, mid + r[:, 2] * (lift - p.dial_t / 2)
+    return r, mid + r[:, 2] * (lift - 2.8)
 
 
 def encoder_transform(p):
@@ -305,7 +321,8 @@ def reference_retainer(p):
     for x in (-6.6, 6.6):
         saddle -= geom.move(f.patch(x, 0, 3.2, 11, -2.2, .05), r, o)
     saddle -= geom.move(f.patch(0,-7.5, 8., 2.6,-2.2,.05),r,o)
-    dial_room = Manifold.cylinder(p.dial_t + 2*p.dial_room, p.dial_d / 2 + .47, p.dial_d / 2 + .47, 96)
+    # Fixed bearing relief in the retainer.
+    dial_room = Manifold.cylinder(5.6 + 2*p.dial_room, 10.2 + .47, 10.2 + .47, 96)
     saddle -= geom.move(dial_room.translate((0, 0, -p.dial_room)), *dial_frame(p))
     saddle -= encoder_cavity(p)
     # Clear the solder banks through to the open end.
@@ -370,7 +387,7 @@ def ear_boss(p, site):
 
 
 def carrier(p, saddle):
-    """D-056. The card is screwed to two bosses under its rear ears with M2 x 5 from the F side.
+    """The card is screwed to two bosses under its rear ears with M2 x 5 from the F side.
 
     The bosses reach 3.0 mm behind the old print bed, so a back plate fills the shadow of the
     retainer up to encoder_back_z (3.8 mm behind it, which also stiffens the mount). The M2 x 12
@@ -429,8 +446,8 @@ def carrier(p, saddle):
     notch = geom.box(x0 - 13.5, x0 - 9.3, 14.4, 17.6, 21.1, 26.)
     body -= notch ^ geom.convex([geom.Plane.through((1, -1.4, 0), (x0 - 10.65, 15., 21.1))])
     body += bosses
-    # Under the body of the card the bosses touch only within the Ø7.0 keep-out round each hole
-    # (interface D-056); outside it they stay 0.10 below the card.
+    # Under the body of the card the bosses touch only within the Ø7.0 keep-out round each hole.
+    # Outside it they stay 0.10 below the card.
     keep = geom.union_all(CrossSection.circle(3.5, 96).translate(q) for q in ear_sites(p))
     body -= card(geom.prism(geom.rect(0, -7.85, 29, 7.8) - keep, -gap, gap))
     pilot = ear_pilot(p)
@@ -513,7 +530,11 @@ def module(p, lay):
     brow += geom.prism(wider, p.wall + 0.61, p.brow_depth)
     panel += brow ^ geom.box(-35, 35, y0 - 2.3, 40, 0, p.brow_depth)
     for sign, x, yp in mounts(p):
-        panel += fasteners.shaft(7., 1., 10.5, (x, yp-3.9)) if sign<0 else f.patch(x, yp - 3.9, 7.0, 7.0, 1.0, 10.5)
+        if sign < 0:
+            post = geom.box(-17.5, -9.5, 15.3, 25.2, 1., 10.5)
+            panel += post ^ geom.prism(geom.grow(front, .1), .9, 10.6)
+        else:
+            panel += f.patch(x, yp - 3.9, 7.0, 7.0, 1.0, 10.5)
     # Independent straight pockets preserve the full cross section of both pin bearings.
     # A convex hull around both shoes would remove the solid between the shoes and the ears.
     gap = p.card_gap
@@ -555,12 +576,6 @@ def module(p, lay):
                    t, t + height + .20)
     relief = geom.move(cut, r, o)
     panel -= Manifold.batch_hull([relief, relief.translate((0, 0, 48))])
-    r, o = dial_frame(p)
-    # Round the swept clearance at the upper corners of the opening.
-    actual = Manifold.cylinder(p.dial_t, p.dial_d / 2, p.dial_d / 2, 128)
-    rounded = actual.minkowski_sum(Manifold.sphere(p.dial_gap, 64))
-    swept = geom.move(rounded, r, o)
-    panel -= Manifold.batch_hull([swept, swept.translate((0, 0, 45))])
     # Join the encoder recess, the board pocket under it and the key hole below it above the
     # 1.4 mm clip land, so no thin wall stands on the hole between them.
     below = max(k.v + p.hole / 2 for k in keys(p) if abs(k.u - x0) < 8.55 + p.hole / 2)
@@ -585,9 +600,23 @@ def module(p, lay):
     panel -= geom.box(27.45,31.,8.55,11.,25.45,28.)
     panel += fasteners.register(p, p.corner_locators).translate((0, 0, p.corner_datum))
     panel -= fasteners.repeated(fasteners.pilot(p,p.insert_depth),p.corner_screws,6.2)
-    panel -= fasteners.repeated(fasteners.pilot(p,p.encoder_depth),fasteners.saddle_sites(p),10.5)
+    panel -= fasteners.repeated(fasteners.pilot(fasteners.saddle_pilot_params(p), p.encoder_depth),
+                                fasteners.saddle_sites(p), 10.5)
     _, pocket = control_frame.latch_sections(p)
-    return geom.weld(panel - control_frame.pair(p, pocket))
+    panel = geom.weld(panel - control_frame.pair(p, pocket))
+    panel -= dial_channel(p)
+    panel -= dial_channel(p, hub=True)
+    return geom.weld(panel)
+
+
+def dial_channel(p, *, hub=False):
+    """Rearward removal sweep with rounded edges at the module face."""
+    radius, low, high = (p.dial_hub_d / 2, -p.dial_engagement, .01) if hub else (p.dial_d / 2, 0, p.dial_t)
+    # Round the 0.01 mm overlap before tessellation for reproducible diagonals.
+    disk = Manifold.cylinder(round(high - low, 8), radius, radius, 144).translate((0, 0, low))
+    rounded = disk.minkowski_sum(Manifold.sphere(p.dial_gap, 64))
+    front = geom.move(rounded, *dial_frame(p))
+    return Manifold.batch_hull([front, front.translate((0, 0, 42))])
 
 
 def corner_items(p, lay, press=0, tall=0):

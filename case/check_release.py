@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -9,7 +10,13 @@ from pathlib import Path
 from omnis_case import manifest
 from omnis_case.params import DEFAULT
 
-BASE = "435b5dec8936153d2298dda8962306d51be32abc"
+BASE = "08e8552a3ad256d4a630bde39a86733be3332fad"
+CORNER = {
+    "left_wheel.stl": "e4352d969a242653d748c3baea9d357f865803963a54e74a89436d330c9f3df8",
+    "left_corner_module.stl": "6eb9a87a8bd64c401618d197c355b15b50eb714aa2d894fa84e6c64a6f8bc658",
+    "left_control_frame.stl": "0df7b040ec93b879bcb5981e758fb96e812520aeedc022cb01fc7d4a6e39b3c6",
+}
+PAD_BASE = "435b5dec8936153d2298dda8962306d51be32abc"
 RELIEVED = {
     "left_base.stl": "f2f81978aef7b940ed048e8ec4479002cbeb42321e7fec7d90003c13bd1b1b6b",
     "right_base.stl": "782a8c97a49e4ecd33dd505927e0cc1fd9b26f4f0a0dfabad278eca1317339a8",
@@ -76,17 +83,20 @@ def verify(folder, repeat):
         if manifest.digest(folder / name) != manifest.digest(repeat / name):
             raise ValueError(f"再生成した {name} が一致しません")
 
+    if json.loads((folder / manifest.NAME).read_text()).get("code_digest") != manifest.code_digest():
+        raise ValueError("Stale geometry code digest")
     for name in sorted(expected):
         original = subprocess.check_output(["git", "show", f"{BASE}:case/stl/{name}"], cwd=HERE.parent)
         digest = hashlib.sha256(original).hexdigest()
         if name in RELIEVED:
-            if digest == RELIEVED[name]:
+            original = subprocess.check_output(["git", "show", f"{PAD_BASE}:case/stl/{name}"], cwd=HERE.parent)
+            if digest != RELIEVED[name] or hashlib.sha256(original).hexdigest() == digest:
                 raise ValueError(f"Missing pad relief: {name}")
             if contour_hashes(original) != contour_hashes((folder / name).read_bytes()):
                 raise ValueError(f"Silhouette or mating face changed: {name}")
-        if manifest.digest(folder / name) != RELIEVED.get(name, digest):
+        if manifest.digest(folder / name) != CORNER.get(name, digest):
             raise ValueError(f"Unexpected release mesh: {name}")
-    print(f"{len(expected - RELIEVED.keys())} STL identical to {BASE}, "
+    print(f"{len(expected - CORNER.keys())} STL identical to {BASE}, "
           f"both upper cases retain silhouettes and mating faces, build.json and STL reproducible, "
           f"fingerprint {manifest.fingerprint(folder, files)}")
 
@@ -107,7 +117,11 @@ def verify_projects(repeat):
         check_project(path, items)
         if manifest.digest(path) != manifest.digest(repeat / path.name):
             raise ValueError(f"3MF build differs: {path.name}")
-    print(f"{len(expected)} unsliced projects: identical SHA-256")
+        if not any(f"{part}.stl" in CORNER for part, _, _ in items):
+            original = subprocess.check_output(["git", "show", f"{BASE}:case/3mf/{path.name}"], cwd=HERE.parent)
+            if manifest.digest(path) != hashlib.sha256(original).hexdigest():
+                raise ValueError(f"Unexpected project change: {path.name}")
+    print(f"{len(expected)} unsliced projects reproducible, all non-corner projects identical to {BASE}")
 
 
 if __name__ == "__main__":

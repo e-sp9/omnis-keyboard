@@ -77,15 +77,19 @@ def resolve(kind: str, name: str) -> dict:
 
 BEZELS = ("left_foot", "right_foot")
 UPPER_CASES = ("left_base", "right_base")
-CORNER = ("left_corner_module", "left_encoder_retainer")  # plate 04a, one preset
+CORNER = ("left_corner_module", "left_encoder_retainer")
 BAYONET = ("right_ball_cup", "right_ball_bezel")
-ARACHNE = ("left_control_frame", *BAYONET, *manifest.BATTERY, *CORNER, *UPPER_CASES, "left_plate", "right_plate", *BEZELS)
+ARACHNE = ("left_wheel", "left_control_frame", *BAYONET, *manifest.BATTERY, *CORNER, *UPPER_CASES, "left_plate", "right_plate", *BEZELS)
 REINFORCED = ("left_control_frame", *BAYONET, "_base", "_plate", "_foot", "corner_module", "encoder_retainer")
 
 
 def reinforcement(name, pilot_d=3.0):
     settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",
                 "wall_generator": "arachne" if name in ARACHNE else "classic"}
+    if name == "left_wheel":
+        settings.update(outer_wall_speed="25", inner_wall_speed="30", initial_layer_speed="25",
+                        small_perimeter_speed="100%", resolution="0.001", enable_arc_fitting="0",
+                        minimum_sparse_infill_area="175", xy_hole_compensation="0.006")
     if name.endswith("_foot"):
         # Fill the entire 5.60 mm slab, including the four pilot lands.
         settings["bottom_shell_layers"] = "28"
@@ -100,8 +104,10 @@ def reinforcement(name, pilot_d=3.0):
             settings["minimum_sparse_infill_area"] = "50"
     # The two ear pilots of the encoder retainer print on their side: fill 1.4 mm under and over
     # them, and let Arachne close the small gaps between the wall loops round them. The corner
-    # module shares plate 04a and so its preset.
+    # module uses the same shell count around the posts.
     if name in CORNER:
+        if name == "left_corner_module":
+            settings.update(minimum_sparse_infill_area="50", resolution="0.001", enable_arc_fitting="0")
         settings["top_shell_layers"] = settings["bottom_shell_layers"] = "7"
         # At Ø2.9 a grid bead at print z=4.0 reaches the right ear's
         # pressure band. Fill small pockets solid on this plate.
@@ -124,6 +130,28 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
     from omnis_case import keycaps
     if stl.stem in keycaps.KINDS:
         return slice_cap(stl, work, settings)
+    if stl.stem == "left_control_frame":
+        # The face chamfer requires variable layers even for one STL.
+        import build_3mf as bs
+
+        name = "04b_left_corner_bezel"
+        project = work / "single"
+        items = bs.PLATES[name]
+        bs.build(project, stl.parent, p.insert_hole_d, {name: items})
+        path = project / f"{name}.3mf"
+        offsets = bs.check_project(path, items, p.insert_hole_d)
+        sliced = bs.slice_project(path, work)
+        result, = json.loads((work / "result.json").read_text())["sliced_plates"]
+        if result["warning_message"]:
+            return {"error": result["warning_message"]}
+        with zipfile.ZipFile(sliced) as archive:
+            ((_, lines),), summary = bs.inspect_plate(archive, items, offsets, p, stl.parent)
+            from xml.etree import ElementTree as ET
+            plate, = ET.fromstring(archive.read("Metadata/slice_info.config")).findall("plate")
+            meters = float(plate.find("filament").get("used_m"))
+        sliced.replace(work / f"{stl.stem}.3mf")
+        return dict(lines, seconds=summary["seconds"], grams=summary["grams"], meters=meters, support="false",
+                    support_sections=0, support_interface_sections=0)
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
     process = settings["process"]
@@ -257,6 +285,8 @@ def verify_readme(report, readme, files, mark):
         setting = "壁ループ5" if name.endswith(REINFORCED) else "標準（既定）"
         if name in manifest.BATTERY:
             setting = "壁ループ4"
+        if name == "left_wheel":
+            setting = "壁ループ2"
         if name in ARACHNE:
             setting += " ＋ Arachne"
         if latch_settings(name):

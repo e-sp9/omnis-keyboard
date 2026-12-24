@@ -57,6 +57,13 @@ class Joint:
         return self.world(shaft(3.5, z, z + 35) + shaft(6, z + 35, z + 115))
 
 
+def saddle_pilot_params(p):
+    """Keep a 1.25 mm wall at the channel, 3.13 mm from the left post axis."""
+    if p.insert_hole_d / 2 + p.insert_chamfer > 3.13 - 1.25:
+        return p.with_(insert_chamfer=round(3.13 - 1.25 - p.insert_hole_d / 2, 4))
+    return p
+
+
 def saddle_sites(p):
     from .left_corner import mounts
 
@@ -138,7 +145,7 @@ def joints(p, lay):
             12,
             depth=p.encoder_depth,
         )
-        # D-056: M2 x 5 from the F side through the ears into the retainer bosses.
+        # M2 x 5 from the F side through the ears into the retainer bosses.
         from .left_corner import ear_sites, encoder_transform
         card, origin = encoder_transform(p)
         add("エンコーダー基板", "saddle", "encoder", ear_sites(p),

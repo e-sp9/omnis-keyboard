@@ -189,7 +189,10 @@ class Params:
     latch_engagement: float = 0.46
     control_clearance: float = 1.05
     control_clip: float = 1.60
-    dial_window_gap: float = 1.65
+    dial_window_w: float = 22.90
+    dial_window_bottom: float = 15.05
+    dial_window_top: float = 25.00
+    dial_lip: float = 1.00
     corner_keys: tuple = (
         ("click1", "click", 7.0, 1.5, 180.0, -90.0),
         ("click2", "click", 7.0, -16.4, 180.0, -90.0),
@@ -198,25 +201,25 @@ class Params:
     corner_datum: float = 2.20
     dial_x: float = 2.5   # 上のクリックの右上の脚の穴と、エンコーダーをよける基板の切欠きの間に 0.85 mm を残す
     dial_y: float = 22.5
-    dial_d: float = 20.4
-    dial_t: float = 5.6
-    dial_projection: float = 4.00  # 平らな外面を保ち、受けの前壁を内側へ0.80厚くする
-    dial_teeth: int = 48
-    dial_knurl: float = 0.44
+    dial_d: float = 23.10
+    dial_t: float = 4.60
+    dial_tip_width: float = 0.42
+    dial_teeth: int = 40
+    dial_knurl: float = 0.60
     dial_axle_d: float = 6.05
     dial_measured_d: float = 0.0  # 0 は軸径公差全域。実測軸だけに合わせるときは dial_axle_d と同じ実測値を入れる
     dial_radial_gap: float = 0.035
-    dial_gap: float = 0.81
+    dial_gap: float = 0.82
     dial_room: float = 0.78
     dial_outer_flat_y: float = 2.20
     dial_flat_gap: float = 0.060
     dial_inner_flat_gap: float = 0.042
-    # EC12E-085 STEP + D32。D-031で外径、内径、平面位置、差し込み深さを実測する。
+    # EC12E-085 STEP + D32。実機で外径、内径、平面位置、差し込み深さを実測する。
     dial_socket_d: float = 3.10
     dial_flat_y: float = 0.55
     dial_key_gap: float = 0.095
     dial_engagement: float = 2.40
-    dial_hub_d: float = 9.20
+    dial_hub_d: float = 14.00
     encoder_whd: tuple = (12.4, 13.2, 5.80)
     encoder_tip: float = 8.50
     encoder_shoulder: float = 5.85
@@ -228,7 +231,7 @@ class Params:
     encoder_front: float = 7.0
     encoder_neck: float = 2.6  # 固定する基板の高さ。ダイヤルの着座は軸先端で決める
     encoder_lead_x: float = -4.0
-    # D-056：小基板の後ろの左右の耳を、表から M2×5 で押さえのボスへ締める。座標は小基板の座標（軸が原点、手前が +y）。
+    # 小基板の後ろの左右の耳を、表から M2×5 で押さえのボスへ締める。座標は小基板の座標（軸が原点、手前が +y）。
     encoder_ear_xy: tuple = (10.5, -8.0)   # 耳の穴の中心（±x）。穴の径は m2_clear_d
     encoder_ear_r: float = 3.4             # 穴の中心から耳の外周まで
     encoder_ear_inner: float = 7.0         # 耳の内側の縁（|x|）。凹の角は R1.0
@@ -242,7 +245,7 @@ class Params:
     corner_lower_land: tuple = (17.0, -23.6, 4.0, 3.2)
     lower_post_margin: float = 1.4
     dial_register_drop: float = 0.22
-    brow_depth: float = 2.8
+    brow_depth: float = 3.0
     brow_back_flare: float = 0.72
     # 押さえの両端を裏側からM2ネジで固定する。
     encoder_mount_x: tuple = (15.5, 18.0)   # ダイヤルの軸から押さえのネジの軸まで（左、右）
@@ -454,7 +457,7 @@ class Params:
 DEFAULT = Params()
 
 
-# D-075. Right window only. The left insert, common hull and internal
+# Right window only. The left insert, common hull and internal
 # opening locators still use ball_win_* above. Dimensions in mm and degrees.
 WINDOW_HW, WINDOW_KNEE, WINDOW_TOP_HALF = 29.55, 11.79, 7.07
 # Put the three 3 mm seat floors on layer boundaries (Z=14.6, 19.6, 19.6).

@@ -20,8 +20,8 @@ def installed(j, h):
                      'encoder', 'encoder_leads', 'wheel'),
     }
     groups['押さえ'] = groups['コーナー基板'] + ('saddle',)
-    # Tightened on the bench, or again with the stack in the module (upper case off).
-    groups['エンコーダー基板'] = groups['押さえ']
+    # The two ear screws go in on the bench, before pressing the dial onto the shaft.
+    groups['エンコーダー基板'] = ('saddle', 'encoder')
     groups['ファセット'] = groups['押さえ'] + ('base', 'clamps')
     groups['プレート'] = groups['ファセット'] + groups['メイン基板'] + ('ball_cup', 'ball', 'wire')
     return [k for k in groups.get(j.group, h) if k in h]
@@ -71,6 +71,8 @@ def blind_end(host, p, j):
 def wall_thickness(host, p, j):
     # Test a continuous annulus, with the conical mouth included. Compare
     # against the as-built void to catch slots as well as thin outer walls.
+    if j.group == '押さえ':
+        p = b.saddle_pilot_params(p)
     r = p.insert_hole_d / 2
     void = b.pilot(p, j.depth + .01, 2*r + .01)
     if j.group in ('光学','ファセット'):

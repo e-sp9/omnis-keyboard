@@ -1,4 +1,4 @@
-"""D-067 harness_routes.json, in unmirrored half coordinates (corner in its local frame)."""
+"""Harness data from harness_routes.json, in unmirrored half coordinates (corner in its local frame)."""
 
 CONTROLS = {'corner': [[-6.5692, -8.8279, 21.8224],
             [-3.5483, -3.6755, 23.3194],

@@ -296,7 +296,7 @@ def accessories(rep, p, lay, h):
 
     arc, bend = harness.bend_limits(p, lay, 0, 0)
     rep.add(f"- 線束Ø{p.wire_d:g} mm、収納長 {arc:.2f} mm、最小曲げ半径 {bend:.2f} mm。")
-    # D-067: open the case before unplugging J5. The optical board stays on the foot.
+    # Open the case before unplugging J5. The optical board stays on the foot.
     for lift in (0, harness.OPEN):
         path = f.wire_path(p, lay, lift)
         tube = f.wire_envelope(p, lay, path)
