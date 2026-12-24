@@ -3,6 +3,7 @@
 from collections import defaultdict
 
 import numpy as np
+from scipy.spatial import Voronoi
 import shapely as sh
 
 from . import roof_audit as roof, toolpaths
@@ -14,10 +15,12 @@ COUPON_BRIDGE_MM = 10.
 CANTILEVER_WIDTHS = 2
 OVERHANG_WIDTHS = 5
 # Branch limits. The release plates reach a slenderness of 4.68, an area of (height / 8.3)²,
-# a sideways reach of 2.33 widths and a transition 1.24 mm beyond the layer below.
+# a sideways reach of 2.33 widths and a transition 1.25 mm away from the layer below.
 SLENDERNESS = 5
 SIDE_REACH = 3
 TRANSITION_MM = 1.5
+# Moving a plate changes the last digits of its coordinates. That must not decide a check.
+ROUNDING = 1e-6
 
 
 def caliper(polygon):
@@ -49,23 +52,41 @@ def pad_metrics(base, height, joint, bead):
     # A single tangency or a sliver smaller than a bead footprint cannot brace a post.
     connected = joint >= bead**2
     slender = height / width
-    if slender > 5 or base.area < (height / 5)**2 or (slender > 4 and not connected):
+    if (width + ROUNDING < height / 5 or base.area + ROUNDING < (height / 5)**2
+            or (width + ROUNDING < height / 4 and not connected)):
         raise ValueError(f"Unbraced support: {height:g} mm on {base.area:.3f} mm² × {width:.3f} mm")
     return dict(area_mm2=round(base.area, 3), width_mm=round(width, 3),
                 top_mm=height, slenderness=round(slender, 3), joint_mm2=round(joint, 4))
 
 
-def reach(shape, base):
-    """Farthest distance from the base to any point of the shape."""
-    points = sh.points(sh.get_coordinates(sh.segmentize(shape, .1)))
+def reach(shape, base, pitch=.1):
+    """Farthest distance from the base to the outline of the shape."""
+    points = sh.points(sh.get_coordinates(sh.segmentize(shape, pitch)))
     return float(sh.distance(points, base).max(initial=0.))
+
+
+def area_reach(shape, base):
+    """Farthest distance from the base to any point of the shape, inside its outline too.
+
+    The distance peaks on the outline or where three sides of the base are equally far away,
+    as in the middle of a hollow frame. Those points are the Voronoi vertices of the base.
+    """
+    loose = shape - base
+    if loose.is_empty:
+        return 0.
+    sides = np.unique(sh.get_coordinates(sh.segmentize(base.boundary, .1)), axis=0)
+    peaks = sh.points(Voronoi(sides).vertices)
+    sh.prepare(loose)
+    peaks = peaks[sh.intersects(loose, peaks)]
+    return max(reach(loose, base, .02), float(sh.distance(peaks, base).max(initial=0.)))
 
 
 def branch_metrics(sections):
     """Check each cross-section above the bed against everything it carries.
 
-    A section is [z, polygon, indices of the sections below, bead width], in print order.
+    A section is [z, polygon, indices of the sections below, its own bead width], in print order.
     Height counts through every joint. Sideways reach stops where another branch shares the load.
+    The outline of the load is enough: a hollow is never deeper than one branch width.
     """
     tops = [z for z, *_ in sections]
     carried = [None] * len(sections)
@@ -82,10 +103,11 @@ def branch_metrics(sections):
             continue
         width, area = caliper(piece), piece.area
         side = 0. if carried[i] is None else reach(carried[i], piece) / width
-        if (width < max(bead, height / SLENDERNESS) or area < max(bead, height / 10)**2):
+        if (width + ROUNDING < max(bead, height / SLENDERNESS)
+                or area + ROUNDING < max(bead, height / 10)**2):
             raise ValueError(f"Slender support branch at Z={z}: {height:.2f} mm above "
                              f"{area:.3f} mm² × {width:.3f} mm")
-        roof.require(side <= SIDE_REACH, f"Cantilevered support branch at Z={z}: {side:.2f} widths")
+        roof.require(side <= SIDE_REACH + ROUNDING, f"Cantilevered support branch at Z={z}: {side:.2f} widths")
         worst.update(slenderness=max(worst["slenderness"], height / width), side_reach=max(worst["side_reach"], side),
                      min_width_mm=min(worst["min_width_mm"], width), min_area_mm2=min(worst["min_area_mm2"], area))
     return {k: round(float(v), 3) for k, v in worst.items() if np.isfinite(v)}
@@ -111,28 +133,30 @@ def stack(supports, levels, contact):
             fills[kind].append(line.buffer(width / 2, quad_segs=6))
         regions = {k: sh.union_all(v) for k, v in fills.items()}
         pieces = sh.get_parts(sh.union_all(list(regions.values())))
+        # A wide bead in one branch says nothing about its neighbors.
+        starts = sh.points([line.coords[0] for line, *_ in strokes])
+        widths = np.array([w for _, w, _ in strokes])
+        beads = [float(widths[sh.intersects(piece, starts)].max()) for piece in pieces]
         if z == bed:
             bases = pieces
             tops = [bed] * len(bases)
-            bead = max(r[2] for r in roads)
             previous = [(b, {i}, i) for i, b in enumerate(bases)]
-            sections = [(z, b, (), bead) for b in bases]
+            sections = [(z, b, (), bead) for b, bead in zip(bases, beads)]
             continue
 
         below = sh.union_all([p for p, *_ in previous])
-        width = max(r[2] for r in roads)
         current = []
-        for piece in pieces:
+        for piece, bead in zip(pieces, beads):
             roots, joints = set(), []
             for lower, ids, node in previous:
-                if piece.intersects(lower) and (piece & lower).area >= .05 * bead**2:
+                if piece.intersects(lower) and (piece & lower).area >= .05 * sections[node][3]**2:
                     roots.update(ids)
                     joints.append(node)
             roof.require(roots, f"Detached support section at Z={z}: {piece.bounds}")
             for i in roots:
                 tops[i] = z
             current.append((piece, roots, len(sections)))
-            sections.append((z, piece, joints, width))
+            sections.append((z, piece, joints, bead))
 
         for kind in ("Support", "Support interface"):
             if kind in regions:
@@ -142,11 +166,14 @@ def stack(supports, levels, contact):
                 roof.require(overlap >= .60, f"{kind} overlap at Z={z}: {overlap:.1%}")
 
         # Transitions may bridge between branches, so their overlap is not limited. Nothing
-        # may jut far out of the section below, whether it bridges or ends in the air.
+        # may lie far from the section below, whether it bridges, juts out or covers a hollow.
         if "Support transition" in regions:
-            out = reach(regions["Support transition"], below)
+            region = regions["Support transition"]
+            out = area_reach(region, below)
             transition = max(transition, out)
-            roof.require(out <= TRANSITION_MM, f"Cantilevered support transition at Z={z}: {out:.3f} mm")
+            bare = (region - below.buffer(TRANSITION_MM, quad_segs=32)).area
+            roof.require(bare <= ROUNDING and out <= TRANSITION_MM + ROUNDING,
+                         f"Cantilevered support transition at Z={z}: {out:.3f} mm")
 
         # Measure the longest unsupported stretch along each continuous interface,
         # including overhangs at either end. A corner must not reset the distance.
@@ -162,9 +189,30 @@ def stack(supports, levels, contact):
             roof.require(gap <= 2 * width, f"Floating interface at Z={z}: {gap:.3f} mm")
         previous = current
     roof.require("Support interface" in minimum, "Missing support interface")
-    return dict(pads=[pad_metrics(b, h, (contact & b).area, bead) for b, h in zip(bases, tops)],
+    return dict(pads=[pad_metrics(b, h, (contact & b).area, s[3]) for b, h, s in zip(bases, tops, sections)],
                 branches=branch_metrics(sections), minimum_overlap=minimum,
                 max_interface_gap_mm=round(max_gap, 4), max_transition_reach_mm=round(transition, 4))
+
+
+def close_loops(walls):
+    """Add the seam gap to each closed loop as one more segment.
+
+    Return the walls in print order, the stroke of each segment and whether each stroke is closed.
+    A stroke follows the wall across G-code segments and feature changes, never across a travel.
+    """
+    start, end = (np.array([r[k] for r in walls]) for k in (0, 1))
+    cuts = np.flatnonzero(np.linalg.norm(start[1:] - end[:-1], axis=1) > 1e-6) + 1
+    out, stroke, closed = [], [], []
+    for k, (a, b) in enumerate(zip(np.r_[0, cuts], np.r_[cuts, len(walls)])):
+        road = list(walls[a:b])
+        width, kind = road[-1][2:]
+        gap = np.linalg.norm(start[a] - end[b - 1])
+        closed.append(gap <= width / 2 and np.linalg.norm(end[a:b] - start[a:b], axis=1).sum() > 4 * width)
+        if closed[-1] and gap:
+            road.append((road[-1][1], road[0][0], width, kind))
+        out += road
+        stroke += [k] * len(road)
+    return out, np.array(stroke), closed
 
 
 def wall_runs(walls, below):
@@ -172,24 +220,21 @@ def wall_runs(walls, below):
 
     Only the geometry decides. A bridge is close to straight and rests at both ends on at least
     a quarter bead width of centreline, so three quarters with the rounded tip. Its cantilever
-    is None. Anything else hangs, by the distance along the wall to the nearest rest.
+    is None. Anything else hangs, by the distance along the wall to the nearest rest. The seam
+    gap of a closed loop counts as wall, so a span always runs from rest to rest.
     """
+    walls, stroke, loops = close_loops(walls)
     points, index, lengths = roof.samples(walls, .05)
     widths = np.array([r[2] for r in walls])[index]
     dry = roof.unsupported(points, widths / 2, below)
     if not dry.any():
         return
     flagged = np.array([r[3] == "Overhang wall" for r in walls])[index]
-    start, end = (np.array([r[k] for r in walls]) for k in (0, 1))
-    # Follow the wall across G-code segments and feature changes, never across a travel.
-    stroke = np.r_[0, np.cumsum(np.linalg.norm(start[1:] - end[:-1], axis=1) > 1e-6)]
     of = stroke[index]
     for k in np.unique(of[dry]):
         at = np.flatnonzero(of == k)
-        first, last = np.flatnonzero(stroke == k)[[0, -1]]
-        # The seam leaves a small gap in a closed loop. Start the loop on a supported point.
-        closed = (np.linalg.norm(start[first] - end[last]) <= walls[first][2] / 2
-                  and lengths[at].sum() > 4 * walls[first][2])
+        closed = loops[k]
+        # Start a closed loop on a supported point.
         if closed and not dry[at].all():
             at = np.roll(at, -int(np.flatnonzero(np.diff(np.r_[dry[at][-1], dry[at]].astype(int)) == -1)[0]))
         air = dry[at].copy()

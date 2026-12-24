@@ -149,8 +149,8 @@ def walls(items, pilot_d=3.0):
     if part in COUPONS:
         settings["top_shell_layers"] = "7"
     if part == "roof_fit_test":
-        # Lift on every move, as in 01a. On Auto the coupon made 295 unlifted moves of 1 mm or
-        # more where 01a makes none.
+        # Same setting as 01a. Above the first layer it cuts the unlifted moves of 1 mm or more
+        # from 295 on Auto to 1. 01a makes none.
         settings["reduce_infill_retraction_mode"] = "Disabled"
     if part in estimate.SILVER or part == "web_fit_test":
         settings.update(enable_support="1", support_type="tree(manual)", support_on_build_plate_only="0",

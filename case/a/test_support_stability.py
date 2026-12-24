@@ -138,8 +138,26 @@ G1 X4 E1
         body += [((x, 0), (x, 3), .4, "Outer wall") for x in (0, 13)]
         # The tip of a lower wall grazes the span over less than .1 mm.
         body += [((6.525, -2), (6.525, -.3985), .4, "Outer wall")]
-        with self.assertRaisesRegex(ValueError, "Long wall bridge at Z=0.4: 8.1"):
+        with self.assertRaisesRegex(ValueError, "Long wall bridge at Z=0.4: 8.2"):
             self.walls((4, 0), (13, 0), (13, 3), (0, 3), (0, 0), (3.95, 0), below=body)
+
+    def test_seam_gap_counts_toward_the_span(self):
+        def loop(span, seam, gap):
+            """Print a closed wall around a body that leaves the span open between X=2.4 and 2.4 + span."""
+            far = 4.8 + span
+            body = [road(0, 2, kind="Outer wall"), road(far - 2, far, kind="Outer wall"), road(0, far, 3, "Outer wall")]
+            body += [((x, 0), (x, 3), .4, "Outer wall") for x in (0, far)]
+            return self.walls((seam, 0), (far, 0), (far, 3), (0, 3), (0, 0), (seam - gap, 0), below=body)
+
+        # In the middle, off center, and with either lip of the gap on a rest.
+        for seam in (6.4, 4, 2.45, 2.58, 10.4, 10.55):
+            for gap in (0, .06, .18):
+                with self.subTest(seam=seam, gap=gap):
+                    result = loop(7.9, seam, gap)
+                    self.assertAlmostEqual(result["max_bridge_mm"], 7.9, delta=.06)
+                    self.assertEqual(result["max_cantilever_mm"], 0)
+                    with self.assertRaisesRegex(ValueError, r"Long wall bridge at Z=0.4: 8\.(0[5-9]|1)"):
+                        loop(8.1, seam, gap)
 
     def test_feature_change_does_not_reset_the_span(self):
         body = [road(0, 2, kind="Outer wall"), road(12, 14, kind="Outer wall")]
@@ -195,6 +213,66 @@ G1 X4 E1
         self.assertAlmostEqual(transition(9)["max_transition_reach_mm"], 1.2, delta=.25)
         with self.assertRaisesRegex(ValueError, "Cantilevered support transition at Z=0.4"):
             transition(12)
+
+    def test_transition_over_a_hollow(self):
+        def cover(size, dx=0, dy=0):
+            """Lay a solid transition over a square frame one bead wide."""
+            a, b = .2 - size / 2, size / 2 - .2
+            corners = [(a + dx, a + dy), (b + dx, a + dy), (b + dx, b + dy), (a + dx, b + dy)]
+            frame = [(p, q, .4, "Support") for p, q in zip(corners, corners[1:] + corners[:1])]
+            def solid(kind):
+                return [((x1 + dx, y1 + dy), (x2 + dx, y2 + dy), w, k)
+                        for (x1, y1), (x2, y2), w, k in self.block(-size / 2, size / 2, size, kind)]
+            layers = {.2: frame, .4: solid("Support transition"), .6: solid("Support interface")}
+            return audit.stack(layers, layers, sh.Polygon())["max_transition_reach_mm"]
+
+        for shift in ((0, 0), (90.1, 139.7)):
+            with self.subTest(shift=shift):
+                # The middle of the hollow is size / 2 - .4 mm from the frame.
+                self.assertAlmostEqual(cover(3.6, *shift), 1.4, delta=.005)
+                for size, reach in ((4, r"1\.(599|600)"), (8, r"3\.(599|600)")):
+                    with self.assertRaisesRegex(ValueError, f"Cantilevered support transition at Z=0.4: {reach} mm"):
+                        cover(size, *shift)
+
+    def test_position_and_neighbors_do_not_change_a_branch(self):
+        def column(y=0, other=None):
+            """Stand one line, exactly one bead wide, next to an optional branch with its own bead."""
+            layers = {.2: [((x1, y1 + y), (x2, y2 + y), w, k) for (x1, y1), (x2, y2), w, k in self.block(0, 8)],
+                      .4: [road(1, 7, y)], .6: [road(1, 7, y, "Support interface")]}
+            if other:
+                layers[.2] += self.block(12, 20)
+                layers[.4].append(((13, 0), (19, 0), other, "Support"))
+                layers[.6].append(((13, 0), (19, 0), other, "Support interface"))
+            return audit.stack(layers, layers, sh.Polygon())["branches"]
+
+        alone = column()
+        self.assertEqual(alone["min_width_mm"], .4)
+        for y in (-7.3, 10, 139.7):
+            with self.subTest(y=y):
+                self.assertEqual(column(y), alone)
+        for other in (.4, .45, .6):
+            with self.subTest(other=other):
+                self.assertEqual(column(other=other), alone)
+
+    def test_rounding_does_not_excuse_a_thin_branch(self):
+        def line(width):
+            # 2 mm of height needs .4 mm of width.
+            return audit.branch_metrics([(0., sh.box(0, 0, 8, 8), (), .4), (1., sh.box(0, 10, 8, 10 + width), [0], .4),
+                                         (3., sh.box(0, 10, 8, 10 + width), [1], .4)])
+        self.assertEqual(line(.4 - 1e-9)["min_width_mm"], .4)
+        with self.assertRaisesRegex(ValueError, "Slender support branch at Z=1.0"):
+            line(.4 - 1e-4)
+
+    def test_pad_width_is_its_own(self):
+        # 1.9 mm wide and 8.6 mm high, so the pad must join the brim over .4² mm².
+        pad, high = self.block(0, 8, 1.9), [road(1, 7, kind="Support interface")]
+        layers = {.2: pad, 8.6: high}
+        brim = sh.box(0, .95 - .025, 8, 3)
+        alone = audit.stack(layers, layers, brim)["pads"][0]
+        self.assertGreater(alone["slenderness"], 4)
+        wide = [(a, b, .6, k) for a, b, _, k in self.block(12, 20)]
+        layers = {.2: pad + wide, 8.6: high + [road(13, 19, kind="Support interface")]}
+        self.assertEqual(audit.stack(layers, layers, brim)["pads"][0], alone)
 
     def test_plate_options(self):
         self.assertEqual(estimate.support_options(["left_base"]), {})
