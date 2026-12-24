@@ -40,14 +40,19 @@ def render():
          "左は窓下の幹の根元もブリムと重なります。",
          "引っ張らずにニッパーで切り離します。")
     text(1130, 190, "背面を上から見た図", 23, INK, "mm")
-    pen.rectangle((870, 260, 1390, 324), "#fbd4ba", orange, 3)
+    # On the first layer the brim meets only the two outer trunks (4.37 mm short of the middle
+    # one on 01a, 1.41 mm on 01b).
+    for left, right in ((870, 1048), (1212, 1390)):
+        pen.rectangle((left, 260, right, 324), "#fbd4ba", orange, 3)
     for x in (1030, 1130, 1230):
         pen.ellipse((x-44, 211, x+44, 299), "#e2f5ed", green, 4)
     for x in (940, 1320):
         pen.line((x, 249, x, 335), orange, 7)
         text(x, 364, "切る", 24, orange, "mm")
     text(1130, 364, "重なる部分", 23, green, "mm")
-    pen.line((1130, 347, 1130, 280), green, 3)
+    pen.line((1016, 280, 1016, 344, 1244, 344, 1244, 280), green, 3)
+    for x in (1016, 1244):
+        pen.ellipse((x-6, 274, x+6, 286), green)
 
     step(2, "リブ横と屋根の下から支えを外す",
          "左右とも太い幹を一度に引き抜かないでください。",

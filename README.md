@@ -95,9 +95,9 @@ A案ケースの現行版は **A-5.13.0-35deg** です。既定下穴径3.0 mm�
 
 銀ケースの背面に幅29.66 mmの四角い窓を1つ設けました。中央支柱、両端の薄い壁、切り取る底板はありません。目地から光が漏れないよう、黒ベースの内側の両端に厚い段を設けました。
 
-本体を刷る前に、左ケースから切り出した2種類の試験片を同じPLAで試せます。[07f](case/a/3mf/07f_silver_roof_fit.3mf)では屋根のつなぎ目に隙間や垂れがないか、[07g](case/a/3mf/07g_silver_web_fit.3mf)ではくさび下面の垂れと縦リブ横の柱の外しやすさを調べます。各約25分です。
+本体を刷る前に、左ケースから切り出した2種類の試験片を同じPLAで試せます。[07f](case/a/3mf/07f_silver_roof_fit.3mf)では屋根のつなぎ目に隙間や垂れがないか、[07g](case/a/3mf/07g_silver_web_fit.3mf)ではくさび下面の垂れと縦リブ横の柱の外しやすさを調べます。造形時間は07fが約26分、07gが約27分です。
 
-07fは屋根の接合部をサポートなしで刷ります。07gは高さ4.16 mmのツリーでリブ横のくさびを支えます。試験片では長い幹の安定性やケース全体の反りは確認できません。
+07fは屋根の接合部をサポートなしで刷ります。ノズルの移動設定は01aと同じです。07gは高さ4.16 mmのツリーでリブ横のくさびを支えます。試験片では長い幹の安定性やケース全体の反りは確認できません。
 
 07bで背面の開口、遮光段、スライダーガイドを試せます。銀ケースとの目地は02c・02dと組み合わせて確認してください。
 
@@ -185,7 +185,7 @@ A案ケースの現行版は **A-5.13.0-35deg** です。既定下穴径3.0 mm�
 | --- | --- |
 | 01a・01b・07f・07g | Zホップ `z_hop = 0.6` mm |
 | 01a・01b・07f・07g | Zホップ方式 `z_hop_types = Normal Lift`、引き戻しの最小移動距離 `retraction_minimum_travel = 0` mm |
-| 01a・01b・07g | 充填時の引き戻しの抑制 `reduce_infill_retraction_mode = Disabled`、壁の横断回避 `reduce_crossing_wall = 0` |
+| 01a・01b・07f・07g | 充填時の引き戻しの抑制 `reduce_infill_retraction_mode = Disabled`、壁の横断回避 `reduce_crossing_wall = 0` |
 | 01a・07g | サポートの速度70 mm/s、接触面の速度40 mm/s、XY間隔0.34 mm |
 | 02c・02d | 底面28層、壁ループ5、Arachne |
 | 02e・07h | 壁ループ4、Arachne、サポートなし |
@@ -230,7 +230,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 
 1ファイルに造形プレート1枚を収めました。表はBambuStudio 02.09.02.65で、`Bambu Lab A1 mini 0.4 nozzle`（180 × 180 mm）、`0.20mm Standard @BBL A1M`、`Bambu PLA Basic @BBL A1M` を使った見積もりです。時間には準備も含みます。環境により時間は数秒、重さは0.01 g程度変わることがあります。プリンターを変えるときは機種とノズルに合うプリセットに切り替え、表の壁設定とベッド内の配置を確認してから再スライスしてください。
 
-27枚を各1回刷ると、試験片や仮組み用の模型、重複する部品を含めて42時間1分36秒、575.99 gの見込みです。
+27枚を各1回刷ると、試験片や仮組み用の模型、重複する部品を含めて42時間2分23秒、575.99 gの見込みです。
 
 <details>
 <summary>全27ファイルの部品、設定、時間、重さ</summary>
@@ -256,7 +256,7 @@ A-5.9.0以前から更新する場合は、プレート（02a・02b）、左の�
 | [07c_black_dial_fit.3mf](case/a/3mf/07c_black_dial_fit.3mf) | ダイヤル試験片×1（2列10穴） | 2・Classic | 00:14:04 | 2.72 |
 | [07d_black_fit.3mf](case/a/3mf/07d_black_fit.3mf) | スイッチ穴の試験片×1 | 2・Classic | 00:16:34 | 3.63 |
 | [07e_black_cap_fit.3mf](case/a/3mf/07e_black_cap_fit.3mf) | 通常キー×1（支え付き） | 24・Arachne | 00:35:52 | 1.59 |
-| [07f_silver_roof_fit.3mf](case/a/3mf/07f_silver_roof_fit.3mf) | 左銀ケースの屋根接合部×1 | 5・Arachne | 00:25:11 | 5.67 |
+| [07f_silver_roof_fit.3mf](case/a/3mf/07f_silver_roof_fit.3mf) | 左銀ケースの屋根接合部×1 | 5・Arachne | 00:25:58 | 5.67 |
 | [07g_silver_web_fit.3mf](case/a/3mf/07g_silver_web_fit.3mf) | 左銀ケースのリブ横×1（局所サポート付き） | 5・Arachne | 00:26:56 | 4.18 |
 | [07h_black_battery_fit.3mf](case/a/3mf/07h_black_battery_fit.3mf) | 電池室の試験台と左の蓋、受け、板ばねを各1個 | 4・Arachne | 01:03:02 | 18.70 |
 | [07i_black_ball_bezel_fit.3mf](case/a/3mf/07i_black_ball_bezel_fit.3mf) | 試験カップと八角ベゼル各1個（ベゼルは壁12周） | 5・Arachne | 01:21:23 | 22.79 |

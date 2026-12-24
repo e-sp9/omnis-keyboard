@@ -384,17 +384,34 @@ def audit_caps(path, sliced, seats=None):
     return report
 
 
-def verify_support(archive, *, allow_no_support=False):
+def verify_support(archive, **options):
     """Run the same physical checks on BambuStudio re-exports and release plates."""
     from omnis_a import support_stability
 
-    return support_stability.inspect(archive, allow_no_support=allow_no_support)
+    return support_stability.inspect(archive, **options)
+
+
+def support_options(parts):
+    """Which checks apply to a plate. Unknown parts must have support."""
+    from omnis_a import keycaps
+
+    parts = set(parts)
+    if not parts or parts & {*SILVER, "web_fit_test"} or not parts <= set(manifest.PARTS):
+        return {}
+    if parts == {"roof_fit_test"}:
+        return dict(allow_no_support=True, coupon=True)
+    # The bridges of the remaining black plates are checked at both ends by layer_audit.
+    return dict(allow_no_support=True, walls=parts <= {*keycaps.KINDS, "cap_fit_test"})
 
 
 def replay_support(paths):
+    from xml.etree import ElementTree as ET
+
     for path in paths:
         with zipfile.ZipFile(path) as archive:
-            yield path, verify_support(archive)
+            info = ET.fromstring(archive.read("Metadata/slice_info.config"))
+            parts = [obj.get("name").removesuffix(".stl") for obj in info.findall("plate/object")]
+            yield path, verify_support(archive, **support_options(parts))
 
 
 def main() -> None:
@@ -419,9 +436,8 @@ def main() -> None:
         if args.support_audit:
             for name, items in bs.PLATES.items():
                 path = workdir.scratch("roundtrip", name, "out.3mf")
-                required = any(box for part, _, _ in items for box in bs.enforcers(part))
                 with zipfile.ZipFile(path) as archive:
-                    result = verify_support(archive, allow_no_support=not required)
+                    result = verify_support(archive, **support_options(part for part, _, _ in items))
                 print(path, json.dumps(result))
         return
     if args.support_gcode:
