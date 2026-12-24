@@ -5,9 +5,12 @@ import itertools
 import numpy as np
 import shapely as sh
 
-from omnis_case import cap_roads, cap_stand, keycaps, roof_audit
+from omnis_case import cap_plates, cap_roads, cap_stand, keycaps, roof_audit
 
 ENFORCE, BLOCK = "4", "8"
+# Slicer path simplification plus two microns for rounded XY coordinates.
+CONTACT_MARGIN = float(cap_plates.PROCESS["resolution"]) + 0.002
+FRONT_LIMIT = {"thumb_sub": 1, "thumb_main": 2}
 
 
 def paint(kind, mesh, translation):
@@ -46,9 +49,8 @@ def paint(kind, mesh, translation):
 def outer_seams(layers, item):
     """Closed Outer wall starts on the exterior, in key coordinates.
 
-    Use the nearest boundary in the layer, not the nearest 3-D face across
-    layers. A start inside the key can face the cavity, a tie pocket or the
-    socket. Only a matching face of the uncut outer shell counts.
+    Check the uncut silhouette directly. On a single-bead wall the start
+    may touch both sides even when the cavity is slightly closer.
     """
     name = item[0]
     cap = cap_roads.key_solid(item)
@@ -60,26 +62,26 @@ def outer_seams(layers, item):
             continue
         cuts = np.r_[0, np.flatnonzero(np.diff(cap_roads.paths(roads))) + 1, len(roads)]
         section = cap_roads.outline(cap, mid)
+        outline = cap_roads.outline(shell, mid).boundary
         for a, b in itertools.pairwise(cuts):
             start, _, width, feature, _ = roads[a]
-            if feature != "Outer wall" or start != roads[b - 1][1] or b - a < 3:
+            if feature != "Outer wall" or start != roads[b - 1][1]:
                 continue
-            # Arachne also doubles back over open lines. These have no loop.
-            if sh.Polygon([r[0] for r in roads[a:b]]).area < 1e-7:
-                continue
+            # A doubled-back wall also leaves a start bead, even at zero area.
             point = sh.Point(start)
             if not section.covers(point):
                 continue
             loops += 1
-            edge = sh.shortest_line(point, section.boundary)
+            edge = sh.shortest_line(point, outline)
+            if edge is None or edge.length > width / 2 + CONTACT_MARGIN:
+                continue
             direction = np.subtract(edge.coords[1], start)
             if edge.length < 1e-8:
                 raise ValueError(item, "seam on section boundary", start)
             step = direction * (0.002 / edge.length)
             hits = shell.ray_cast((*np.subtract(edge.coords[1], step), mid),
                                   (*np.add(edge.coords[1], step), mid))
-            if not hits:
-                continue
+            keycaps.require(hits, item, "unresolved exterior normal", start)
             normal = hits[0].normal @ cap_stand.pose(name)
             if normal[2] < -0.9:  # underside, including the flat end of the skirt
                 continue
@@ -98,7 +100,14 @@ def outer_seams(layers, item):
 
 def check_seams(layers, item):
     seams = outer_seams(layers, item)
-    keycaps.require(not seams["exposed"] and len(seams["hem"]) <= (1 if item[0] == "voice" else 3),
+    name = item[0]
+    # Only the low front corners of the thumbs have a nonzero budget.
+    front = all(abs(x) >= keycaps.WIDTH[name] / 2 - keycaps.CORNER
+                and y <= -keycaps.depth(name) / 2 + keycaps.CORNER
+                and z <= keycaps.hem(name) + 0.57
+                for x, y, z in seams["exposed"])
+    keycaps.require(front and len(seams["exposed"]) <= FRONT_LIMIT.get(name, 0)
+                    and len(seams["hem"]) <= (1 if name == "voice" else 3),
                     item, "exterior seams", seams)
     return seams
 

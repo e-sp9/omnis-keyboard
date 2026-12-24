@@ -84,7 +84,11 @@ def render(folder, plates, readme, output):
         draw.text((x, y), text, font=ImageFont.load_default(size), fill=color, anchor="mm")
 
     caption(237, 39, f"OMNIS   /   {MODEL}", 27)
-    caption(930, 39, "A1 mini    /    180 x 180 mm    /    PLA Basic    /    variable layers", 24)
+    caption(669, 39, "A1 mini   /   180 x 180 mm   /   PLA Basic   /   variable layers", 18)
+    if readme:
+        total, = [line for line in rows if line.startswith("| **合計** | **12枚**")]
+        duration, weight = (cell.strip(" *") for cell in total.split("|")[-3:-1])
+        caption(1137, 39, f"Total    {duration}    {weight} g", 20)
     for i, name in enumerate(sorted(plates)):
         x, y = 30 + 320 * (i % 4), 94 + 384 * (i // 4)
         code, label = name.split("_", 1)

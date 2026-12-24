@@ -58,6 +58,10 @@ class PublishedGuides(unittest.TestCase):
             with self.subTest(seconds=sec, grams=grams), self.assertRaises(ValueError):
                 estimate.verify_plate_estimate("04a_left_corner_module", dict(seconds=sec, grams=grams), row)
 
+    def test_keycap_reslice_range(self):
+        for seconds in (55309, 55316):
+            estimate.verify_plate_estimate("06_keycaps", dict(seconds=seconds, grams=61.44), self.case)
+
     def test_module_insert_pockets(self):
         import build_3mf
 

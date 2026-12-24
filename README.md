@@ -58,8 +58,8 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 | [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne | 00:23:10 | 3.82 |
 | [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ダイヤル・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:36:07 | 7.97 |
 | [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 00:57:23 | 16.42 |
-| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ39個（Voiceを含む） | 24・Arachne | 15:21:49 | 61.44 |
-| **合計** | **12枚** | | **31:45:06** | **425.24** |
+| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ39個（Voiceを含む） | 24・Arachne | 15:21:53 | 61.44 |
+| **合計** | **12枚** | | **31:45:10** | **425.24** |
 
 04cの表には既定の壁設定を示しました。ダイヤルはArachneで2周、エンコーダー押さえはArachneで5周です。04bの八角枠は窓の面取りに合わせて積層ピッチを変えています。[部品ごとの設定](case/README.md#プレートごとの注意点)を保って造形してください。
 
