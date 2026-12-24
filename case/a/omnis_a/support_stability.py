@@ -50,7 +50,7 @@ def paths(group):
 def pad_metrics(base, height, joint, bead):
     width = caliper(base)
     # A single tangency or a sliver smaller than a bead footprint cannot brace a post.
-    connected = joint >= bead**2
+    connected = joint + ROUNDING >= bead**2
     slender = height / width
     if (width + ROUNDING < height / 5 or base.area + ROUNDING < (height / 5)**2
             or (width + ROUNDING < height / 4 and not connected)):
@@ -197,22 +197,25 @@ def stack(supports, levels, contact):
 def close_loops(walls):
     """Add the seam gap to each closed loop as one more segment.
 
-    Return the walls in print order, the stroke of each segment and whether each stroke is closed.
+    Return the walls in print order, the stroke of each segment, whether each stroke is closed
+    and whether each segment is a seam gap, where nothing is extruded.
     A stroke follows the wall across G-code segments and feature changes, never across a travel.
     """
     start, end = (np.array([r[k] for r in walls]) for k in (0, 1))
     cuts = np.flatnonzero(np.linalg.norm(start[1:] - end[:-1], axis=1) > 1e-6) + 1
-    out, stroke, closed = [], [], []
+    out, stroke, closed, seam = [], [], [], []
     for k, (a, b) in enumerate(zip(np.r_[0, cuts], np.r_[cuts, len(walls)])):
         road = list(walls[a:b])
         width, kind = road[-1][2:]
         gap = np.linalg.norm(start[a] - end[b - 1])
+        seam += [False] * len(road)
         closed.append(gap <= width / 2 and np.linalg.norm(end[a:b] - start[a:b], axis=1).sum() > 4 * width)
         if closed[-1] and gap:
             road.append((road[-1][1], road[0][0], width, kind))
+            seam.append(True)
         out += road
         stroke += [k] * len(road)
-    return out, np.array(stroke), closed
+    return out, np.array(stroke), closed, np.array(seam)
 
 
 def wall_runs(walls, below):
@@ -221,10 +224,11 @@ def wall_runs(walls, below):
     Only the geometry decides. A bridge is close to straight and rests at both ends on at least
     a quarter bead width of centreline, so three quarters with the rounded tip. Its cantilever
     is None. Anything else hangs, by the distance along the wall to the nearest rest. The seam
-    gap of a closed loop counts as wall, so a span always runs from rest to rest.
+    gap of a closed loop counts toward the span, but only extruded wall can form a rest.
     """
-    walls, stroke, loops = close_loops(walls)
+    walls, stroke, loops, seam = close_loops(walls)
     points, index, lengths = roof.samples(walls, .05)
+    extruded = np.where(seam[index], 0., lengths)
     widths = np.array([r[2] for r in walls])[index]
     dry = roof.unsupported(points, widths / 2, below)
     if not dry.any():
@@ -241,7 +245,7 @@ def wall_runs(walls, below):
         # A dab at the tip or in the middle of a span is no abutment.
         edges = np.flatnonzero(np.diff(np.r_[1, air.astype(int), 1]))
         for a, b in zip(edges[::2], edges[1::2]):
-            if lengths[at[a:b]].sum() < widths[at[a:b]].min() / 4:
+            if extruded[at[a:b]].sum() < widths[at[a:b]].min() / 4:
                 air[a:b] = True
         if closed and air[0] and not air.all():
             turn = -int(np.flatnonzero(~air)[0])

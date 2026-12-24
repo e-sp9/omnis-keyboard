@@ -159,6 +159,24 @@ G1 X4 E1
                     with self.assertRaisesRegex(ValueError, r"Long wall bridge at Z=0.4: 8\.(0[5-9]|1)"):
                         loop(8.1, seam, gap)
 
+    def test_seam_gap_is_no_abutment(self):
+        # A closed wall spans X=2.4 to 11.6. A lower wall ends at X=7, below its seam gap.
+        body = [road(0, 2, kind="Outer wall"), road(12, 14, kind="Outer wall"), road(0, 14, 3, "Outer wall")]
+        body += [((x, 0), (x, 3), .4, "Outer wall") for x in (0, 14)]
+
+        def loop(tip, gap=.18):
+            points = (7 + gap / 2, 0), (14, 0), (14, 3), (0, 3), (0, 0), (7 - gap / 2, 0)
+            return self.walls(*points, below=body + [((7, -2), (7, tip), .4, "Outer wall")])
+
+        # The tip misses both lips of the gap at first, then touches less than .1 mm of wall.
+        for tip in (-.395, -.394, -.393, -.39):
+            with self.subTest(tip=tip), self.assertRaisesRegex(ValueError, r"Long wall bridge at Z=0.4: 9\.2"):
+                loop(tip)
+        # A tip under enough extruded wall still holds the span, whether or not the seam is there.
+        for gap in (0, .18):
+            with self.subTest(gap=gap):
+                self.assertLess(loop(-.3, gap)["max_bridge_mm"], 4.6)
+
     def test_feature_change_does_not_reset_the_span(self):
         body = [road(0, 2, kind="Outer wall"), road(12, 14, kind="Outer wall")]
         wall = [road(x, x + 2, kind=("Outer wall", "Inner wall")[x // 2 % 2]) for x in range(0, 14, 2)]
@@ -273,6 +291,22 @@ G1 X4 E1
         wide = [(a, b, .6, k) for a, b, _, k in self.block(12, 20)]
         layers = {.2: pad + wide, 8.6: high + [road(13, 19, kind="Support interface")]}
         self.assertEqual(audit.stack(layers, layers, brim)["pads"][0], alone)
+
+    def test_rounding_does_not_decide_a_pad_joint(self):
+        def pad(x, width=.4):
+            """Cross a 1.8 mm high branch with a wall on the first layer, .4 mm by the given width."""
+            layers = {i / 5: [road(x, x + 5)] for i in range(1, 9)}
+            layers[1.8] = [road(x + 1, x + 3, kind="Support interface")]
+            wall = audit.roof.ink([((x + 1, -1), (x + 1, 1), width, "Outer wall")])
+            return audit.stack(layers, layers, wall)["pads"][0]
+
+        # The joint is .16 mm² give or take the last digit, depending on the position.
+        for x in (0, 1, 2, 10, 50, 100, 150):
+            with self.subTest(x=x):
+                self.assertEqual(pad(x), pad(1))
+                self.assertEqual(pad(x)["joint_mm2"], .16)
+                with self.assertRaisesRegex(ValueError, "Unbraced support: 1.8 mm"):
+                    pad(x, .399)
 
     def test_plate_options(self):
         self.assertEqual(estimate.support_options(["left_base"]), {})
