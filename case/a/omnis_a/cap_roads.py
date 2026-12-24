@@ -669,22 +669,43 @@ def housing(layers, item):
     }
 
 
+def fragmented_post_wall(cap, post, height, section, core, ink):
+    """A wall can break into separate beads even when the gap is narrower than one road.
+
+    Count connected deposits at full extrusion width. The prop can enter the search
+    cylinder, so count only pieces that overlap the designed key. At a transition
+    the post can meet the roof partway through the layer.
+    """
+    if core.is_empty:
+        return False
+    design = section & core
+    pieces = sum((piece & design).area > 0 for piece in sh.get_parts(ink & core))
+    if pieces <= sh.get_num_geometries(design):
+        return False
+    return all(pieces > sh.get_num_geometries(outline(cap, z) & outline(post, z))
+               for z in (height - stand.LAYER, height))
+
+
 def shape(layers, item):
     """Missing plastic in the key, and plastic outside of key and stand: thickest strip of all layers.
 
     The post is given apart: the layer that closes the lateral arm leaves a short gap in one bead.
     """
     solid, cap = placed(item), key_solid(item)
-    at = shift(item)
     post = Manifold.cylinder(9.7, 3.0, 3.0, 48).translate((0, 0, POST - 2))
-    post = stand.to_print(post, item[0]).translate((*at[:2], 0))
+    post = placed(item, lambda name: stand.to_print(post, name))
+    breaks = []
     missing = inside = extra = 0.0
-    for _, z, roads in middles(layers):
+    for height, z, roads in middles(layers):
         ink = roof_audit.ink(roads)
-        gone, core = outline(cap, z) - ink, outline(post, z)
+        section, core = outline(cap, z), outline(post, z)
+        if fragmented_post_wall(cap, post, height, section, core, ink):
+            breaks.append(height)
+        gone = section - ink
         missing = max(missing, thickness(gone - core))
         inside = max(inside, thickness(gone & core))
         extra = max(extra, thickness(ink - outline(solid, z)))
+    require(not breaks, item, "fragmented post wall", breaks)
     require(missing < 0.35 and inside < 0.47 and extra < 0.20, item, "shape", missing, inside, extra)
     return {"missing_in_cap_mm": round(missing, 3), "missing_in_post_mm": round(inside, 3), "extra_mm": round(extra, 3)}
 

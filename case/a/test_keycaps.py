@@ -3,6 +3,7 @@
 import itertools
 import unittest
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor
 from functools import cache
 from unittest import mock
 
@@ -206,6 +207,40 @@ class Pieces(unittest.TestCase):
         rest = [r for r in parts["stand"][first] if not sh.LineString(r[:2]).buffer(r[2] / 2).intersects(joint)]
         with self.assertRaises(ValueError):
             audit.apart(parts | {"stand": parts["stand"] | {first: rest}}, item)
+
+
+class PostWalls(unittest.TestCase):
+    def test_voice_without_rear_corner_stock(self):
+        import build_3mf as bs
+        from omnis_a import keycaps
+
+        # Cut the lateral arm back to full width, removing the 8 µm on each side.
+        name = "06b_copper_voice"
+        work = workdir.scratch("broken-post")
+        _, floor, _ = keycaps.fit("voice", "arms")
+        arm = g.rect(0, floor / 2, P.stem_slot[0], floor)
+        cut = g.prism(arm, keycaps.POST - 0.5, keycaps.TIP + keycaps.SEAT)
+        old = stand.printable("voice") - stand.to_print(cut, "voice")
+        with mock.patch.object(stand, "printable", return_value=old):
+            bs.build(work, ROOT / "stl", 3.0, {name: bs.PLATES[name]})
+        _, groups, _, _ = audit.read(bs.slice_project(work / f"{name}.3mf", work))
+        job, = audit.match(groups, name)
+        with self.assertRaisesRegex(ValueError, "fragmented post wall") as caught:
+            audit.one(job)
+        self.assertEqual(len(caught.exception.args[-1]), 6)
+
+    def test_post_walls_on_all_release_plates(self):
+        import build_3mf as bs
+
+        count = 0
+        with ProcessPoolExecutor(max_workers=4) as pool:
+            for name in plates.ROWS:
+                path = ROOT / "3mf" / f"{name}.3mf"
+                archive = bs.slice_project(path, workdir.scratch("post-walls", name).resolve())
+                _, groups, _, _ = audit.read(archive)
+                layers, items = zip(*audit.match(groups, name), strict=True)
+                count += len(list(pool.map(audit.shape, layers, items)))
+        self.assertEqual(count, 44)
 
 
 class Paths(unittest.TestCase):

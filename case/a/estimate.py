@@ -374,7 +374,7 @@ def audit_caps(path, sliced, seats=None):
     report = cap_roads.verify(path, sliced, plate, seats)
     with zipfile.ZipFile(sliced) as archive:
         from xml.etree import ElementTree as ET
-        support = verify_support(archive)
+        support = verify_support(archive, allow_no_support=True)
         info = {m.get("key"): m.get("value") for m in
                 ET.fromstring(archive.read("Metadata/slice_info.config")).findall(".//plate/metadata")}
         if info["outside"] != "false" or info["support_used"] != "false":
@@ -384,11 +384,11 @@ def audit_caps(path, sliced, seats=None):
     return report
 
 
-def verify_support(archive):
+def verify_support(archive, *, allow_no_support=False):
     """Run the same physical checks on BambuStudio re-exports and release plates."""
     from omnis_a import support_stability
 
-    return support_stability.inspect(archive)
+    return support_stability.inspect(archive, allow_no_support=allow_no_support)
 
 
 def replay_support(paths):
@@ -417,7 +417,11 @@ def main() -> None:
         _, p, files = manifest.load_intact_set(args.stl)
         bs.verify(bs.PROJECTS, p, files, args.stl, strict=True)
         if args.support_audit:
-            for path, result in replay_support(workdir.scratch("roundtrip", n, "out.3mf") for n in bs.PLATES):
+            for name, items in bs.PLATES.items():
+                path = workdir.scratch("roundtrip", name, "out.3mf")
+                required = any(box for part, _, _ in items for box in bs.enforcers(part))
+                with zipfile.ZipFile(path) as archive:
+                    result = verify_support(archive, allow_no_support=not required)
                 print(path, json.dumps(result))
         return
     if args.support_gcode:

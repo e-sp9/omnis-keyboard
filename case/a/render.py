@@ -690,7 +690,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
             "battery_fit_test": "電池室の試験台",
             "sensor_mock": "センサー外形",
             "fit_test": "スイッチ試験片",
-            "cap_fit_test": "キャップ嵌合試験片",
+            "cap_fit_test": "支え付きC1試験片",
             "keycap_1u": "4方向深皿 ×29",
             "keycap_home": "F・J ×2",
             "keycap_click": "1.75uクリック ×1",

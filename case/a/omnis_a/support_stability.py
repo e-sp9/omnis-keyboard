@@ -139,7 +139,7 @@ def overhang_gap(layers, supports):
     return round(longest, 4)
 
 
-def inspect(archive):
+def inspect(archive, *, allow_no_support=False):
     """Check moves in print order, including travel inside a support island."""
     supports = defaultdict(list)
     layers = defaultdict(list)
@@ -167,9 +167,10 @@ def inspect(archive):
             hits.append((z, round(line.length, 3)))
     roof.require(not hits, f"Unlifted support crossings: {len(hits)} moves, last {hits[-3:]}")
     if not supports:
+        roof.require(allow_no_support and layers, "Missing support pad")
         import json
         settings = json.loads(archive.read("Metadata/project_settings.config"))
-        roof.require(settings["enable_support"] == "0" and layers, "Missing support pad")
+        roof.require(settings["enable_support"] == "0", "Missing support pad")
         return dict(support_crossings=0, pads=[], support_segments=0)
     result = stack(supports, layers, roof.ink(layers[bed]))
     return result | dict(support_crossings=len(hits), max_overhang_gap_mm=overhang_gap(layers, supports))

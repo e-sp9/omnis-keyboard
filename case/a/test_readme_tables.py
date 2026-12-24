@@ -7,6 +7,8 @@ import zipfile
 from pathlib import Path
 
 import build_3mf
+from omnis_a import analysis
+from omnis_a.params import DEFAULT
 
 HERE = Path(__file__).parent
 README = (HERE / "README.md").read_text()
@@ -55,6 +57,14 @@ class ManualSupports(unittest.TestCase):
             with self.subTest(new):
                 self.assertEqual(README.count(old), 1)
                 self.assertEqual(self.differences(README.replace(old, new)), [where])
+
+
+class EstimatedMass(unittest.TestCase):
+    def test_both_guides_use_the_tipping_masses(self):
+        for side, label in (("left", "左"), ("right", "右")):
+            mass, _ = analysis.mass_and_cg(DEFAULT, side)
+            for text in (README, (HERE.parents[1] / "README.md").read_text()):
+                self.assertIn(f"{label}{mass:.2f} g", text)
 
 
 class SupportCount(unittest.TestCase):
