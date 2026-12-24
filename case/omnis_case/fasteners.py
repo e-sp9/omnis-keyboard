@@ -108,7 +108,7 @@ def joints(p, lay):
         True,
     )
     add(
-        "主基板",
+        "メイン基板",
         "plate",
         "main_pcb",
         p.plate_screws,
@@ -246,10 +246,13 @@ def pocket(p, v, *, mock_datum=False):
     )
 
 
-def supports(p, lay):
+def supports(p, lay, *, relief=0.0):
     """Three bearing pads under the socket side, rooted in the shell."""
     r, o = shell.frame(p, lay)
     z = -p.seat_t - p.pcb_t
+    # Trim the bearing surfaces before adding the low-side foot. That foot
+    # crosses the inclined bearing plane outside the PCB footprint.
+    limit = g.convex([g.Plane.through(r[:, 2], o + r[:, 2] * (z - relief))])
     out = []
     for i, (u, v) in enumerate(p.supports(lay.side)):
         a = 0.72 if i == 2 else 1.05
@@ -268,10 +271,13 @@ def supports(p, lay):
             # Continue the lower face into the wall so even the first layer
             # of the shelf grows directly out of the shell.
             heel = g.box(105, 105.1, v - half, v + half, toe[2] - (105 - toe[0]) / 0.98, 71)
-            out.append(Manifold.batch_hull([pad, heel]) ^ shell.monolith(p, lay))
+            shelf = Manifold.batch_hull([pad, heel])
+            if relief:
+                shelf ^= limit
+            out.append(shelf ^ shell.monolith(p, lay))
             continue
         block = Manifold.batch_hull([seat, root])
-        block ^= g.convex([g.Plane.through(r[:, 2], o + r[:, 2] * z)])
+        block ^= limit
         if i == 0:
             block += g.box(-0.1, 6.5, v - 1.05, v + 1.05, p.foot_h, p.foot_h + 1.05)
         out.append(block ^ shell.monolith(p, lay))
@@ -350,7 +356,7 @@ def base(p, lay, m, *, mock_datum=False):
     for v in p.tongues:
         m += g.move(g.box(77.94, 79.26, v - 3.75, v + 3.75, -0.24, 0.49), *deck)
         holes += g.move(pocket(p, v, mock_datum=mock_datum), *deck)
-    m += supports(p, lay)
+    m += supports(p, lay, relief=p.pcb_relief)
     if lay.side == "left":
         # Relief for the outer land of c2r2.
         m -= g.box(24, 41, 42.84, 43.24, 35, 52)

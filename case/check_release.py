@@ -9,7 +9,11 @@ from pathlib import Path
 from omnis_case import manifest
 from omnis_case.params import DEFAULT
 
-BASE = "dc86a24942b5b147cd9aba324777ad0d59cc6666"
+BASE = "435b5dec8936153d2298dda8962306d51be32abc"
+RELIEVED = {
+    "left_base.stl": "f2f81978aef7b940ed048e8ec4479002cbeb42321e7fec7d90003c13bd1b1b6b",
+    "right_base.stl": "782a8c97a49e4ecd33dd505927e0cc1fd9b26f4f0a0dfabad278eca1317339a8",
+}
 HERE = Path(__file__).resolve().parent
 
 
@@ -23,12 +27,36 @@ DENIED = {
 
 
 def public_sources():
-    if (HERE / "keycap_opus17").exists():
+    if any(path.is_dir() for path in HERE.glob("keycap_*")):
         raise ValueError("Unexpected prototype directory")
     for path in [HERE.parent / "README.md", HERE.parent / "docs/concept.md", *HERE.rglob("*.md"), *HERE.rglob("*.py")]:
         tokens = re.findall(r"[a-z][a-z0-9-]*[0-9][a-z0-9-]*", re.sub(r" +(?=\d)", "", path.read_text().lower()))
         if any(hashlib.sha256(t.encode()).hexdigest() in DENIED for t in set(tokens)):
             raise ValueError(f"Restricted identifier in {path}")
+
+
+def contour_hashes(data):
+    """Hash the three outer silhouettes and the complete flat mating face."""
+    import io
+
+    import numpy as np
+    import shapely
+    import trimesh
+
+    mesh = trimesh.load(io.BytesIO(data), file_type="stl")
+    triangles = mesh.triangles
+
+    # Retriangulation may subdivide a straight edge. Drop only collinear points.
+    def digest(shape):
+        return hashlib.sha256(shape.simplify(0).normalize().wkb).hexdigest()
+
+    bed = triangles[np.all(abs(triangles[:, :, 2]) < 1e-5, axis=1)]
+    hashes = [digest(shapely.union_all(shapely.polygons(bed[:, :, :2])))]
+    for axis in range(3):
+        front = triangles[mesh.face_normals[:, axis] > 0]
+        projected = shapely.union_all(shapely.polygons(np.delete(front, axis, axis=2)))
+        hashes.append(digest(shapely.Polygon(projected.exterior)))
+    return hashes
 
 
 def verify(folder, repeat):
@@ -48,19 +76,18 @@ def verify(folder, repeat):
         if manifest.digest(folder / name) != manifest.digest(repeat / name):
             raise ValueError(f"再生成した {name} が一致しません")
 
-    # Locate the reference meshes independently of the historical directory layout.
-    def git(*args):
-        return subprocess.check_output(["git", *args], cwd=HERE.parent)
-
-    paths = git("ls-tree", "-r", "--name-only", BASE, "--", "case").decode().splitlines()
     for name in sorted(expected):
-        source, = [path for path in paths if Path(path).name == name]
-        original = git("show", f"{BASE}:{source}")
-        # Binary STL stores each triangle's ordered vertices directly in its record.
-        # Byte equality also checks the face order, normals, header and attribute bytes.
-        if original != (folder / name).read_bytes():
-            raise ValueError(f"STL differs from {BASE}: {name}")
-    print(f"{len(expected)} STL identical to {BASE}, build.json and STL reproducible, "
+        original = subprocess.check_output(["git", "show", f"{BASE}:case/stl/{name}"], cwd=HERE.parent)
+        digest = hashlib.sha256(original).hexdigest()
+        if name in RELIEVED:
+            if digest == RELIEVED[name]:
+                raise ValueError(f"Missing pad relief: {name}")
+            if contour_hashes(original) != contour_hashes((folder / name).read_bytes()):
+                raise ValueError(f"Silhouette or mating face changed: {name}")
+        if manifest.digest(folder / name) != RELIEVED.get(name, digest):
+            raise ValueError(f"Unexpected release mesh: {name}")
+    print(f"{len(expected - RELIEVED.keys())} STL identical to {BASE}, "
+          f"both upper cases retain silhouettes and mating faces, build.json and STL reproducible, "
           f"fingerprint {manifest.fingerprint(folder, files)}")
 
 

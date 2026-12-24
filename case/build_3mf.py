@@ -306,8 +306,7 @@ def project_entries(raw, name, items, pilot_d):
     part = names[0]
     if part in CUPS:
         entries[RANGES] = layer_ranges()
-    if part in (*VARIABLE, *CUPS):
-        settings["curr_bed_type"] = "Textured PEI Plate"
+    settings["curr_bed_type"] = "Textured PEI Plate"
     if part in (*VARIABLE, *CUPS):
         entries[PROFILE] = profile(part)
     if part in (*VARIABLE, *CUPS):
@@ -446,8 +445,7 @@ def check_project(path, items, pilot_d=3.0):
         require(settings["reduce_crossing_wall"] == "0", "reduce_crossing_wall")
     require(entries.get(PROFILE) == (profile(part) if part in (*VARIABLE, *CUPS) else None), "Layer profile")
     require(entries.get(RANGES) == (layer_ranges() if part in CUPS else None), "Layer ranges")
-    if part in (*VARIABLE, *CUPS):
-        require(settings["curr_bed_type"] == "Textured PEI Plate", "Bed type")
+    require(settings["curr_bed_type"] == "Textured PEI Plate", "Bed type")
     for key, value in machine_settings(part).items():
         require(settings[key] == [value] and key in settings["different_settings_to_system"][1 if key == "slow_down_layer_time" else 2].split(";"), key)
     different = settings["different_settings_to_system"][0].split(";")
@@ -640,9 +638,8 @@ def inspect_plate(z, items, offsets, p, stl):
     expected = walls(items, p.insert_hole_d) | machine_settings(host)
     if variable:
         expected["reduce_crossing_wall"] = "0"
-    if host in (*CUPS, *VARIABLE):
-        expected.update(curr_bed_type="Textured PEI Plate", textured_plate_temp="65",
-                        textured_plate_temp_initial_layer="65")
+    expected.update(curr_bed_type="Textured PEI Plate", textured_plate_temp="65",
+                    textured_plate_temp_initial_layer="65")
     check_header(gcode, expected)
     brim = []
 
@@ -791,6 +788,9 @@ def verify_plate(args):
     path = folder / f"{name}.3mf"
     offsets = check_project(path, items, p.insert_hole_d)
     sliced = slice_project(path, workdir.scratch("roundtrip", name).resolve())
+    with zipfile.ZipFile(sliced) as archive:
+        with archive.open("Metadata/plate_1.gcode") as code:
+            require(any(re.match(rb"M190 S65(?:;|\s|$)", line) for line in code), f"{name}: expected M190 S65")
     if name in cap_plates.ROWS:
         summary = estimate.audit_caps(path, sliced)
         by_seat = {seat: part for seat, (part, _, _) in zip(cap_plates.seats(name), items, strict=True)}
@@ -1162,8 +1162,8 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "e49790f58f50", 2.9: "ef3b2c175ec3", 3.0: "9b4fae77e6c8",
-                    3.1: "696941fa8703", 3.2: "917c4c08a7b0"}
+    fingerprints = {2.8: "b391855e214f", 2.9: "757009cfe4be", 3.0: "5e7f2563ded5",
+                    3.1: "310e4bc3518b", 3.2: "58b5cf2e25f7"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != 3.0:

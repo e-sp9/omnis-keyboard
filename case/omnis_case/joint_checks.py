@@ -13,7 +13,7 @@ EPS = .0005  # mm³, rounds to zero at 3 decimals
 def installed(j, h):
     """Fastening order. The foot is on the bench until the very last step."""
     groups = {
-        '主基板': ('plate', 'keys', 'main_pcb', 'sockets'),
+        'メイン基板': ('plate', 'keys', 'main_pcb', 'sockets'),
         '光学': ('foot', 'ball_pcb', 'sensor_chip'),
         '背面': ('foot', 'ball_pcb', 'sensor_chip', 'rear_pcb'),
         'コーナー基板': ('corner_module', 'corner_pcb', 'corner_sockets', 'washer',
@@ -23,7 +23,7 @@ def installed(j, h):
     # Tightened on the bench, or again with the stack in the module (upper case off).
     groups['エンコーダー基板'] = groups['押さえ']
     groups['ファセット'] = groups['押さえ'] + ('base', 'clamps')
-    groups['プレート'] = groups['ファセット'] + groups['主基板'] + ('ball_cup', 'ball', 'wire')
+    groups['プレート'] = groups['ファセット'] + groups['メイン基板'] + ('ball_cup', 'ball', 'wire')
     return [k for k in groups.get(j.group, h) if k in h]
 
 

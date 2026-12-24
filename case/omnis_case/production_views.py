@@ -66,7 +66,7 @@ def render(p, stl, files, out, read):
         # Show the physical hand, including the half-turn of the same
         # face-up board. Project the pads onto the component face.
         orientation = "左手　J1は左手前、J2は右奥" if left else "右手　左手から180°回し、J1は右奥、J2は左手前"
-        im = v.sheet("電池用小基板と配線", "背面を奥にしてボトムベースを内側から見た図です。小基板の部品面を上にし、正極端子をJ1に、主基板へ向かう線をJ2につなぎます。")
+        im = v.sheet("電池用小基板と配線", "背面を奥にしてボトムベースを内側から見た図です。小基板の部品面を上にし、正極端子をJ1に、メイン基板へ向かう線をJ2につなぎます。")
         palette["terminal"] = ("#98958c", "電池端子")
         palette["pads"] = ("#f7cc64", "J1・J2のパッド")
         palette["fuse"] = ("#486444", "ヒューズ")
@@ -122,10 +122,10 @@ def render(p, stl, files, out, read):
         shown = set()
         explode(
             0,
-            "スイッチプレートと主基板",
+            "スイッチプレートとメイン基板",
             -deck[:, 2],
             {"plate": 0, "keys": 17, "main_pcb": 39, "sockets": 39},
-            {"主基板": 62, "プレート": 62},
+            {"メイン基板": 62, "プレート": 62},
             deck @ [0.50, -0.87, -0.16],
         )
         if left:
@@ -201,7 +201,7 @@ def render(p, stl, files, out, read):
 
         play = register_gap(p, lay, h)
         caption(270, "底面のネジと内壁のボス")
-        caption(750, "スイッチプレートと主基板の締結")
+        caption(750, "スイッチプレートとメイン基板の締結")
         caption(1230, f"段付きキーの引っ込み {play[:, 4].min():.2f} mm")
         x, y = p.base_screws[0]
         v.slice_scene(
@@ -234,7 +234,7 @@ def render(p, stl, files, out, read):
             20,
             anchor="mt",
         )
-        v.words(im, (1110, 456), "基板の下から高い側の内壁へ続くリブ", 20, anchor="mt")
+        v.words(im, (1110, 456), f"高い側の受けリブとメイン基板のすき間は {p.pcb_relief:.2f} mm", 20, anchor="mt")
         cut(p.tongues[0], (55, 503, 710, 752), (73.2, -3.65, 83.4, 2.4))
         cut(p.supports(side)[2][1], (777, 503, 1440, 752), (58, -26, 94, 3))
         # Keep the existing joint details and add two matched rear sections.
@@ -335,7 +335,7 @@ def render(p, stl, files, out, read):
         )
         save(im, "internal_cutaway", full + front + ["voice_cap", "click_caps"])
         im = v.sheet(("左手" if left else "右手") + "の配線とウエイト",
-                     "主基板から引き出す配線と、電池用小基板の位置を示しています。")
+                     "メイン基板から引き出す配線と、電池用小基板の位置を示しています。")
         shown = set()
         choices = (
             (

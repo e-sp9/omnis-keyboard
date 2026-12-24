@@ -165,7 +165,7 @@ def pad_stiffness(p, lay, case, n):
     """
     rot, o = shell.frame(p, lay)
     u, v = p.supports(lay.side)[n]
-    xyz = o + rot @ [u, v, -p.seat_t - p.pcb_t]
+    xyz = o + rot @ [u, v, p.support_z]
     axes = (g.rot_x(180), g.rot_x(-90), rot @ g.rot_y(90))[n]
     length = (xyz[2] - p.foot_h - 0.12, 43.55 - v, 76.0 - u)[n]
     body = local(case, (axes, xyz))
@@ -199,23 +199,25 @@ def pad_stiffness(p, lay, case, n):
 
 
 def support_span(p, lay, h, jobs, rep=None):
-    # Only credit a pad with real contact against the PCB, or a measured screw hole.
+    # Probe the bearing area after the nominal board has taken up the clearance.
     from .joint_checks import radial
 
     r, o = shell.frame(p, lay)
-    seats = local(h["base"] ^ h["main_pcb"].translate(-0.04 * r[:, 2]), (r, o))
+    probe = 0.04
+    board = h["main_pcb"].translate(-(p.pcb_relief + probe) * r[:, 2])
+    seats = local(h["base"] ^ board, (r, o))
     sites = []
     for n, (u, v) in enumerate(p.supports(lay.side)):
-        area = abs((seats ^ f.patch(u, v, 2.4, 2.4, -4.0, -3.7)).volume()) / 0.04
+        area = abs((seats ^ f.patch(u, v, 2.4, 2.4, p.support_z - probe, p.support_z)).volume()) / probe
         k = pad_stiffness(p, lay, h["base"], n)
         if rep:
             rep.add(
-                f"- 受け {n + 1} は接触 {area:.3f} mm²、推定剛性 {k:.2f} N/mm、30 N で {30 / max(k, 0.0001):.3f} mm。"
+                f"- 受け {n + 1} のすき間が閉じたときの受け面積 {area:.3f} mm²、推定剛性 {k:.2f} N/mm、30 N で {30 / max(k, 0.0001):.3f} mm。"
             )
         if area >= 2.0 and k >= 150:
             sites.append((u, v))
     for j in jobs:
-        if j.group == "主基板":
+        if j.group == "メイン基板":
             q, radius = radial(j.local(h["main_pcb"]), j.grip - 0.8)
             if abs(2 * radius - p.m2_clear_d) < 0.01:
                 sites.append((r.T @ (j.origin - o))[:2] + q)
@@ -353,7 +355,7 @@ def connectors(rep, p, lay, h, jobs):
     spaces = []
     for idx, port in enumerate(f.main_ports(p, lay.side == "left")):
         spaces.append(
-            (f"主基板 {idx + 1}", "main_pcb", g.move(f.top_plug(p, port, -p.seat_t - p.pcb_t, p.sh_stroke), *frame))
+            (f"メイン基板 {idx + 1}", "main_pcb", g.move(f.top_plug(p, port, -p.seat_t - p.pcb_t, p.sh_stroke), *frame))
         )
     for x, y, width, _ in b.rear_ports():
         space = f.sh_space(p, (x, y, width, 4.25, 2.95, 180), p.pcb_t + 2.95)
@@ -462,7 +464,7 @@ def service_access(rep, p, lay, h, jobs, obstacles, routes):
                     if j.group != "底面" and j.host in fixed and j.mate in fixed
                 )
             worst, name = max((abs((tool ^ m).volume()), key) for key, m in fixed.items())
-            label = ("操作部", "背面7極", "背面4極")[k] + (" 主基板側" if idx else " 相手側")
+            label = ("操作部", "背面7極", "背面4極")[k] + (" メイン基板側" if idx else " 相手側")
             rep.expect(worst < EPS, f"{label} ピンセット {name} {worst:.6f}")
             rep.add(f"- {label}、ピンセットの直線経路の最大干渉 {worst:.3f} mm³。")
 
@@ -510,7 +512,7 @@ def harness_checks(rep, p, lay, h, jobs):
             rep.add(
                 f"- {label}、開き {lift:g} mm。線束 {arc:.3f} mm、出口直線 {min(runs):.3f} mm、"
                 f"最小曲げ半径 {bend:.3f} mm、ウエイトまで {ins:.3f} mm、"
-                f"主基板のソケットまで {gap:.3f} mm、最大干渉 {worst:.3f} mm³。"
+                f"メイン基板のソケットまで {gap:.3f} mm、最大干渉 {worst:.3f} mm³。"
             )
             obstacles[label] = wire
         if lift:
@@ -525,7 +527,7 @@ def inspect(rep, p, lay, h, jobs):
         counts == len(p.supports(lay.side)) + len(p.plate_screws) and distance <= 26, "最寄りの基板支持点"
     )
     u, v = p.supports(lay.side)[2]
-    start = shell.frame(p, lay)[1] + shell.frame(p, lay)[0] @ [u, v, -p.seat_t - p.pcb_t]
+    start = shell.frame(p, lay)[1] + shell.frame(p, lay)[0] @ [u, v, p.support_z]
     shelf = h["base"] ^ g.box(start[0] - 2, 110, v - 0.925, v + 0.925, 25, start[2] + 4)
     clearance = min(
         shelf.min_gap(obstacle, 15.0)
@@ -556,7 +558,7 @@ def inspect(rep, p, lay, h, jobs):
         rep.add(f"- 窓枠押さえとボトムベースの最小すき間 {gap:.3f} mm。")
     register_check(rep, p, lay, h)
     edge = wall_clearance(p, lay, h)
-    rep.expect(edge >= 0.40 - 1e-5, f"主基板外縁からアッパーケース {edge:.3f}")
+    rep.expect(edge >= 0.40 - 1e-5, f"メイン基板外縁からアッパーケース {edge:.3f}")
     left = lay.side == "left"
     frame = shell.frame(p, lay)
     socket = g.union_all(f.rev_c_socket(p, left))
@@ -566,7 +568,7 @@ def inspect(rep, p, lay, h, jobs):
     nearest, name = min(gaps)
     rep.expect(nearest >= 0.80 - 1e-5, f"全ソケット {name} とアッパーケースの離隔")
     rep.add(
-        f"- 主基板外縁からアッパーケースまで {edge:.3f} mm。全{len(gaps)}キーの最小は {name} で {nearest:.3f} mm。"
+        f"- メイン基板外縁からアッパーケースまで {edge:.3f} mm。全{len(gaps)}キーの最小は {name} で {nearest:.3f} mm。"
     )
     uv = p.left_mcu_uv if left else p.mcu_uv
     radio = local(h["main_pcb"], frame) ^ f.patch(*uv, 11, 16, -12, -3.801)
@@ -650,7 +652,7 @@ def boundaries(rep, p, lay, h):
         missing = h | {"clamps": h["clamps"].translate(shell.ball_cup_frame(p, lay)[0][:, 2] * 2)}
         detects("窓枠押さえを浮かせる", min(corner_lock(p, lay, missing)) <= 0.1)
         return
-    for group in ("光学", "主基板"):
+    for group in ("光学", "メイン基板"):
         j = next(j for j in jobs if j.group == group)
         notch = j.world(g.box(p.insert_hole_d / 2 + 1.1, 5, -1, 1, -3, -0.5))
         detects(group + "の周壁を切削", "ボス壁" in measure(p, j, h | {j.host: h[j.host] - notch})[0])

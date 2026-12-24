@@ -450,7 +450,7 @@ def archive_shape(archive):
 
 
 def shelf_roads(shape,layers,p,lay):
-    """Inspect the printed shelf at every layer up to its PCB contact.
+    """Inspect the printed shelf at every layer up to the pad top.
 
     The wall is measured on either side of the web. A connected region of
     deposited beads must reach from the emerging shelf to this wall.
@@ -459,7 +459,7 @@ def shelf_roads(shape,layers,p,lay):
     from . import geom
     r,o=shell.frame(p,lay)
     u,v=p.supports(lay.side)[2]
-    x,_,top=o+r@[u,v,-p.seat_t-p.pcb_t]
+    x,_,top=o+r@[u,v,p.support_z]
     sign=1 if lay.side=="left" else -1
     count=0
     missed=[]

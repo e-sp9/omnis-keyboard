@@ -278,7 +278,7 @@ def assembled(rep: Report, p: Params, stl: Path, files: dict) -> None:
         for key, want, label in (("height", p.foot_h, "底の台の高さ"), ("floor", p.floor_t, "底の板の厚み")):
             rep.expect(abs(got[key] - want) < 0.02, f"{side} のアッパーケース：{label}が {got[key]:.2f} mm（設計値 {want:.2f}）")
     rep.table(["側", "台の高さ＝壁の下端（mm）", "フット全高（ボス含む、mm）", "底の板の厚み（mm）"], rows)
-    rep.add("アッパーケース（アッパーケース）の壁の厚み。外形（右手は凸包）と空洞のいちばん近い所の距離で、"
+    rep.add("アッパーケースの壁の厚み。外形（右手は凸包）と空洞のいちばん近い所の距離で、"
             "窓・ケーブルの窓・プレートの座ぐりのように壁を貫く切り欠きと、底の縁（ボトムベースに載る面）、"
             "上の縁（プレートの座ぐりの斜面）は除いた：")
     rep.add()
@@ -710,7 +710,7 @@ def posture(rep: Report, p: Params, meshes: dict) -> None:
                    f"{side} のアッパーケースの壁の寝かせが設計値と違う")
     rep.table(["側", "左右の傾き", "前後の傾き", "合わせた傾き", "手前の壁の寝かせ", "外側の壁の寝かせ",
                "内側の壁の寝かせ", "奥の壁の寝かせ"], rows)
-    rep.add("右手のアッパーケースは、アッパーケースとファセットの枠の凸包なので、手前の壁と内側の壁（下の 38° のくびれを含む）は、"
+    rep.add("右手の外形はケース本体とファセットの枠を包む凸包なので、手前の壁と内側の壁（下の 38° のくびれを含む）は、"
             "ファセットへ向かう凸包の面に置き換わって残らない（表では「なし」）。右手の左右の傾きは、手前の壁と平行な"
             "奥の壁の上の縁で測った。")
     rep.add()
@@ -803,7 +803,7 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
                 ("押していないとき", "プレート・スイッチ と 球", rest["plate"] + rest["switch_lower"]
                  + rest["switch_pins"] + rest["switch_leg"], rest["ball"], 0.5),
                 ("公差の端で押し切ったとき", "キーキャップ と 球", caps_of(edge), rest["ball"], 0.5),
-                ("公差の端で押し切ったとき", "キーキャップ と アッパーケース（アッパーケース）", caps_of(edge), rest["base"], 0.5),
+                ("公差の端で押し切ったとき", "キーキャップ と アッパーケース", caps_of(edge), rest["base"], 0.5),
             ]
         for state, label, a, b, need in pairs:
             overlap = (a ^ b).volume()
@@ -954,8 +954,8 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     rep.add("球（直径 {:.0f} mm）は、手前内側の角に設けた平らなコーナーファセットに、外側から入れて八角ベゼルで留める。".format(p.ball_d)
             + "座標は、右手を反転する前の机の座標（内側が +x、手前が -y）。ファセットの法線は、机の +x から手前へ "
             f"{p.facet_yaw:g}°、水平から上へ {p.facet_elev:g}° の向き（facet_yaw、facet_elev）。ファセットは窓より広いので、"
-            "合わせ目で切ったアッパーケースとファセットの八角形の枠の凸包を、枠の下の辺から机へ下りる面とファセットの外面で"
-            "切ったものを、右手のアッパーケースにしてある（凹みのない凸多面体）。右手では、手前の壁と内側の壁が、"
+            "合わせ目までのケース本体と八角枠を包む凸包を、枠の下辺から机へ下りる面とファセットの外面で"
+            "切り、右手の外形を作る。手前の壁と内側の壁が、"
             "ファセットと凸包の面に置き換わり、元の向きの面は残らない。左手と同じ向きのまま残る面は "
             + "、".join(kept) + "。")
     rep.add()
@@ -1385,6 +1385,21 @@ def tipping(rep: Report, p: Params) -> None:
                "倒れ始める力（キャップを囲む長方形の角。下限）"], rows)
 
 
+def main_pcb_clearance(rep, p, lay, base, board):
+    """Keep the F face fixed and vary only the substrate, excluding mock components."""
+    r, o = shell.frame(p, lay)
+    top = -p.seat_t
+    outline = geom.move(board, r.T, -r.T @ o).slice(top - p.pcb_t / 2)
+    for thickness in (1.44, 1.60, 1.76):
+        substrate = geom.move(geom.prism(outline, top - thickness, top), r, o)
+        overlap = abs((base ^ substrate).volume())
+        gap = base.min_gap(substrate, 1.0)
+        result = (f"{JP[lay.side]}のメイン基板（板厚 {thickness:.2f} mm）とアッパーケースの"
+                  f"干渉 {overlap:.3f} mm³、最小すき間 {gap:.3f} mm")
+        rep.add(f"- {result}。")
+        rep.expect(overlap < 0.0005 and gap >= 1.80 - thickness - TOL, result)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--stl", type=Path, default=HERE / "stl", help="STL と build.json のある場所")
@@ -1435,6 +1450,7 @@ def main() -> None:
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, read)
         halves.append((lay, h))
+        main_pcb_clearance(rep, p, lay, h["base"], h["main_pcb"])
         seam_checks.inspect(rep, p, side, h["base"], h["foot"])
         pad_checks.inspect(rep, p, lay, h["foot"])
         joint_checks.inspect(rep, p, lay, h)
