@@ -106,6 +106,21 @@ def test_front_corner_counts_toward_limit(name, points, width, limit, monkeypatc
         cap_seams.check_seams({}, item)
 
 
+def test_front_corner_above_height_limit_is_rejected(monkeypatch):
+    name = "thumb_sub"
+    item = (name, 0, 0)
+    x = keycaps.WIDTH[name] / 2 - keycaps.CORNER / 2
+    y = -keycaps.depth(name) / 2 + keycaps.CORNER / 2
+    hem = keycaps.hem(name)
+    seams = {"exposed": [(x, y, hem + 0.60)], "hem": [], "covered": []}
+    monkeypatch.setattr(cap_seams, "outer_seams", lambda layers, item: seams)
+
+    cap_seams.check_seams({}, item)
+    seams["exposed"] = [(x, y, hem + 0.70)]
+    with pytest.raises(ValueError, match="exterior seams"):
+        cap_seams.check_seams({}, item)
+
+
 @pytest.mark.parametrize("later_width, covered", [(0.52, True), (0.48, False)])
 def test_return_stroke_needs_full_start_coverage(later_width, covered):
     item = ("c1", 0, 0)

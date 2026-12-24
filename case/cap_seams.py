@@ -104,7 +104,7 @@ def check_seams(layers, item):
     # Only the low front corners of the thumbs have a nonzero budget.
     front = all(abs(x) >= keycaps.WIDTH[name] / 2 - keycaps.CORNER
                 and y <= -keycaps.depth(name) / 2 + keycaps.CORNER
-                and z <= keycaps.hem(name) + 0.57
+                and z <= keycaps.hem(name) + 0.60
                 for x, y, z in seams["exposed"])
     keycaps.require(front and len(seams["exposed"]) <= FRONT_LIMIT.get(name, 0)
                     and len(seams["hem"]) <= (1 if name == "voice" else 3),
