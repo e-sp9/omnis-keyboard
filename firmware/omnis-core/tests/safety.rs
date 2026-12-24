@@ -729,6 +729,23 @@ fn motion_deadline_and_stuck_pin() {
     assert_eq!(d.check(&mut f), Err(Fault::Stuck));
 }
 #[test]
+fn window_right_and_up_map_to_hid_right_and_up() {
+    let mut r = sensor::Rotation::new(sensor::RIGHT_TRACKBALL);
+    // Unit rolls at the window centre, scaled by 1000 and rounded.
+    // The sensor is offset in yaw, so horizontal motion has a small
+    // vertical component. A pure upward roll has no horizontal component.
+    for (raw, hid) in [
+        ((-23, 966), (966, 23)),
+        ((996, 0), (0, -996)),
+        ((23, -966), (-966, -23)),
+        ((-996, 0), (0, 996)),
+    ] {
+        let d = r.apply(Delta { x: raw.0, y: raw.1 });
+        assert_eq!((d.x, d.y), hid);
+    }
+}
+
+#[test]
 fn inverse_id_and_default_resolution_and_signed_rotation() {
     let mut f = Fixture::new();
     f.inverse = 0;

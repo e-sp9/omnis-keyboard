@@ -7,15 +7,8 @@ use embedded_storage_async::nor_flash::{
 };
 use omnis_core::journal::{ERASE_STEPS, Flash};
 
-/// Board orientation is a prototype choice. Q4 decimal sine/cosine pair.
-pub const POINTER: omnis_core::sensor::Transform = omnis_core::sensor::Transform {
-    cos: 8192,
-    sin: 5736,
-    swap: false,
-    invert_x: false,
-    invert_y: false,
-    gain: 1000,
-};
+/// Override individual fields here for a particular assembly.
+pub const POINTER: omnis_core::sensor::Transform = omnis_core::sensor::RIGHT_TRACKBALL;
 
 pub struct Settings;
 pub enum Request {

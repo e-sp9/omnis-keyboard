@@ -107,6 +107,21 @@ pub struct Transform {
     pub invert_y: bool,
     pub gain: u16,
 }
+
+/// PMW3610 R2.4, Fig. 17: mouse +X crosses the pin rows, +Y runs from
+/// pin 8 toward pin 1. On the mounted right board these point up and
+/// right respectively. The opposite ball surface moves against the thumb,
+/// and the fixed sensor reports mouse motion relative to that surface.
+/// The board already follows the window yaw. HID +Y points down.
+pub const RIGHT_TRACKBALL: Transform = Transform {
+    cos: 10_000,
+    sin: 0,
+    swap: true,
+    invert_x: false,
+    invert_y: true,
+    gain: 1000,
+};
+
 pub struct Rotation {
     t: Transform,
     x: i64,
