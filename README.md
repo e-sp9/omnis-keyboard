@@ -19,7 +19,7 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 
 | 位置 | 操作 |
 | --- | --- |
-| [左の八角枠](case/preview/left.jpg) | 直径20.4 mmのダイヤルでスクロールします。下には奥と手前のクリックキー、14 mm角の音声入力キー（Voice）があります。 |
+| [左の八角枠](case/preview/left.jpg) | 直径20.4 mmのダイヤルでスクロールします。その下に幅1.75uのクリックキーが上下に2個並び、上段の隣に14 mm角の音声入力キー（Voice）があります。 |
 | [右の八角ベゼル](case/preview/right.jpg) | 直径3 mmのセラミック球3個が直径55 mmのトラックボールを支えます。ベゼルを正面から見て時計回りに18°回すと、[球を外して清掃](case/README.md#球の着脱と清掃)できます。 |
 | 左右の底面 | 左右に単三電池を1本ずつ入れます。[底面の蓋を押して開ける](case/README.md#電池を交換する)ので、交換に工具は要りません。 |
 
@@ -35,7 +35,7 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 | --- | --- |
 | ケースの外寸（片側） | 幅110.5 × 奥行き99.5 × 高さ82.45 mm。アッパーケース、スイッチプレート、ボトムベースを組み合わせた寸法で、キーキャップとゴム足を除く |
 | 傾き | 左右50°、前後0°で固定 |
-| 推定質量 | 左403.82 g、右426.35 g。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足を除く |
+| 推定質量 | 左404.30 g、右426.35 g。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足を除く |
 | キースイッチ | Kailh Choc V2を39個 |
 | ファームウェア | Rustと[RMK](https://github.com/rmk-rs/rmk)を使用。キー入力、接続先の切り替え、トラックボール、ダイヤル、電源監視などを実装。実機での動作は未確認 |
 
@@ -58,8 +58,8 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 | [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne | 00:20:39 | 3.92 |
 | [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ダイヤル・固定部品・電源スライダー | 2・Classic | 00:17:44 | 2.77 |
 | [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 00:57:23 | 16.42 |
-| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ39個（Voiceを含む） | 24・Arachne | 15:11:10 | 60.68 |
-| **合計** | **12枚** | | **31:26:01** | **423.47** |
+| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ39個（Voiceを含む） | 24・Arachne | 15:21:01 | 61.44 |
+| **合計** | **12枚** | | **31:35:52** | **424.23** |
 
 <details>
 <summary>STL全28種類の必要数と1個あたりの見積もり</summary>
@@ -90,11 +90,11 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 | [`right_battery_cap.stl`](case/stl/right_battery_cap.stl) | 1 | 壁ループ4 ＋ Arachne | 00:12:31 | 3.12 |
 | [`right_battery_roof.stl`](case/stl/right_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:13 | 7.72 |
 | [`right_battery_leaf.stl`](case/stl/right_battery_leaf.stl) | 1 | 壁ループ4 ＋ Arachne | 00:07:13 | 0.24 |
-| [`keycap_1u.stl`](case/stl/keycap_1u.stl) | 29 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
+| [`keycap_1u.stl`](case/stl/keycap_1u.stl) | 28 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
 | [`keycap_home.stl`](case/stl/keycap_home.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:51 | 1.59 |
 | [`keycap_thumb_main.stl`](case/stl/keycap_thumb_main.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:39:23 | 1.96 |
 | [`keycap_thumb_sub.stl`](case/stl/keycap_thumb_sub.stl) | 4 | 壁ループ24 ＋ Arachne（支え込み） | 00:36:10 | 1.68 |
-| [`keycap_click.stl`](case/stl/keycap_click.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み） | 00:44:06 | 2.35 |
+| [`keycap_click.stl`](case/stl/keycap_click.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:44:06 | 2.35 |
 | [`keycap_voice.stl`](case/stl/keycap_voice.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み） | 00:27:54 | 1.14 |
 
 </details>

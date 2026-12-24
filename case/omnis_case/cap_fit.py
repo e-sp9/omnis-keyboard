@@ -186,6 +186,10 @@ def spacing(a, b):
     return volume, 0.0 if volume > 1e-7 else a.min_gap(b, REACH)
 
 
+def click_play(p):
+    return cap_checks.stem_play((p.stem_slot[0], sum(own("click", "arms")[1:])), (3.95, CROSSES[0]))
+
+
 def half(side, p, stl, files):
     """Compare the envelopes of all keys with the parts of the half and with each other.
 
@@ -217,14 +221,19 @@ def half(side, p, stl, files):
         compare("neighbours", first, q, a.name, b.name)
     if side == "left":
         # Turn the two click keys towards each other by the play of the loosest cross.
-        play = cap_checks.stem_play((p.stem_slot[0], sum(own("click", "arms")[1:])), (3.95, CROSSES[0]))
+        play = click_play(p)
         for yaw in (play, -play):
             posed = {k: m for k, m in on_keys(side, solids, p, yaw=yaw)}
             clicks = [k for k in posed if k.name.startswith("click")]
+            voice = next(m for k, m in posed.items() if k.name == "voice")
             compare("turned_pair", *(posed[k] for k in clicks))
             for k in clicks:
+                compare("turned_voice", posed[k], voice, k.name)
                 for label in ("control_frame", "corner_module", "wheel", "base"):
                     compare("turned_" + label, posed[k], obstacles[label], k.name)
+                for other, m in switches.items():
+                    if other != k.name:
+                        compare("turned_switches", posed[k], m, k.name, other)
     return {
         "keys": places,
         "files": sorted(used),
@@ -289,6 +298,14 @@ def switches(name, stl):
         require((down ^ housing).volume() < 1e-7 and (down ^ ring).volume() < 1e-7, name, label, "housing")
         require(gap >= GAP, name, label, gap)
         data[label + "_gap_mm"] = round(gap, 4)
+        if name == "click" and label == "limit":
+            # The housing widens towards the PCB, so full travel is the limiting height.
+            play = click_play(P)
+            data["play_deg"] = round(play, 4)
+            gaps = [spacing(down.rotate((0, 0, yaw)), housing) for yaw in (-play, play)]
+            # In addition to GAP at zero yaw, allow for a 0.10 mm print error at maximum yaw.
+            require(all(v < 1e-7 and d >= cap_checks.NARROW for v, d in gaps), name, "turned housing", gaps)
+            data["turned_gap_mm"] = round(min(d for _, d in gaps), 4)
         for part, title in ((housing, "saved"), (ring, "ring")):
             least = min(m.translate((0, 0, -press)).min_gap(part, 4) for m in cut_off(name, stl).values())
             data[f"{label}_{title}_stub_gap_mm"] = round(least, 4)

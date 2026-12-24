@@ -11,7 +11,7 @@ import numpy as np
 import shapely as sh
 import trimesh
 from manifold3d import Manifold
-from omnis_case import assembly, parts as case_parts
+from omnis_case import assembly, cap_checks, keycaps, manifest, parts as case_parts
 
 from omnis_case import cap_roads as audit, cap_fit as fit, cap_mechanics as mechanics
 from omnis_case import cap_plates as plates, cap_stand as stand, workdir
@@ -360,11 +360,35 @@ class Fit(unittest.TestCase):
     def test_all_keys(self):
         self.assertEqual(set(plates.ROWS), {"06_keycaps"})
         have = Counter(n for n, _, _ in plates.seats("06_keycaps"))
-        self.assertEqual(have, Counter(c1=29, home=2, click=1, voice=1, thumb_main=2, thumb_sub=4))
+        self.assertEqual(have, Counter(c1=28, home=2, click=2, voice=1, thumb_main=2, thumb_sub=4))
         solids = {n: Manifold.cube() for n in WIDTH}
         want = Counter(fit.kind(k) for side in assembly.SIDES for k, _ in fit.on_keys(side, solids))
         self.assertEqual(have, want)
         self.assertEqual(sum(have.values()), 39)
+
+    def test_well_sizes_reject_a_square_click(self):
+        stl = ROOT / "stl"
+        _, p, files = manifest.load_set(stl, None, None)
+        self.assertEqual(cap_checks.check_cap_sizes(p, stl, files, keycaps.load_stl), 39)
+        original = keycaps.kind
+        for position in ("click1", "click2"):
+            with self.subTest(position), mock.patch.object(
+                keycaps, "kind", side_effect=lambda k: "c1" if k.name == position else original(k)
+            ), self.assertRaisesRegex(ValueError, rf"{position}: keycap_1u.*16\.50.*29\.25"):
+                cap_checks.check_cap_sizes(p, stl, files, keycaps.load_stl)
+
+    def test_well_sizes_check_the_short_axis_of_the_export(self):
+        stl = ROOT / "stl"
+        _, p, files = manifest.load_set(stl, None, None)
+
+        def shortened(path):
+            mesh, solid = keycaps.load_stl(path)
+            if path.stem == "keycap_thumb_main":
+                mesh.apply_scale([1, 0.9, 1])
+            return mesh, solid
+
+        with self.assertRaisesRegex(ValueError, r"space: keycap_thumb_main.*14\.85.*16\.50"):
+            cap_checks.check_cap_sizes(p, stl, files, shortened)
 
     def test_plates_are_apart(self):
         for plate in plates.ROWS:
