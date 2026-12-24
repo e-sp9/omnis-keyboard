@@ -1,0 +1,175 @@
+"""ボトムベースのゴム足をSTLと造形線で検査する。右手のSTLだけXが反転している。"""
+
+import numpy as np
+from manifold3d import CrossSection
+
+from . import assembly, fasteners, geom, shell
+
+
+class PadGCodeError(ValueError):
+    """ゴム足の天井または自動サポートの造形線が検査条件を満たさない。"""
+
+
+def printed_centres(name, p) -> np.ndarray:
+    """STL座標でのくぼみの中心。右手だけXが反転する。"""
+    side = name.removesuffix("_foot")
+    return np.array(shell.pad_centres(p, assembly.layout(p, side))) * [-1 if side == "right" else 1, 1]
+
+
+def bridge_ends(layers, name, p):
+    """天井を渡る直線の両端が、それぞれ直下の造形線に接することを確かめる。"""
+    from .rear_roads import ink
+
+    floor = round(p.pad_pocket_depth, 3)
+    roof = round(floor + p.layer, 3)
+    radius = p.pad_pocket_d / 2
+    counts = []
+    centres = printed_centres(name, p)
+    for c in centres:
+        window = (*c - 2 * radius, *c + 2 * radius)
+        previous = ink(layers[floor], c, window)
+        pocket = CrossSection.circle(radius, 96)
+        if (pocket - ink(layers[roof], c, window)).area() > 1e-5:
+            raise PadGCodeError(f"{name} ゴム足 {c} の天井に欠損")
+        count = 0
+        for a, b, width, kind in layers[roof]:
+            if kind != "Bridge":
+                continue
+            # 折り返しを除き、穴の内側まで届く線を拾う。端の丸みも線幅に含める。
+            v = b - a
+            if v @ v <= 1:
+                continue
+            nearest = a - c + v * np.clip((c - a) @ v / (v @ v), 0, 1)
+            if np.linalg.norm(nearest) - width / 2 >= radius - 0.25:
+                continue
+            for point in (a, b):
+                end = CrossSection.circle(width / 2, 32).translate(point - c)
+                if (end ^ previous).is_empty():
+                    raise PadGCodeError(f"{name} ゴム足 {c} の橋の端 {point} が浮いている")
+                count += 1
+        if not count:
+            raise PadGCodeError(f"{name} ゴム足 {c} の橋がない")
+        counts.append(count)
+    if len(counts) != len(centres):
+        raise PadGCodeError(f"{name} ゴム足の天井が{len(counts)}か所しかない")
+    return counts
+
+
+# REV.0 の配置。側面を机ぎわ近くまで立てたぶん、奥の3点を外へ寄せて倒れにくくした。
+CENTRES = ((7.52, -32.05), (82.10, -32.16), (96.96, -10.93),
+           (96.90, 28.50), (8.10, 29.68), (54.00, 36.88))
+EPS = 1e-4  # STLのfloat32変換と断面計算の丸め（mm）
+LIP_MIN = 2.0  # 側面を絞った底面で、くぼみの外に残す幅（mm）。0.42 mmの造形線でほぼ5本
+
+
+def to_edge(point, loop) -> float:
+    """点から、多角形のいちばん近い辺までの距離。"""
+    edge = np.roll(loop, -1, axis=0) - loop
+    t = np.clip(np.sum((point - loop) * edge, axis=1) / np.sum(edge * edge, axis=1), 0, 1)
+    return float(np.linalg.norm(loop + edge * t[:, None] - point, axis=1).min())
+
+
+def battery_floor(p):
+    """Solid lands around the opening, including both terminal seats and the lug."""
+    from .battery import aperture
+    rim = geom.rect(23, 1, 21, 62) + geom.rect(19.55,35.7,9,8)
+    return rim - geom.grow(aperture(),.001)
+
+
+def inspect(rep, p, lay, foot):
+    """実STLの底から消えた領域を測る。footは鏡映を戻した机座標。"""
+    side = lay.side
+    centres = shell.pad_centres(p, lay)
+    rep.expect(np.allclose([p.pad_d, p.pad_h, p.pad_pocket_d, p.pad_pocket_depth],
+                           [7.9, 2.2, 8.6, .6], atol=EPS, rtol=0), f"{side} ゴム足の仕様")
+    rep.expect(len(centres) == 6 and np.allclose(centres, CENTRES, atol=.00501, rtol=0),
+               f"{side} ゴム足の配置")
+    # くぼみより上、電池室より下の水平断面には底ネジのざぐりだけがある。
+    slab = foot.slice(.9)
+    # 側面は下へ行くほど奥へ入るので、底面の外周の内側だけを比べる。外周まで抜けたくぼみは数に入らない。
+    underside = foot.slice(EPS)
+    floor = geom.section(max(underside.to_polygons(), key=lambda loop: abs(geom.section(loop).area())))
+    openings = (slab ^ floor) - underside
+    holes = [h for h in openings.decompose() if h.area() > EPS]
+    rep.expect(len(holes) == 6, f"{side} ゴム足のくぼみが{len(holes)}か所")
+    outline = max(slab.to_polygons(), key=lambda loop: abs(geom.section(loop).area()))
+    ground = floor.to_polygons()[0]
+    cells = geom.union_all(geom.rect((a+b)/2, (u+v)/2, b-a, v-u)
+                           for a, b, u, v in shell.weight_bays(p, lay))
+    rot, origin = fasteners.rear_frame(p, lay)
+    pilots = geom.move(fasteners.repeated(fasteners.pilot(p, p.insert_depth), p.rear_screws),
+                       rot, origin)
+    # 比較するのは下穴の円筒部。入口の面取りは底から7 mm以上離れている。
+    overlap = openings ^ pilots.slice(origin[2] - 1)
+    rep.expect(overlap.area() < EPS, f"{side} ゴム足と背面下穴の平面投影")
+    penetration = (geom.prism(openings, 0, p.pad_pocket_depth) ^ pilots).volume()
+    rep.expect(penetration < 1e-6, f"{side} ゴム足と背面下穴の干渉")
+    battery = battery_floor(p)
+    for label, mask in (("電池室", battery), ("ウエイト室", cells)):
+        rep.expect((openings ^ mask).area() < EPS, f"{side} ゴム足と{label}の重なり")
+    # 下からの欠けも上からの掘り過ぎも、電池室の縁と小基板の下で検出する。
+    missing = geom.prism(battery, 0, 1.2 - EPS) - foot
+    rep.expect(missing.volume() < 1e-6, f"{side} 電池室の床厚が1.20 mm未満")
+    pads = geom.union_all(fasteners.shaft(p.pad_d, -p.pad_lift, p.pad_pocket_depth, c)
+                          for c in centres)
+    drivers = [j.driver() for j in fasteners.joints(p, lay) if j.group == "底面"]
+    collision = sum((tool ^ pads).volume() for tool in drivers)
+    rep.expect(len(drivers) == 3 and collision < 1e-6, f"{side} ゴム足とドライバーの干渉")
+    rep.add(f"## {side} ボトムベースのゴム足")
+    rep.add(f"底ネジ用ドライバーとゴム足の干渉は {collision:.3f} mm³。寸法はmm、右手のXはSTLの符号。")
+    rep.add(f"背面下穴とくぼみの重なりは立体で {penetration:.5f} mm³、"
+            f"円筒部の平面投影で {overlap.area():.5f} mm²。")
+    rows = []
+    spans = []
+    for i, c in enumerate(centres, 1):
+        label = f"{side} ゴム足{i}"
+        # 中心だけの測定では、輪の溝や一部だけ低い天井を見逃す。
+        # 断面差に残る外周の丸め誤差を除き、中心に対応する連結成分の全域を測る。
+        candidates = [h for h in holes if not (h ^ geom.rect(*c, 1, 1)).is_empty()]
+        if len(candidates) != 1:
+            rep.expect(False, f"{label} のくぼみがない")
+            continue
+        hole, = candidates
+        x0, y0, x1, y1 = hole.bounds()
+        spans.append(max(x1 - x0, y1 - y0))
+        disk = CrossSection.circle(4.3, 96).translate(c)
+        error = (hole - disk).area() + (disk - hole).area()
+        rep.expect(error < .001, f"{label} の径または円形の輪郭")
+        reference = geom.prism(disk, 0, .6)
+        # くぼみの全域で、天井に少なくとも2.50 mmの樹脂が残るかを調べる。
+        actual = geom.prism(disk, 0, .6 + 2.5) - foot
+        rep.expect((reference - actual).volume() + (actual - reference).volume() < .001,
+                   f"{label} の深さまたは天井の残肉")
+        rim, lip = to_edge(c, outline) - 4.3, to_edge(c, ground) - 4.3
+        wall = min(np.linalg.norm(c-q) for q in p.base_screws) - 4.3 - p.m2_head_d/2
+        rep.expect(rim >= 2.60 - EPS, f"{label} の外周余白 {rim:.4f}")
+        rep.expect(lip >= LIP_MIN - EPS, f"{label} の底面での外周余白 {lip:.4f}")
+        # 軸間距離だけではざぐりの局所的な広がりを検出できない。STLでも周囲の肉を調べる。
+        ring = (CrossSection.circle(4.3 + 2.50, 96).translate(c) ^ floor) - disk
+        gap = (geom.prism(ring, 0, .6) - foot).volume()
+        rep.expect(wall >= 2.50 - EPS and gap < .001, f"{label} のざぐりとの壁厚 {wall:.4f}")
+        hits = foot.ray_cast([*c, -1], [*c, p.foot_h])
+        depth = hits[0].position[2] if hits else float("inf")
+        rows.append([i, f"{c[0] if side == 'left' else -c[0]:.2f}", f"{c[1]:.2f}",
+                     f"{max(x1-x0, y1-y0):.3f}", f"{depth:.3f}", f"{rim:.3f}", f"{lip:.3f}", f"{wall:.3f}"])
+    longest = max(spans, default=0)
+    rep.expect(longest <= 10.0 + EPS, f"{side} くぼみの橋が10 mmを超える")
+    rep.add(f"円形のくぼみを渡る橋の長さは直径で見積もって最大 {longest:.3f} mm。")
+    rep.table(["番号", "X", "Y", "直径", "深さ", "外周余白（Z=0.9）", "外周余白（底面）", "ざぐりとの壁厚"], rows)
+
+
+def support_interfaces(layers, name, p):
+    """自動サポート検査だけで生じる界面材。線幅を含む線全体が同じくぼみに収まるか。"""
+    centres = printed_centres(name, p)
+    seen = set()
+    for z, roads in layers.items():
+        for a, b, width, kind in roads:
+            if "support" not in kind.lower():
+                continue
+            if kind != "Support interface" or z not in (.2, .4):
+                raise PadGCodeError(f"{name} ゴム足の界面材以外のサポート Z={z} {kind}")
+            distances = np.maximum(np.linalg.norm(centres - a, axis=1), np.linalg.norm(centres - b, axis=1))
+            if distances.min() + width / 2 > p.pad_pocket_d / 2:
+                raise PadGCodeError(f"{name} くぼみの外にサポート Z={z} {a}〜{b}")
+            seen.add(z)
+    return sorted(seen)

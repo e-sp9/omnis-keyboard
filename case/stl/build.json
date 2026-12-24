@@ -1,0 +1,806 @@
+{
+ "format": 2,
+ "sets": {
+  "60fef73750": {
+   "model": "REV.0",
+   "params": {
+    "tilt": 50.0,
+    "slope": 0.0,
+    "tilt_nominal": 50.0,
+    "slope_nominal": 0.0,
+    "cheek_lean": 30.0,
+    "outer_lean": 6.0,
+    "plug_kappa": 24.0,
+    "h_low": 14.0,
+    "clear_floor": 1.4,
+    "cheek_under_z": 15.0,
+    "cheek_under_deg": 38.0,
+    "front_under_z": 0.0,
+    "front_under_deg": 0.0,
+    "pitch": 17.0,
+    "cap": 16.5,
+    "rows": 3,
+    "stagger": [
+     -14.0,
+     -8.0,
+     0.0,
+     -1.5,
+     -0.5
+    ],
+    "sw_body": 13.95,
+    "sw_flange": 15.0,
+    "sw_flange_t": 0.8,
+    "sw_shoulder": 1.6,
+    "sw_crown": 12.4,
+    "sw_top": 3.1,
+    "sw_stem": 6.4,
+    "sw_stem_tol": 0.15,
+    "sw_travel": 3.2,
+    "sw_travel_tol": 0.25,
+    "sw_height_tol": 0.1,
+    "sw_below": 2.2,
+    "sw_post": 3.3,
+    "sw_pin": 3.0,
+    "sw_clip": 1.65,
+    "sw_clip_w": 4.0,
+    "sw_clip_out": 0.3,
+    "hole": 14.0,
+    "clip_t": 1.4,
+    "clip_alt": 1.2,
+    "clip_w": 6.0,
+    "clip_d": 0.8,
+    "bezel": 4.5,
+    "plate_t": 3.2,
+    "well_gap": 0.35,
+    "wide_well_gap": 0.6,
+    "well_step": 0.88,
+    "flange_gap": 0.25,
+    "rim": 2.25,
+    "margin_outer": 2.55,
+    "margin_inner": 4.45,
+    "back_cut_u": 30.0,
+    "back_cut_v": 10.5,
+    "chamfer_top": 0.85,
+    "crest_front": 112.65,
+    "crest_rear": 121.5,
+    "shoulder": 136.3,
+    "flank": 123.3,
+    "crest_bevel": 2.15,
+    "light_length": 14.0,
+    "light_reach": 2.15,
+    "pcb_front_clip": 106.0,
+    "pcb_rear_clip": 116.3,
+    "chamfer_soft": 0.0,
+    "chamfer_corner": 1.6,
+    "corner_blend": 0.0,
+    "wall": 1.8,
+    "well_chamfer": 0.25,
+    "seam": 3.1,
+    "seat_land": 0.4,
+    "plug_gap": 0.2,
+    "foot_h": 5.6,
+    "seam_reveal": 0.15,
+    "keel_z": 2.0,
+    "keel_deg": 37.0,
+    "floor_t": 5.6,
+    "foot_lip_h": 1.4,
+    "foot_lip_w": 1.4,
+    "foot_lip_gap": 0.14,
+    "weight_bay_w": 20.4,
+    "weight_bay_l": 64.0,
+    "weight_bay_d": 4.2,
+    "weight_g": 180.0,
+    "weight_unit_g": 5.0,
+    "weight_w": 19.0,
+    "weight_t": 3.8,
+    "weight_pitch": 11.6,
+    "pad_d": 7.9,
+    "pad_h": 2.2,
+    "pad_pocket_d": 8.6,
+    "pad_pocket_depth": 0.6,
+    "pad_pocket_edge": 2.6,
+    "pad_sites": [
+     [
+      7.52,
+      -32.05
+     ],
+     [
+      82.1,
+      -32.16
+     ],
+     [
+      96.96,
+      -10.93
+     ],
+     [
+      96.9,
+      28.5
+     ],
+     [
+      8.1,
+      29.68
+     ],
+     [
+      54.0,
+      36.88
+     ]
+    ],
+    "cable_w": 9.6,
+    "cable_h": 4.0,
+    "cable_sill": 1.7,
+    "enter_rot": -11.0,
+    "thumb2_rot": -5.5,
+    "thumb3_rot": 0.0,
+    "click_w": 1.75,
+    "enter_w": 1.25,
+    "voice_cap": 14.0,
+    "voice_sink": 1.8,
+    "voice_u": -1.25,
+    "v_front": -40.35,
+    "enter_at": [
+     64.0,
+     -25.5
+    ],
+    "thumb2_at": [
+     43.3,
+     -24.5
+    ],
+    "thumb3_at": [
+     24.3,
+     -26.5
+    ],
+    "wheel_v": -24.0,
+    "wheel_u1": 75.0,
+    "wheel_d": 10.4,
+    "wheel_len": 15.2,
+    "wheel_end": 0.6,
+    "wheel_rise": 3.2,
+    "wheel_pad": 0.4,
+    "wheel_pad_r": 1.4,
+    "wheel_play": 0.2,
+    "axle_d": 1.75,
+    "lip_h": 0.0,
+    "lip_w": 2.0,
+    "latch_y": [
+     -13.0,
+     -1.0
+    ],
+    "latch_w": 5.4,
+    "latch_t": 1.4,
+    "latch_land": 25.95,
+    "latch_clearance": 0.2,
+    "latch_engagement": 0.46,
+    "control_clearance": 1.05,
+    "control_clip": 1.6,
+    "dial_window_gap": 1.65,
+    "corner_keys": [
+     [
+      "click1",
+      "click",
+      7.0,
+      1.5,
+      180.0,
+      -90.0
+     ],
+     [
+      "click2",
+      "click",
+      7.0,
+      -16.4,
+      180.0,
+      -90.0
+     ],
+     [
+      "voice",
+      "voice",
+      -16.0,
+      1.5,
+      180.0,
+      0.0
+     ]
+    ],
+    "corner_datum": 2.2,
+    "dial_x": 2.5,
+    "dial_y": 22.5,
+    "dial_d": 20.4,
+    "dial_t": 5.6,
+    "dial_projection": 4.0,
+    "dial_teeth": 48,
+    "dial_knurl": 0.44,
+    "dial_axle_d": 6.05,
+    "dial_measured_d": 0.0,
+    "dial_radial_gap": 0.035,
+    "dial_gap": 0.81,
+    "dial_room": 0.78,
+    "dial_outer_flat_y": 2.2,
+    "dial_flat_gap": 0.06,
+    "dial_inner_flat_gap": 0.042,
+    "dial_socket_d": 3.1,
+    "dial_flat_y": 0.55,
+    "dial_key_gap": 0.095,
+    "dial_engagement": 2.4,
+    "dial_hub_d": 9.2,
+    "encoder_whd": [
+     12.4,
+     13.2,
+     5.8
+    ],
+    "encoder_tip": 8.5,
+    "encoder_shoulder": 5.85,
+    "encoder_face_gap": 0.2,
+    "sk1_relief": 0.18,
+    "sk2_margin": 0.5,
+    "sk2_fit": 0.25,
+    "encoder_board": [
+     16.8,
+     16.0,
+     1.6
+    ],
+    "encoder_front": 7.0,
+    "encoder_neck": 2.6,
+    "encoder_lead_x": -4.0,
+    "encoder_ear_xy": [
+     10.5,
+     -8.0
+    ],
+    "encoder_ear_r": 3.4,
+    "encoder_ear_inner": 7.0,
+    "encoder_back_z": 23.7,
+    "dial_rib_tip_d": 5.85,
+    "left_wire_guide_xy": [
+     58.55,
+     25.7
+    ],
+    "left_wire_tip_xy": [
+     55.2,
+     28.75
+    ],
+    "left_board_toe": [
+     53.0,
+     -34.8,
+     3.6,
+     4.0
+    ],
+    "left_flip_keys": [
+     "c3r0",
+     "c3r2",
+     "c4r0",
+     "c4r1",
+     "c4r2"
+    ],
+    "corner_lower_land": [
+     17.0,
+     -23.6,
+     4.0,
+     3.2
+    ],
+    "lower_post_margin": 1.4,
+    "dial_register_drop": 0.22,
+    "brow_depth": 2.8,
+    "brow_back_flare": 0.72,
+    "encoder_mount_x": [
+     15.5,
+     18.0
+    ],
+    "encoder_bridge_top": 5.1,
+    "encoder_card_dy": -5.35,
+    "encoder_mount_dy": [
+     1.65,
+     -8.5
+    ],
+    "encoder_head_z": 20.0,
+    "encoder_seat_gap": 0.1,
+    "corner_pull": 8.5,
+    "corner_roll": -4.1,
+    "left_cell_counts": [
+     9,
+     9,
+     9,
+     8
+    ],
+    "corner_fpc": [
+     -6.8,
+     -9.15,
+     10.0,
+     2.9,
+     4.25
+    ],
+    "sh_mated": 6.3,
+    "pocket_r": 1.2,
+    "pocket_ring": 0.5,
+    "pocket_ring_depth": 0.5,
+    "facet_yaw": 35.0,
+    "facet_elev": 15.0,
+    "ball_d": 55.0,
+    "ball_x": 76.5,
+    "ball_y": -18.0,
+    "ball_z": 43.5,
+    "ball_prot": 15.0,
+    "ball_gap": 0.25,
+    "ball_win_hw": 28.4,
+    "ball_win_knee": 10.8,
+    "ball_win_top_half": 4.9,
+    "ball_win_slope": 0.98,
+    "ball_cup_gap": 0.22,
+    "ball_cup_roof_gap": 0.36,
+    "ball_snap": 0.45,
+    "ball_flange": 1.8,
+    "ball_chan_gap": 0.6,
+    "facet_skirt": 37.0,
+    "bezel_apron": 1.5,
+    "insert_hole_d": 3.0,
+    "insert_depth": 4.85,
+    "insert_length": 4.0,
+    "encoder_depth": 5.85,
+    "insert_chamfer": 0.35,
+    "insert_boss_d": 6.4,
+    "m2_clear_d": 2.3,
+    "m2_head_d": 4.5,
+    "m2_head_depth": 2.6,
+    "dowel_d": 1.6,
+    "dowel_gap": 0.08,
+    "key_head_d": 2.6,
+    "key_head_gap": 0.058,
+    "key_pcb_gap": 0.041,
+    "key_head_h": 1.2,
+    "key_depth": 1.4,
+    "seat_t": 2.2,
+    "plate_screws": [
+     [
+      -2.3,
+      -26.5
+     ],
+     [
+      18.5,
+      38.5
+     ],
+     [
+      32.0,
+      -13.0
+     ],
+     [
+      69.5,
+      -13.0
+     ]
+    ],
+    "plate_locators": [
+     [
+      -10.35,
+      15.6
+     ],
+     [
+      47.0,
+      -35.2
+     ]
+    ],
+    "tongues": [
+     3.0,
+     29.0
+    ],
+    "deck_screws": [
+     [
+      -5.0,
+      -32.5
+     ],
+     [
+      -3.5,
+      32.65
+     ]
+    ],
+    "base_screws": [
+     [
+      24.0,
+      -36.6
+     ],
+     [
+      28.5,
+      38.5
+     ],
+     [
+      88.5,
+      35.0
+     ]
+    ],
+    "corner_screws": [
+     [
+      -17.0,
+      -13.2
+     ],
+     [
+      19.5,
+      -9.5
+     ]
+    ],
+    "corner_locators": [
+     [
+      -6.7,
+      -5.0
+     ],
+     [
+      15.9,
+      1.0
+     ]
+    ],
+    "clamp_screws": [
+     [
+      -10.5,
+      -35.2
+     ],
+     [
+      10.5,
+      -35.2
+     ]
+    ],
+    "optical_screws": [
+     [
+      -10.6,
+      -3.2
+     ],
+     [
+      14.2,
+      -3.2
+     ]
+    ],
+    "optical_locators": [
+     [
+      -9.5,
+      2.6
+     ],
+     [
+      12.95,
+      2.6
+     ]
+    ],
+    "rear_screws": [
+     [
+      -14.5,
+      -7.85
+     ],
+     [
+      14.5,
+      -7.85
+     ]
+    ],
+    "rear_locators": [
+     [
+      -14.5,
+      -3.1
+     ],
+     [
+      6.7,
+      -4.6
+     ]
+    ],
+    "rear_origin": [
+     50.0,
+     42.45,
+     7.96
+    ],
+    "sh_stroke": 3.2,
+    "switch_x": 12.8,
+    "battery_wire_d": 1.7,
+    "battery_radius": 2.65,
+    "battery_pad_angle": 30.0,
+    "negative_pad_angle": -29.0,
+    "pad_straights": [
+     1.9,
+     0.5
+    ],
+    "pcb_t": 1.6,
+    "pcb_key_width": 16.0,
+    "pcb_plate_gap": 0.15,
+    "pcb_post_d": 5.2,
+    "pcb_pin_d": 3.25,
+    "pcb_leg_d": 2.2,
+    "socket_size": [
+     13.3,
+     6.9,
+     1.9
+    ],
+    "socket_housing_w": 10.1,
+    "socket_tab": [
+     1.9,
+     0.55
+    ],
+    "socket_collar": [
+     2.95,
+     1.35,
+     1.9
+    ],
+    "socket_pin_pitch_y": 2.2,
+    "socket_xy": [
+     -2.5,
+     4.85
+    ],
+    "mcu_size": [
+     10.0,
+     15.0,
+     2.5
+    ],
+    "mcu_uv": [
+     10.9,
+     -30.0
+    ],
+    "left_mcu_uv": [
+     10.9,
+     -30.0
+    ],
+    "power_switch": [
+     10.0,
+     -33.0,
+     6.0,
+     3.0,
+     2.4
+    ],
+    "reset_switch": [
+     9.0,
+     -27.0,
+     4.0,
+     3.0,
+     2.0
+    ],
+    "battery_pads": [
+     [
+      14.7,
+      3.64
+     ],
+     [
+      18.9,
+      3.64
+     ]
+    ],
+    "sensor_yaw_offset": 5.0,
+    "usb_size": [
+     8.94,
+     7.35,
+     3.26
+    ],
+    "sensor_wh": [
+     30.1,
+     18.0
+    ],
+    "sensor_window": [
+     16.96,
+     8.6
+    ],
+    "sensor_window_x": 2.52,
+    "sensor_centre_x": 1.55,
+    "lens_x": 1.15,
+    "lens_gap": 0.4,
+    "lens_seat": 1.25,
+    "solder_gap": 0.25,
+    "solder_depth": 1.2,
+    "lens_wh": [
+     12.9,
+     8.25
+    ],
+    "lens_height": 3.4,
+    "sensor_package": [
+     16.2,
+     10.1,
+     1.65
+    ],
+    "package_tongue": 1.2,
+    "working_distance": 2.4,
+    "sensor_connector": [
+     9.0,
+     2.4,
+     2.95
+    ],
+    "sensor_port_x": 0.7,
+    "card_gap": 0.12,
+    "stop_gap": 0.275,
+    "rib_radius": 1.8,
+    "rib_angle": 22.0,
+    "lead_chamfer": 1.2,
+    "rail_top": 4.8,
+    "root_flare": 4.0,
+    "cup_ear_x": 27.7,
+    "cup_ear_y": [
+     2.5,
+     9.5
+    ],
+    "cup_post_span": [
+     24.8,
+     30.7
+    ],
+    "pcb_flip_keys": [
+     "c0r0",
+     "c1r2",
+     "c2r1",
+     "c2r2",
+     "c3r0",
+     "thumb3"
+    ],
+    "board_seat_sites": [
+     [
+      22.5,
+      38.5,
+      45
+     ],
+     [
+      59.5,
+      39.7,
+      45
+     ],
+     [
+      53,
+      -34,
+      -43
+     ]
+    ],
+    "weight_cells": [
+     [
+      41.5,
+      9.4,
+      true,
+      8
+     ],
+     [
+      59.75,
+      13.1,
+      false,
+      8
+     ],
+     [
+      77.0,
+      31.0,
+      true,
+      8
+     ],
+     [
+      58,
+      -5,
+      true,
+      4
+     ]
+    ],
+    "weight_wall": 1.2,
+    "right_lip_gap": 0.11,
+    "weight_wall_fraction": 0.64,
+    "weight_edge_gap": 0.35,
+    "cheek_gap": 0.14,
+    "wire_d": 1.8,
+    "wire_loop_radius": 6.7,
+    "wire_fold_v": 32.7,
+    "wire_fold_w": -18.0,
+    "wire_guide_radius": 1.1,
+    "wire_guide_root": 2.35,
+    "wire_guide_xy": [
+     52.25,
+     26.8
+    ],
+    "wire_guide_tip": 1.2,
+    "wire_guide_arc": [
+     4.3,
+     135.0,
+     150.0
+    ],
+    "compression_modulus": 2000.0,
+    "layer": 0.2,
+    "cap_margin": 0.25,
+    "cap_round": 1.75,
+    "stem_post": 5.2,
+    "stem_slot": [
+     4.15,
+     1.32
+    ],
+    "stem_depth": 3.8
+   }
+  }
+ },
+ "files": {
+  "keycap_1u.stl": {
+   "set": "60fef73750",
+   "sha256": "46e72b478cc2815c4a8da9947369e9329b8dc536bd95e6d71c8c9922a90296a5"
+  },
+  "keycap_click.stl": {
+   "set": "60fef73750",
+   "sha256": "cdab30d5b28693019c22f733ae4af19350bb75e6f9345c0139247980bf887e79"
+  },
+  "keycap_home.stl": {
+   "set": "60fef73750",
+   "sha256": "69fff9ded788b2aa9ee6cb420063e67d4742e3f3b70be2a5400425c7bc01fe99"
+  },
+  "keycap_thumb_main.stl": {
+   "set": "60fef73750",
+   "sha256": "875c629cac06df17c116a860bf42d5fe180a2d7941f5411125eb0c29be22ad8a"
+  },
+  "keycap_thumb_sub.stl": {
+   "set": "60fef73750",
+   "sha256": "4f6a00698da2533d1651c1ca8d106ad0e2a47dda829474bedb5b55e7b7103bb8"
+  },
+  "keycap_voice.stl": {
+   "set": "60fef73750",
+   "sha256": "d51993816c0284623f34cb8577a999099fb52ed0a11e810ac2f4d5b74630a349"
+  },
+  "left_base.stl": {
+   "set": "60fef73750",
+   "sha256": "c57c4ed779993c8a820a13d278bf1ebcd2ebbd7ba193de24c73bdb0cb2d912a9"
+  },
+  "left_battery_cap.stl": {
+   "set": "60fef73750",
+   "sha256": "3f20e1e8bc3c53bea872327bb3c39bf42018ebe02242bc23b7c0c23d8b85fa8c"
+  },
+  "left_battery_leaf.stl": {
+   "set": "60fef73750",
+   "sha256": "66fbd55f3a98d7ec5f6993b03a04e33860cfab03e5e8ddde94cfeff311de465b"
+  },
+  "left_battery_roof.stl": {
+   "set": "60fef73750",
+   "sha256": "d0f041b3670c9c7d5a8aba7a5134891b0b0a71b63aa6e56dd5bb8978cb03f5e8"
+  },
+  "left_control_frame.stl": {
+   "set": "60fef73750",
+   "sha256": "cd3b8b9c496a37d565b144a0678658d52e4104eb8fcfe4b5711fbac01491ecc5"
+  },
+  "left_corner_clamp.stl": {
+   "set": "60fef73750",
+   "sha256": "50e6e6bedcf873156e10b41635d6c2e8424cb586d1a833607e53b4a9d6877938"
+  },
+  "left_corner_module.stl": {
+   "set": "60fef73750",
+   "sha256": "4f561a06e6629bf2d45991655bb369b73818b8ead3f116d1d326b99004cde373"
+  },
+  "left_corner_washer.stl": {
+   "set": "60fef73750",
+   "sha256": "af1364f95984d1c4f8d6f061e4ab171560fd5fbf60cb39bb3cddd384dadb14fe"
+  },
+  "left_encoder_retainer.stl": {
+   "set": "60fef73750",
+   "sha256": "bba9f7de55b8cd329668b6d07f868ba955e01216c2ad829cc40283b023184365"
+  },
+  "left_foot.stl": {
+   "set": "60fef73750",
+   "sha256": "b9410d3b02567825341bc67f9f00cecbd9d91ad4d5ade95cf77727b9300b9450"
+  },
+  "left_plate.stl": {
+   "set": "60fef73750",
+   "sha256": "063a820969e50c341a6f396ac15722eb3134d67600555beff1f3fe4d0e0d84a1"
+  },
+  "left_wheel.stl": {
+   "set": "60fef73750",
+   "sha256": "74002a9797280ee8b965391d7e38d58bf593a2804ed72ea58b2fe9b881121e7b"
+  },
+  "plate_key.stl": {
+   "set": "60fef73750",
+   "sha256": "afe22cd2a37a7ab59dc2d15f3ecdea2bf1097b9550ad0109745ff639e5e5f83d"
+  },
+  "rear_switch_slider.stl": {
+   "set": "60fef73750",
+   "sha256": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f"
+  },
+  "right_ball_bezel.stl": {
+   "set": "60fef73750",
+   "sha256": "6bc47f5e56ed7516490c3c9798c7198e5fd14ef7e0921c01610051b602ce2b6a"
+  },
+  "right_ball_cup.stl": {
+   "set": "60fef73750",
+   "sha256": "17926a375864997bbb67849c0126acce9bc685e08b9ee22a45ec677de9fab1a1"
+  },
+  "right_base.stl": {
+   "set": "60fef73750",
+   "sha256": "8074e00a6c17afd7b0d939c241e6249b685127494b91ebf41c3c54c190ea2168"
+  },
+  "right_battery_cap.stl": {
+   "set": "60fef73750",
+   "sha256": "6df6c02c1ab92238824e0c29032d89f04a8a19590cf6d5fadf97e43670e87e0c"
+  },
+  "right_battery_leaf.stl": {
+   "set": "60fef73750",
+   "sha256": "a065276a05934dd10f294cf42b9cf0e0c2925e0e4982905b090c23d5c0b94b8a"
+  },
+  "right_battery_roof.stl": {
+   "set": "60fef73750",
+   "sha256": "1d8b25668e2c251e6dae17176a45a7f4c3629ac127e41e3330e99320ed7850fe"
+  },
+  "right_foot.stl": {
+   "set": "60fef73750",
+   "sha256": "9dc46d137e046304764bca443f18639c477885c02241a19cc99e2afc4be62d3d"
+  },
+  "right_plate.stl": {
+   "set": "60fef73750",
+   "sha256": "8aa66768bd3283016a7e8c6771dc7401cba2eff2154b9e3befa2239c9c11023c"
+  }
+ }
+}
