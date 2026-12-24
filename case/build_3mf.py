@@ -13,6 +13,7 @@ from io import StringIO
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+import cap_seams
 import estimate
 from omnis_case import manifest, workdir, cap_plates, cap_stand, keycaps
 
@@ -390,7 +391,11 @@ def project_entries(raw, name, items, pilot_d):
         transform = component.get("transform")
         ET.SubElement(ET.SubElement(parent, "components"), "component",
                       {P_PATH: "/" + path, "objectid": vid, P_UUID: uid(f"component/{part}"), "transform": transform})
-        cx, cy, _ = map(float, transform.split()[9:])
+        cx, cy, cz = map(float, transform.split()[9:])
+        if part in keycaps.KINDS:
+            for triangle, colour in cap_seams.paint(keycaps.KINDS[part], mesh.find("{*}mesh"), (cx, cy, cz)):
+                if colour:
+                    triangle.set("paint_seam", colour)
         placements[part] = oid, cx, cy, templates[old_id].get("transform").split()[-1]
 
         obj.set("id", oid)
@@ -521,6 +526,14 @@ def check_project(path, items, pilot_d=3.0):
                 abs(transform[11]) < 0.0001 and item.get("printable") == "1", f"Orientation: {part}")
         require(abs(transform[9] + local[9] - x) < 0.001 and abs(transform[10] + local[10] - y) < 0.001,
                 f"Position: {part}")
+        if part in keycaps.KINDS and counts[oid] == 1:
+            model = ET.fromstring(entries[component.get(P_PATH).lstrip("/")])
+            mesh = model.find(f".//{{*}}object[@id='{body.get('id')}']/{{*}}mesh")
+            colours = set()
+            for triangle, colour in cap_seams.paint(keycaps.KINDS[part], mesh, local[9:]):
+                colours.add(colour)
+                require(triangle.get("paint_seam") == colour, f"Unexpected paint_seam: {part}")
+            require(colours == {None, "4", "8"}, f"Incomplete paint_seam: {part}")
         offsets.append(transform[9:11])
     return offsets
 
@@ -1200,6 +1213,27 @@ def negative_controls(path, items, offsets, p, original, stl):
             print(f"Rejected {key}={default}, object {label}, inner wall delta {delta:.3f} mm")
 
 
+def render_preview(folder, readme, output):
+    from PIL import Image, ImageDraw, ImageFont
+
+    from omnis_case.bambu_preview import render
+
+    total, = [row for row in readme.read_text().splitlines() if row.startswith("| **合計** | **12枚**")]
+    duration, weight = (cell.strip(" *") for cell in total.split("|")[-3:-1])
+    with tempfile.TemporaryDirectory(dir=workdir.scratch()) as temporary:
+        path = Path(temporary) / output.name
+        render(folder, PLATES, readme, path)
+        with Image.open(path) as image:
+            draw = ImageDraw.Draw(image)
+            # Keep the model label and make room for the total beside the printer label.
+            draw.rectangle((400, 0, image.width, 65), fill=image.getpixel((0, 0)))
+            draw.text((669, 39), "A1 mini   /   180 x 180 mm   /   PLA Basic   /   variable layers",
+                      font=ImageFont.load_default(18), fill="#193344", anchor="mm")
+            draw.text((1137, 39), f"Total    {duration}    {weight} g",
+                      font=ImageFont.load_default(20), fill="#193344", anchor="mm")
+            image.save(output, optimize=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
@@ -1224,9 +1258,7 @@ def main():
     if args.verify:
         verify(args.dir.resolve(), p, files, stl, strict=args.strict_walls)
     if args.render_preview:
-        from omnis_case.bambu_preview import render
-
-        render(args.dir.resolve(), PLATES, HERE / "README.md", HERE / "preview/bambu_plates.png")
+        render_preview(args.dir.resolve(), HERE / "README.md", HERE / "preview/bambu_plates.png")
     elif not args.verify:
         build(args.dir.resolve(), stl, p.insert_hole_d)
 
