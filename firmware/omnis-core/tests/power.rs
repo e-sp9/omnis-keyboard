@@ -29,6 +29,30 @@ fn stop(usb: bool) -> Stop {
     }
 }
 #[test]
+fn only_periodic_cell_telemetry_can_enable_the_divider_on_usb() {
+    use omnis_core::light::Measurement::*;
+    for kind in [Bench, Rest, Tx, Periodic] {
+        assert!(kind.allows_adc_en(supply(false)));
+        assert_eq!(kind.allows_adc_en(supply(true)), kind == Periodic);
+        for usb in [false, true] {
+            assert!(!kind.allows_adc_en(Supply {
+                transition: true,
+                ..supply(usb)
+            }));
+            assert!(!kind.allows_adc_en(Supply {
+                suspended: true,
+                ..supply(usb)
+            }));
+        }
+        assert!(!kind.allows_adc_en(Supply {
+            pf_high: false,
+            ..supply(false)
+        }));
+    }
+    assert!(!Usb(Source::Qualified).allows_adc_en(supply(true)));
+}
+
+#[test]
 fn battery_limits_require_consecutive_valid_samples() {
     let mut b = Battery::default();
     for _ in 0..2 {

@@ -733,6 +733,18 @@ pub enum Measurement {
     Usb(Source),
 }
 
+impl Measurement {
+    /// Only normal battery telemetry needs to detect a missing cell on USB.
+    /// The bench seals a reading recorded earlier on the simulated cell.
+    pub fn allows_adc_en(self, supply: crate::power::Supply) -> bool {
+        match self {
+            Self::Periodic => supply.usable(),
+            Self::Rest | Self::Tx | Self::Bench => supply.on_battery(),
+            Self::Usb(_) => false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample {
     pub kind: Measurement,

@@ -510,6 +510,11 @@ impl Board {
     pub fn measure_cell(&mut self, kind: Measurement) -> Option<Sample> {
         let supply_gen = crate::light::generation();
         let session = self.supply();
+        if !kind.allows_adc_en(session) || !self.steady(session, supply_gen) {
+            // Never leave a previous nominal value in bench word 14.
+            self.nominal[2] = u32::from(u16::MAX);
+            return None;
+        }
         drive(ADC_EN, true, false);
         let mut calm = settle(1000, || self.steady(session, supply_gen));
         let sampled_start_us = embassy_time::Instant::now().as_micros();

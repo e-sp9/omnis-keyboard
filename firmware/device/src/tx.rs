@@ -181,10 +181,16 @@ pub async fn capture(
         sampled_start_us: start,
         sampled_end_us: start,
     };
-    let live = |b: &Board| session.on_battery() && b.steady(session, supply_gen) && keep();
+    let live = |b: &Board| {
+        Measurement::Tx.allows_adc_en(session) && b.steady(session, supply_gen) && keep()
+    };
     light::guard(true);
+    if !live(board) {
+        light::guard(false);
+        return sample;
+    }
     board::set(ADC_EN, true);
-    let settled = start + SETTLE_US;
+    let settled = micros() + SETTLE_US;
     while micros() < settled && live(board) {
         crate::power::nap(settled.saturating_sub(micros())).await
     }
