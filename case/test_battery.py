@@ -69,7 +69,7 @@ class Slices(unittest.TestCase):
 class Hatch(unittest.TestCase):
     def test_cap_screw_envelope_and_pilot(self):
         self.assertEqual(len(hatch.BOLTS), 4)
-        self.assertEqual(hatch.AA_PILOT, 1.71)
+        self.assertEqual(hatch.AA_PILOT, 1.78)
         screws = hatch.screws()
         for x, y, z in hatch.BOLTS:
             with self.subTest(seat=(x, y, z)):

@@ -372,13 +372,14 @@ def text_width(text: str, stroke: float = CAP_FIT_STROKE) -> float:
 
 
 def insert_fit_test(p: Params) -> Manifold:
-    """Five diameters at both working depths plus horizontal teardrop bores."""
+    """Production diameters at both working depths plus horizontal teardrop bores."""
     from .fasteners import crown, pilot, shaft
     body = geom.box(-7, 38, -10.8, 17, 0, 1.2)
     marks = geom.section([(-6, 16), (-6, 12.4), (-2.4, 16)])
-    for i, d in enumerate((2.8, 2.9, 3., 3.1, 3.2)):
+    from .params import INSERT_DIAMETERS
+    for i, d in enumerate(INSERT_DIAMETERS):
         x = 1 + 8.2 * i
-        label = f"{d:.1f}"
+        label = f"{d:.2f}"
         marks += digits(label, -text_width(label) / 2, 0).scale((.68, .68)).translate((x, 12.25))
         body += geom.box(x-3.35,x+3.35,-10.8,-4.55,1.1,8.)
         body -= crown(p,p.insert_depth,d).rotate((90,0,0)).translate((x,-10.8,4.25))

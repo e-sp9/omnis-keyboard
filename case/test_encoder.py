@@ -92,11 +92,11 @@ class DialAccess(unittest.TestCase):
     def test_largest_pilot_preserves_left_post_wall(self):
         from omnis_case import fasteners, joint_checks, shell
 
-        p = DEFAULT.with_(insert_hole_d=3.2)
+        p = DEFAULT.with_(insert_hole_d=3.25)
         lay = assembly.layout(p, "left")
         j = next(j for j in fasteners.joints(p, lay) if j.group == "押さえ")
         host = j.local(geom.move(left_corner.module(p, lay), *shell.ball_cup_frame(p, lay)))
         self.assertGreaterEqual(joint_checks.wall_thickness(host, p, j), 1.25)
-        # Cutting the full C0.35 lead-in back into the post breaks through the margin.
-        host -= fasteners.pilot(p, j.depth)
+        # Expanding the guide beyond Ø3.76 breaks through the margin.
+        host -= fasteners.pilot(p.with_(insert_mouth_d=3.90), j.depth)
         self.assertLess(joint_checks.wall_thickness(host, p, j), 1.25)

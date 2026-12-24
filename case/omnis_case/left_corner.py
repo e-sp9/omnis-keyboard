@@ -362,16 +362,16 @@ def ear_pilot(p, diameter=None):
     """Blind hole of an ear insert in the frame of its joint (axis +z, seat at z = 0).
 
     The pilot prints almost on its side; its axis rises 15 degrees towards the mouth. A roof covers
-    its top. At the bottom, the 45-degree lead-in sits lower than the bore for the first 1.3 mm, so
+    its top. At the bottom, the relief sits lower than the bore for the first 1.3 mm, so
     the layer under the mouth would close a 0.2 mm web over the bore. A flat floor at the lowest
     point of the mouth runs into the bore until the bore passes below it.
     """
     d = diameter or p.insert_hole_d
-    r, c = d / 2, p.insert_chamfer
+    r, c = d / 2, (p.insert_mouth_d - d) / 2
     down = encoder_transform(p)[0][2]  # module z, the print down direction, in the card frame
     side = np.hypot(down[0], down[1])
     reach = c * side / abs(down[2]) + 0.3
-    lead = Manifold.batch_hull([fasteners.shaft(d + 2 * c, -0.001, 0.05), fasteners.shaft(d, -reach - 0.01, -reach)])
+    lead = Manifold.batch_hull([fasteners.shaft(d + 2 * c, -p.insert_land, 0.05), fasteners.shaft(d, -reach - 0.01, -reach)])
     floor = lead ^ geom.convex([geom.Plane(down, (r + c) * side)])
     return fasteners.pilot(p, p.encoder_depth, d) + geom.prism(roof(r), -p.encoder_depth, 0.02) + floor
 
@@ -600,7 +600,7 @@ def module(p, lay):
     panel -= geom.box(27.45,31.,8.55,11.,25.45,28.)
     panel += fasteners.register(p, p.corner_locators).translate((0, 0, p.corner_datum))
     panel -= fasteners.repeated(fasteners.pilot(p,p.insert_depth),p.corner_screws,6.2)
-    panel -= fasteners.repeated(fasteners.pilot(fasteners.saddle_pilot_params(p), p.encoder_depth),
+    panel -= fasteners.repeated(fasteners.pilot(p, p.encoder_depth),
                                 fasteners.saddle_sites(p), 10.5)
     _, pocket = control_frame.latch_sections(p)
     panel = geom.weld(panel - control_frame.pair(p, pocket))

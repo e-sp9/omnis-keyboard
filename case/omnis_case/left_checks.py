@@ -456,7 +456,7 @@ def encoder_loads(rep, p, rot, local):
             for rad in (p.dial_d / 2, p.dial_d / 2 - 1.2) for a in np.radians(np.arange(0, 360, 45))]
     ears = np.r_[np.asarray(c.ear_sites(p)).mean(axis=0), 0.0]
     gap = abs(np.diff(np.asarray(c.ear_sites(p))[:, 0])[0])
-    seat = np.pi * (p.encoder_ear_r**2 - (p.insert_hole_d / 2 + p.insert_chamfer) ** 2) / 2
+    seat = np.pi * (p.encoder_ear_r**2 - (p.insert_mouth_d / 2) ** 2) / 2
     span = c.mount_span(p)
     reaction = force * (max(p.encoder_mount_x) + p.dial_d / 2) / span
     # Each M2 x 12 head (Ø3.8) sits in a counterbore under a one-layer slit bridge (left_corner.carrier):

@@ -8,7 +8,7 @@ from manifold3d import Manifold as M
 
 from . import geom as g
 from .params import AA_BOLTS as BOLTS
-from .params import AA_LUG, AA_PILOT, AA_PIVOT
+from .params import AA_LEAD, AA_LUG, AA_MOUTH, AA_PILOT, AA_PIVOT
 from .params import AA_X as X
 from .params import AA_Y as Y
 from .params import AA_Z as Z
@@ -186,6 +186,19 @@ def bore(x, y, z, r, h):
     return M.cylinder(h, r, circular_segments=40).translate((x, y, z))
 
 
+def pilot_levels(x):
+    # Keep the blind ends on whole printed layers, even under the recessed rail.
+    return (1.20, 4.55) if x < 10 else (2.00, 5.60)
+
+
+def pilot(x, y):
+    floor, face = pilot_levels(x)
+    r = AA_PILOT / 2
+    taper = M.cylinder(AA_LEAD, r, AA_MOUTH / 2, 64)
+    return (M.cylinder(face - floor, r, circular_segments=64).translate((x, y, floor))
+            + taper.translate((x, y, face - AA_LEAD)))
+
+
 def screws():
     return join(bore(x, y, z - 5, 1, 5) + bore(x, y, z, 1.9, 2.00) for x, y, z in BOLTS)
 
@@ -231,8 +244,8 @@ def frame(m):
             y - 1.22,
             y + 1.22,
         )
-    for x, y, z in BOLTS:
-        m -= bore(x, y, z - 5 - 0.23, AA_PILOT / 2, 8)
+    for x, y, _ in BOLTS:
+        m -= pilot(x, y)
     for sign in [1, -1]:
         ya, yb = (28.5, 32.1) if sign > 0 else (-28.65, -25.2)
         block = B(14.9, 31.24, ya, yb, 5.5, 9.15)
@@ -400,7 +413,7 @@ def roof():
     for x, y, z in BOLTS:
         if x < 10:
             m += yz(
-                [(y - 2.65, 5.54), (y + 3.6, 5.54), (y + 2.65, z), (y - 2.65, z)],
+                [(y - 2.65, 5.54), (y + 3.6, 5.54), (y + 2.30, z), (y - 2.65, z)],
                 3.6,
                 10.75,
             )

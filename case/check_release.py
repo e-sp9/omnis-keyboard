@@ -13,16 +13,29 @@ from omnis_case import manifest
 from omnis_case.params import DEFAULT
 
 PROJECT_BASE = "4a501a414bd794181d41a711c1bb5b4a9b09480d"
-BASE = "08e8552a3ad256d4a630bde39a86733be3332fad"
-CORNER = {
-    "left_wheel.stl": "e4352d969a242653d748c3baea9d357f865803963a54e74a89436d330c9f3df8",
-    "left_corner_module.stl": "6eb9a87a8bd64c401618d197c355b15b50eb714aa2d894fa84e6c64a6f8bc658",
-    "left_control_frame.stl": "0df7b040ec93b879bcb5981e758fb96e812520aeedc022cb01fc7d4a6e39b3c6",
+BASE = "5683e62a17cd3dcb7e0ff4f87106f83f002fa33b"
+PILOTS = {
+    "left_base.stl": "610496d9e0ac7d74e7aee721e2cbcf7609090a3eb9261beda0916b8be71dae1a",
+    "left_battery_roof.stl": "971dcf960cff27643bc8195991f37f19b5f5de36bd1563ff84d1fa1e1bc7f456",
+    "left_corner_module.stl": "8e527b2f9c432ac6edb935d4822619d917fb0a91ccab5e0e330bec3e4eaedc4e",
+    "left_encoder_retainer.stl": "5e5eda8c45b1871486ea9ae441ecfcfea1f934f985191936aa069a8f7a6bb1f5",
+    "left_foot.stl": "c85929cd496fbb12d153abd73bb4a3a9de8afd6888f741f2971f8908bd2b2b71",
+    "left_plate.stl": "32d1620b8470c5915a70311c4375b0583a13d9e3c513f8706f91a524c99e75fa",
+    "right_base.stl": "c3643ca9d5916cb66c39e1e1672ae21e9d487bc8923c3c4ec120f0050b45dbd7",
+    "right_battery_roof.stl": "19e7c41452ad095bec8f3546284d6f370384b476a75f15dd3cd7af7806f22800",
+    "right_foot.stl": "dc44b3db267078dc4bb4532be365d291f2bbc3273abb42aa6fdf7a4f0d2041ba",
+    "right_plate.stl": "0ead5df4f8fe5d5f75ed66dda3b05741c6e4b359c223ae69a4ff5acd1d0d02b4",
 }
-PAD_BASE = "435b5dec8936153d2298dda8962306d51be32abc"
-RELIEVED = {
-    "left_base.stl": "f2f81978aef7b940ed048e8ec4479002cbeb42321e7fec7d90003c13bd1b1b6b",
-    "right_base.stl": "782a8c97a49e4ecd33dd505927e0cc1fd9b26f4f0a0dfabad278eca1317339a8",
+PROJECTS_CHANGED = {
+    "01a_left_case.3mf": "52811bfc98967371d8c339f3d9590e69d6cd05ee26c76226da458bae6152b67d",
+    "01b_right_case.3mf": "42fcbc928498f76c9b0a59ebd619e842a1c53e38f610349c1f40020238709a86",
+    "02a_left_plate.3mf": "55a12990452b116ec1f7c3c0653f79c00da4f5f51721d3d7522d6513856260b6",
+    "02b_right_plate.3mf": "e66716f18c553863a4e7b9db62fef90e71b47919d32d257b620ed4c78f929dd6",
+    "03a_left_bottom.3mf": "7229bacbd02ac164d65b68f3b81abe26772f08cf023faa53193b630d23a908b6",
+    "03b_right_bottom.3mf": "6c0414a3e317c8bfbd514d66e70de90b0143e39d6b7e9e9e5314ccb6abf58749",
+    "03c_battery_parts.3mf": "83cde0e5e478a116a52c665e8bb4645e35ce361760682501830822426ff3816a",
+    "04a_left_corner_module.3mf": "082699f6d2c3ba1ea0de21f90f0ff281903b578f4a59838d1933ccdebc1ae325",
+    "04c_small_parts.3mf": "11d49694201e7da526d80b094f26e5d503045108a8a206230fcc536436a9295f",
 }
 HERE = Path(__file__).resolve().parent
 
@@ -45,28 +58,60 @@ def public_sources():
             raise ValueError(f"Restricted identifier in {path}")
 
 
-def contour_hashes(data):
-    """Hash the three outer silhouettes and the complete flat mating face."""
-    import io
-
+def check_upper(old, new, side):
+    """Preserve all three silhouettes and the mating face outside the changed bosses."""
     import numpy as np
     import shapely
     import trimesh
 
-    mesh = trimesh.load(io.BytesIO(data), file_type="stl")
-    triangles = mesh.triangles
+    def shapes(data):
+        mesh = trimesh.load(io.BytesIO(data), file_type="stl")
+        triangles = mesh.triangles
+        bed = triangles[np.all(abs(triangles[:, :, 2]) < 1e-5, axis=1)]
+        yield shapely.union_all(shapely.polygons(bed[:, :, :2]))
+        for axis in range(3):
+            front = triangles[mesh.face_normals[:, axis] > 0]
+            projected = shapely.union_all(shapely.polygons(np.delete(front, axis, axis=2)))
+            yield shapely.Polygon(projected.exterior)
 
-    # Retriangulation may subdivide a straight edge. Drop only collinear points.
-    def digest(shape):
-        return hashlib.sha256(shape.simplify(0).normalize().wkb).hexdigest()
+    a, b = shapes(old), shapes(new)
+    changes = next(a) ^ next(b)
+    sign = 1 if side == "left" else -1
+    for x, y in DEFAULT.base_screws:
+        changes -= shapely.Point(sign*x, y).buffer(1.88)
+    if side == "left":
+        # The two internal facet gussets now meet the bed 0.25 mm wider.
+        changes -= shapely.box(76, -40, 88, -29)
+        changes -= shapely.box(88, -29, 102, -12)
+    if changes.area > .0005:
+        raise ValueError(f"Mating face changed: {side}")
+    for previous, current in zip(a, b, strict=True):
+        # STL retriangulation splits one straight edge of the left shell.
+        if (previous ^ current).area > .0005 or previous.hausdorff_distance(current) > .00001:
+            raise ValueError(f"Silhouette changed: {side}")
 
-    bed = triangles[np.all(abs(triangles[:, :, 2]) < 1e-5, axis=1)]
-    hashes = [digest(shapely.union_all(shapely.polygons(bed[:, :, :2])))]
-    for axis in range(3):
-        front = triangles[mesh.face_normals[:, axis] > 0]
-        projected = shapely.union_all(shapely.polygons(np.delete(front, axis, axis=2)))
-        hashes.append(digest(shapely.Polygon(projected.exterior)))
-    return hashes
+
+def check_foot(old, new, side):
+    """All removed material must lie in the new cutters. No added material."""
+    import numpy as np
+    import trimesh
+    from manifold3d import Manifold, Mesh
+    from omnis_case import assembly, battery, fasteners, geom, joint_checks
+
+    def solid(data):
+        mesh = trimesh.load(io.BytesIO(data), file_type="stl")
+        part = Manifold(Mesh(np.float32(mesh.vertices), np.uint32(mesh.faces)))
+        return part.mirror((1, 0, 0)) if side == "right" else part
+
+    before, after = solid(old), solid(new)
+    p = DEFAULT
+    jobs = fasteners.joints(p, assembly.layout(p, side))
+    cuts = [j.world(joint_checks.cutter(p, j)) for j in jobs if j.host == "foot"]
+    cuts.extend(battery.pilot(x, y) for x, y, _ in battery.BOLTS)
+    extra = abs((after - before).volume())
+    lost = abs(((before - after) - geom.union_all(cuts)).volume())
+    if max(extra, lost) >= .0005:
+        raise ValueError(f"Change outside pilots: {side} +{extra} -{lost} mm³")
 
 
 def verify(folder, repeat):
@@ -91,16 +136,16 @@ def verify(folder, repeat):
     for name in sorted(expected):
         original = subprocess.check_output(["git", "show", f"{BASE}:case/stl/{name}"], cwd=HERE.parent)
         digest = hashlib.sha256(original).hexdigest()
-        if name in RELIEVED:
-            original = subprocess.check_output(["git", "show", f"{PAD_BASE}:case/stl/{name}"], cwd=HERE.parent)
-            if digest != RELIEVED[name] or hashlib.sha256(original).hexdigest() == digest:
-                raise ValueError(f"Missing pad relief: {name}")
-            if contour_hashes(original) != contour_hashes((folder / name).read_bytes()):
-                raise ValueError(f"Silhouette or mating face changed: {name}")
-        if manifest.digest(folder / name) != CORNER.get(name, digest):
+        data = (folder / name).read_bytes()
+        side = name.split("_")[0]
+        if name.endswith("_base.stl"):
+            check_upper(original, data, side)
+        if name.endswith("_foot.stl"):
+            check_foot(original, data, side)
+        if manifest.digest(folder / name) != PILOTS.get(name, digest):
             raise ValueError(f"Unexpected release mesh: {name}")
-    print(f"{len(expected - CORNER.keys())} STL identical to {BASE}, "
-          f"both upper cases retain silhouettes and mating faces, build.json and STL reproducible, "
+    print(f"{len(expected - PILOTS.keys())} STL identical to {BASE}, "
+          f"upper silhouettes and feet outside pilots unchanged, build.json and STL reproducible, "
           f"fingerprint {manifest.fingerprint(folder, files)}")
 
 
@@ -120,9 +165,10 @@ def verify_projects(repeat):
         check_project(path, items)
         if manifest.digest(path) != manifest.digest(repeat / path.name):
             raise ValueError(f"3MF build differs: {path.name}")
-        original = subprocess.check_output(["git", "show", f"{PROJECT_BASE}:case/3mf/{path.name}"], cwd=HERE.parent)
+        baseline = PROJECT_BASE if name == "06_keycaps" else BASE
+        original = subprocess.check_output(["git", "show", f"{baseline}:case/3mf/{path.name}"], cwd=HERE.parent)
         if name != "06_keycaps":
-            if manifest.digest(path) != hashlib.sha256(original).hexdigest():
+            if manifest.digest(path) != PROJECTS_CHANGED.get(path.name, hashlib.sha256(original).hexdigest()):
                 raise ValueError(f"Unexpected project change: {path.name}")
             continue
         # check_project validates each painted face. All other bytes of every
@@ -136,7 +182,7 @@ def verify_projects(repeat):
                     data = re.sub(rb'(<triangle) paint_seam="[48]"', rb'\1', data)
                 if data != old.read(member):
                     raise ValueError(f"Unexpected change beyond paint_seam: {member}")
-    print(f"{len(expected)} unsliced projects reproducible, only keycap seam paint differs from {PROJECT_BASE}")
+    print(f"{len(expected)} unsliced projects reproducible, keycap seam paint checked against {PROJECT_BASE}")
 
 
 if __name__ == "__main__":

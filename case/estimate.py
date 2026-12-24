@@ -40,7 +40,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from omnis_case import manifest, pad_checks, workdir  # noqa: E402
-from omnis_case.params import MODEL  # noqa: E402
+from omnis_case.params import DEFAULT, INSERT_DIAMETERS, MODEL  # noqa: E402
 
 APP = Path("/Applications/BambuStudio.app/Contents/MacOS/BambuStudio")
 PRESETS = Path.home() / "Library/Application Support/BambuStudio/system/BBL"
@@ -83,7 +83,9 @@ ARACHNE = ("left_wheel", "left_control_frame", *BAYONET, *manifest.BATTERY, *COR
 REINFORCED = ("left_control_frame", *BAYONET, "_base", "_plate", "_foot", "corner_module", "encoder_retainer")
 
 
-def reinforcement(name, pilot_d=3.0):
+def reinforcement(name, pilot_d=DEFAULT.insert_hole_d):
+    if pilot_d not in INSERT_DIAMETERS:
+        raise ValueError(f"Unsupported insert diameter: {pilot_d}")
     settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",
                 "wall_generator": "arachne" if name in ARACHNE else "classic"}
     if name == "left_wheel":
@@ -98,10 +100,6 @@ def reinforcement(name, pilot_d=3.0):
     # Cover the two oblique inserts at Z=7.8 and 8.0 with solid infill.
     if name == "left_base":
         settings["top_shell_layers"] = "7"
-        # At Ø2.8 the pocket between the two boss walls turns sparse at print z=7.6,
-        # inside the oblique pressure bands. The 01a project fills it at every pilot.
-        if pilot_d == 2.8:
-            settings["minimum_sparse_infill_area"] = "50"
     # The two ear pilots of the encoder retainer print on their side: fill 1.4 mm under and over
     # them, and let Arachne close the small gaps between the wall loops round them. The corner
     # module uses the same shell count around the posts.
@@ -109,10 +107,6 @@ def reinforcement(name, pilot_d=3.0):
         if name == "left_corner_module":
             settings.update(minimum_sparse_infill_area="50", resolution="0.001", enable_arc_fitting="0")
         settings["top_shell_layers"] = settings["bottom_shell_layers"] = "7"
-        # At Ø2.9 a grid bead at print z=4.0 reaches the right ear's
-        # pressure band. Fill small pockets solid on this plate.
-        if pilot_d == 2.9:
-            settings["minimum_sparse_infill_area"] = "50"
     # Avoid the two disconnected dots beside the USB roof, while keeping
     # both outer skins of the sill within the 0.01 mm edge tolerance.
     if name in BEZELS:

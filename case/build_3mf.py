@@ -13,6 +13,8 @@ from io import StringIO
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from omnis_case.params import DEFAULT
+
 import cap_seams
 import estimate
 from omnis_case import manifest, workdir, cap_plates, cap_stand, keycaps
@@ -118,7 +120,7 @@ def profile(part):
     return f"object_id=1|0;0.2;{start};0.2;{start};0.12;{end};0.12\n".encode()
 
 
-def walls(items, pilot_d=3.0):
+def walls(items, pilot_d=DEFAULT.insert_hole_d):
     if items[0][0] in keycaps.KINDS:
         require(all(name in keycaps.KINDS for name, _, _ in items), "Mixed cap presets")
         return {k: v[0] if isinstance(v, list) else v for k, v in cap_plates.PROCESS.items()}
@@ -452,7 +454,7 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def check_project(path, items, pilot_d=3.0):
+def check_project(path, items, pilot_d=DEFAULT.insert_hole_d):
     with zipfile.ZipFile(path) as z:
         entries = {key: z.read(key) for key in z.namelist()}
         require(len(entries) == len(z.namelist()), "Duplicate ZIP entries")
@@ -884,7 +886,7 @@ def verify(folder, p, files, stl, *, strict=False):
         require(not plate["unanchored_ends"], f"Unsupported bridge end: {name} {plate}")
     workdir.scratch("plates.json").write_text(json.dumps(report, indent=2))
     check_walls(parts, stl, strict=strict)
-    if p.insert_hole_d == 3.0:
+    if p.insert_hole_d == DEFAULT.insert_hole_d:
         estimate.verify_plate_table(report, (HERE / "README.md").read_text())
 
 
@@ -1245,13 +1247,12 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {2.8: "a443defa06c5", 2.9: "b3b3ece743e2", 3.0: "54e7eb8b6208",
-                    3.1: "df621de48b49", 3.2: "d7d2fe4a4a1d"}
+    fingerprints = {3.22: "1074ace94b54", 3.24: "894fe6934b78", 3.25: "f04868b1adbc"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
-    if p.insert_hole_d != 3.0:
+    if p.insert_hole_d != DEFAULT.insert_hole_d:
         require(args.dir.resolve() != PROJECTS and not args.render_preview,
-                "Use a separate --dir for non-default pilots. The preview uses the 3.0 mm table.")
+                "Use a separate --dir for non-default pilots. The preview uses the default table.")
     workdir.scratch().mkdir(parents=True, exist_ok=True)
     if args.strict_walls and not args.verify:
         parser.error("--strict-walls requires --verify")

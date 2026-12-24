@@ -20,9 +20,12 @@ MODEL = "REV.0"
 # Fixed tooling shared by the full case, cell gauge and fit coupon.
 AA_X, AA_Y, AA_Z = 23.8, 29.0, 9.35
 AA_PIVOT = (-15.6, 16.60)
-AA_BOLTS = ((6.6, -21.6, 6.45), (6.6, 21.40, 6.45),
+AA_BOLTS = ((6.6, -21.6, 6.75), (6.6, 21.40, 6.75),
             (36.55, -14.15, 7.65), (36.55, 23.72, 7.65))
-AA_PILOT = 1.71
+AA_PILOT = 1.78
+AA_MOUTH = 2.40
+AA_LEAD = 0.40
+INSERT_DIAMETERS = (3.22, 3.24, 3.25)
 AA_LUG = (8.0, 6.35, 1.60)
 
 
@@ -288,11 +291,14 @@ class Params:
 
     # ---- 仮基板、部品外形、背面固定（長さは mm）---------------------------------
     # The same joint data drives the cutters, assembly, gauges and section views.
-    insert_hole_d: float = 3.00
+    insert_hole_d: float = 3.22
     insert_depth: float = 4.85
-    insert_length: float = 4.0
+    insert_length: float = 3.0
+    insert_od: float = 3.50
     encoder_depth: float = 5.85
-    insert_chamfer: float = 0.35
+    insert_mouth_d: float = 3.74
+    insert_land: float = 0.24
+    insert_relief: float = 0.70
     insert_boss_d: float = 6.4
     m2_clear_d: float = 2.30
     m2_head_d: float = 4.50
