@@ -1,6 +1,6 @@
 {
  "format": 2,
- "code_digest": "30f668a0cb64",
+ "code_digest": "5af2f6059218",
  "sets": {
   "4c4e7833e2": {
    "model": "REV.0",
@@ -736,7 +736,7 @@
   },
   "left_battery_roof.stl": {
    "set": "4c4e7833e2",
-   "sha256": "971dcf960cff27643bc8195991f37f19b5f5de36bd1563ff84d1fa1e1bc7f456"
+   "sha256": "4475427c738d5222288cd43d21c0a46adcb299822b07dd042232f78b7dc4a2dc"
   },
   "left_control_frame.stl": {
    "set": "4c4e7833e2",
@@ -800,7 +800,7 @@
   },
   "right_battery_roof.stl": {
    "set": "4c4e7833e2",
-   "sha256": "19e7c41452ad095bec8f3546284d6f370384b476a75f15dd3cd7af7806f22800"
+   "sha256": "b443807eaa0eec3b982079e0512b66d593e555bd1848d8c19865fdfb875cb874"
   },
   "right_foot.stl": {
    "set": "4c4e7833e2",

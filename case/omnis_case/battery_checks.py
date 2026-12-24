@@ -31,6 +31,7 @@ from .battery import (
     place,
     pos,
     roof,
+    screw_head,
     screws,
 )
 
@@ -38,6 +39,8 @@ from .battery import (
 # a few ten-thousandths of a mm³ after transforming back to assembly axes.
 EPS = 0.0005
 ALLOWANCE = 0.20 * np.sqrt(3) + 0.10
+SEAT_TOLERANCE = .10
+MIN_HEAD_GAP = .10
 
 
 def hit(a, b):
@@ -241,11 +244,16 @@ def screw_fit(foot, receiver, site):
         errors.append("底面残肉")
     # Worst short flange (-0.10), longest screw (+0.20), measured blind end.
     hits = base.ray_cast((0, 0, face), (0, 0, -1))
-    tip = (bearing[0].position[2] if bearing else 0) - .10 - 5.20
+    measured = bearing[0].position[2] if bearing else 0
+    tip = measured - SEAT_TOLERANCE - 5.20
     clearance = tip - (hits[0].position[2] if hits else face)
     if not hits or abs(hits[0].position[2] - floor) > .001 or clearance < .15 - .0001:
         errors.append("電池受け底付き")
-    return errors, clearance, skin
+    # Shortest screw and thickest flange. Count only the straight pilot.
+    engagement = 4.80 - (measured + SEAT_TOLERANCE - face) - AA_LEAD
+    if engagement < 2.20 - .0001:
+        errors.append("直締めかかり不足")
+    return errors, clearance, skin, engagement
 
 
 def inspect_screws(rep, lay, foot, printed):
@@ -255,9 +263,27 @@ def inspect_screws(rep, lay, foot, printed):
     receiver = printed.translate((0, 0, -roof().bounding_box()[4])).rotate((90, 0, 0))
     rep.expect(len(set(BOLTS)) == 4, f"{lay.side} 電池受けの本数")
     for site in BOLTS:
-        errors, clearance, skin = screw_fit(foot, receiver, site)
+        errors, clearance, skin, engagement = screw_fit(foot, receiver, site)
         rep.expect(not errors, f"{lay.side} {site} " + "・".join(errors))
-        rep.add(f"- {lay.side} 電池受け {site} 底余裕 {clearance:.3f} mm、最短残肉 {skin:.3f} mm。")
+        rep.add(f"- {lay.side} 電池受け {site} 底余裕 {clearance:.3f} mm、最短残肉 {skin:.3f} mm、"
+                f"直線部のかかり {engagement:.3f} mm。")
+
+
+def thick_board(p, lay, board):
+    # Keep the seated face fixed. The KiCad edge around SK11 extends 0.0503 mm
+    # beyond the printable gauge (0.50 vs 0.45 mm land margin plus tessellation).
+    rot, origin = shell.frame(p, lay)
+    local = g.move(board, rot.T, -rot.T @ origin)
+    outline = local.slice(-p.seat_t - p.pcb_t / 2)
+    slab = g.prism(grow(outline, .051), -p.seat_t - 1.76, -p.seat_t)
+    return shell.to_world(p, lay, slab)
+
+
+def head_clearance(site, board, plate):
+    x, y, z = site
+    head = screw_head(x, y, z + SEAT_TOLERANCE)
+    gaps = head.min_gap(board, 60), head.min_gap(plate, 60)
+    return min(gaps) >= MIN_HEAD_GAP, gaps
 
 
 def assembled(rep, p, lay, h):
@@ -299,6 +325,13 @@ def assembled(rep, p, lay, h):
         f"電池室の絶縁 {gaps}、アンテナ {rf}",
     )
     rep.add(f"## {lay.side} 底面の電池室")
+    thick = thick_board(p, lay, h["main_pcb"])
+    for i, site in enumerate(BOLTS, 1):
+        ok, (pcb_gap, plate_gap) = head_clearance(site, thick, h["plate"])
+        detail = (f"{lay.side[0].upper()}B{i} 電池受けネジ頭から板厚1.76 mmの基板まで"
+                  f" {pcb_gap:.3f} mm、プレートまで {plate_gap:.3f} mm（受け +{SEAT_TOLERANCE:.2f} mm）")
+        rep.expect(ok, f"{detail}、下限 {MIN_HEAD_GAP:.2f} mm")
+        rep.add(f"- {detail}。")
     rep.add(
         "- ウエイトまでの公称距離（mm） "
         + "、".join(f"{k} {v:.4f}" for k, v in gaps.items())

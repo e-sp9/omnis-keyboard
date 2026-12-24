@@ -20,7 +20,7 @@ MODEL = "REV.0"
 # Fixed tooling shared by the full case, cell gauge and fit coupon.
 AA_X, AA_Y, AA_Z = 23.8, 29.0, 9.35
 AA_PIVOT = (-15.6, 16.60)
-AA_BOLTS = ((6.6, -21.6, 6.75), (6.6, 21.40, 6.75),
+AA_BOLTS = ((6.6, -21.6, 6.65), (6.6, 21.40, 6.65),
             (36.55, -14.15, 7.65), (36.55, 23.72, 7.65))
 AA_PILOT = 1.78
 AA_MOUTH = 2.40

@@ -16,13 +16,13 @@ PROJECT_BASE = "4a501a414bd794181d41a711c1bb5b4a9b09480d"
 BASE = "5683e62a17cd3dcb7e0ff4f87106f83f002fa33b"
 PILOTS = {
     "left_base.stl": "610496d9e0ac7d74e7aee721e2cbcf7609090a3eb9261beda0916b8be71dae1a",
-    "left_battery_roof.stl": "971dcf960cff27643bc8195991f37f19b5f5de36bd1563ff84d1fa1e1bc7f456",
+    "left_battery_roof.stl": "4475427c738d5222288cd43d21c0a46adcb299822b07dd042232f78b7dc4a2dc",
     "left_corner_module.stl": "8e527b2f9c432ac6edb935d4822619d917fb0a91ccab5e0e330bec3e4eaedc4e",
     "left_encoder_retainer.stl": "5e5eda8c45b1871486ea9ae441ecfcfea1f934f985191936aa069a8f7a6bb1f5",
     "left_foot.stl": "c85929cd496fbb12d153abd73bb4a3a9de8afd6888f741f2971f8908bd2b2b71",
     "left_plate.stl": "32d1620b8470c5915a70311c4375b0583a13d9e3c513f8706f91a524c99e75fa",
     "right_base.stl": "c3643ca9d5916cb66c39e1e1672ae21e9d487bc8923c3c4ec120f0050b45dbd7",
-    "right_battery_roof.stl": "19e7c41452ad095bec8f3546284d6f370384b476a75f15dd3cd7af7806f22800",
+    "right_battery_roof.stl": "b443807eaa0eec3b982079e0512b66d593e555bd1848d8c19865fdfb875cb874",
     "right_foot.stl": "dc44b3db267078dc4bb4532be365d291f2bbc3273abb42aa6fdf7a4f0d2041ba",
     "right_plate.stl": "0ead5df4f8fe5d5f75ed66dda3b05741c6e4b359c223ae69a4ff5acd1d0d02b4",
 }
@@ -33,7 +33,7 @@ PROJECTS_CHANGED = {
     "02b_right_plate.3mf": "e66716f18c553863a4e7b9db62fef90e71b47919d32d257b620ed4c78f929dd6",
     "03a_left_bottom.3mf": "7229bacbd02ac164d65b68f3b81abe26772f08cf023faa53193b630d23a908b6",
     "03b_right_bottom.3mf": "6c0414a3e317c8bfbd514d66e70de90b0143e39d6b7e9e9e5314ccb6abf58749",
-    "03c_battery_parts.3mf": "83cde0e5e478a116a52c665e8bb4645e35ce361760682501830822426ff3816a",
+    "03c_battery_parts.3mf": "9831d775b5bd285a3f46d83559e69aa1f4e8539d04536dbbc4aef8e99321aebb",
     "04a_left_corner_module.3mf": "082699f6d2c3ba1ea0de21f90f0ff281903b578f4a59838d1933ccdebc1ae325",
     "04c_small_parts.3mf": "11d49694201e7da526d80b094f26e5d503045108a8a206230fcc536436a9295f",
 }

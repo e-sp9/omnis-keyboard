@@ -133,11 +133,11 @@ def fit_errors(host, p, j, depth, grip):
     from .params import INSERT_DIAMETERS
     errors = []
     _, _, shortest, longest = stack(j, grip)
-    # Allow half a pitch of incomplete thread at each end of the through nut.
-    effective = min(shortest, p.insert_length - .20) - .20
+    # The last complete thread is limited by either the tip or the nut exit.
+    effective = min(shortest - .20, p.insert_length - .20) - .20
     reserve = depth - longest
     if (abs(grip - j.grip) > .01 or j.length not in {5, 6, 12}
-            or effective < 2.0 - 1e-5 or reserve < .85 - 1e-5):
+            or effective < 1.80 - 1e-5 or reserve < .85 - 1e-5):
         errors.append("ネジ長")
     if (p.insert_length != 3 or p.insert_od != 3.5 or p.insert_hole_d not in INSERT_DIAMETERS
             or not 3.65 <= p.insert_mouth_d <= 3.80

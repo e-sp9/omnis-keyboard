@@ -199,8 +199,12 @@ def pilot(x, y):
             + taper.translate((x, y, face - AA_LEAD)))
 
 
+def screw_head(x, y, z):
+    return M.cylinder(2.00, 1.9, circular_segments=128).translate((x, y, z))
+
+
 def screws():
-    return join(bore(x, y, z - 5, 1, 5) + bore(x, y, z, 1.9, 2.00) for x, y, z in BOLTS)
+    return join(bore(x, y, z - 5, 1, 5) + screw_head(x, y, z) for x, y, z in BOLTS)
 
 
 def relief(sign, upper):
