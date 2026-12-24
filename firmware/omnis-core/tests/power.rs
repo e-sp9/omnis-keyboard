@@ -177,6 +177,8 @@ fn usb_limits_follow_the_board_formula() {
     let mv = |v: u64| v.div_ceil(10_000);
     // D+ keep at 27.5 mA: 4,629.8503 mV, so 4,630 mV.
     assert_eq!(limit(2_750), 46_298_503);
+    // That step counts the radio at 0 dBm at most.
+    const { assert!(TX_POWER_DBM <= 0) };
     assert_eq!(u64::from(VBUS_KEEP_MV), mv(limit(2_750)));
     // A reading of 4,629.8503 mV, or anything else below 4,630 mV, fails.
     assert!(u64::from(VBUS_KEEP_MV - 1) * 10_000 < limit(2_750));

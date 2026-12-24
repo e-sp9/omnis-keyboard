@@ -158,7 +158,14 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
         p.PPI_CH25, p.PPI_CH26, p.PPI_CH27, p.PPI_CH28, p.PPI_CH29,
     );
     let mut mem = sdc::Mem::<8192>::new();
+    // The controller takes its default output only between sdc_init and
+    // sdc_enable, so set it first. It covers every role: RMK asks for
+    // +8 dBm, but trouble-host's legacy advertising has no HCI field for
+    // it, no Write Tx Power Level command is sent, and without LE Power
+    // Control no peer can ask for more. An error resets before any TX.
     let builder = sdc::Builder::new()
+        .unwrap()
+        .default_tx_power(omnis_core::power::TX_POWER_DBM)
         .unwrap()
         .support_adv()
         .support_peripheral()

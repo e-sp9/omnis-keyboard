@@ -3,7 +3,8 @@ use omnis_core::{
     journal::{self, Boot, CHECK, END, Flash, Rotation, START, Step, WORDS},
     light::{Dark, OPTICAL_AFTER_LIGHT_US},
     power::{
-        CONNECT_SAMPLES, Channel, Reading, SENSOR_MV, SENSOR_RAW_MV, Source, Supply, VBUS_KEEP_MV,
+        CONNECT_SAMPLES, Channel, OpticalGate, Reading, SENSOR_MV, SENSOR_RAW_MV, Source, Supply,
+        VBUS_KEEP_MV,
     },
     sensor::{self, Bus, Clock, Delta, Diagnostics, Fault},
     supervisor::{Port, State, Supervisor},
@@ -34,6 +35,8 @@ struct Stimulus {
     cut_rise: Cell<bool>,
     drop_at_start: Cell<bool>,
     samples: Cell<usize>,
+    /// ADC readings on any channel.
+    reads: Cell<usize>,
     lamp_high: Cell<bool>,
     lamp_rises: Cell<u32>,
     lamp_fell: Cell<Option<u32>>,
@@ -195,6 +198,7 @@ impl Port for Fixture {
         self.reset
     }
     fn sample(&mut self, c: Channel) -> Option<Reading> {
+        self.samples.reads.set(self.samples.reads.get() + 1);
         if c == Channel::Sensor
             && self.samples.enabled.get()
             && let Some(r) = self.samples.exact.get()
@@ -1123,6 +1127,34 @@ fn usb_inserted_during_the_lamp_check_never_starts_the_normal_optics() {
     }
     assert!(!h.ever.get());
     assert_eq!(s.state(), State::Off);
+}
+#[test]
+fn a_right_booted_on_usb_refuses_the_optics_before_any_reading() {
+    // The normal image runs on the 5 V supply right after it is written,
+    // with a sealed calibration, a clean record and no optical board. Keys
+    // held all along do not start the optics. USB detection alone refuses
+    // the start, before the ADC is read, so no VBUS voltage is judged here.
+    let mut f = Fixture::new();
+    f.usb = true;
+    let h = f.samples.clone();
+    let mut s = Supervisor::new(f);
+    let mut gate = OpticalGate::default();
+    for _ in 0..5000 {
+        h.advance(1000);
+        assert!(!gate.update(s.supply().usb, true));
+        assert!(!s.start(false));
+        s.tick(false);
+    }
+    assert_eq!(h.reads.get(), 0);
+    assert!(!h.ever.get());
+    assert_eq!(s.state(), State::Off);
+    // Refused before START: the record stays clean for the battery.
+    assert_eq!(journal::boot(s.idle().unwrap(), true), Boot::Ready(4));
+    // The same start on the battery does read the ADC and powers up.
+    s.idle().unwrap().usb = false;
+    assert!(s.start(false));
+    assert!(h.reads.get() > 0);
+    assert!(h.ever.get());
 }
 #[test]
 fn usb_inserted_while_start_is_written_cancels_the_edge() {

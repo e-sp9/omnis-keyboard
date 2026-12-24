@@ -134,6 +134,11 @@ pub fn vbus_ok(v: Reading) -> bool {
     v.within((VBUS_KEEP_MV, VBUS_MAX_MV))
 }
 
+/// Radio output for every role: advertising, scan requests, connection
+/// setup and connections. The board's 27.5 mA load step behind
+/// `VBUS_KEEP_MV` allows 0 dBm at most while D+ is attached.
+pub const TX_POWER_DBM: i8 = 0;
+
 /// POWER.POFCON per side. The left has no PF_N, so the 2.5 V comparator
 /// (`POF_MV`, ±5 %) stops NVMC writes below it. The right keeps it off:
 /// PF_N starts its stop, and the stop record may finish down to 2.360 V.
@@ -350,7 +355,8 @@ impl Suspend {
 }
 /// The cell's drop during a +8 dBm burst: about 40 mA through up to 1 Ω
 /// of cell, holder and wiring. A periodic reading that saw no usable burst
-/// counts this much lower.
+/// counts this much lower. At `TX_POWER_DBM` the drop is smaller. The value
+/// stays until prototypes are measured.
 pub const TX_SAG_MV: u16 = 40;
 /// The value the warning and the stop judge, M_load. A TX-synchronised
 /// reading (`load`) is M_load. Without one, as when no packet went out in
