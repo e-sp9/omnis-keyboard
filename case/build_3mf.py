@@ -193,7 +193,8 @@ def walls(items, pilot_d=DEFAULT.insert_hole_d):
 def machine_settings(part):
     if part == SMALL:
         return {"slow_down_min_speed": "25"}
-    settings = {"z_hop": "0.6"} if part in (*VARIABLE, *CUPS) else {}
+    # Lift vertically between the four isolated bezel hooks as well.
+    settings = {"z_hop": "0.6"} if part in (*VARIABLE, *CUPS, BEZEL) else {}
     if settings:
         settings.update(z_hop_types="Normal Lift", retraction_minimum_travel="0")
     return settings
@@ -762,6 +763,8 @@ def inspect_plate(z, items, offsets, p, stl):
         from check import load_manifold
         body = load_manifold(stl / f"{part}.stl")[1] if variable or host == BEZEL else None
         lines.update(audit_layers(layers, body))
+        if part in (BEZEL, "left_corner_module"):
+            audit["voice_webs"] = satellite_roads.voice_webs(layers, p, part == BEZEL)
         if part == BEZEL:
             audit["window_walls"] = satellite_roads.window_walls(layers, p)
         if part == "left_wheel":
@@ -1257,7 +1260,7 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {3.22: "7680d29423a1", 3.24: "ade84d998862", 3.25: "2c01a356b5d2"}
+    fingerprints = {3.22: "56634ec799e6", 3.24: "395dcfd09120", 3.25: "ac1c5ee9a87b"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:

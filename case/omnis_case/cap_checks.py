@@ -1,4 +1,4 @@
-"""Clearance in yaw, cross play, and full-stroke fit of the six finished caps."""
+"""Clearance in yaw, cross play, and full-stroke fit of the five finished caps."""
 
 from __future__ import annotations
 
@@ -32,10 +32,10 @@ def check_cap_sizes(p: Params, stl, files, read) -> int:
             gap = lay_mod.well_gap(p, key)
             positions.append((side, key, (w - 2 * gap, d - 2 * gap)))
 
-    # The corner has one shared opening. Derive the nominal size from the role,
+    # The corner has three separate openings. Derive the nominal size from the role,
     # independently of both the assigned STL and the placement rectangle.
     click = p.cap + (p.click_w - 1) * p.pitch
-    expected = {"click": (click, p.cap), "voice": (p.voice_cap, p.voice_cap)}
+    expected = {"click": (click, p.cap), "voice": (p.cap, p.cap)}
     for key, spec in zip(c.keys(p), p.corner_keys, strict=True):
         positions.append(("left", key, expected[spec[1]]))
 

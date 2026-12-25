@@ -6,11 +6,11 @@ from . import geom as g
 from .params import BEVEL, HEIGHT, LAP, LIP_BEVEL
 
 
-def key_windows(p):
+def key_windows(p, grow=0.):
     """One mitred window per cap, with the same reveal on all four sides."""
     from .left_corner import cap_window, keys
 
-    return [cap_window(p, k) for k in keys(p)]
+    return [cap_window(p, k, grow) for k in keys(p)]
 
 
 def dial_window(p):
@@ -45,9 +45,12 @@ def control_frame(p):
     # The same edge break round the slot and the three caps.
     depth = p.layer + LIP_BEVEL / 0.65
     cut = body_relief(p)
-    for opening in (*key_windows(p), dial_window(p)):
+    dial = dial_window(p)
+    openings = [*key_windows(p), dial]
+    mouths = [*key_windows(p, LIP_BEVEL), g.grow(dial, LIP_BEVEL)]
+    for opening, mouth in zip(openings, mouths, strict=True):
         cut += g.prism(opening, -1, thickness + 1)
-        cut += g.loft(g.grow(opening, LIP_BEVEL), p.layer, opening, depth) + g.prism(g.grow(opening, LIP_BEVEL), -1, p.layer + .001)
+        cut += g.loft(mouth, p.layer, opening, depth) + g.prism(mouth, -1, p.layer + .001)
     ring -= cut
     beam, _ = latch_sections(p)
     return g.weld(ring + pair(p, beam).translate((0, 0, HEIGHT)))

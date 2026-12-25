@@ -107,7 +107,7 @@ def check_seams(layers, item):
                 and z <= keycaps.hem(name) + 0.60
                 for x, y, z in seams["exposed"])
     keycaps.require(front and len(seams["exposed"]) <= FRONT_LIMIT.get(name, 0)
-                    and len(seams["hem"]) <= (1 if name == "voice" else 3),
+                    and len(seams["hem"]) <= 3,
                     item, "exterior seams", seams)
     return seams
 

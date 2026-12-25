@@ -64,7 +64,7 @@ def base_height(p: Params) -> float:
                      (lay.u_in - inset, lay.v_back - inset), (lay.u_out + inset, lay.v_back - p.back_cut_v)):
             need = max(need, lift((u, v, p.bottom), 0.6))
         # Preserve the original common deck height, including the former voice-key envelope.
-        envelope = (*lay.keys, lay_mod._voice_key(p, lay.alphas)) if side == "left" else lay.keys
+        envelope = (*lay.keys, lay_mod.former_voice_seat(p, lay.alphas)) if side == "left" else lay.keys
         for key in envelope:
             w = -key.sink - p.sw_below
             corner = p.sw_body / 2.0 * (abs(up[0]) + abs(up[1]))

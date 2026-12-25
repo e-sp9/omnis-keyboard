@@ -158,9 +158,6 @@ class Params:
     thumb3_rot: float = 0.0
     click_w: float = 1.75       # 左手の角のクリック（奥も手前も1.75u）
     enter_w: float = 1.25
-    voice_cap: float = 14.0
-    voice_sink: float = 1.8
-    voice_u: float = -1.25
 
     # ---- 配置 ------------------------------------------------------------------
     v_front: float = -40.35
@@ -185,7 +182,7 @@ class Params:
     # 左手のコーナーのキー。(名前, 種類, x, y, キャップの向き, スイッチ本体の回し)。
     #   click  1.75u のクリックを縦に使い、ホイールの左右に置く。click1 が手前（正面から見て左）
     #          スイッチ本体は2個とも同じ向き（合わせて -90°）で、右の脚と端子がエンコーダーの小基板を避ける
-    #   voice  14 mm 角の音声入力キー（Choc V2）。クリックの上の段
+    #   voice  副親指キーと共通の音声入力キー（Choc V2）。クリックの上の段
     latch_y: tuple = (-13.0, -1.0)
     latch_w: float = 5.4
     latch_t: float = 1.4

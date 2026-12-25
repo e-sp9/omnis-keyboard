@@ -66,6 +66,12 @@ def keycap_parts(p: Params) -> dict:
     """Finished surfaces in switch coordinates."""
     if (p.sw_stem, p.stem_depth, p.stem_slot) != (DEFAULT.sw_stem, DEFAULT.stem_depth, DEFAULT.stem_slot):
         raise ValueError("Cap sockets require the production switch dimensions")
+    from omnis_case import left_corner
+
+    positions = [k for side in assembly.SIDES for k in assembly.layout(p, side).keys]
+    positions.extend(left_corner.keys(p))
+    if {keycaps.kind(k) for k in positions} != keycaps.FILES.keys():
+        raise ValueError("Cap production set does not match the assembled keys")
     return {part: cap_stand.shape(k) for k, part in keycaps.FILES.items()}
 
 
