@@ -1,6 +1,7 @@
 """合わせ目の検査が、棚・傾きのずれ・足もとの折り返し・控えの不足を見つけるか。配布STLは書き換えず、変更した形はメモリ上か使い捨ての置き場に作る。"""
 
 import math
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -388,7 +389,10 @@ class Seam(unittest.TestCase):
                 self.assertAlmostEqual(self.parts[0].volume() - worn.volume(), volume, delta=0.01)
                 self.assertEqual(len(worn.decompose()), 1)
                 errors = self.coupon(top=worn)
-                self.assertIn(f"不足 {volume:.4f}"[:-2], errors)
+                # Compare the reported volume numerically across rounding boundaries.
+                missing = re.search(r"不足 ([0-9.]+) mm³", errors)
+                self.assertIsNotNone(missing, errors)
+                self.assertAlmostEqual(float(missing[1]), volume, delta=.001)
                 self.assertNotIn("ひとつながりでない", errors)
         self.assertIn("余分 0.125", self.coupon(top=self.parts[0] + geom.box(x - 0.5, x + 0.1, 0, 0.5, 3.0, 3.5)))
 

@@ -68,43 +68,92 @@ def blind_end(host, p, j):
     return skin, depth
 
 
-def wall_thickness(host, p, j):
-    # Test a continuous annulus, with the conical mouth included. Compare
-    # against the as-built void to catch slots as well as thin outer walls.
-    if j.group == '押さえ':
-        p = b.saddle_pilot_params(p)
-    r = p.insert_hole_d / 2
-    void = b.pilot(p, j.depth + .01, 2*r + .01)
-    if j.group in ('光学','ファセット'):
-        void = b.crown(p,j.depth+.01,2*r+.01,b.facet_boss(p)[2] if j.group=='ファセット' else 1.)
-        void += b.crown(p,j.depth,2*r,b.facet_boss(p)[2] if j.group=='ファセット' else 1.)
-        if j.group == '光学':
-            void = void.mirror((0,1,0))
+def cutter(p, j):
+    """Nominal cavity in the joint frame, including roofs and the blind tip."""
+    if j.group == '光学':
+        return b.crown(p, j.depth).mirror((0, 1, 0))
+    if j.group == 'ファセット':
+        return b.crown(p, j.depth, slope=b.facet_boss(p)[2])
     if j.group == 'エンコーダー基板':
-        # The sideways pilot of the ear boss, with its roof and the flat floor at its mouth.
         from .left_corner import ear_pilot
-        void = ear_pilot(p, 2*r + .01) + ear_pilot(p, 2*r)
-    def missing(w):
-        # Include the full-depth cylindrical wall plus the flared entry.
-        outer = b.shaft(2*(r+w), -j.depth+.005, -.005)
-        c = p.insert_chamfer
-        outer += g.Manifold.cylinder(c-.005, r+w, r+w+c-.005, 64).translate((0, 0, -c))
-        if j.group in ('光学','ファセット','エンコーダー基板'):
-            outer += g.prism(g.grow(void.slice(-1), w, True), -j.depth+.005, -.005)
-            if j.group == 'ファセット':
-                # Include the sloping lead-in on both walls of the roof.
-                outer += g.Manifold.batch_hull([
-                    g.prism(g.grow(void.slice(z),w,True),z-.001,z)
-                    for z in (-.99,-.005)])
-        return abs(((outer - void) - host).volume()) > .00005
-    lo, hi = 0., 3.
-    for _ in range(12):
-        mid = (lo + hi) / 2
-        if missing(mid):
-            hi = mid
-        else:
-            lo = mid
-    return lo
+        return ear_pilot(p)
+    void = b.pilot(p, j.depth)
+    if j.group == '底面':
+        void += b.pillar_tip(p).mirror((0, 0, 1))
+    return void
+
+
+def walls(host, p, j):
+    # Measure Euclidean clearance to all other voids, including oblique faces
+    # and neighbouring cuts. Exclude the open seating plane and seal just the
+    # pilot (2 µm allowance for STL rounding at intersections of roof flanks).
+    void = cutter(p, j)
+    region = g.box(-7, 7, -7, 7, -j.depth-5, -.00005)
+    tolerance = g.box(-.002, .002, -.002, .002, -.002, .002)
+    air = (region - host) - void.minkowski_sum(tolerance)
+    side = air ^ g.box(-7, 7, -7, 7, -j.depth, 0)
+    return void.min_gap(side, 4), void.min_gap(air, 4)
+
+
+def wall_thickness(host, p, j):
+    return walls(host, p, j)[0]
+
+
+def stack(j, grip):
+    # Acceptance limits of each PCB. A printed load path has an assumed
+    # ±0.10 mm stack error. The corner washer bears on the post, not FR4.
+    low, high = {
+        'メイン基板': (1.44, 1.76), '光学': (1.44, 1.76),
+        '背面': (1.44, 1.70), 'エンコーダー基板': (1.54, 1.62),
+    }.get(j.group, (grip - .10, grip + .10))
+    return low, high, j.length - .20 - high, j.length + .20 - low
+
+
+def capacity(p, depth, tip, diameter):
+    """Upper bound on displacement, ignoring knurl valleys and gabled roofs.
+
+    Integrate the guide and frustum on either side of the OD crossing.
+    Inscribe a circle in the 64-gon. Reserve the entire region down to
+    the longest screw tip, even the annulus outside the screw. This is
+    a free-volume check, not a prediction of the direction of melt flow.
+    """
+    r = diameter / 2
+    m = p.insert_mouth_d * np.cos(np.pi / 64) / 2
+    n = p.insert_od / 2
+    h = p.insert_relief - p.insert_land
+    upper = h * (m - n) / (m - r)
+    pocket = np.pi * (p.insert_land * (m*m - n*n) + upper * (m*m + m*n - 2*n*n) / 3)
+    displaced = np.pi * ((p.insert_length - p.insert_relief) * (n*n - r*r)
+                         + (h - upper) * (2*n*n - n*r - r*r) / 3)
+    lower = np.pi * r*r * max(0, depth - max(p.insert_length, tip))
+    return displaced, pocket, lower, max(0., displaced - pocket - lower)
+
+
+def fit_errors(host, p, j, depth, grip):
+    from .params import INSERT_DIAMETERS
+    errors = []
+    _, _, shortest, longest = stack(j, grip)
+    # The last complete thread is limited by either the tip or the nut exit.
+    effective = min(shortest - .20, p.insert_length - .20) - .20
+    reserve = depth - longest
+    if (abs(grip - j.grip) > .01 or j.length not in {5, 6, 12}
+            or effective < 1.80 - 1e-5 or reserve < .85 - 1e-5):
+        errors.append("ネジ長")
+    if (p.insert_length != 3 or p.insert_od != 3.5 or p.insert_hole_d not in INSERT_DIAMETERS
+            or not 3.65 <= p.insert_mouth_d <= 3.80
+            or not .45 <= p.insert_relief <= .70 or p.insert_land < .20
+            or p.insert_relief - p.insert_land < (p.insert_mouth_d - p.insert_hole_d) / 2):
+        return errors + ["圧入寸法"], effective, reserve
+    # Include the straight guide and full taper, independent of any extra gable.
+    gauge = b.pilot(p, j.depth) ^ g.box(-3, 3, -3, 3, -j.depth, -.001)
+    if abs((gauge ^ host).volume()) >= EPS:
+        errors.append("圧入リリーフ")
+    # Budget for another 0.10 mm diametral contraction beyond the CAD polygon.
+    d = p.insert_hole_d * np.cos(np.pi / 64) - .10
+    displaced, pocket, lower, overflow = capacity(p, depth, longest, d)
+    if pocket < .25 or overflow or lower < displaced:
+        errors.append("樹脂逃げ容積")
+    return errors, effective, reserve
 
 
 def measure(p, j, h):
@@ -135,13 +184,13 @@ def measure(p, j, h):
             offsets.append(np.inf)
         offsets.append(np.linalg.norm(centre - q) if abs(2*r - p.m2_clear_d) < .012 else np.inf)
     floor, depth = blind_end(host, p, j)
-    wall = wall_thickness(host, p, j)
+    wall, skin = walls(host, p, j)
     driver = j.driver()
     clash = max((abs((driver ^ h[k]).volume()) for k in installed(j, h)), default=0.)
     errors = []
     if max(offsets) >= .01 or abs(radius*2 - p.insert_hole_d) > .012:
         errors.append("同軸度・径")
-    if floor < 1.2 - 1e-4:
+    if min(floor, skin) < 1.2 - 1e-4:
         errors.append("残肉")
     if depth < p.insert_length + .8 - 1e-4 or abs(depth-j.depth) > .04:
         errors.append("下穴深さ")
@@ -158,11 +207,8 @@ def measure(p, j, h):
         if hit:
             bearings.append(hit[0].position[2])
     grip = max(bearings,default=np.inf)
-    engagement = j.length - grip
-    reserve = depth - engagement - .35
-    if (abs(grip-j.grip) > .01 or j.length not in {5,6,12}
-            or not 2.5 <= engagement <= p.insert_length or reserve < .85-1e-5):
-        errors.append("ネジ長")
+    reasons, engagement, reserve = fit_errors(host, p, j, depth, grip)
+    errors.extend(reasons)
     if j.group == "底面":
         # Determine the first bearing road on the stepped shoulder and
         # measure the bottom plane of the printed part, independent of Params.
@@ -176,11 +222,12 @@ def measure(p, j, h):
             errors.append("頭の沈み")
         if abs((b.shaft(4.49, j.grip+.01, p.foot_h) ^ mate).volume()) >= EPS:
             errors.append("頭の径")
-    return errors, (max(offsets), floor, wall, clash, engagement, reserve)
+    return errors, (max(offsets), floor, wall, skin, clash, engagement, reserve)
 
 
 def coupon(rep, p, m):
-    for i, diameter in enumerate((2.8, 2.9, 3., 3.1, 3.2)):
+    from .params import INSERT_DIAMETERS
+    for i, diameter in enumerate(INSERT_DIAMETERS):
         side = m.translate((-1-8.2*i,10.8,-4.25)).rotate((-90,0,0))
         _, radius = radial(side, -1)
         bottom = side.ray_cast([0,0,1], [0,0,-10])
@@ -195,13 +242,14 @@ def coupon(rep, p, m):
             bottom = local.ray_cast([0,0,8], [0,0,-1])
             rep.expect(bottom and abs(bottom[0].position[2]-1.2) < .001
                        and abs(2*r-diameter) < .003
-                       and abs(entry-r-p.insert_chamfer+.01) < .003,
+                       and abs(entry-p.insert_mouth_d/2) < .003,
                        f"圧入試験片 Ø{diameter:g} 深さ{depth}")
 
 
 def inspect(rep, p, lay, h):
     side = lay.side
     jobs = b.joints(p, lay)
+    rep.expect(len(jobs) == (19 if side == "left" else 13), f"{side} インサート数")
     rep.add(f"## {side} M2 インサートと工具の経路")
     rows = []
     clear = min(np.linalg.norm(q - np.asarray(s)) - .5*(p.pad_d+p.m2_head_d)
@@ -223,7 +271,7 @@ def inspect(rep, p, lay, h):
             errors.append("工具と取付済みのネジ")
         rep.expect(not errors, f"{side} {i+1} {j.group} " + "・".join(errors))
         rows.append([j.group, i+1, j.length, j.depth, *(f"{n:.4f}" for n in result)])
-    rep.table(["取付部","番号","ネジ長","深さ","偏心","底の残肉","周壁","工具干渉 mm³","かかり","公差込み底余裕"], rows)
+    rep.table(["取付部","番号","ネジ長","深さ","偏心","底の残肉","周壁","最短3D","工具干渉 mm³","有効かかり","公差込み底余裕"], rows)
     # All hardware installed. Check each body against all the others, including
     # the tapped host. Springs and stem contact inside the same switch are intentional.
     objects = dict(h)

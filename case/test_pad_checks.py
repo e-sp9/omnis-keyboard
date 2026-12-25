@@ -63,13 +63,13 @@ class Pads(unittest.TestCase):
                     moved = filled - shell.pad_pockets(P, self.lay)
                     self.assertIn(expected, self.inspect(moved))
                     if expected == "背面下穴の平面投影":
-                        for diameter in (3.1, 3.2):
+                        for diameter in (3.22, 3.25):
                             self.assertIn(expected, self.inspect(moved, P.with_(insert_hole_d=diameter)))
 
     def test_rear_pilot_position(self):
         # 奥のゴム足は、背面の下穴をどの径にしても平面投影で重ならない。下穴が近づけば見つける。
         rot, origin = fasteners.rear_frame(P, self.lay)
-        for diameter in (2.8, 3.0, 3.2):
+        for diameter in (3.22, 3.24, 3.25):
             p = P.with_(insert_hole_d=diameter)
             self.assertEqual(self.inspect(self.foot, p), "")
             near = rot.T @ (np.array([*self.centres[5], origin[2]]) - origin)

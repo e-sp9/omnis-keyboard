@@ -17,12 +17,13 @@ def shaft(diameter, low, high, xy=(0, 0)):
 
 
 def pilot(p, depth, diameter=None):
-    """Seat at zero. The conical lead-in is included in the blind depth."""
+    """Flat guide at the seat, then a slope printable with the seat on the bed."""
     d = diameter or p.insert_hole_d
-    c = p.insert_chamfer
-    bore = shaft(d, -depth, 0.05)
-    lead = Manifold.cylinder(c + 0.02, d / 2, d / 2 + c + 0.02, 64)
-    return bore + lead.translate((0, 0, -c))
+    r = p.insert_mouth_d / 2
+    h = p.insert_relief - p.insert_land
+    transition = Manifold.cylinder(h, d / 2, r, 64).translate((0, 0, -p.insert_relief))
+    return (shaft(d, -depth, -p.insert_land) + transition
+            + shaft(2 * r, -p.insert_land, 0.05))
 
 
 @dataclass(frozen=True)
@@ -43,25 +44,18 @@ class Joint:
         return g.move(m, self.rotation.T, -self.rotation.T @ self.origin)
 
     def screw(self):
-        head = 3.8 if self.group == "エンコーダー基板" else 4.
+        head = 3.8
         return self.world(
             shaft(2, self.grip - self.length, self.grip + 0.1) + shaft(head, self.grip, self.grip + 2)
         )
 
     def brass(self, p):
         # Show the insert in the pilot without modelling displaced plastic.
-        return self.world(shaft(p.insert_hole_d, -p.insert_length, 0) - shaft(2, -5, 0.1))
+        return self.world(shaft(p.insert_od, -p.insert_length, 0) - shaft(2, -5, 0.1))
 
     def driver(self):
         z = self.grip + 2
         return self.world(shaft(3.5, z, z + 35) + shaft(6, z + 35, z + 115))
-
-
-def saddle_pilot_params(p):
-    """Keep a 1.25 mm wall at the channel, 3.13 mm from the left post axis."""
-    if p.insert_hole_d / 2 + p.insert_chamfer > 3.13 - 1.25:
-        return p.with_(insert_chamfer=round(3.13 - 1.25 - p.insert_hole_d / 2, 4))
-    return p
 
 
 def saddle_sites(p):
@@ -186,7 +180,8 @@ def crown(p, depth, diameter=None, slope=1.0):
     body = pilot(p, depth, diameter) + g.prism(profile, -depth, 0.02)
     if slope > 1:
         # The top of the bevel follows the gable too.
-        roof = g.prism(profile.scale(((r + 0.38) / r, (r + 0.38) / r)), -0.03, 0.02)
+        scale = p.insert_mouth_d / (2 * r)
+        roof = g.prism(profile.scale((scale, scale)), -0.03, 0.02)
         body += Manifold.batch_hull([roof, g.prism(profile, -1.0, -0.95)])
     return body
 
@@ -330,15 +325,19 @@ def base_pillars(p, lay):
 
 
 def facet_boss(p):
-    # Widen the gusset and flatten the roof of larger horizontal holes together.
-    step = max(0.0, (p.insert_hole_d - 3.1) / 0.1)
-    return tuple(round(x, 3) for x in (3.23 + 0.25 * step, 3.40 + 0.12 * step, 1.15 - 0.10 * step))
+    # Widen the internal gusset for five wall loops. The shallower gable leaves
+    # a continuous wall at both shoulders across the full pilot sweep.
+    return 3.48, 3.52, 1.04
+
+
+def pillar_tip(p):
+    r = p.insert_hole_d / 2
+    return Manifold.cylinder(r + 0.05, r, 0, 64).translate((0, 0, p.insert_depth - 0.01))
 
 
 def base(p, lay, m, *, mock_datum=False):
     bosses = base_pillars(p, lay)
-    r = p.insert_hole_d / 2
-    point = Manifold.cylinder(r + 0.05, r, 0, 64).translate((0, 0, p.insert_depth - 0.01))
+    point = pillar_tip(p)
     holes = repeated(pilot(p, p.insert_depth).rotate((180, 0, 0)) + point, p.base_screws, p.foot_h)
     m += bosses + deck_lugs(p, lay)
     deck = shell.frame(p, lay)

@@ -35,7 +35,8 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 | --- | --- |
 | ケースの外寸（片側） | 幅110.5 × 奥行き99.5 × 高さ82.45 mm。アッパーケース、スイッチプレート、ボトムベースを組み合わせた寸法で、キーキャップとゴム足を除く |
 | 傾き | 左右50°、前後0°で固定 |
-| 推定質量 | 左404.81 g、右426.35 g。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足を除く |
+| 推定質量 | 左404.79 g、右426.25 g。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足を除く |
+| 熱圧入インサート | uxcellのM2 × 長さ3.0 mm × 外径3.5 mmを32個。ネジの有効なかかりは最短1.90 mm（4.75山）です。電池受けの8本だけはM2×5を樹脂に直接ねじ込みます。[ネジの本数と組み立て方](case/README.md#ネジと熱圧入インサート) |
 | キースイッチ | Kailh Choc V2を39個 |
 | ファームウェア | Rustと[RMK](https://github.com/rmk-rs/rmk)を使用。キー入力、接続先の切り替え、トラックボール、ダイヤル、電源監視などを実装。実機での動作は未確認 |
 
@@ -47,50 +48,52 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 
 | 3MF | 造形する部品 | 壁の周数・生成方法 | 時間（時:分:秒） | 重さ（g） |
 | --- | --- | --- | ---: | ---: |
-| [01a_left_case.3mf](case/3mf/01a_left_case.3mf) | 左アッパーケース | 5・Arachne | 03:21:08 | 63.87 |
-| [01b_right_case.3mf](case/3mf/01b_right_case.3mf) | 右アッパーケース | 5・Arachne | 03:01:30 | 60.52 |
-| [02a_left_plate.3mf](case/3mf/02a_left_plate.3mf) | 左スイッチプレート | 5・Arachne | 00:51:08 | 19.59 |
-| [02b_right_plate.3mf](case/3mf/02b_right_plate.3mf) | 右スイッチプレート | 5・Arachne | 00:51:03 | 19.58 |
-| [03a_left_bottom.3mf](case/3mf/03a_left_bottom.3mf) | 左ボトムベース | 5・Arachne | 02:02:01 | 63.69 |
-| [03b_right_bottom.3mf](case/3mf/03b_right_bottom.3mf) | 右ボトムベース | 5・Arachne | 02:16:55 | 69.12 |
-| [03c_battery_parts.3mf](case/3mf/03c_battery_parts.3mf) | 左右の電池蓋・受け・板ばね | 4・Arachne | 01:06:46 | 21.57 |
-| [04a_left_corner_module.3mf](case/3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層） | 00:56:06 | 17.65 |
+| [01a_left_case.3mf](case/3mf/01a_left_case.3mf) | 左アッパーケース | 5・Arachne | 03:21:40 | 63.96 |
+| [01b_right_case.3mf](case/3mf/01b_right_case.3mf) | 右アッパーケース | 5・Arachne | 03:01:26 | 60.50 |
+| [02a_left_plate.3mf](case/3mf/02a_left_plate.3mf) | 左スイッチプレート | 5・Arachne | 00:51:05 | 19.58 |
+| [02b_right_plate.3mf](case/3mf/02b_right_plate.3mf) | 右スイッチプレート | 5・Arachne | 00:51:07 | 19.57 |
+| [03a_left_bottom.3mf](case/3mf/03a_left_bottom.3mf) | 左ボトムベース | 5・Arachne | 02:02:15 | 63.67 |
+| [03b_right_bottom.3mf](case/3mf/03b_right_bottom.3mf) | 右ボトムベース | 5・Arachne | 02:16:59 | 69.09 |
+| [03c_battery_parts.3mf](case/3mf/03c_battery_parts.3mf) | 左右の電池蓋・受け・板ばね | 4・Arachne | 01:07:07 | 21.59 |
+| [04a_left_corner_module.3mf](case/3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層） | 00:56:03 | 17.63 |
 | [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne | 00:23:10 | 3.82 |
-| [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ダイヤル・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:36:07 | 7.97 |
+| [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ダイヤル・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:36:05 | 7.96 |
 | [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 00:57:23 | 16.42 |
 | [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ39個（Voiceを含む） | 24・Arachne | 15:21:53 | 61.44 |
-| **合計** | **12枚** | | **31:45:10** | **425.24** |
+| **合計** | **12枚** | | **31:46:13** | **425.23** |
+
+電池受けの低い側のネジ座を0.20 mm高くし、厚さを2.10 mmにしました。再印刷するときはボトムベース（03a・03b）と電池受け（03c）を同じ版でそろえてください。
 
 04cの表には既定の壁設定を示しました。ダイヤルはArachneで2周、エンコーダー押さえはArachneで5周です。04bの八角枠は窓の面取りに合わせて積層ピッチを変えています。[部品ごとの設定](case/README.md#プレートごとの注意点)を保って造形してください。
 
 <details>
 <summary>STL全28種類の必要数と1個あたりの見積もり</summary>
 
-[部品一覧](case/preview/parts.jpg)の一式の指紋は `54e7eb8b6208` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
+[部品一覧](case/preview/parts.jpg)の一式の指紋は `8e5aac74571c` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
 
 | STL | 必要数 | 設定 | 1個の時間（時:分:秒） | 1個の重さ（g） |
 | --- | ---: | --- | ---: | ---: |
-| [`left_base.stl`](case/stl/left_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:36:19 | 45.08 |
-| [`right_base.stl`](case/stl/right_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:29:34 | 42.40 |
-| [`left_foot.stl`](case/stl/left_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:02:02 | 63.69 |
-| [`right_foot.stl`](case/stl/right_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:16:58 | 69.12 |
-| [`left_plate.stl`](case/stl/left_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:51:11 | 19.59 |
-| [`right_plate.stl`](case/stl/right_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:51:01 | 19.58 |
+| [`left_base.stl`](case/stl/left_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:37:27 | 45.16 |
+| [`right_base.stl`](case/stl/right_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:29:18 | 42.38 |
+| [`left_foot.stl`](case/stl/left_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:02:12 | 63.67 |
+| [`right_foot.stl`](case/stl/right_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:16:56 | 69.08 |
+| [`left_plate.stl`](case/stl/left_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:51:06 | 19.58 |
+| [`right_plate.stl`](case/stl/right_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:51:07 | 19.57 |
 | [`plate_key.stl`](case/stl/plate_key.stl) | 4 | 標準（既定） | 00:06:43 | 0.08 |
 | [`rear_switch_slider.stl`](case/stl/rear_switch_slider.stl) | 2 | 標準（既定） | 00:07:41 | 0.16 |
-| [`left_corner_module.stl`](case/stl/left_corner_module.stl) | 1 | 壁ループ5 ＋ Arachne | 00:56:05 | 17.65 |
+| [`left_corner_module.stl`](case/stl/left_corner_module.stl) | 1 | 壁ループ5 ＋ Arachne | 00:56:02 | 17.63 |
 | [`left_control_frame.stl`](case/stl/left_control_frame.stl) | 1 | 壁ループ5 ＋ Arachne（上面も同じ壁数） | 00:23:11 | 3.82 |
 | [`left_wheel.stl`](case/stl/left_wheel.stl) | 1 | 壁ループ2 ＋ Arachne | 00:13:55 | 1.76 |
-| [`left_encoder_retainer.stl`](case/stl/left_encoder_retainer.stl) | 1 | 壁ループ5 ＋ Arachne | 00:23:12 | 4.64 |
+| [`left_encoder_retainer.stl`](case/stl/left_encoder_retainer.stl) | 1 | 壁ループ5 ＋ Arachne | 00:23:06 | 4.64 |
 | [`left_corner_clamp.stl`](case/stl/left_corner_clamp.stl) | 2 | 標準（既定） | 00:08:07 | 0.30 |
 | [`left_corner_washer.stl`](case/stl/left_corner_washer.stl) | 2 | 標準（既定） | 00:08:41 | 0.33 |
 | [`right_ball_cup.stl`](case/stl/right_ball_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 00:43:16 | 12.32 |
 | [`right_ball_bezel.stl`](case/stl/right_ball_bezel.stl) | 1 | 壁ループ5 ＋ Arachne | 00:13:32 | 3.50 |
 | [`left_battery_cap.stl`](case/stl/left_battery_cap.stl) | 1 | 壁ループ4 ＋ Arachne | 00:12:29 | 3.12 |
-| [`left_battery_roof.stl`](case/stl/left_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:42:59 | 7.72 |
+| [`left_battery_roof.stl`](case/stl/left_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:03 | 7.73 |
 | [`left_battery_leaf.stl`](case/stl/left_battery_leaf.stl) | 1 | 壁ループ4 ＋ Arachne | 00:07:12 | 0.24 |
 | [`right_battery_cap.stl`](case/stl/right_battery_cap.stl) | 1 | 壁ループ4 ＋ Arachne | 00:12:31 | 3.12 |
-| [`right_battery_roof.stl`](case/stl/right_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:13 | 7.72 |
+| [`right_battery_roof.stl`](case/stl/right_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:15 | 7.73 |
 | [`right_battery_leaf.stl`](case/stl/right_battery_leaf.stl) | 1 | 壁ループ4 ＋ Arachne | 00:07:13 | 0.24 |
 | [`keycap_1u.stl`](case/stl/keycap_1u.stl) | 28 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:53 | 1.59 |
 | [`keycap_home.stl`](case/stl/keycap_home.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
@@ -103,7 +106,7 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 
 ## 設計と検査
 
-ケースの単体テストは245件です。左のダイヤルは厚さ4.60 mmで、軸穴と基板の位置ずれに加え、5 Nで押したときの変位を見込んでも、回転時に0.51 mmのすき間が残ります。
+ケースの単体テストは254件です。左のダイヤルは厚さ4.60 mmで、軸穴と基板の位置ずれに加え、5 Nで押したときの変位を見込んでも、回転時に0.51 mmのすき間が残ります。
 
 [ケースの説明書](case/README.md)に、部品の調達、組み立て、分解、データの再生成と検査の手順をまとめました。全39キーを上端の公差を含む＋0.15 mmから−3.60 mmまで動かす計算では、周囲の部品との干渉は0.000 mm³でした。造形後のはまり具合や打鍵感、電池の持ち、光学センサーがグレーの球の動きを追えるかどうかは実機で確認する予定です。
 

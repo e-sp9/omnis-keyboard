@@ -31,6 +31,7 @@ from .battery import (
     place,
     pos,
     roof,
+    screw_head,
     screws,
 )
 
@@ -38,6 +39,8 @@ from .battery import (
 # a few ten-thousandths of a mm³ after transforming back to assembly axes.
 EPS = 0.0005
 ALLOWANCE = 0.20 * np.sqrt(3) + 0.10
+SEAT_TOLERANCE = .10
+MIN_HEAD_GAP = .10
 
 
 def hit(a, b):
@@ -206,6 +209,83 @@ def board_fit(foot, side):
     )
 
 
+def screw_fit(foot, receiver, site):
+    """Inspect the actual seat, taper, pilot and exterior around one AA screw."""
+    from .battery import pilot_levels
+    from .params import AA_LEAD, AA_MOUTH, AA_PILOT
+
+    x, y, head = site
+    floor, face = pilot_levels(x)
+    base, seat = (m.translate((-x, -y, 0)) for m in (foot, receiver))
+    errors = []
+    bearing = seat.ray_cast((1.6, 0, head + 1), (1.6, 0, face - .1))
+    if (len(bearing) != 2 or abs(bearing[0].position[2] - head) > .001
+            or abs(bearing[1].position[2] - face) > .001
+            or hit(seat, fasteners.shaft(2.35, face, head)) > EPS):
+        errors.append("電池受け座面")
+    # Intersect the entire printed wall, not just two axial chords. Bound both
+    # diameters at every depth, including the first 0.4 mm of the guide.
+    def limit(delta):
+        r = AA_PILOT / 2 + delta
+        taper = M.cylinder(AA_LEAD, r, AA_MOUTH / 2 + delta, 64)
+        return (fasteners.shaft(2*r, floor, face) + taper.translate((0, 0, face - AA_LEAD)))
+
+    region = fasteners.shaft(3.2, floor + .001, face - .001)
+    if (not 1.76 <= AA_PILOT <= 1.80 or not 2.36 <= AA_MOUTH <= 2.45
+            or not .35 <= AA_LEAD <= .50
+            or not .70 <= (AA_MOUTH - AA_PILOT) / (2 * AA_LEAD) <= 1
+            or hit(base, limit(-.003)) >= EPS or (region - base - limit(.003)).volume() >= EPS):
+        errors.append("直締め下穴・導入")
+    # Air below the complete bore disk includes angled skins and pad recesses.
+    bottom = fasteners.shaft(AA_PILOT, floor, floor + .01)
+    outside = B(-5, 5, -5, 5, -1, floor - .0001) - base
+    skin = bottom.min_gap(outside, 4)
+    if skin < 1.20 - .0001:
+        errors.append("底面残肉")
+    # Worst short flange (-0.10), longest screw (+0.20), measured blind end.
+    hits = base.ray_cast((0, 0, face), (0, 0, -1))
+    measured = bearing[0].position[2] if bearing else 0
+    tip = measured - SEAT_TOLERANCE - 5.20
+    clearance = tip - (hits[0].position[2] if hits else face)
+    if not hits or abs(hits[0].position[2] - floor) > .001 or clearance < .15 - .0001:
+        errors.append("電池受け底付き")
+    # Shortest screw and thickest flange. Count only the straight pilot.
+    engagement = 4.80 - (measured + SEAT_TOLERANCE - face) - AA_LEAD
+    if engagement < 2.20 - .0001:
+        errors.append("直締めかかり不足")
+    return errors, clearance, skin, engagement
+
+
+def inspect_screws(rep, lay, foot, printed):
+    # Undo the export rotation (-90° about X) and the bed shift.
+    if lay.side == "right":
+        printed = printed.mirror((1, 0, 0))
+    receiver = printed.translate((0, 0, -roof().bounding_box()[4])).rotate((90, 0, 0))
+    rep.expect(len(set(BOLTS)) == 4, f"{lay.side} 電池受けの本数")
+    for site in BOLTS:
+        errors, clearance, skin, engagement = screw_fit(foot, receiver, site)
+        rep.expect(not errors, f"{lay.side} {site} " + "・".join(errors))
+        rep.add(f"- {lay.side} 電池受け {site} 底余裕 {clearance:.3f} mm、最短残肉 {skin:.3f} mm、"
+                f"直線部のかかり {engagement:.3f} mm。")
+
+
+def thick_board(p, lay, board):
+    # Keep the seated face fixed. The KiCad edge around SK11 extends 0.0503 mm
+    # beyond the printable gauge (0.50 vs 0.45 mm land margin plus tessellation).
+    rot, origin = shell.frame(p, lay)
+    local = g.move(board, rot.T, -rot.T @ origin)
+    outline = local.slice(-p.seat_t - p.pcb_t / 2)
+    slab = g.prism(grow(outline, .051), -p.seat_t - 1.76, -p.seat_t)
+    return shell.to_world(p, lay, slab)
+
+
+def head_clearance(site, board, plate):
+    x, y, z = site
+    head = screw_head(x, y, z + SEAT_TOLERANCE)
+    gaps = head.min_gap(board, 60), head.min_gap(plate, 60)
+    return min(gaps) >= MIN_HEAD_GAP, gaps
+
+
 def assembled(rep, p, lay, h):
     # The rear PCB is already seated. Bring in the receiver and drive the
     # four screws before routing the free tails and installing the deck.
@@ -245,6 +325,13 @@ def assembled(rep, p, lay, h):
         f"電池室の絶縁 {gaps}、アンテナ {rf}",
     )
     rep.add(f"## {lay.side} 底面の電池室")
+    thick = thick_board(p, lay, h["main_pcb"])
+    for i, site in enumerate(BOLTS, 1):
+        ok, (pcb_gap, plate_gap) = head_clearance(site, thick, h["plate"])
+        detail = (f"{lay.side[0].upper()}B{i} 電池受けネジ頭から板厚1.76 mmの基板まで"
+                  f" {pcb_gap:.3f} mm、プレートまで {plate_gap:.3f} mm（受け +{SEAT_TOLERANCE:.2f} mm）")
+        rep.expect(ok, f"{detail}、下限 {MIN_HEAD_GAP:.2f} mm")
+        rep.add(f"- {detail}。")
     rep.add(
         "- ウエイトまでの公称距離（mm） "
         + "、".join(f"{k} {v:.4f}" for k, v in gaps.items())
@@ -264,19 +351,6 @@ def assembled(rep, p, lay, h):
     rep.expect((marks() - roof()).volume() < EPS, "電池室の極性表示")
     shafts = join(bore(x, y, z - 5, 1.005, 5) for x, y, z in BOLTS)
     tools = join(bore(x, y, z, 1.75, 70) for x, y, z in BOLTS)
-    tip = min(z - 5 for x, y, z in BOLTS)
-    floor = min(z - 5 - 0.23 for x, y, z in BOLTS)
-    for x, y, z in BOLTS:
-        pilot = bore(x, y, z - 5 - 0.23, 0.855, 8)
-        land = bore(x, y, 0, 1, 1.20)
-        thread = bore(x, y, z - 5, 1, (4.55 if x < 10 else 5.6) - (z - 5))
-        rep.expect(
-            hit(pilot, foot) < EPS
-            and (land - foot).volume() < EPS
-            and (thread - foot - pilot).volume() < EPS,
-            f"下穴とねじ先端の残肉 {x}, {y}",
-        )
-    rep.expect(tip >= 1.2 and floor >= 1.2, "底面の残肉")
     obstacles = {
         k: m for k, m in h.items() if k not in ("foot", "wire", "rear_wire", "battery")
     }
@@ -292,7 +366,7 @@ def assembled(rep, p, lay, h):
     for (k, m), (n, v) in combinations(
         (pieces | dict(foot=foot, cell=cell(14.5, 50.5))).items(), 2
     ):
-        # Deliberate tapping volume only inside the four Ø1.71 pilots.
+        # Deliberate tapping volume only inside the four M2 pilots.
         if k == "screws" and n == "foot":
             m = m - shafts
         largest = max(largest, (hit(m, v), k, n))
@@ -303,7 +377,7 @@ def assembled(rep, p, lay, h):
         access < EPS and hit(tools, hosts + tools) > 1, f"ドライバー経路 {access}"
     )
     rep.add(
-        f"- UC-0205 の先端下 {tip:.2f} mm、下穴下 {floor:.2f} mm。静止干渉 {largest[0]:.3f} mm³、工具 {access:.3f} mm³。"
+        f"- 静止干渉 {largest[0]:.3f} mm³、工具 {access:.3f} mm³。"
     )
     for closed in (True, False):
         result = probe(foot, shielding, closed)

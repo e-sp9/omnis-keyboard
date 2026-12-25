@@ -1478,6 +1478,9 @@ def main() -> None:
             from omnis_case import encoder_tilt
             encoder_tilt.inspect(rep, p, lay, h, stiffness)
     from omnis_case import battery_checks
+    for lay, h in halves:
+        roof = read(stl / files[lay.side + "_battery_roof"])[1]
+        battery_checks.inspect_screws(rep, lay, h["foot"], roof)
     battery_checks.inspect(rep, p, halves)
     if args.rear_gcode:
         from omnis_case import rear_roads, satellite_roads

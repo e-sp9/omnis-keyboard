@@ -66,7 +66,7 @@ class PublishedGuides(unittest.TestCase):
         import build_3mf
 
         items = build_3mf.PLATES["04a_left_corner_module"]
-        for d in (2.8, 2.9, 3.0, 3.1, 3.2):
+        for d in estimate.INSERT_DIAMETERS:
             profile = build_3mf.walls(items, d)
             for name, _, _ in items:
                 self.assertEqual(profile, estimate.reinforcement(name, d))
@@ -87,11 +87,11 @@ class PublishedGuides(unittest.TestCase):
                          ("5", "7", "7"))
         self.assertEqual(retainer["minimum_sparse_infill_area"], "50")
 
-    def test_facet_boss_pocket_at_28(self):
+    def test_facet_boss_pocket(self):
         import build_3mf
 
         items = build_3mf.PLATES["01a_left_case"]
-        for d in (2.8, 2.9, 3.0, 3.1, 3.2):
+        for d in estimate.INSERT_DIAMETERS:
             self.assertEqual(estimate.reinforcement("left_base", d).get("minimum_sparse_infill_area"),
-                             "50" if d == 2.8 else None)
+                             None)
             self.assertEqual(build_3mf.walls(items, d)["minimum_sparse_infill_area"], "5000")

@@ -271,7 +271,7 @@ def elastic(p, carrier, bosses, keep=POST):
 
     def coupled(xyz):
         near = np.min(np.linalg.norm(xyz[:, None, :2] - sites[None], axis=2), axis=1)
-        return (np.abs(xyz[:, 2]) < 1e-6) & (near <= p.insert_boss_d / 2 + 1e-6) & (near >= p.insert_hole_d / 2)
+        return (np.abs(xyz[:, 2]) < 1e-6) & (near <= p.insert_boss_d / 2 + 1e-6) & (near >= p.insert_mouth_d / 2)
 
     return compliance(carrier + bosses, fixed, coupled, x0, p.compression_modulus), x0
 
@@ -451,7 +451,7 @@ def inspect(rep, p, lay, h, stiffness=None):
     rep.add(f"- 弾性はボクセル {VOXEL} mm の有限要素（{cells} 要素、PLA {p.compression_modulus:g} MPa、ポアソン比 {NU}）。"
             f"押さえと、M2×12 を受けるモジュールのボス2本を含めた。ボスは軸から ±{POST:g} mm の正方形の範囲のモジュールごと"
             f"（右のボスはモジュールの側壁と一体）切り出し、その切り口と根元（モジュールの z < 2 mm）を固定した。"
-            f"小基板は剛体で、耳のボス面（半径 {p.insert_hole_d / 2:.2f}〜{p.insert_boss_d / 2:.2f} mm）に結合した。"
+            f"小基板は剛体で、耳のボス面（半径 {p.insert_mouth_d / 2:.2f}〜{p.insert_boss_d / 2:.2f} mm）に結合した。"
             f"ダイヤルの円盤と軸の曲げ {disk:.4f} mm を外周変位に足した。"
             f"「参考」はボスを直径8.0 mmの柱だけで切り出し、根元だけを固定した値（判定には使わない）。")
     rep.add(f"- 陰性対照は {REFERENCE} の押さえ・仮エンコーダー・ダイヤルを同じコードで作り直し、"

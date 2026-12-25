@@ -3,7 +3,7 @@
 import numpy as np
 from manifold3d import CrossSection, FillRule
 
-from . import fasteners, geom, shell
+from . import fasteners, geom, joint_checks, shell
 
 
 def bands(p, lay, name):
@@ -29,11 +29,7 @@ def bands(p, lay, name):
             rot = np.eye(3)
             off = np.array([0.0, 0.0, p.foot_h if j.host == "base" else 0.0])
         mat = np.diag([-1 if lay.side == "right" else 1, 1, 1]) @ rot.T
-        void = fasteners.pilot(p, j.depth)
-        if j.group == "ファセット":
-            void = fasteners.crown(p, j.depth, slope=fasteners.facet_boss(p)[2])
-        if j.group == "光学":
-            void = fasteners.crown(p, j.depth).mirror((0, 1, 0))
+        void = joint_checks.cutter(p, j)
         axes.append((void, j.depth, mat @ j.rotation, mat @ (j.origin - off)))
     for void, depth, rot, off in axes:
         shell_zone = void.minkowski_sum(fasteners.shaft(2.4, -0.0001, 0.0001)) - void
