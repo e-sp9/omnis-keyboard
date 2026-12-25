@@ -152,7 +152,7 @@ def insert(p, lay, m):
 
     side = lay.side
     # Relieve ends of registration rib where the baseline slices to a single bead.
-    m -= B(0, 2.8, 29.05, 32, 5.6, 7.5) + B(0, 2.8, -38.7, -28.95, 5.6, 7.5)
+    m -= B(0, 2.8, 29.05, 33.5, 5.6, 7.5) + B(0, 2.8, -38.7, -28.95, 5.6, 7.5)
     # Keep the USB bridge continuous below the seam bevel.
     m += B(43.7, 56.3, 43.05, 44.05, 14.4, 15.6)
     m -= B(33.5, 35.9, -26, -18, 5.6, 8.5) + B(33.5, 35.8, 20.6, 30, 5.6, 7.55)

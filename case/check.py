@@ -415,6 +415,35 @@ def latch_grip(solid: Manifold, placed: list, play: float, p: Params) -> tuple[f
     return gap, hook, caught and hook > HOOK_MIN
 
 
+def check_columns(rep, p, lay, plate, centres):
+    """STLの穴中心から列ごとのずれとキャップのすき間を測り、内端の爪の両脇を調べる。"""
+    from itertools import combinations
+
+    keys = [k for k in lay.alphas if k.name in centres]
+    for key in keys:
+        error = np.max(np.abs(centres[key.name] - (key.u, key.v)))
+        rep.expect(error < .01, f"{lay.side} {key.name} 穴中心のずれ {error:.3f} mm")
+    # All alpha caps are axis-aligned squares. Use the printed centres,
+    # including the horizontal shift between the two index columns.
+    gaps = [np.linalg.norm(np.maximum(abs(centres[a.name] - centres[b.name]) - p.cap, 0))
+            for a, b in combinations(keys, 2)]
+    gap = min(gaps, default=0.)
+    rep.expect(gap >= .30 - GAP_TOL, f"{lay.side} 文字キーのすき間 {gap:.3f} mm")
+
+    # Check the entire strip from each open slot to the two corners of the
+    # hole at the narrowest (bed) face. Two 0.42 mm perimeters must fit.
+    bottom = plate.slice(.0001)
+    width = 2 * .42
+    span_v = (p.hole - p.clip_w) / 2
+    for row in range(p.rows):
+        key = lay.key(f"c{len(p.stagger)-1}r{row}")
+        for sign in (-1, 1):
+            strip = geom.rect(key.u + (p.hole + width) / 2, key.v + sign * (p.clip_w + span_v) / 2,
+                              width, span_v)
+            rep.expect((strip - bottom).area() < .0001, f"{lay.side} {key.name} 爪の脇の枠が {width:.2f} mm 未満")
+    rep.add(f"- {lay.side} 文字キーの最小すき間 {gap:.3f} mm、内端の爪の両脇で幅 {width:.2f} mm を検査。")
+
+
 def holes(rep: Report, p: Params, stl: Path) -> None:
     rep.add("## スイッチ穴と、爪を受ける板")
     rep.add()
@@ -509,16 +538,20 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
             rep.expect(all(abs(v - p.clip_w) < 0.01 for v in g["width"])
                        and all(abs(v - p.clip_d) < 0.01 for v in g["depth"]),
                        f"{side} {labels[kind]}：爪の逃げの寸法が設計値と違う")
+        check_columns(rep, p, lay, m if side == "left" else m.mirror((1, 0, 0)), centres)
         cols = len(p.stagger)
         for c in range(cols):
             for r in range(p.rows - 1):
                 a, b = centres.get(f"c{c}r{r}"), centres.get(f"c{c}r{r + 1}")
                 if a is not None and b is not None:
                     pitches_v.append(float(b[1] - a[1]))
+                    rep.expect(abs(pitches_v[-1] - p.row_pitch[c]) < .01, f"{side} c{c} 行ピッチ")
         for c in range(cols - 1):
             a, b = centres.get(f"c{c}r0"), centres.get(f"c{c + 1}r0")
             if a is not None and b is not None:
                 pitches_u.append(float(b[0] - a[0]))
+                pitch = p.pitch + p.column_offset[c + 1] - p.column_offset[c]
+                rep.expect(abs(pitches_u[-1] - pitch) < .01, f"{side} c{c} と c{c+1} の列ピッチ")
     rep.table(["側", "キー", "穴の数", "穴の幅 u（mm）", "穴の奥行き v（mm）", "スイッチが載る面（プレートの下面から、mm）",
                "爪を受ける板の厚み（mm）", "爪の逃げ（mm）", "爪の肩から板まで（mm）", "爪が板に掛かる幅（mm）",
                "引き上げると掛かる"], rows)
@@ -529,7 +562,6 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
     rep.add("逃げの天井は下に支えのない所へ渡す線なので、刷り上がりでは少し垂れる。垂れたぶん、この遊びは減る。")
     rep.add()
     rep.expect(worst < 0.01, f"スイッチ穴が設計値から {worst:.3f} mm ずれている")
-    rep.expect(all(abs(v - p.pitch) < 0.01 for v in pitches_u + pitches_v), "ピッチが設計値と違う")
 
     m = parts.fit_test(p)
     sizes, ledges = parts.fit_grid(p)

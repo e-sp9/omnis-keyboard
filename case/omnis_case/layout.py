@@ -67,9 +67,12 @@ class Layout:
 
 def _alpha_keys(p: Params) -> list[Key]:
     keys = []
-    for col, shift in enumerate(p.stagger):
+    columns = zip(p.stagger, p.row_pitch, p.column_offset, strict=True)
+    for col, (shift, pitch, du) in enumerate(columns):
+        u = p.pitch * col + du
+        home = p.pitch + shift
         for row in range(p.rows):
-            keys.append(Key(f"c{col}r{row}", "alpha", p.pitch * col, shift + p.pitch * row,
+            keys.append(Key(f"c{col}r{row}", "alpha", u, home + pitch * (row - 1),
                             cap_w=p.cap, cap_d=p.cap))
     return keys
 

@@ -1,10 +1,13 @@
 """Defective solids and tolerance stacks must fail the production checks."""
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
+import check
 from omnis_case import assembly, battery, battery_checks, fasteners, fixtures, geom, joint_checks, shell
+from omnis_case import fixture_checks, left_checks, manifest
 from omnis_case.params import DEFAULT as P
 
 
@@ -84,15 +87,16 @@ def test_short_thread_in_straight_pilot(battery_joint):
     assert errors == ["直締めかかり不足"]
 
 
-def test_rb2_clearance_before_contact():
-    lay = assembly.layout(P, "right")
+@pytest.mark.parametrize("side,nominal", [("right", .616), ("left", .468)])
+def test_b2_clearance_before_contact(side, nominal):
+    lay = assembly.layout(P, side)
     board = shell.to_world(P, lay, fixtures.main_board(P, lay))
     thick = battery_checks.thick_board(P, lay, board)
-    plate = shell.to_world(P, lay, assembly.plate_deck(P, "right"))
+    plate = shell.to_world(P, lay, assembly.plate_deck(P, side))
     x, y, z = battery.BOLTS[1]
     ok, (gap, _) = battery_checks.head_clearance((x, y, z), thick, plate)
-    assert ok and gap == pytest.approx(.137, abs=.001)
-    ok, (gap, plate_gap) = battery_checks.head_clearance((x, y, z + .10), thick, plate)
+    assert ok and gap == pytest.approx(nominal, abs=.001)
+    ok, (gap, plate_gap) = battery_checks.head_clearance((x, y - 1.15, z), thick, plate)
     assert not ok and 0 < gap < .10 < plate_gap
 
 
@@ -116,6 +120,21 @@ def test_complete_insert_threads():
             lengths[side, i] = length
     assert len(lengths) == 32
     assert {site for site, length in lengths.items() if length < 2.05} == {("left", 18), ("left", 19)}
+
+
+@pytest.mark.parametrize("side,pose,count", [("left", left_checks.pose, 19), ("right", fixture_checks.pose_parts, 13)])
+def test_production_insert_walls_and_engagement(side, pose, count):
+    stl = Path(__file__).parent / "stl"
+    _, p, files = manifest.load_intact_set(stl)
+    assert (p.insert_hole_d, p.insert_mouth_d, p.insert_length, p.insert_od) == (3.22, 3.74, 3.0, 3.5)
+    half = pose(p, stl, files, check.load_manifold)
+    joints = fasteners.joints(p, assembly.layout(p, side))
+    assert len(joints) == count
+    for j in joints:
+        errors, (_, floor, wall, skin, _, engagement, _) = joint_checks.measure(p, j, half)
+        assert not errors, (j, errors)
+        assert wall >= 1.260 - 1e-5 and min(floor, skin) >= 1.200 - 1e-5
+        assert 1.90 - 1e-5 <= engagement <= 2.60 + 1e-5
 
 
 @pytest.mark.parametrize("grip, passes", [(3.50, True), (3.51, False)])

@@ -50,11 +50,14 @@ class Params:
     front_under_z: float = 0.0     # 手前壁は垂直に落としてプレート差し込み部と干渉しないようにする
     front_under_deg: float = 0.0
 
-    # ---- キー配置（Kailh Choc V2、17 mm ピッチ）--------------------------------
+    # ---- キー配置（Kailh Choc V2、基準ピッチ 17 mm）--------------------------------
     pitch: float = 17.0
     cap: float = 16.5           # 1u のキーキャップの外形（17 mm ピッチ用）
     rows: int = 3
-    stagger: tuple[float, ...] = (-14.0, -8.0, 0.0, -1.5, -0.5)
+    # 小指側から順に、ホーム段の中指を基準にした前後差、列ごとの行ピッチ、内側への補正量。
+    stagger: tuple[float, ...] = (-12.60, -8.0, 0.0, -3.10, -3.75)
+    row_pitch: tuple[float, ...] = (16.80, 17.0, 17.0, 16.85, 16.85)
+    column_offset: tuple[float, ...] = (0.0, 0.0, 0.0, 0.0, -0.15)
 
     # ---- Choc V2（図面 CPG135301D03）-----------------------------------------
     sw_body: float = 13.95
@@ -94,7 +97,7 @@ class Params:
     margin_outer: float = 2.55  # 小指の列のキャップの外端から外形まで
     margin_inner: float = 4.45  # 内側の列のキャップの内端から外形まで（50°時の端子クリアランス確保）
     back_cut_u: float = 30.0
-    back_cut_v: float = 10.5
+    back_cut_v: float = 9.25
     chamfer_top: float = 0.85   # 上面と側面の間のシャープな1段C面
     # Sculpted crest. Intercepts in the deck and desk frames respectively.
     crest_front: float = 112.65
@@ -105,7 +108,7 @@ class Params:
     light_length: float = 14.0
     light_reach: float = 2.15
     pcb_front_clip: float = 106.0
-    pcb_rear_clip: float = 116.3
+    pcb_rear_clip: float = 115.5
     chamfer_soft: float = 0.0
     chamfer_corner: float = 1.6  # 縦の角の面取り
     corner_blend: float = 0.0
@@ -258,11 +261,11 @@ class Params:
         (17.7, 5.15), (17.7, 19.5), (10.15, 26.9), (-10.15, 26.9), (-17.7, 19.5), (-17.7, 4.3), (-24.85, 4.3))
     corner_board_inner: float = 9.7
     corner_bridge_y: float = 5.15
-    left_wire_guide_xy: tuple = (58.55, 25.7)
+    left_wire_guide_xy: tuple = (58.50, 22.30)
     left_wire_tip_xy: tuple = (55.2, 28.75)
     left_board_toe: tuple = (53.0, -34.8, 3.6, 4.0)
-    # Space はキーと同じ 349°。向きを反転するのは以下の 5 キー。
-    left_flip_keys: tuple = ("c3r0", "c3r2", "c4r0", "c4r1", "c4r2")
+    # Space はキーと同じ 349°。向きを反転するのは以下の 6 キー。
+    left_flip_keys: tuple = ("c0r2", "c3r0", "c3r2", "c4r0", "c4r1", "c4r2")
     corner_lower_land: tuple = (17.0, -23.6, 4.0, 3.2)
     lower_post_margin: float = 1.4
     corner_pull: float = 8.5
@@ -319,8 +322,8 @@ class Params:
     key_head_h: float = 1.20
     key_depth: float = 1.40
     seat_t: float = 2.20
-    plate_screws: tuple = ((-2.3, -26.5), (18.5, 38.5), (32.0, -13.0), (69.5, -13.0))
-    plate_locators: tuple = ((-10.35, 15.6), (47.0, -35.20))
+    plate_screws: tuple = ((-2.3, -26.5), (18.5, 38.5), (32.0, -13.0), (72.80, -15.25))
+    plate_locators: tuple = ((-10.35, 15.25), (47.0, -35.20))
     tongues: tuple = (3.0, 29.0)
     pcb_relief: float = 0.20
 
@@ -328,11 +331,15 @@ class Params:
     def support_z(self):
         return -self.seat_t - self.pcb_t - self.pcb_relief
 
-    def supports(self,side):
-        # Opposite socket orientations leave different gaps between the pins.
-        return ((-7.6, 11.), (26.55 if side=='right' else 25., 40.), (72.25, 18.40 if side == "left" else 18.55))
+    def web_v(self, side):
+        # 窓の屋根とカップの着脱経路に合わせた、基板受けの縦リブの位置。
+        return 18.40 if side == "left" else 18.55
 
-    deck_screws: tuple = ((-5.0, -32.5), (-3.5, 32.65))
+    def supports(self, side):
+        # Opposite socket orientations leave different gaps between the pins.
+        return ((-7.6, 12.40), (26.40, 38.65), (72.25, 15.15 if side == "left" else 15.30))
+
+    deck_screws: tuple = ((-5.0, -32.5), (-3.5, 33.45))
     base_screws: tuple = ((24.0, -36.6), (28.5, 38.5), (88.5, 35.0))
     corner_screws: tuple = ((-13.0, 15.5), (13.0, 15.5))
     corner_locators: tuple = ((-22.8, 2.35), (22.8, 2.35))
@@ -395,7 +402,7 @@ class Params:
     cup_ear_x: float = 27.7
     cup_ear_y: tuple[float, ...] = (2.5, 9.5)
     cup_post_span: tuple[float, ...] = (24.8, 30.7)
-    pcb_flip_keys: tuple[str, ...] = ("c0r0", "c1r2", "c2r1", "c2r2", "c3r0", "thumb3")
+    pcb_flip_keys: tuple[str, ...] = ("c0r0", "c0r2", "c1r2", "c2r1", "c2r2", "c3r0", "thumb3")
     board_seat_sites: tuple = ((22.5, 38.5, 45), (59.5, 39.7, 45), (53, -34, -43))
     weight_cells: tuple = (
         (41.5, 9.4, True, 8),
@@ -415,11 +422,11 @@ class Params:
     cheek_gap: float = 0.14
     wire_d: float = 1.8
     wire_loop_radius: float = 6.7
-    wire_fold_v: float = 32.7
+    wire_fold_v: float = 30.80
     wire_fold_w: float = -18.0
-    wire_guide_radius: float = 1.1
-    wire_guide_root: float = 2.35
-    wire_guide_xy: tuple = (52.25, 26.8)
+    wire_guide_radius: float = 0.65
+    wire_guide_root: float = 2.20
+    wire_guide_xy: tuple = (52.25, 25.25)
     wire_guide_tip: float = 1.20
     wire_guide_arc: tuple = (4.3, 135.0, 150.0)
     compression_modulus: float = 2000.0    # N/mm², assumed effective PLA wall modulus

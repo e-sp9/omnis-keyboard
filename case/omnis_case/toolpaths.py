@@ -456,10 +456,11 @@ def shelf_roads(shape,layers,p,lay):
     deposited beads must reach from the emerging shelf to this wall.
     """
     from manifold3d import CrossSection, FillRule
-    from . import geom
+    from . import fasteners, geom
     r,o=shell.frame(p,lay)
-    u,v=p.supports(lay.side)[2]
-    x,_,top=o+r@[u,v,p.support_z]
+    u,seat_v=p.supports(lay.side)[2]
+    x,_,top=o+r@[u,seat_v,p.support_z]
+    transition=fasteners.web_transition(p,lay)
     sign=1 if lay.side=="left" else -1
     count=0
     missed=[]
@@ -469,6 +470,7 @@ def shelf_roads(shape,layers,p,lay):
         previous = level
         if not top-34 < h+p.foot_h < top+1.0:
             continue
+        v=np.interp(h+p.foot_h,transition,[p.web_v(lay.side),seat_v])
         def inner(y):
             hits=shape.ray_cast((sign*(x-4),y,h),(sign*112,y,h))
             return sign*hits[0].position[0] if hits else np.inf
