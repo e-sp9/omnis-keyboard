@@ -42,15 +42,15 @@ BambuStudio 02.09.02.65の `0.20mm Standard @BBL A1M` を基に、部品ごと�
 | [03b_right_bottom.3mf](3mf/03b_right_bottom.3mf) | 右ボトムベース | 5・Arachne | 02:16:47 | 69.18 |
 | [03c_battery_parts.3mf](3mf/03c_battery_parts.3mf) | 左右の電池蓋・受け・板ばね | 4・Arachne | 01:07:07 | 21.59 |
 | [04a_left_corner_module.3mf](3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層） | 01:03:29 | 22.33 |
-| [04b_left_corner_bezel.3mf](3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne | 00:23:33 | 3.70 |
+| [04b_left_corner_bezel.3mf](3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne | 00:23:41 | 3.70 |
 | [04c_small_parts.3mf](3mf/04c_small_parts.3mf) | ドラム・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:47:26 | 11.87 |
 | [05_right_trackball.3mf](3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 00:57:23 | 16.42 |
-| [06_keycaps.3mf](3mf/06_keycaps.3mf) | キーキャップ39個（Voiceを含む） | 24・Arachne | 15:21:53 | 61.44 |
-| **合計** | **12枚** | | **32:09:20** | **434.55** |
+| [06_keycaps.3mf](3mf/06_keycaps.3mf) | キーキャップ39個（Voiceを含む） | 24・Arachne | 15:21:54 | 61.44 |
+| **合計** | **12枚** | | **32:09:29** | **434.55** |
 
 - 04cで造形する段付きキー6個と電源スライダー4個のうち、左右合わせて段付きキー4個とスライダー2個を使います。残りの各2個は予備です。
 - 05の壁はカップが5周、ベゼルが12周です。表にはプロジェクトの既定値を示しました。
-- 06をBambuStudio 02.09.02.65で7回スライスすると、見積もりは15時間21分49秒から56秒の間で変動しました。表には最短と最長の中間を秒単位に四捨五入した値を載せています。
+- 06をBambuStudio 02.09.02.65で7回スライスすると、見積もりは15時間21分49秒から15時間21分56秒まで変動しました。表と合計には今回のスライス結果を使っています。
 
 ### プレートごとの注意点
 
