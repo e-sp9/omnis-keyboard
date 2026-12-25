@@ -77,11 +77,10 @@ def _alpha_keys(p: Params) -> list[Key]:
     return keys
 
 
-def _voice_key(p: Params, alphas: list[Key]) -> Key:
-    pinky_front = alphas[0]
-    v = pinky_front.v - p.cap / 2.0 - 1.2 - p.voice_cap / 2.0
-    return Key("voice", "voice", p.voice_u, round(v, 2), cap_w=p.voice_cap, cap_d=p.voice_cap,
-               sink=p.voice_sink)
+def former_voice_seat(p: Params, alphas: list[Key]) -> Key:
+    """Fixed datum for the common deck height, independent of the corner controls."""
+    v = alphas[0].v - p.cap / 2.0 - 1.2 - 7.0
+    return Key("voice", "voice", -1.25, round(v, 2), cap_w=14., cap_d=14., sink=1.8)
 
 
 def wheel_axis_w(p: Params) -> float:

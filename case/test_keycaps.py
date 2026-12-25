@@ -210,24 +210,15 @@ class Pieces(unittest.TestCase):
 
 
 class PostWalls(unittest.TestCase):
-    def test_voice_without_rear_corner_stock(self):
-        import build_3mf as bs
-        from omnis_case import keycaps
-
-        # Cut the lateral arm back to full width, removing the 8 µm on each side.
-        name = "voice_control"
-        work = workdir.scratch("broken-post")
-        _, floor, _ = keycaps.fit("voice", "arms")
-        arm = g.rect(0, floor / 2, P.stem_slot[0], floor)
-        cut = g.prism(arm, keycaps.POST - 0.5, keycaps.TIP + keycaps.SEAT)
-        old = stand.printable("voice") - stand.to_print(cut, "voice")
-        with mock.patch.object(stand, "printable", return_value=old):
-            bs.build(work, ROOT / "stl", 3.0, {name: [("keycap_voice", *(plates.middle("voice") + [90, 90]))]})
-        _, groups, _, _ = audit.read(bs.slice_project(work / f"{name}.3mf", work))
-        job, = audit.match(groups, name, [("voice", 90, 90)])
-        with self.assertRaisesRegex(ValueError, "fragmented post wall") as caught:
-            audit.one(job)
-        self.assertEqual(len(caught.exception.args[-1]), 6)
+    def test_broken_thumb_post(self):
+        # A slit across the annulus splits the printed post into separate beads.
+        item = ("thumb_sub", 90, 90)
+        centre, z = on_bed(item, 0., 0., 4.5)
+        x, y = centre[:2]
+        roads = [road((x + dx, y + dy), (x + dx, y + dy + .4))
+                 for dx in (-2.35, 2.35) for dy in (-1., .6)]
+        with self.assertRaisesRegex(ValueError, "fragmented post wall"):
+            audit.shape({z - .08: roads, z: roads}, item)
 
     def test_post_walls_on_all_release_plates(self):
         import build_3mf as bs
@@ -360,11 +351,28 @@ class Fit(unittest.TestCase):
     def test_all_keys(self):
         self.assertEqual(set(plates.ROWS), {"06_keycaps"})
         have = Counter(n for n, _, _ in plates.seats("06_keycaps"))
-        self.assertEqual(have, Counter(c1=28, home=2, click=2, voice=1, thumb_main=2, thumb_sub=4))
+        self.assertEqual(have, Counter(c1=28, home=2, click=2, thumb_main=2, thumb_sub=5))
         solids = {n: Manifold.cube() for n in WIDTH}
         want = Counter(fit.kind(k) for side in assembly.SIDES for k, _ in fit.on_keys(side, solids))
         self.assertEqual(have, want)
         self.assertEqual(sum(have.values()), 39)
+
+    def test_voice_slope_and_directional_socket(self):
+        from omnis_case import left_corner, shell
+
+        key, = (k for k in left_corner.keys(P) if k.name == "voice")
+        self.assertEqual((key.u, key.v, key.rot, key.turn), (0, 18, 0, 0))
+        self.assertEqual(fit.kind(key), "thumb_sub")
+        cap = fit.exported("thumb_sub", ROOT / "stl")[1]
+        solids = dict.fromkeys(WIDTH, cap)
+        rot, org = shell.ball_cup_frame(P, assembly.layout(P, "left"))
+        placed = g.move(dict(fit.on_keys("left", solids))[key], rot.T, -rot.T @ org)
+        self.assertAlmostEqual(placed.bounding_box()[2], P.corner_sink - cap.bounding_box()[5], places=5)
+        for point, axis, width in (((0, 1.9, 4.5), 0, 1.325), ((2.04, 0, 4.5), 1, 1.380)):
+            hits = [cap.ray_cast(point, point + np.eye(3)[axis] * s)[0].position[axis] for s in (-2, 2)]
+            self.assertAlmostEqual(hits[1] - hits[0], width, places=5)
+        seat = cap.ray_cast((0, 0, 2), (0, 0, 10))[0].position[2]
+        self.assertAlmostEqual(seat - keycaps.POST, 3.84, places=5)
 
     def test_well_sizes_reject_a_square_click(self):
         stl = ROOT / "stl"
@@ -406,10 +414,10 @@ class Fit(unittest.TestCase):
             self.assertTrue(np.all(np.diff(height(name, 0, y)) > 0))
 
     def test_roof_must_outlast_the_ties(self):
-        ties = {k: 0.26 for k, *_ in stand.ties("voice")}
-        self.assertGreaterEqual(mechanics.roof("voice", ties)["margin"], 1.50)
+        ties = {k: 0.26 for k, *_ in stand.ties("thumb_sub")}
+        self.assertGreaterEqual(mechanics.roof("thumb_sub", ties)["margin"], 1.50)
         with self.assertRaisesRegex(ValueError, "roof"):
-            mechanics.roof("voice", ties | {"high left": 0.30})
+            mechanics.roof("thumb_sub", ties | {"high left": 0.30})
 
     def test_missing_middle_or_end_of_foundation(self):
         top = [road((0, 0), (6, 0))]

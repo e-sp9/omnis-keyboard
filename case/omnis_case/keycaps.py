@@ -16,7 +16,6 @@ WIDTH = {
     "thumb_main": 20.66,  # 1.25u less 0.09, so that its corners meet the layers like those of a 1u key
     "thumb_sub": 16.5,
     "click": 29.25,
-    "voice": 14.0,
 }
 THUMB = ("thumb_main", "thumb_sub")
 
@@ -30,7 +29,7 @@ def kind(key):
     if key.kind == "alpha":
         return "home" if key.name == "c3r1" else "c1"
     if key.kind == "voice":
-        return "voice"
+        return "thumb_sub"
     if key.kind == "thumb":
         return "thumb_main" if key.name in ("space", "enter") else "thumb_sub"
     raise ValueError(key)
@@ -60,14 +59,12 @@ FIT = {
     # arm, from the middle. The floor is a stair whose edges rise by half a layer, and it must not end
     # in a strip too thin for a road near the mouth.
     "arms": (1.325, 0.700, 0.660),
-    "sink": 0.0,  # depth of the rear wall below the bed, for a rim that is not straight
 }
 OWN = {
     "c1": {"round": 2.600, "edge": 0.85, "flat": 2.49},
     "home": {"round": 2.600, "edge": 0.85, "flat": 2.49},
     "click": {"cheek": 2.587},  # a road there is wider than the wall
     "thumb_main": {"visor": 0.14, "edge": 0.814, "lift": 0.012, "flat": 2.54, "mouth": (0, 0.1), "arms": (1.325, 0.710, 0.670)},
-    "voice": {"sink": 0.08, "arms": (1.355, 0.710, 0.672), "flat": 2.50},
     "thumb_sub": {"edge": 0.815, "lift": 0.014, "flat": 2.54, "mouth": (0, 0.1), "arms": (1.325, 0.710, 0.670)},
 }
 
@@ -77,7 +74,7 @@ def fit(name, key):
 
 
 def depth(name):
-    return 14.0 if name == "voice" else 16.5
+    return 16.5
 
 
 def span(name):
@@ -87,14 +84,10 @@ def span(name):
 
 
 # Dish depth at the middle of a side, and how much of the slope is moved from the rim to the finger.
-BOWL = {"c1": 0.76, "home": 0.76, "click": 0.76, "voice": 0.56}
+BOWL = {"c1": 0.76, "home": 0.76, "click": 0.76}
 EASE = 0.50
 SQUIRCLE = 0.80
 HOME_BAR = dict(y=-4.10, half=1.35, r=0.62, h=0.34)
-
-
-def dish_floor(name):
-    return 8.36 if name == "voice" else FLOOR
 
 
 def eased(w, k):
@@ -108,7 +101,7 @@ def height(name, x, y):
     if name in THUMB:
         t, (one, two, side) = (7.25 - y) / 14.5, fit(name, "slope")
         return 9.61 + fit(name, "lift") - one * t - two * t * t + side * eased(u2, 0.3)
-    z = dish_floor(name) + fit(name, "lift") + BOWL[name] * eased(u2 + v2 - SQUIRCLE * u2 * v2, EASE)
+    z = FLOOR + fit(name, "lift") + BOWL[name] * eased(u2 + v2 - SQUIRCLE * u2 * v2, EASE)
     if name == "home":
         bar = HOME_BAR
         run = np.maximum(0, abs(x) - bar["half"])
@@ -142,7 +135,7 @@ def tidy(solid, tolerance=1e-5):
 
 
 def hem(name):
-    return ROOF if name == "voice" else LIP
+    return LIP
 
 
 def external(name, rings=56):
@@ -244,21 +237,13 @@ def slot(name):
     for s in (-1, 1):
         ends = lateral(*sorted((0.72 * s, a / 2 * s))) + g.rect(0, s * middle, along, length)
         body += g.prism(ends, end - 0.1, end + RELIEF)
-    if name == "voice":
-        # Leave 8 µm more stock at the two rear corners of the lateral arm.
-        # This keeps a continuous perimeter without changing the radius or the seat.
-        for sign in (-1, 1):
-            cheek = g.rect(sign * (a / 2 + 0.5 - 0.008), 0.9, 1.0, 1.0)
-            body -= g.prism(cheek, POST - 1, TIP + 1)
     return body
 
 
 @cache
 def nominal(name):
     """The cap before the pockets of the ties are cut."""
-    body = external(name)
-    if name != "voice":
-        body -= cavity(name)
+    body = external(name) - cavity(name)
     body -= marks(name)
     result = tidy((stem(name, ROOF + 0.12) + body) - slot(name), 1e-6)
     if len(result.decompose()) != 1:

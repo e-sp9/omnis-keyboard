@@ -6,7 +6,7 @@
     .venv/bin/python estimate.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 スライスするのは、STL と同じ場所の build.json（build.py が書く記録）に登録された一式の部品
-（28 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
+（27 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
 別の版で作ってある、build.py が書いたあとで中身が変わっている、のどれかなら、そう知らせて
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
@@ -335,7 +335,7 @@ def verify_guides(case, root, mark):
             raise ValueError(f"3MFの壁設定が一致しません {name}")
     if projects:
         raise ValueError(f"READMEにない3MFがあります {sorted(projects)}")
-    print("両READMEのSTL 28行、3MF 12行と配布用の壁設定を照合しました。")
+    print(f"両READMEのSTL {len(manifest.PARTS)}行、3MF 12行と配布用の壁設定を照合しました。")
 
 
 def verify_plate_estimate(name, summary, readme):

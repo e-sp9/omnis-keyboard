@@ -13,7 +13,7 @@
     feet     左はボトムベースの底面、右はゴム足と底ネジを取り付けた状態
     layout   プレートを平らに置いて真上から
     bezel    八角ベゼルの取付・断面・清掃
-    parts    造形部品28種類の一覧。キャップは支えを外した状態
+    parts    造形部品27種類の一覧。キャップは支えを外した状態
     sections 内部、配線、断面と電池交換
     battery  電池の交換手順と電池室の断面
     ears     左エンコーダーの組み立て順と断面
@@ -603,8 +603,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
         "keycap_home": "F・J ×2",
         "keycap_click": "1.75uクリック ×2",
         "keycap_thumb_main": "右Enter・左Space ×2",
-        "keycap_thumb_sub": "副親指キー ×4",
-        "keycap_voice": "音声入力キャップ",
+        "keycap_thumb_sub": "副親指キー ×4・音声入力 ×1",
     }
     for i, name in enumerate(ORDER):
         row, col = divmod(i, 4)

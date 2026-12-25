@@ -138,7 +138,7 @@ def on_keys(side, solids, p=P, yaw=0.0):
     if side == "left":
         for k in left_corner.keys(p):
             turn = {"click1": yaw, "click2": -yaw, "voice": 0}[k.name]
-            m = solids[kind(k)].rotate((0, 180, k.rot + turn)).translate((k.u, k.v, 0))
+            m = solids[kind(k)].rotate((0, 180, k.rot + turn)).translate((k.u, k.v, p.corner_sink))
             yield k, g.move(m, *shell.ball_cup_frame(p, lay))
 
 
@@ -196,7 +196,13 @@ def half(side, p, stl, files):
     An envelope holds every height, so a pair of them covers one key pressed alone, both together
     and all heights in between.
     """
-    solids = {k: envelope(scarred(k, stl)) for k in WIDTH}
+    from .rear_checks import travel
+
+    # The click wells have islands inside the skirts. A convex hull would
+    # fill those cavities, falsely reporting contact at the sunk seat.
+    solids = {k: envelope(scarred(k, stl)) for k in WIDTH if k != "click"}
+    if side == "left":
+        solids["click"] = travel(scarred("click", stl), 2, -DOWN, UP)
     housing = Manifold.hull_points(np.vstack([np.asarray(m.to_mesh64().vert_properties)[:, :3] for m in parts.switch(p, p.sw_height_tol)[:1]]))
     obstacles, used = pose(side, p, stl, files)
     counts, worst, least, places = Counter(), Counter(), {}, {}

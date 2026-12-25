@@ -16,6 +16,8 @@ PROJECT = bs.PROJECTS / f"{NAME}.3mf"
 
 def test_release_paint():
     bs.check_project(PROJECT, bs.PLATES[NAME])
+    assert sum(cap_seams.FRONT_LIMIT.get(keycaps.KINDS[part], 0)
+               for part, _, _ in bs.PLATES[NAME]) == 9
 
 
 @pytest.mark.parametrize("defect", ["missing", "reversed", "one_on_top", "on_stand"])
@@ -138,7 +140,7 @@ def test_return_stroke_needs_full_start_coverage(later_width, covered):
 
 
 @pytest.mark.parametrize("name, start, limit", [
-    ("voice", (6.71, -7.446), 1),
+    ("thumb_sub", (7.988, -5.197), 3),
     ("c1", (7.988, -5.197), 3),
 ])
 def test_hem_limit(name, start, limit):

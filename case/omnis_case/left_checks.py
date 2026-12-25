@@ -123,6 +123,43 @@ def corner_caps(rep, p, stl, files, read):
                 f"スイッチを{c.switch_turn(k):+.0f}°回したときの軸との重なり {mismatch:.5f} mm³。")
 
 
+def voice_fit(rep, p, cap, frame, module):
+    """Gauge the installed slope and the two webs from actual STL sections."""
+    from . import keycaps, left_sections
+    from .params import LIP_BEVEL
+
+    k, = (k for k in c.keys(p) if k.kind == "voice")
+    rep.expect(keycaps.kind(k) == "thumb_sub" and (k.rot + k.turn) % 360 == 0, "SK3の向きとキャップ")
+    installed = cap.rotate((0, 180, k.rot)).translate((k.u, k.v, p.corner_sink))
+    face = frame.bounding_box()[2]
+    # Locate the end of the entry chamfer by probing just outside the straight wall.
+    radius = p.cap / 2 + p.well_gap
+    x = k.u + radius + .0001
+    lip = frame.ray_cast((x, k.v, -3), (x, k.v, 0))
+    heights = []
+    for y in np.linspace(k.v - 7, k.v + 7, 29):
+        hits = installed.ray_cast((k.u, y, -10), (k.u, y, 0))
+        heights.append(-hits[0].position[2] if hits else -np.inf)
+    rep.expect(np.all(np.diff(heights) > 0) and heights[0] + face > 3, "音声キーの傾斜と出代")
+    rep.expect(lip and abs(lip[0].position[2] - face - p.layer - LIP_BEVEL / .65) < .003,
+               "音声キーの開口リップ")
+    if lip:
+        for title, z in (("外周面", face), ("開口リップ", lip[0].position[2])):
+            rep.add(f"- 音声キーの{title}からの出代は奥 {heights[-1]+z:.3f}、中央 {heights[14]+z:.3f}、"
+                    f"ドラム側 {heights[0]+z:.3f} mm（中央から前後7 mm）。")
+    # A bounding rectangle alone would include the two nearby click windows.
+    voids = (geom.rect(k.u, k.v, 20, 20) - frame.slice(-.05)).decompose()
+    throat = max(voids, key=lambda q: q.area(), default=CrossSection())
+    bounds = np.array([k.u, k.v, k.u, k.v]) + radius * np.array([-1, -1, 1, 1])
+    shelf = (throat ^ module.slice(.00001)).area()
+    rep.expect(np.allclose(throat.bounds(), bounds, atol=.001) and shelf < .0005, "音声キーの窓と棚")
+    webs, missing, lost, (neck, _) = left_sections.layer_webs(frame.translate((0, 0, HEIGHT)), p)
+    width = min((w for w, z in webs), default=0)
+    rep.expect(min(width, neck) >= .84 and not missing and lost <= .05, "八角枠の肉厚")
+    rep.add(f"- 音声キーの窓は {2*radius:.2f} mm角、棚の露出 {shelf:.2f} mm²。"
+            f"八角枠の穴と外周・穴同士の最短距離 {width:.3f} mm、消失した独立片 {missing} 個。")
+
+
 def wire_metrics(path):
     ds = np.diff(path, axis=0)
     lengths = np.linalg.norm(ds, axis=1)
@@ -259,6 +296,7 @@ def inspect(rep, p, stl, files, read):
     rep.add(f"- 組み付けた全組合せの最大干渉 {worst:.3f} mm³。")
     corner_caps(rep, p, stl, files, read)
     module = local(h["corner_module"])
+    voice_fit(rep, p, read(stl / files["keycap_thumb_sub"])[1], local(h["control_frame"]), module)
     room = local(h["base"])
     stiffness = encoder_loads(
         rep,

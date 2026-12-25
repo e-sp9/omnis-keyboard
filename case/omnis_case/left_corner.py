@@ -11,7 +11,7 @@ import numpy as np
 from manifold3d import CrossSection, JoinType, Manifold
 
 from . import control_frame, fasteners, fixtures as f, geom, parts, shell
-from .layout import Key
+from .layout import Key, well_gap
 from .params import HEIGHT
 
 
@@ -22,8 +22,8 @@ def click_key(p, name="click", u=0.0, v=0.0, rot=90.0, turn=180.0):
 
 
 def voice_key(p, name="voice", u=0.0, v=0.0, rot=0.0, turn=0.0):
-    """14 mm voice key. The same low cap as keycap_voice.stl."""
-    return Key(name, "voice", u, v, rot=rot, cap_w=p.voice_cap, cap_d=p.voice_cap, turn=turn)
+    """The 1u thumb slope rises towards +Y, away from the drum."""
+    return Key(name, "voice", u, v, rot=rot, cap_w=p.cap, cap_d=p.cap, turn=turn)
 
 
 def keys(p):
@@ -41,11 +41,25 @@ def switch_turn(k):
 
 def cap_window(p, k, grow=0.0):
     """Mitred opening round one cap. The frame and the wells of the module share it."""
-    m = p.control_clearance
+    voice = k.kind == "voice"
+    m = well_gap(p, k) if voice else p.control_clearance
     w, d = (k.cap_d, k.cap_w) if round(k.rot) % 180 else (k.cap_w, k.cap_d)
-    x, y, c = w / 2 + m, d / 2 + m, p.control_clip
-    points = [(-x + c, -y), (x - c, -y), (x, -y + c), (x, y - c), (x - c, y), (-x + c, y), (-x, y - c), (-x, -y + c)]
-    return geom.grow(geom.section(points).translate((k.u, k.v)), grow)
+    x, y = w / 2 + m + grow, d / 2 + m + grow
+    # Preserve both diagonal webs at the face. A full 0.50 mm bevel on
+    # both sides would remove 1 mm of each web. Break only 0.05 mm there.
+    clip = 1.22 if voice else p.control_clip
+    normal = clip + (2 - np.sqrt(2)) * grow
+    web = (clip if voice else 2.05) + (2 - .10 * np.sqrt(2)) * grow
+    bl = br = tl = tr = normal
+    if voice:
+        bl = br = web
+    elif k.u > 0:
+        tl = web
+    else:
+        tr = web
+    points = [(-x + bl, -y), (x - br, -y), (x, -y + br), (x, y - tr),
+              (x - tr, y), (-x + tl, y), (-x, y - tl), (-x, -y + bl)]
+    return geom.section(points).translate((k.u, k.v))
 
 
 # ---- Drum ----------------------------------------------------------------------------------------
@@ -332,7 +346,7 @@ def wells(p):
         seat = geom.prism(k.square(pocket), -1, low)
         seat += geom.loft(k.square(pocket), low, k.square(p.hole), low + (pocket - p.hole) / 2 * slope)
         if k.kind == "voice":
-            body = seat
+            body = seat ^ geom.prism(mouth, -2, p.corner_datum)
         else:
             # A moat for the skirt of the cap at full travel. Its roof is a 45 degree gable, and the
             # two islands inside the cap keep every span short.

@@ -299,8 +299,7 @@ def apart(owned, item):
                 if mine and rest and levels[i - k] > flat:
                     way = min(way, reach(mine, rest, k))
     require(first >= 0.07 and side >= 0.12 and stack >= EMPTY and over <= 1e-9 and brim <= 1.5, item, "fused", first, side, stack, over, brim)
-    if stand.has_prop(item[0]):
-        require(np.isfinite(way) and stack == EMPTY, item, "missing prop", way, stack)
+    require(np.isfinite(way) and stack == EMPTY, item, "missing prop", way, stack)
     require(way >= WAY, item, "post close to the prop", way)
     require(min(tabs) > 0.05, item, "tabs of the first layer", tabs)
     return {

@@ -70,6 +70,38 @@ class ControlFrameTest(unittest.TestCase):
         cls.panel = left_corner.module(p, cls.lay)
         cls.frame = control_frame.control_frame(p).translate((0, 0, -HEIGHT))
 
+    def test_voice_window_rejects_reversed_slope_shelf_and_thin_web(self):
+        from check import Report
+        from omnis_case import cap_stand, left_checks, left_corner
+
+        cap = cap_stand.shape("thumb_sub")
+        shelf = geom.box(-1, 1, 9, 10, 0, 1)
+        key = left_corner.clicks(p)[0]
+        wider = geom.prism(geom.grow(left_corner.cap_window(p, key), .25), -2, 0)
+        for shape, frame, module, error in (
+            (cap, self.frame, self.panel, None),
+            (cap.rotate((0, 0, 180)), self.frame, self.panel, "傾斜"),
+            (cap, self.frame, self.panel + shelf, "棚"),
+            (cap, self.frame - wider, self.panel, "肉厚"),
+        ):
+            rep = Report()
+            left_checks.voice_fit(rep, p, shape, frame, module)
+            if error:
+                self.assertIn(error, str(rep.failures))
+            else:
+                self.assertFalse(rep.failures)
+
+    def test_voice_divider_needs_two_roads_on_each_side(self):
+        from omnis_case.satellite_roads import voice_webs
+
+        roads = [(np.array([sign * x, 8.]), np.array([sign * (x+2), 10.]), .45, "Outer wall")
+                 for sign in (-1, 1) for x in (6.6, 7.2)]
+        for bezel, depth in ((True, 1.6), (False, 2.)):
+            self.assertEqual(voice_webs({.2: roads, depth: roads}, p, bezel), 2)
+            for damaged in (roads[1:], roads[:-1]):
+                with self.assertRaisesRegex(ValueError, "仕切り"):
+                    voice_webs({.2: damaged, depth: roads}, p, bezel)
+
     def test_four_separate_hooks_hold_the_frame(self):
         arms = self.frame.trim_by_plane((0, 0, 1), .001).decompose()
         self.assertEqual(len(arms), 4)

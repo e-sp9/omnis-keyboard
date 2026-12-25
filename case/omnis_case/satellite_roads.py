@@ -35,6 +35,27 @@ def wall_loops(roads, centre, seam):
             yield poly, min(seg[2] for seg in path), {seg[3] for seg in path}
 
 
+def voice_webs(layers, p, bezel):
+    """Probe both diagonals across the narrow part of the voice/click dividers."""
+    from .params import HEIGHT
+
+    # The webs widen below the click moat's gable. Sample to the start
+    # of the tapered seat at 2 mm on the module, or the full bezel depth.
+    depth = HEIGHT if bezel else 2.
+    levels = [z for z in layers if z <= depth]
+    require(levels and max(levels) == depth, "音声キーの仕切りの層")
+    counts = []
+    for z in levels:
+        for sign in (-1, 1):
+            for offset in (-.5, -.25, 0, .25, .5):
+                a = (sign * (7.1 + offset), 10.2 + offset)
+                b = (sign * (9.1 + offset), 8.2 + offset)
+                n = _walls(layers[z], a, b, end_radius=.08)
+                require(n >= 2, f"音声キーの仕切り z={z:g} mm、造形線 {n} 本")
+                counts.append(n)
+    return min(counts)
+
+
 def window_walls(layers, p):
     """Verify every lip layer, including the transition back to 0.20 mm."""
     from . import left_corner
@@ -50,7 +71,7 @@ def window_walls(layers, p):
         loops = sorted(paths, key=lambda q: q[0].area)
         label = f"ドラムの窓 z={z:g} mm"
         require(loops and "Outer wall" in loops[0][2], label)
-        # The two ribs between the slot and the clicks are the narrowest members of the frame.
+        # Check the two ribs between the drum slot and the clicks.
         edge = p.dial_w / 2 + p.dial_slot_gap
         k = left_corner.clicks(p)[0]
         far = abs(k.u) - k.cap_d / 2 - p.control_clearance

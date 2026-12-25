@@ -21,7 +21,7 @@ STUB = 0.25  # longest rest of a tie that may stay on the key
 SAG = 2 * LAYER  # empty layers between the prop and the post
 SHY = 0.12  # the edges of the prop stay back by this much, as the roads bulge over the outline
 # Smallest section, at the key: width and height. The roads join one more layer below and above it.
-TIE = {"base": (0.80, 4 * LAYER), "low": (0.80, 4 * LAYER), "high": (0.60, 2 * LAYER)}
+TIE = {"low": (0.80, 4 * LAYER), "high": (0.60, 2 * LAYER)}
 JOINED = 2
 RIB = 1.20  # thickness of the walls of the stand
 APART = 0.40  # from the underside of the top to the ribs
@@ -29,7 +29,6 @@ KEEL = 0.25, 0.10  # gap between the pad and the key in the first layer: behind 
 TAB = 1.0  # width of the two tabs that join the hem and the pad in the first layer only
 PAD = 27.0, 19.0  # width for a key of 16.5 mm, length behind the hem; nothing lies below the dish
 TIES = {"low": 3.56, "high": 10.84}  # heights of the ties above the bed
-OWN_TIES = {"voice": {"base": 1.08, "low": 3.64, "high": 9.00}}  # the thin rear wall of this key gives a narrow foot
 SLOPE = np.tan(np.radians(40))  # of everything in the stand that leans over
 HANDLE = 4.4, FIRST + 99 * LAYER  # distance from the hem, height
 GUSSET = 3.0, 1.0  # height at the handle of the ribs that stiffen the pad, and their distance from its edge
@@ -55,7 +54,7 @@ def pose(name):
 def offset(name):
     """Print position of the seat of a key: x, y at the edge of the hem on the bed, z of the seat."""
     turned = g.move(nominal(name), pose(name), np.zeros(3))
-    return np.array([0.0, 0.0, -turned.bounding_box()[2] - fit(name, "sink")])
+    return np.array([0.0, 0.0, -turned.bounding_box()[2]])
 
 
 def to_print(solid, name):
@@ -81,18 +80,13 @@ def slab(outline, x, thick):
     return g.move(g.prism(g.section(ring), x - thick / 2, x + thick / 2), turn, np.zeros(3))
 
 
-def has_prop(name):
-    # The short, skirtless cap grows its post straight from the wall.
-    return hem(name) < ROOF
-
-
 def sides(name):
     """Positions of the two ribs along x."""
-    return (WIDTH[name] / 2 - 2.25) if name != "voice" else 4.9
+    return WIDTH[name] / 2 - 2.25
 
 
 def levels(name):
-    return OWN_TIES.get(name, TIES)
+    return TIES
 
 
 def ties(name):
@@ -209,8 +203,7 @@ def stand(name):
     parts += [tie(name, u, z) for _, u, z in ties(name)]
     grip = sh.box(-x - RIB / 2, back, x + RIB / 2, back + RIB)
     parts.append(plate(grip, 0, HANDLE[1]))
-    if has_prop(name):
-        parts.append(prop(name, inner, climb, back))
+    parts.append(prop(name, inner, climb, back))
     body = g.union_all(parts)
     body = body.as_original().simplify(1e-6)
     if len(body.decompose()) != 1:

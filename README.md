@@ -21,7 +21,7 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 
 | 位置 | 操作 |
 | --- | --- |
-| [左の八角枠](case/preview/left.jpg) | 中央手前の直径30.40 mm、幅8.40 mmのドラムを親指で縦に転がします。左右に1.75uのクリックキーを縦に並べ、上に14 mm角の音声入力キー（Voice）を置きました。ドラムの頂点はクリックキーの縁より2.56 mm高くなっています。 |
+| [左の八角枠](case/preview/left.jpg) | 中央手前の直径30.40 mm、幅8.40 mmのドラムを親指で縦に転がします。左右に1.75uのクリックキーを縦に並べました。上の音声入力キー（Voice）には左右の副親指キーと同じ1u（16.50 mm角）のキャップを使い、ドラム側を低くします。ドラムの頂点はクリックキーの縁より2.56 mm高くなっています。 |
 | [右の八角ベゼル](case/preview/right.jpg) | 直径3 mmのセラミック球3個が直径55 mmのトラックボールを支えます。ベゼルを正面から見て時計回りに18°回すと、[球を外して清掃](case/README.md#球の着脱と清掃)できます。 |
 | 左右の底面 | 左右に単三電池を1本ずつ入れます。[底面の蓋を押して開ける](case/README.md#電池を交換する)ので、交換に工具は要りません。 |
 
@@ -37,14 +37,14 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 | --- | --- |
 | ケースの外寸（片側） | 幅110.5 × 奥行き99.5 × 高さ82.45 mm。アッパーケース、スイッチプレート、ボトムベースを組み合わせた寸法で、キーキャップとゴム足を除く |
 | 傾き | 左右50°、前後0°で固定 |
-| 推定質量 | 左411.15 g、右426.55 g。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足を除く |
+| 推定質量 | 左412.73 g、右426.55 g。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足を除く |
 | 熱圧入インサートとネジ | uxcellのM2 × 長さ3.0 mm × 外径3.5 mmを32個、M2×5を26本、M2×6を14本使います。ネジの有効なかかりは最短2.00 mm（5山）です。電池受けの8本だけはM2×5を樹脂に直接ねじ込みます。[ネジの本数と組み立て方](case/README.md#ネジと熱圧入インサート) |
 | キースイッチ | Kailh Choc V2を39個 |
 | ファームウェア | Rustと[RMK](https://github.com/rmk-rs/rmk)を使用。キー入力、接続先の切り替え、トラックボール、スクロール、電源監視などを実装。実機での動作は未確認 |
 
 ## 1台分を造形する
 
-Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**キーキャップはVoiceを含む39個で、06の1枚分です。** 01aと01bにはツリーサポートを指定しました。印刷前に[プレート配置図](case/preview/bambu_plates.png)と[サポートの外し方](case/README.md#サポートを外す)を確認してください。
+Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06でキーキャップ39個を造形します。内訳はC1が28個、Homeが2個、Thumb_Mainが2個、音声入力用を含むThumb_Subが5個、Clickが2個です。01aと01bにはツリーサポートを指定しました。印刷前に[プレート配置図](case/preview/bambu_plates.png)と[サポートの外し方](case/README.md#サポートを外す)を確認してください。
 
 次の表はBambuStudio 02.09.02.65で実際にスライスした見積もりです。ノズルは0.4 mm、材料はBambu PLA Basicです。全12枚で `Textured PEI Plate` を使い、ベッド温度を65 °Cに設定します。実際の造形時間と使用量は環境によって変わります。
 
@@ -57,21 +57,23 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 | [03a_left_bottom.3mf](case/3mf/03a_left_bottom.3mf) | 左ボトムベース | 5・Arachne | 02:02:21 | 63.76 |
 | [03b_right_bottom.3mf](case/3mf/03b_right_bottom.3mf) | 右ボトムベース | 5・Arachne | 02:16:47 | 69.18 |
 | [03c_battery_parts.3mf](case/3mf/03c_battery_parts.3mf) | 左右の電池蓋・受け・板ばね | 4・Arachne | 01:07:07 | 21.59 |
-| [04a_left_corner_module.3mf](case/3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層） | 01:03:29 | 22.33 |
-| [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne | 00:23:41 | 3.70 |
+| [04a_left_corner_module.3mf](case/3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層） | 01:03:14 | 22.17 |
+| [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne | 00:24:13 | 3.60 |
 | [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ドラム・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:47:26 | 11.87 |
 | [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 00:57:23 | 16.42 |
-| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ39個（Voiceを含む） | 24・Arachne | 15:21:54 | 61.44 |
-| **合計** | **12枚** | | **32:09:29** | **434.55** |
+| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ5種類39個（音声入力用を含む） | 24・Arachne | 15:30:02 | 61.98 |
+| **合計** | **12枚** | | **32:17:54** | **434.83** |
 
-**旧配列から切り替える場合は、01a・01b、02a・02b、03a・03bの6枚を印刷し直し、新配列に合う左右のメイン基板を使ってください。** 左にドラムが付いた直前のREV.0なら、電池部品（03c）、左右の操作部（04a〜05）、キーキャップ（06）を引き継げます。
+**旧配列から切り替える場合は、01a・01b、02a・02b、03a・03bの6枚を印刷し直し、新配列に合う左右のメイン基板を使ってください。** 配列だけを変更する場合は、03cから06までの部品を引き続き使えます。
+
+ドラムの上の音声入力キーを14 mm角から1uに替えるときは、04aと04bを印刷し直し、06のThumb_Subを1個追加してください。音声入力キーの交換だけなら基板はそのまま使えます。
 
 04cの表には既定の壁設定を示しました。ドラムはArachneで4周、底面16層、エンコーダー押さえはArachneで5周です。04bの八角枠は窓の面取りに合わせて積層ピッチを変えています。[部品ごとの設定](case/README.md#プレートごとの注意点)を保って造形してください。
 
 <details>
-<summary>STL全28種類の必要数と1個あたりの見積もり</summary>
+<summary>STL全27種類の必要数と1個あたりの見積もり</summary>
 
-[部品一覧](case/preview/parts.jpg)の一式の指紋は `7680d29423a1` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
+[部品一覧](case/preview/parts.jpg)の一式の指紋は `56634ec799e6` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
 
 | STL | 必要数 | 設定 | 1個の時間（時:分:秒） | 1個の重さ（g） |
 | --- | ---: | --- | ---: | ---: |
@@ -83,8 +85,8 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 | [`right_plate.stl`](case/stl/right_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:52:12 | 19.90 |
 | [`plate_key.stl`](case/stl/plate_key.stl) | 4 | 標準（既定） | 00:06:43 | 0.08 |
 | [`rear_switch_slider.stl`](case/stl/rear_switch_slider.stl) | 2 | 標準（既定） | 00:07:41 | 0.16 |
-| [`left_corner_module.stl`](case/stl/left_corner_module.stl) | 1 | 壁ループ5 ＋ Arachne | 01:03:29 | 22.33 |
-| [`left_control_frame.stl`](case/stl/left_control_frame.stl) | 1 | 壁ループ5 ＋ Arachne（上面も同じ壁数） | 00:23:41 | 3.70 |
+| [`left_corner_module.stl`](case/stl/left_corner_module.stl) | 1 | 壁ループ5 ＋ Arachne | 01:03:14 | 22.17 |
+| [`left_control_frame.stl`](case/stl/left_control_frame.stl) | 1 | 壁ループ5 ＋ Arachne（上面も同じ壁数） | 00:24:12 | 3.60 |
 | [`left_wheel.stl`](case/stl/left_wheel.stl) | 1 | 壁ループ4 ＋ Arachne | 00:26:15 | 4.42 |
 | [`left_encoder_retainer.stl`](case/stl/left_encoder_retainer.stl) | 1 | 壁ループ5 ＋ Arachne | 00:22:46 | 6.11 |
 | [`left_corner_clamp.stl`](case/stl/left_corner_clamp.stl) | 2 | 標準（既定） | 00:08:07 | 0.30 |
@@ -100,15 +102,14 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 | [`keycap_1u.stl`](case/stl/keycap_1u.stl) | 28 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:53 | 1.59 |
 | [`keycap_home.stl`](case/stl/keycap_home.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
 | [`keycap_thumb_main.stl`](case/stl/keycap_thumb_main.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:39:21 | 1.96 |
-| [`keycap_thumb_sub.stl`](case/stl/keycap_thumb_sub.stl) | 4 | 壁ループ24 ＋ Arachne（支え込み） | 00:36:10 | 1.68 |
+| [`keycap_thumb_sub.stl`](case/stl/keycap_thumb_sub.stl) | 5 | 壁ループ24 ＋ Arachne（支え込み） | 00:36:10 | 1.68 |
 | [`keycap_click.stl`](case/stl/keycap_click.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:44:01 | 2.35 |
-| [`keycap_voice.stl`](case/stl/keycap_voice.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み） | 00:27:54 | 1.14 |
 
 </details>
 
 ## 設計と検査
 
-ケースの単体テストは289件です。左のドラムは軸穴と基板の位置ずれに加え、5 Nで押したときの変位を見込んでも、回転時に0.55 mmのすき間が残ります。
+ケースの単体テストは292件です。左のドラムは軸穴と基板の位置ずれに加え、5 Nで押したときの変位を見込んでも、回転時に0.55 mmのすき間が残ります。
 
 [ケースの説明書](case/README.md)に、部品の調達、組み立て、分解、データの再生成と検査の手順をまとめました。全39キーを上端の公差を含む＋0.15 mmから−3.60 mmまで動かす計算では、周囲の部品との干渉は0.000 mm³でした。造形後のはまり具合や打鍵感、電池の持ち、光学センサーがグレーの球の動きを追えるかどうかは実機で確認する予定です。
 
