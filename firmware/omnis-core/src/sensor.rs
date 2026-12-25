@@ -74,6 +74,9 @@ pub enum Fault {
     /// The status lamp was lit when a stop check began, or lit at any time
     /// since the optics rose.
     Lamp,
+    /// The die left the range of the sealed optical gain, or its
+    /// temperature became unknown, with the optics powered.
+    Temperature,
 }
 #[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
 pub struct Delta {

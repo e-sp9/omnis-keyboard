@@ -1,4 +1,7 @@
-use omnis_core::calibration::{CAPTURE_TEMP, Gains, MODEL_SPAN, RUN_SPAN, TEMP_ERROR};
+use omnis_core::calibration::{
+    CAPTURE_TEMP, DIE_MAX_AGE_US, Die, Gains, MODEL_SPAN, RUN_SPAN, START_SPAN, STOP_SPAN,
+    TEMP_ERROR, holds,
+};
 use omnis_core::power::*;
 const fn r(mv: u16) -> Reading {
     Reading::mv(mv)
@@ -23,6 +26,8 @@ fn stop(usb: bool) -> Stop {
         last: r(if usb { 3146 } else { 2750 }),
         sensor: r(SENSOR_MV.0),
         cycles: 468,
+        calibrated_at: Some(96),
+        die: [Some(96 + RUN_SPAN), Some(96 - RUN_SPAN)],
     }
 }
 #[test]
@@ -474,12 +479,12 @@ fn calibration_is_side_specific_and_sealed() {
 #[test]
 fn usb_gate_waits_for_an_operation_after_removal() {
     let mut g = OpticalGate::default();
-    assert!(!g.update(true, true));
-    assert!(!g.update(false, false));
-    assert!(g.update(false, true));
-    assert!(g.update(false, false));
-    assert!(!g.update(true, false));
-    assert!(!g.update(false, false))
+    assert!(!g.update(true, true, Some(true)));
+    assert!(!g.update(false, false, Some(true)));
+    assert!(g.update(false, true, Some(true)));
+    assert!(g.update(false, false, Some(true)));
+    assert!(!g.update(true, false, Some(true)));
+    assert!(!g.update(false, false, Some(true)))
 }
 #[test]
 fn consecutive_low_and_deadline_drop_d_plus() {
@@ -913,16 +918,93 @@ fn the_window_needs_the_temperature_limit() {
     // With the change the firmware allows, the same calibration refuses it.
     let v = Reading::convert(Channel::Sensor, code(25.0), ppm).unwrap();
     assert!(!v.at_most(SENSOR_MV.1));
+    // Neither the reading nor the calibration tells. The last checks must
+    // refuse it by the temperature, known and within 15 K before and after.
+    let hot = Stop {
+        sensor: Reading::convert(Channel::Sensor, 1685, ppm).unwrap(),
+        calibrated_at: Some(60),
+        die: [Some(60); 2],
+        ..stop(false)
+    };
+    assert!(hot.valid());
+    for bad in [None, Some(60 + 80), Some(60 + RUN_SPAN + 1)] {
+        for die in [[bad, Some(60)], [Some(60), bad], [bad; 2]] {
+            let s = Stop { die, ..hot };
+            assert!(!s.warranted() && !s.valid(), "{die:?}");
+        }
+    }
+    for calibrated_at in [None, Some(CAPTURE_TEMP.0 - 1), Some(CAPTURE_TEMP.1 + 1)] {
+        let s = Stop {
+            calibrated_at,
+            die: [calibrated_at; 2],
+            ..hot
+        };
+        assert!(!s.valid(), "{calibrated_at:?}");
+    }
     // The die may read 15 K away at most, and 30 K is far outside.
-    use omnis_core::calibration::{START_SPAN, holds};
     for at in CAPTURE_TEMP.0..=CAPTURE_TEMP.1 {
         for now in -160..=340 {
             let d: i32 = now - at;
             assert_eq!(holds(at, now, RUN_SPAN), d.abs() <= 60);
+            assert_eq!(holds(at, now, STOP_SPAN), d.abs() <= 56);
             assert_eq!(holds(at, now, START_SPAN), d.abs() <= 52);
+            // Within the hard limit the die is between 0 and 45 °C.
+            assert!(!holds(at, now, RUN_SPAN) || (0..=180).contains(&now));
         }
     }
     assert!(!holds(96, i32::MIN, RUN_SPAN) && !holds(96, i32::MAX, RUN_SPAN));
+    // A record from outside the capture range never holds.
+    assert!(!holds(59, 60, RUN_SPAN) && !holds(121, 120, RUN_SPAN));
+}
+#[test]
+fn a_die_reading_lasts_ten_seconds_from_its_own_time() {
+    // Also where the clock wraps.
+    for at in [0, 5_000_000, u32::MAX - 5_000_000, u32::MAX] {
+        let d = Die { raw: -7, at };
+        for (age, want) in [
+            (0, Some(-7)),
+            (DIE_MAX_AGE_US, Some(-7)),
+            (DIE_MAX_AGE_US + 1, None),
+            (60_000_000, None),
+        ] {
+            assert_eq!(d.current(at.wrapping_add(age)), want, "{at} {age}");
+        }
+    }
+}
+#[test]
+fn a_start_called_off_is_judged_by_an_absent_rail_alone() {
+    let b = Stop {
+        sensor: r(99),
+        calibrated_at: None,
+        die: [None; 2],
+        ..stop(false)
+    };
+    assert!(b.never_powered() && !b.valid());
+    for bad in [
+        Stop {
+            sensor: r(100),
+            ..b
+        },
+        Stop { last: r(2749), ..b },
+        Stop {
+            first: r(2749),
+            ..b
+        },
+        Stop {
+            before: r(120),
+            ..b
+        },
+        Stop { after: r(21), ..b },
+        Stop { cycles: 469, ..b },
+        Stop {
+            supply: supply(true),
+            ..b
+        },
+    ] {
+        assert!(!bad.never_powered(), "{bad:?}");
+    }
+    // Running optics never pass as absent.
+    assert!(!stop(false).never_powered());
 }
 
 #[test]

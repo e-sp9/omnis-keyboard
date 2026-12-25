@@ -20,22 +20,45 @@ pub const TEMP_ERROR: i32 = 2 * 5 * 4;
 /// The error model behind `SENSOR_MV` covers this much from the calibration
 /// to the use: 25 K.
 pub const MODEL_SPAN: i32 = 25 * 4;
-/// Running optics stop when the reading has moved further than this from the
-/// one of the calibration: 15 K, so that the true change stays inside the
-/// model even with both readings off in opposite directions.
+/// The readings of the optical rail count only while the die reads within
+/// this of the calibration: 15 K, so that the true change stays inside the
+/// model even with both readings off in opposite directions. Further away,
+/// or without a reading, no voltage check proves anything any more. Powered
+/// optics are then cut at once and the session ends as abnormal.
 pub const RUN_SPAN: i32 = MODEL_SPAN - TEMP_ERROR;
-/// A start asks for 2 K more room, so that the optics do not stop and start
-/// over and over at the limit.
-pub const START_SPAN: i32 = RUN_SPAN - 2 * 4;
+/// Running optics stop when the die has moved further than this, 14 K. The
+/// last checks then still run inside `RUN_SPAN`, so the session ends clean.
+pub const STOP_SPAN: i32 = RUN_SPAN - 4;
+/// A start asks for 1 K more room, 13 K, so that the optics do not stop and
+/// start over and over at the limit.
+pub const START_SPAN: i32 = STOP_SPAN - 4;
 // Within the capture range a sealed record is never too far away, so a new
 // capture needs no other check.
 const _: () = assert!(CAPTURE_TEMP.1 - CAPTURE_TEMP.0 <= RUN_SPAN && START_SPAN > 0);
 pub fn capture_temperature(t: i32) -> bool {
     (CAPTURE_TEMP.0..=CAPTURE_TEMP.1).contains(&t)
 }
-/// The stored gain still describes the converter and its divider.
+/// The stored gain still describes the converter and its divider. The
+/// calibration lies in the capture range, so within `RUN_SPAN` the die is
+/// also between 0 and 45 °C.
 pub fn holds(calibrated_at: i32, now: i32, span: i32) -> bool {
-    now.abs_diff(calibrated_at) <= span.unsigned_abs()
+    capture_temperature(calibrated_at) && now.abs_diff(calibrated_at) <= span.unsigned_abs()
+}
+/// One reading of the die. The value and its time belong together: publish
+/// and read them as one, so that an old value never passes for a new one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Die {
+    /// In 0.25 °C.
+    pub raw: i32,
+    /// In µs, taken before the measurement began.
+    pub at: u32,
+}
+/// A reading older than this is none. The normal image takes one a second.
+pub const DIE_MAX_AGE_US: u32 = 10_000_000;
+impl Die {
+    pub fn current(self, now: u32) -> Option<i32> {
+        (now.wrapping_sub(self.at) <= DIE_MAX_AGE_US).then_some(self.raw)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

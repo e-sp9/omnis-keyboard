@@ -1,4 +1,5 @@
 //! All voltages in mV and time intervals in microseconds.
+use crate::calibration::{RUN_SPAN, holds};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channel {
     System,
@@ -114,6 +115,8 @@ pub const SENSOR_MV: (u16, u16) = (1769, 2029);
 /// the 2.2 V limit only the oscilloscope of the bench procedure tells, with
 /// no sensor connected. A normal start always needs the sealed gain.
 pub const SENSOR_RAW_MV: (u16, u16) = (1729, 2100);
+/// SENS_MON below this: the sensor supply is down and discharged.
+pub const SENSOR_OFF_MV: u16 = 100;
 pub const fn sensor_window(calibrated: bool) -> (u16, u16) {
     if calibrated { SENSOR_MV } else { SENSOR_RAW_MV }
 }
@@ -236,6 +239,8 @@ impl Source {
 /// VSYS to the other source and back between two readings, and neither the
 /// readings nor the 2.5 V comparator show that dip. So USB in any form, in
 /// the supply or on VBUS_MON, refuses the clean record, whatever VSYS reads.
+/// The reading of the optical rail proves nothing without a die temperature
+/// near the one of the calibration, so that is part of the evidence too.
 #[derive(Clone, Copy, Debug)]
 pub struct Stop {
     pub supply: Supply,
@@ -247,6 +252,11 @@ pub struct Stop {
     pub last: Reading,
     pub sensor: Reading,
     pub cycles: u32,
+    /// The die at the calibration, before the first reading and after the
+    /// last one, in 0.25 °C. `None` without a sealed record or a recent
+    /// reading.
+    pub calibrated_at: Option<i32>,
+    pub die: [Option<i32>; 2],
 }
 /// Bounded by the sample age, the cutoff budget and the overall deadline.
 /// Compare elapsed ticks (not absolute times) across TIMER2 wrap.
@@ -262,13 +272,30 @@ impl StoreWindow {
     }
 }
 impl Stop {
+    /// The optics ran and were in order up to the cut.
     pub fn valid(self) -> bool {
+        self.warranted() && self.sensor.within(SENSOR_MV) && self.quiet()
+    }
+    /// The start was called off with the sensor supply still down. Only an
+    /// absent rail is judged, which needs no gain and no temperature.
+    pub fn never_powered(self) -> bool {
+        !self.sensor.at_least(SENSOR_OFF_MV) && self.quiet()
+    }
+    /// The sealed gain held from the first reading to the last.
+    pub fn warranted(self) -> bool {
+        self.die.into_iter().all(|die| {
+            self.calibrated_at
+                .zip(die)
+                .is_some_and(|(at, now)| holds(at, now, RUN_SPAN))
+        })
+    }
+    /// The supply stayed on the cell alone and held.
+    fn quiet(self) -> bool {
         if !self.supply.on_battery()
             || self.supply.attached
             || !self.first.at_least(SYSTEM_MIN_MV)
             || !self.last.at_least(SYSTEM_MIN_MV)
             || self.cycles > 468
-            || !self.sensor.within(SENSOR_MV)
         {
             return false;
         }
@@ -446,14 +473,24 @@ impl Monitor {
     }
 }
 
-/// A fresh key after USB removal or boot authorizes a battery session.
+/// A fresh key after USB removal or boot authorizes a battery session, and
+/// so does one after the die temperature is back in the range for a start.
 #[derive(Default)]
 pub struct OpticalGate {
     armed: bool,
+    /// A temperature has been read since boot.
+    measured: bool,
 }
 impl OpticalGate {
-    pub fn update(&mut self, usb: bool, activity: bool) -> bool {
-        self.armed = !usb && (self.armed || activity);
+    /// `near`: the die permits a start, see `Supervisor::start_range`. Out
+    /// of the range no key counts and an earlier one is forgotten, so the
+    /// optics never rise by themselves when the die comes back. A key
+    /// pressed before the first reading after boot, as the one that woke
+    /// the half, still counts.
+    pub fn update(&mut self, usb: bool, activity: bool, near: Option<bool>) -> bool {
+        self.measured |= near.is_some();
+        let far = self.measured && near != Some(true);
+        self.armed = !usb && !far && (self.armed || activity);
         self.armed
     }
 }

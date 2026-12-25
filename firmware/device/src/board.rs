@@ -1,6 +1,10 @@
 //! Register-level I/O. The power task moves in the SAADC, NVMC and TIMER2
 //! tokens at construction. No other task gets access to these peripherals.
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering, compiler_fence};
+use core::{
+    cell::Cell,
+    sync::atomic::{AtomicBool, AtomicU32, Ordering, compiler_fence},
+};
+use cortex_m::interrupt::Mutex;
 use embassy_nrf::{
     Peri,
     interrupt::{self, InterruptExt},
@@ -8,7 +12,7 @@ use embassy_nrf::{
     peripherals,
 };
 use omnis_core::{
-    calibration::{Gains, WORDS as CAL_WORDS},
+    calibration::{Die, Gains, WORDS as CAL_WORDS},
     journal::{Flash, WORDS},
     light::{Measurement, Sample},
     pins::*,
@@ -231,15 +235,14 @@ fn rails_low() -> bool {
         && P0.dir().read().0 & PINS == PINS
 }
 
-/// The last die temperature in 0.25 °C, and when it was read. The normal
-/// image reads it through MPSL at thread priority, the bench on its own.
-static DIE: AtomicI32 = AtomicI32::new(i32::MIN);
-static DIE_AT: AtomicU32 = AtomicU32::new(0);
-/// A reading older than this is none. The normal image takes one a second.
-const DIE_MAX_AGE_US: u32 = 10_000_000;
-pub fn die(raw: i32) {
-    DIE_AT.store(now(), Ordering::Release);
-    DIE.store(raw, Ordering::Release)
+/// The last die temperature. The normal image reads it through MPSL at
+/// thread priority, the bench on its own. The power task and the flash slot
+/// interrupt that thread, so value and time change hands in one critical
+/// section. This core has no 64-bit atomics to hold both.
+static DIE: Mutex<Cell<Option<Die>>> = Mutex::new(Cell::new(None));
+/// `at`: `now()` right before the measurement.
+pub fn die(raw: i32, at: u32) {
+    cortex_m::interrupt::free(|cs| DIE.borrow(cs).set(Some(Die { raw, at })))
 }
 
 pub struct MotionIrq;
@@ -852,11 +855,16 @@ impl Port for Board {
         self.right && (0..2).all(|i| UICR.pselreset(i).read().0 == u32::from(RESET_N))
     }
     fn temperature(&self) -> Option<i32> {
-        if now().wrapping_sub(DIE_AT.load(Ordering::Acquire)) > DIE_MAX_AGE_US {
-            // Gone for good, also after `now` has wrapped.
-            DIE.store(i32::MIN, Ordering::Release)
-        }
-        Some(DIE.load(Ordering::Acquire)).filter(|&t| t != i32::MIN)
+        cortex_m::interrupt::free(|cs| {
+            let last = DIE.borrow(cs);
+            // Inside the section, so never before the time of the reading.
+            let current = last.get().and_then(|d| d.current(now()));
+            if current.is_none() {
+                // Gone for good, also after `now` has wrapped.
+                last.set(None)
+            }
+            current
+        })
     }
     fn calibrated_at(&self) -> Option<i32> {
         self.gains

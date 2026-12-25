@@ -1,5 +1,5 @@
 use omnis_core::{
-    calibration::{CAPTURE_TEMP, Gains, RUN_SPAN, START_SPAN},
+    calibration::{CAPTURE_TEMP, Gains, RUN_SPAN, START_SPAN, STOP_SPAN},
     journal::{self, Boot, CHECK, END, Flash, Rotation, START, Step, WORDS},
     light::{Dark, OPTICAL_AFTER_LIGHT_US},
     power::{
@@ -65,6 +65,8 @@ struct Stimulus {
     /// The die now and at the calibration, in 0.25 °C.
     die: Cell<Option<i32>>,
     die_calibrated: Cell<i32>,
+    /// SENS_MON with the sensor supply down.
+    leak: Cell<u16>,
     /// The warning comes while the last VSYS sample is taken.
     warn_at_cut: Cell<bool>,
     /// VSYS at the cut, when it differs.
@@ -92,6 +94,8 @@ enum Event {
     Glitch,
     Removed,
     Warning,
+    /// A new die temperature, or the last one is too old.
+    Die(Option<i32>),
 }
 impl Stimulus {
     fn plug(&self, mv: u16) {
@@ -109,6 +113,7 @@ impl Stimulus {
             Event::Glitch => self.detected.set(true),
             Event::Removed => self.removed.set(true),
             Event::Warning => self.warned.set(true),
+            Event::Die(t) => self.die.set(t),
         }
     }
     fn at_reading(&self) {
@@ -427,7 +432,7 @@ impl Fixture {
                 let mv = self.samples.sensor.get();
                 (mv != u16::MAX).then_some(mv)
             }
-            Channel::Sensor => Some(0),
+            Channel::Sensor => Some(self.samples.leak.get()),
             Channel::Battery => Some(1500),
             Channel::Usb => {
                 self.samples.samples.set(self.samples.samples.get() + 1);
@@ -1183,28 +1188,338 @@ fn the_optics_run_only_near_the_temperature_of_the_calibration() {
             assert!(s.start(false));
         }
     }
-    for (die, runs) in [
-        (Some(96 + RUN_SPAN), true),
-        (Some(96 - RUN_SPAN), true),
-        (Some(96 + RUN_SPAN + 1), false),
-        (Some(96 - RUN_SPAN - 1), false),
-        (None, false),
-    ] {
-        let (mut s, h) = running();
-        h.die.set(die);
-        s.tick(false);
-        assert_eq!(s.running(), runs, "{die:?}");
-        if !runs {
-            // A clean stop on good readings. It starts again by itself once
-            // the die is back, with room to the limit.
-            assert!(cut(&h));
-            assert_eq!((s.state(), s.fault), (State::Temperature, None));
-            assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
-            h.die.set(Some(96 + RUN_SPAN));
-            assert!(!s.start(false));
-            h.die.set(Some(96 + START_SPAN));
-            assert!(s.start(false));
+}
+/// Running, on a record sealed at `at`, with the die still there.
+fn running_since(at: i32) -> (Supervisor<Fixture>, Rc<Stimulus>) {
+    let (mut s, h) = running();
+    h.die_calibrated.set(at);
+    h.die.set(Some(at));
+    s.tick(false);
+    assert!(s.running());
+    (s, h)
+}
+#[test]
+fn leaving_the_range_ends_clean_only_while_the_readings_still_count() {
+    for at in [CAPTURE_TEMP.0, 96, CAPTURE_TEMP.1] {
+        for sign in [-1, 1] {
+            for far in 0..=RUN_SPAN + 80 {
+                let (mut s, h) = running_since(at);
+                let reads = h.reads.get();
+                h.die.set(Some(at + sign * far));
+                s.tick(false);
+                let case = format!("{at} {}", sign * far);
+                if far <= STOP_SPAN {
+                    assert!(s.running(), "{case}");
+                    continue;
+                }
+                assert!(cut(&h) && !h.armed.get(), "{case}");
+                if far <= RUN_SPAN {
+                    assert_eq!((s.state(), s.fault), (State::Temperature, None), "{case}");
+                    let f = s.idle().unwrap();
+                    assert_eq!(&f.words[4..7], &[START, END, CHECK]);
+                    assert_eq!(journal::boot(&*f, true), Boot::Ready(7));
+                    // Room to the limit before it starts again.
+                    h.die.set(Some(at + sign * (START_SPAN + 1)));
+                    assert!(!s.start(false));
+                    h.die.set(Some(at + sign * START_SPAN));
+                    assert!(s.start(false));
+                } else {
+                    // Cut before anything else is measured.
+                    assert_eq!(h.reads.get(), reads, "{case}");
+                    locked_by_temperature(&mut s, &h, &case);
+                }
+            }
         }
+    }
+    assert_eq!((START_SPAN, STOP_SPAN, RUN_SPAN), (52, 56, 60));
+}
+/// Cut, no clean record, and no way back by the temperature alone.
+fn locked_by_temperature(s: &mut Supervisor<Fixture>, h: &Stimulus, case: &str) {
+    assert!(cut(h) && !h.armed.get(), "{case}");
+    assert_eq!(
+        (s.state(), s.fault),
+        (State::Locked, Some(Fault::Temperature)),
+        "{case}"
+    );
+    let f = s.idle().unwrap();
+    assert_eq!(f.words[4], START, "{case}");
+    assert_ne!(f.words[5], END, "{case}");
+    assert_eq!(f.words[6], u32::MAX, "{case}");
+    assert_eq!(journal::boot(&*f, true), Boot::Locked, "{case}");
+    h.die.set(Some(h.die_calibrated.get()));
+    assert!(!s.start(false) && cut(h), "{case}");
+}
+#[test]
+fn a_rail_that_reads_good_only_by_the_heat_never_closes_clean() {
+    // The review's case: sealed at 15 °C and now at 35 °C, up to 30 K apart
+    // with both sensor errors. A rail of 2,100 mV gives code 1,685 there and
+    // reads 2,028.8 mV, inside the window.
+    let g = Gains::derive(true, [3300, 5000, 1500, 1800], [3300, 5000, 1500, 1851], 60).unwrap();
+    let v = Reading::convert(Channel::Sensor, 1685, g.ppm(Channel::Sensor)).unwrap();
+    assert!(v.within(SENSOR_MV) && (v.floor(), v.ceil()) == (2028, 2029));
+    for die in [None, Some(60 + 80), Some(60 + RUN_SPAN + 1)] {
+        // By the tick, and by a stop that anything else asked for first.
+        for asked in [false, true] {
+            let (mut s, h) = running_since(60);
+            h.exact.set(Some(v));
+            h.die.set(die);
+            let reads = h.reads.get();
+            if asked {
+                s.stop()
+            } else {
+                s.tick(false);
+            }
+            assert_eq!(h.reads.get(), reads);
+            locked_by_temperature(&mut s, &h, &format!("{die:?} {asked}"));
+        }
+    }
+}
+#[test]
+fn the_temperature_must_hold_through_the_last_checks() {
+    // The reading may run out, or a new one arrive, at any of the readings
+    // around the cut. After those the rail is judged, and only the two
+    // words are left to write.
+    for die in [None, Some(96 + RUN_SPAN + 1), Some(96 - RUN_SPAN - 1)] {
+        for n in 0..7 {
+            let (mut s, h) = running();
+            h.at_read.set(Some((h.reads.get() + n, Event::Die(die))));
+            s.stop();
+            let case = format!("{die:?} at reading {n}");
+            assert_eq!(h.at_read.get(), None, "{case}");
+            if n < 5 {
+                locked_by_temperature(&mut s, &h, &case)
+            } else {
+                assert!(cut(&h));
+                assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
+            }
+        }
+    }
+}
+#[test]
+fn a_die_out_of_range_before_the_sensor_supply_calls_the_start_off() {
+    // The review's case: the start was allowed, then a new reading came or
+    // the last one ran out while the logic supply settled.
+    for die in [
+        None,
+        Some(96 + START_SPAN + 1),
+        Some(96 - START_SPAN - 1),
+        Some(96 + RUN_SPAN + 1),
+    ] {
+        for wait in [0, REGULATOR_US / 2, REGULATOR_US, 5 * REGULATOR_US] {
+            let (mut s, h) = regulating();
+            h.advance(wait);
+            h.die.set(die);
+            s.tick(false);
+            called_off(&mut s, &h, &format!("{die:?} {wait}"));
+        }
+        // Between the tick's own check and the edge.
+        let (mut s, h) = regulating();
+        h.advance(REGULATOR_US);
+        h.edge
+            .set(Some((Rail::Sensor, When::BeforeCheck, Event::Die(die))));
+        s.tick(false);
+        assert_eq!(h.edge.get(), None);
+        called_off(&mut s, &h, &format!("{die:?} at the check"));
+        // Before the first edge nothing rises at all.
+        let f = Fixture::new();
+        let h = f.samples.clone();
+        let mut s = Supervisor::new(f);
+        h.edge
+            .set(Some((Rail::Logic, When::BeforeCheck, Event::Die(die))));
+        assert!(!s.start(false));
+        assert_eq!((h.edge.get(), h.edges.get()), (None, 0));
+        called_off(&mut s, &h, &format!("{die:?} before the logic supply"));
+    }
+}
+fn regulating() -> (Supervisor<Fixture>, Rc<Stimulus>) {
+    let f = Fixture::new();
+    let h = f.samples.clone();
+    h.die.set(Some(96 + START_SPAN));
+    let mut s = Supervisor::new(f);
+    assert!(s.start(false));
+    assert_eq!(s.state(), State::Regulating);
+    (s, h)
+}
+/// The sensor supply never rose, and the clean record allows a later start.
+fn called_off(s: &mut Supervisor<Fixture>, h: &Stimulus, case: &str) {
+    assert!(cut(h) && !h.ever.get(), "{case}");
+    assert_eq!((s.state(), s.fault), (State::Temperature, None), "{case}");
+    assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
+    assert_eq!(s.start_range(), Some(false), "{case}");
+    h.advance(100_000);
+    s.tick(false);
+    assert!(cut(h) && !h.ever.get(), "{case}");
+    h.die.set(Some(96 + START_SPAN));
+    assert!(s.start(false), "{case}");
+    powered(s, h);
+}
+#[test]
+fn a_start_called_off_closes_clean_only_on_a_quiet_supply() {
+    for (event, fault) in [
+        (Event::Plug, Fault::Interrupted),
+        (Event::Glitch, Fault::Interrupted),
+        (Event::Warning, Fault::Voltage),
+    ] {
+        let (mut s, h) = regulating();
+        h.die.set(None);
+        h.happen(event);
+        s.tick(false);
+        assert!(cut(&h) && !h.ever.get());
+        assert_eq!((s.state(), s.fault), (State::Locked, Some(fault)));
+        assert_ne!(s.idle().unwrap().words[5], END);
+    }
+    // (VSYS, VBUS_MON, SENS_MON)
+    for (vsys, bus, leak, clean) in [
+        (2750, 119, 99, true),
+        (2749, 0, 0, false),
+        (3050, 120, 0, false),
+        (3050, 0, 100, false),
+    ] {
+        let (mut s, h) = regulating();
+        h.die.set(Some(96 + RUN_SPAN + 1));
+        h.vsys.set(vsys);
+        h.bus.set(bus);
+        h.leak.set(leak);
+        s.tick(false);
+        assert!(cut(&h) && !h.ever.get());
+        assert_eq!(
+            s.state() == State::Temperature,
+            clean,
+            "{vsys} {bus} {leak}"
+        );
+        assert_eq!(s.idle().unwrap().words[6] == CHECK, clean);
+    }
+}
+#[test]
+fn a_die_out_of_range_at_the_sensor_edge_or_later_cuts_and_locks() {
+    for die in [None, Some(96 + RUN_SPAN + 1), Some(96 - RUN_SPAN - 1)] {
+        for when in [When::BeforeSet, When::AfterSet] {
+            let (mut s, h) = regulating();
+            h.advance(REGULATOR_US);
+            h.edge.set(Some((Rail::Sensor, when, Event::Die(die))));
+            s.tick(false);
+            assert_eq!(h.edge.get(), None);
+            // Down on return, without another tick.
+            locked_by_temperature(&mut s, &h, &format!("{die:?} {when:?}"));
+        }
+        // Rising, settling, reset, self test and running.
+        for steps in 1..6 {
+            let (mut s, h) = regulating();
+            for _ in 0..steps {
+                h.advance(15_000);
+                s.tick(false);
+            }
+            assert!(h.enabled.get());
+            assert_eq!(s.running(), steps == 5);
+            h.die.set(die);
+            let reads = h.reads.get();
+            h.advance(15_000);
+            s.tick(false);
+            assert_eq!(h.reads.get(), reads);
+            locked_by_temperature(&mut s, &h, &format!("{die:?} {steps}"));
+        }
+    }
+    // The start range no longer matters once the sensor supply is up. Past
+    // the stop limit, still inside the hard one, the start completes and
+    // the session ends clean at the next tick.
+    for (die, ends) in [(96 + STOP_SPAN, false), (96 + RUN_SPAN, true)] {
+        for steps in 1..5 {
+            let (mut s, h) = regulating();
+            for step in 0..5 {
+                if step == steps {
+                    h.die.set(Some(die))
+                }
+                h.advance(15_000);
+                s.tick(false);
+            }
+            assert!(s.running());
+            s.tick(false);
+            assert_eq!(cut(&h), ends);
+            assert_eq!(s.fault, None);
+            if ends {
+                assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
+            }
+        }
+    }
+}
+#[test]
+fn the_bench_measures_whatever_the_die_does_meanwhile() {
+    // The bench checks the die before it starts, and the captured value
+    // when the calibration is saved. No sensor is mounted.
+    for die in [None, Some(96 + 400)] {
+        for sealed in [false, true] {
+            let mut f = Fixture::new();
+            f.usb = true;
+            f.samples.bus.set(5000);
+            f.samples.uncalibrated.set(!sealed);
+            let h = f.samples.clone();
+            let mut s = Supervisor::new(f);
+            assert!(s.start_measurement());
+            h.die.set(die);
+            powered(&mut s, &h);
+            for _ in 0..400 {
+                h.advance(10_000);
+                s.tick(false);
+            }
+            assert_eq!(s.fault, Some(Fault::MeasurementComplete));
+            assert!(cut(&h));
+        }
+    }
+}
+#[test]
+fn after_a_temperature_stop_only_a_new_key_starts_the_optics() {
+    for back in [false, true] {
+        let (mut s, h) = running();
+        let mut gate = OpticalGate::default();
+        assert!(gate.update(false, true, s.start_range()));
+        // Out of the range for a start but still running: nothing changes.
+        h.die.set(Some(96 + STOP_SPAN));
+        s.tick(false);
+        assert!(gate.update(false, false, s.start_range()));
+        h.die.set(Some(96 + STOP_SPAN + 1));
+        s.tick(false);
+        assert_eq!(s.state(), State::Temperature);
+        if back {
+            // The next reading is good before the power task looks again.
+            h.die.set(Some(96));
+        }
+        assert!(!gate.update(false, false, s.start_range()));
+        if !back {
+            // A key does not count until the die is back.
+            assert!(!gate.update(false, true, s.start_range()));
+            h.die.set(None);
+            assert!(!gate.update(false, true, s.start_range()));
+            h.die.set(Some(96 + START_SPAN + 1));
+            assert!(!gate.update(false, true, s.start_range()));
+            h.die.set(Some(96 + START_SPAN));
+        }
+        for _ in 0..5000 {
+            h.advance(1000);
+            assert!(!gate.update(false, false, s.start_range()));
+        }
+        assert_eq!(s.state(), State::Off);
+        assert!(gate.update(false, true, s.start_range()));
+        assert!(gate.update(false, false, s.start_range()));
+        assert!(s.start(false));
+    }
+}
+#[test]
+fn the_key_that_woke_the_half_counts_before_the_first_temperature() {
+    // The die is first read shortly after boot.
+    for (die, starts) in [(96, true), (96 + START_SPAN + 1, false)] {
+        let f = Fixture::new();
+        let h = f.samples.clone();
+        h.die.set(None);
+        let mut s = Supervisor::new(f);
+        let mut gate = OpticalGate::default();
+        assert!(gate.update(false, true, s.start_range()));
+        assert_eq!(s.state(), State::Temperature);
+        assert!(!s.start(false) && !h.regulator.get());
+        h.die.set(Some(die));
+        assert_eq!(gate.update(false, false, s.start_range()), starts);
+        // Out of range the key is forgotten for good.
+        h.die.set(Some(96));
+        assert_eq!(gate.update(false, false, s.start_range()), starts);
     }
 }
 #[test]
@@ -1542,7 +1857,7 @@ fn a_right_booted_on_usb_refuses_the_optics_before_any_reading() {
     let mut gate = OpticalGate::default();
     for _ in 0..5000 {
         h.advance(1000);
-        assert!(!gate.update(s.supply().usb, true));
+        assert!(!gate.update(s.supply().usb, true, s.start_range()));
         assert!(!s.start(false));
         s.tick(false);
     }

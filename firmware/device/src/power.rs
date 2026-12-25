@@ -208,9 +208,10 @@ pub async fn thermometer(m: &'static nrf_mpsl::MultiprotocolServiceLayer<'static
                     Ok(Ok(()))
                 );
         if steady {
+            let at = now();
             let raw = m.get_temperature().raw();
             TEMP.store(raw, Release);
-            die(raw)
+            die(raw, at)
         }
         drop(crystal);
         Timer::after_secs(1).await
@@ -401,7 +402,7 @@ pub async fn run(
         }
         host.update(s, right, changed);
         let activity = ACTIVITY.swap(false, AcqRel) && !changed;
-        let authorized = gate.update(host.usb, activity);
+        let authorized = gate.update(host.usb, activity, s.start_range());
         if let Some(ok) = w.finished.take() {
             Request::finish(ok)
         }

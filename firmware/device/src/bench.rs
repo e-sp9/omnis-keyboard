@@ -29,6 +29,7 @@ pub static OMNIS_BENCH: [AtomicU32; 27] = [const { AtomicU32::new(0) }; 27];
 fn temperature() -> i32 {
     // No MPSL or SDC in this image. The normal firmware uses MPSL.
     let t = embassy_nrf::pac::TEMP;
+    let at = now();
     t.events_datardy().write_value(0);
     t.tasks_start().write_value(1);
     while t.events_datardy().read() == 0 {
@@ -36,7 +37,7 @@ fn temperature() -> i32 {
     }
     let raw = t.temp().read() as i32;
     t.tasks_stop().write_value(1);
-    die(raw);
+    die(raw, at);
     raw
 }
 
