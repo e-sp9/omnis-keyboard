@@ -70,7 +70,6 @@ pub enum Fault {
     Voltage,
     Timeout,
     Simulated,
-    NoBackup,
     MeasurementComplete,
     /// The status lamp was lit when a stop check began, or lit at any time
     /// since the optics rose.

@@ -1,13 +1,13 @@
 //! SWD mailbox. No USB enumeration, radio or automatic test pulse.
 use crate::{
-    board::{Board, clear_edges, now},
+    board::{Board, clear_edges, now, pof_clear},
     light::{self, Lamp},
 };
 use core::sync::atomic::{AtomicU32, Ordering::*};
 use embassy_time::Timer;
 use omnis_core::{
     calibration::{Gains, recalibrate},
-    light::{LAMP, Measurement, OPTICAL_AFTER_LIGHT_US},
+    light::{CYCLES, Measurement, OPTICAL_AFTER_LIGHT_US},
     power::{Channel::*, Reading, vbus_ok},
     sensor::Fault,
     supervisor::{State, Supervisor},
@@ -15,8 +15,8 @@ use omnis_core::{
 
 const TEST: u32 = 0x5445_5354;
 const MEASURE: u32 = 0x5450_3132;
-/// High half of a lamp command. The low half is 0 for dark or a duty cycle
-/// of 10..=1000 permille. The enable never stays high at zero duty.
+/// High half of a lamp command. The low half is 0 for dark or the number of
+/// pump cycles, 1..=100, in each dimming period of 100.
 const LIGHT: u32 = 0x4c45;
 
 // Single-command protocol: command, status, system, USB, battery, optical,
@@ -98,41 +98,35 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
         _ => 16,
     }
 }
+/// The cell, on battery also as the reading that permits light.
 fn measure(s: &mut Supervisor<Board>) -> (Option<u16>, bool) {
-    let before = s.supply();
-    let Some(board) = s.idle() else {
-        return (None, false);
+    let kind = if s.supply().usb {
+        Measurement::Periodic
+    } else {
+        Measurement::Light
     };
-    light::guard(true);
-    let sample = board.measure_cell(Measurement::Bench);
-    light::guard(false);
     // A supply edge during the reading leaves no reading at all.
-    let Some(sample) = sample else {
+    let Some(sample) = s.idle().and_then(|board| board.measure_cell(kind)) else {
         return (None, false);
     };
-    let good = !before.usb
-        && before.pf_high
-        && s.supply().same_session(before)
-        && light::cell(sample, None);
+    let good = kind == Measurement::Light && light::cell(sample, None);
     (sample.mv.map(Reading::floor), good)
 }
 
-/// On battery only, so the sag of a bench cell can be measured. This image
-/// never connects D+, so the lamp stays dark on USB. Never with the optical
-/// rail up. Only after a reading of at least 1150 mV, taken just now with
-/// the enable low. Returns the result code and the wanted PWM compare
-/// value.
+/// On battery only, as in the normal image, and never with the optical rail
+/// up. Only after a reading of at least 1150 mV, taken just now with the
+/// lamp dark. Returns the result code and the wanted pump cycles.
 fn lamp_command(
     s: &mut Supervisor<Board>,
     right: bool,
     lamp: &Lamp,
     arg: u16,
 ) -> (u32, Option<u16>) {
-    let ticks = match arg {
+    match arg {
         0 => return (8, None),
-        10..=1000 => LAMP.duty_ticks(arg),
+        1..=CYCLES => (),
         _ => return (16, None),
-    };
+    }
     let supply = s.supply();
     if supply.transition
         || supply.usb
@@ -144,7 +138,7 @@ fn lamp_command(
     if !lamp.lit() && !measure(s).1 {
         return (20, None);
     }
-    (7, Some(ticks))
+    (7, Some(arg))
 }
 pub async fn run(
     board: Board,
@@ -159,28 +153,42 @@ pub async fn run(
     let mut peak = 0;
     let mut baseline = temperature();
     let mut last = now().wrapping_sub(100_000);
+    let mut warned = false;
+    let mut usb = s.supply().usb;
     loop {
         let command = OMNIS_BENCH[0].swap(0, AcqRel);
         let supply = s.supply();
         let active = matches!(
             s.state(),
-            State::Rising | State::Settling | State::Calibrating
+            State::Regulating | State::Rising | State::Settling | State::Calibrating
         );
-        if supply.transition {
+        if supply.low {
+            // The hardware has cut the optics and the lamp. Latch it for
+            // word 10, so that a slow sweep of the supply shows the point.
+            warned = true;
+        }
+        if supply.transition || supply.low {
             // Any supply change darkens the lamp at once. It then waits for
             // a new reading on battery.
-            light::revoke();
+            light::cut();
             if want.take().is_some() {
                 out(9, 20)
             }
         }
-        if supply.transition || !supply.usb {
+        // The right sees no transition when USB comes. Its event is dealt
+        // with here and must not stay latched.
+        let came = supply.usb && !usb;
+        usb = supply.usb;
+        if supply.transition || supply.low || came || !supply.usb {
             s.stop();
             if active {
                 out(9, 2);
                 discharge = Some(now());
             }
             clear_edges();
+            if supply.low {
+                pof_clear()
+            }
         }
         if command >> 16 == LIGHT {
             let (code, next) = lamp_command(&mut s, right, &lamp, command as u16);
@@ -192,7 +200,7 @@ pub async fn run(
             // goes on feeding the watchdog.
             if want.take().is_some() || lamp.lit() {
                 light::cut();
-                lamp.drive(false, 0);
+                lamp.drive(0);
             }
             if light::dark_for().is_none_or(|d| d.us < OPTICAL_AFTER_LIGHT_US) {
                 let _ = OMNIS_BENCH[0].compare_exchange(0, command, AcqRel, Acquire);
@@ -212,7 +220,7 @@ pub async fn run(
         }
         let energized = matches!(
             s.state(),
-            State::Rising | State::Settling | State::Calibrating
+            State::Regulating | State::Rising | State::Settling | State::Calibrating
         );
         if energized {
             let before = now();
@@ -242,11 +250,10 @@ pub async fn run(
                 out(8, now().wrapping_sub(discharge.take().unwrap()))
             }
         }
-        // The two START checks run independently of periodic telemetry.
-        if !energized && lamp.lit() && light::need().is_some() {
-            let (cell, good) = measure(&mut s);
-            out(4, u32::from(cell.unwrap_or(u16::MAX)));
-            if !good {
+        // The cell is not read while the lamp is lit.
+        if lamp.lit() {
+            let floor = supply.threshold();
+            if s.sample(System).is_none_or(|v| !v.at_least(floor)) {
                 light::cut();
                 want = None;
                 out(9, 20);
@@ -267,12 +274,7 @@ pub async fn run(
                 u32::from(s.sample(System).map_or(u16::MAX, Reading::floor)),
             );
             out(3, u32::from(s.sample(Usb).map_or(u16::MAX, Reading::floor)));
-            let (cell, good) = measure(&mut s);
-            if lamp.lit() && !good {
-                light::cut();
-                want = None;
-                out(9, 20)
-            }
+            let cell = if lamp.lit() { None } else { measure(&mut s).0 };
             out(4, u32::from(cell.unwrap_or(u16::MAX)));
             if right {
                 out(
@@ -286,9 +288,7 @@ pub async fn run(
                 }
                 out(
                     10,
-                    u32::from(supply.usb)
-                        | u32::from(right && supply.pf_high) << 1
-                        | u32::from(b.stored()) << 2,
+                    u32::from(supply.usb) | u32::from(warned) << 1 | u32::from(b.stored()) << 2,
                 );
             }
             OMNIS_BENCH[11].fetch_add(1, Release);
@@ -306,10 +306,9 @@ pub async fn run(
                 }
             },
         );
-        // The same sequencer as the normal image: wait after the last
-        // turn-off, settling wait, floor, turn-off and the cap from the
-        // enable rising.
-        let step = lamp.drive(want.is_some(), want.unwrap_or(0));
+        // The same sequencer as the normal image: the wait after the last
+        // turn-off, and the cap from the start of the pump.
+        let step = lamp.drive(want.unwrap_or(0));
         if want.is_some() && !step.shown {
             want = None;
             out(
@@ -324,6 +323,7 @@ pub async fn run(
             )
         }
         light::guard(want.is_some());
+        light::optics(s.powered());
         light::watch();
         watchdog.pet();
         // Keep checking supply edges between the supervisor's 10 ms

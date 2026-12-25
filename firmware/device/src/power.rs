@@ -11,13 +11,16 @@ use embassy_nrf::{
     usb::vbus_detect::SoftwareVbusDetect,
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use embassy_time::{Duration, Instant, Timer, with_timeout};
+use embassy_time::{Duration, Timer, with_timeout};
 use omnis_core::{
     calibration::recalibrate,
-    light::{Measurement, Output, PLUG_MS, Radio, Sample, TX_WAIT_US, bus_ready, since},
-    power::{Battery, Channel, Link, Monitor, OpticalGate, Reading, Source, under_load},
+    light::{Measurement, Output, Radio, since},
+    power::{
+        Battery, CELL_EVERY_S, CELL_RECHECK_S, Channel, Link, Monitor, OpticalGate, Reading,
+        Source, under_load,
+    },
     schedule::Stall,
-    sensor::{Delta, Fault, MotionBuffer, Rotation},
+    sensor::{Delta, MotionBuffer, Rotation},
     supervisor::{Port, State, Supervisor},
 };
 use rmk::{
@@ -45,15 +48,9 @@ pub static OMNIS_SLOT: AtomicU32 = AtomicU32::new(0);
 pub fn notify() {
     WAKE.signal(())
 }
-/// Power task only: wait up to `us`, less if woken. A wake taken here is
-/// handed back with `notify` once the wait is over.
-pub async fn nap(us: u64) {
-    let _ = with_timeout(Duration::from_micros(us), WAKE.wait()).await;
-}
-/// A battery reading takes the 8 periodic conversions, about 1.1 ms, then
-/// up to `TX_WAIT_US` after the 1 ms settling for M_load. It starts only
+/// The 8 conversions of a battery reading take about 0.3 ms. It starts only
 /// with this much time before the next 950 ms optical check.
-const BATTERY_ROOM_US: u32 = 30_000;
+const BATTERY_ROOM_US: u32 = 10_000;
 pub struct UsbIrq;
 impl interrupt::typelevel::Handler<interrupt::typelevel::USBD> for UsbIrq {
     unsafe fn on_interrupt() {
@@ -199,8 +196,6 @@ pub async fn bridge(m: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>, ri
 struct Host {
     vbus: &'static SoftwareVbusDetect,
     usb: bool,
-    /// `PLUG_MS` have passed since USB came.
-    plugged: bool,
     connected: bool,
     tested: bool,
     advertised: bool,
@@ -209,24 +204,19 @@ struct Host {
     monitor: Monitor,
 }
 impl Host {
-    fn update(&mut self, s: &mut Supervisor<Board>, right: bool, inserted: bool) {
+    fn update(&mut self, s: &mut Supervisor<Board>, right: bool, changed: bool) {
         let supply = s.supply();
-        if inserted || supply.transition {
-            if right && supply.usb && !supply.transition {
-                s.inserted()
-            } else {
-                s.stop();
-                s.source = Source::Unknown;
-            }
+        if changed || supply.transition {
+            // Also when USB comes: the optics stop at once.
+            s.stop();
+            s.source = Source::Unknown;
             clear_edges();
             self.usb = supply.usb;
-            self.plugged = false;
             self.changed = now();
             self.tested = false;
             self.connected = false;
             self.advertised = false;
             self.monitor = Monitor::default();
-            s.monitor(None);
             if !right {
                 self.vbus.detected(false);
                 arm_deadline(false);
@@ -236,15 +226,8 @@ impl Host {
                 ENUMERATED.store(false, Release)
             }
         }
-        if !self.usb {
-            return;
-        }
-        self.plugged |= now().wrapping_sub(self.changed) >= PLUG_MS as u32 * 1000;
-        // The right never connects D+. With D+ off it reads VBUS_MON on
-        // every poll only while an insertion during an optical session is
-        // being closed, and otherwise when a flash operation asks.
-        if right {
-            s.finish_insertion(now().wrapping_sub(self.changed));
+        // The right never connects D+.
+        if !self.usb || right {
             return;
         }
         if !self.advertised
@@ -284,14 +267,10 @@ impl Host {
         }
         // Every poll, including the first one after a slot, samples before
         // any battery conversion, offset calibration or other long work.
-        if cfg!(feature = "status-light-qualified") && !supply.suspended {
-            light::guard(true);
-        }
         let supply_gen = light::generation();
         let started = timer();
-        let sampled_start_us = Instant::now().as_micros();
+        let sampled = now();
         let mv = s.sample(Channel::Usb);
-        let sampled_end_us = Instant::now().as_micros();
         // Check the previous deadline and publish without a TIMER2 IRQ
         // between accepting the reading and arming the next deadline.
         let link = cortex_m::interrupt::free(|_| {
@@ -299,26 +278,13 @@ impl Host {
             let after = s.supply();
             let valid = supply_gen == light::generation() && !after.transition && after.usb;
             let reading = if late || !valid { None } else { mv };
-            let sample = Sample {
-                kind: Measurement::Usb(s.source),
-                mv: reading,
-                sampled_start_us,
-                sampled_end_us,
-                supply_gen,
-            };
-            // The lamp acts first. D+ has an independent count.
-            light::vbus(sample, s.source);
             let link = self.monitor.observe(s.source, reading, late);
             if link == Link::Keep && renew_deadline(started) {
-                // Do not republish a pre-cut reading to the supervisor.
-                s.monitor(reading.filter(|_| supply_gen == light::generation()));
                 return link;
             }
-            light::darken();
             USBD.usbpullup().write(|w| w.set_connect(false));
             arm_deadline(false);
             MISSED.store(false, Release);
-            s.monitor(None);
             if link == Link::Keep {
                 return self.monitor.observe(s.source, None, true);
             }
@@ -329,13 +295,7 @@ impl Host {
             self.connected = false;
             s.source = Source::Unknown;
         }
-        self.last_bus = sampled_start_us as u32
-    }
-    /// The USB path may light: the connect burst passed, which needs a
-    /// sealed calibration, and D+ is connected, so the lamp's VBUS watch
-    /// runs. Never on the right, which keeps D+ off.
-    fn bus(&self) -> bool {
-        self.usb && bus_ready(self.plugged, self.tested, self.connected)
+        self.last_bus = sampled
     }
 }
 
@@ -345,7 +305,6 @@ pub async fn run(
     right: bool,
     vbus: &'static SoftwareVbusDetect,
     mut watchdog: embassy_nrf::wdt::WatchdogHandle,
-    mut tx: crate::tx::Capture,
 ) {
     static WORK: StaticCell<Work> = StaticCell::new();
     slot::release(WORK.init(Work {
@@ -356,7 +315,6 @@ pub async fn run(
     let mut host = Host {
         vbus,
         usb: false,
-        plugged: false,
         connected: false,
         tested: false,
         advertised: false,
@@ -396,28 +354,29 @@ pub async fn run(
         if !right {
             bus_power()
         }
-        if take_battery_warning() {
+        if pof_seen() {
+            // The hardware has cut the optics and the lamp. Close the
+            // session as abnormal, then clear the warning. While VSYS stays
+            // low, the readings before the next start refuse it.
             s.stop();
-            // The cell may be failing: no light until a new reading.
-            light::revoke();
+            light::cut();
+            pof_clear();
             next_battery = soon(last_cell)
         }
-        consume_pf();
         let supply = s.supply();
-        let inserted = host.usb != supply.usb;
-        if inserted || supply.transition {
+        let changed = host.usb != supply.usb;
+        if changed || supply.transition {
             last_io = now();
             // Any supply change darkens the lamp at once. On battery it then
-            // waits for a new reading, on USB for the plug-in checks. A cell
-            // read on USB, or changed under USB, never counts.
-            light::revoke();
+            // waits for a new reading. A cell read on USB, or changed under
+            // USB, never counts.
+            light::cut();
             if !supply.usb {
                 next_battery = soon(last_cell)
             }
         }
-        host.update(s, right, inserted);
-        light::bus(host.bus());
-        let activity = ACTIVITY.swap(false, AcqRel) && !inserted;
+        host.update(s, right, changed);
+        let activity = ACTIVITY.swap(false, AcqRel) && !changed;
         let authorized = gate.update(host.usb, activity);
         if let Some(ok) = w.finished.take() {
             Request::finish(ok)
@@ -431,12 +390,7 @@ pub async fn run(
         if !host.usb && now().wrapping_sub(LAST_INPUT.load(Acquire)) >= 1_800_000_000 {
             STOP.store(true, Release)
         }
-        // An insertion takes precedence over a queued settings update.
-        // Host::update closes after two stable readings, never on the edge.
-        s.inserted();
-        if (STOP.load(Acquire) || (pending.is_some() && s.running()))
-            && !(s.running() && s.supply().usb && s.source == Source::Detached)
-        {
+        if STOP.load(Acquire) || (pending.is_some() && s.running()) {
             s.stop()
         }
         if STOP.load(Acquire)
@@ -519,7 +473,6 @@ pub async fn run(
         if right {
             OMNIS_OPTICAL.store(
                 match s.state() {
-                    State::Locked if s.fault == Some(Fault::NoBackup) => 8,
                     State::Locked => 2,
                     State::Uncalibrated => 3,
                     State::Servicing if now().wrapping_sub(progress) >= 60_000_000 => 5,
@@ -532,9 +485,6 @@ pub async fn run(
             )
         }
         let temp = TEMP.load(Acquire);
-        // M_load uses the SAADC alone and only on battery, with nothing
-        // queued that needs the board.
-        let load_ok = !host.usb && w.job.is_none() && pending.is_none() && !STOP.load(Acquire);
         if temp != i32::MIN
             && (baseline == i32::MIN || recalibrate(baseline, temp))
             && !s.supply().suspended
@@ -551,23 +501,11 @@ pub async fn run(
             && !light::lit()
             && let Some(board) = s.between_checks(BATTERY_ROOM_US)
         {
-            // The periodic reading, then M_load from a packet. Neither
-            // authorizes a light or advances either START check, but a low
-            // or failed value still vetoes a pending light. A supply edge or
-            // stop request ends the reading without a value, and the loop
-            // deals with the cause first.
+            // It never authorizes a light, but a low or failed value cuts a
+            // pending one. A supply edge or stop request ends the reading
+            // without a value, and the loop deals with the cause first.
             if let Some(rest) = board.measure_cell(Measurement::Periodic) {
-                let rest = rest.mv.map(Reading::floor);
-                let load = if load_ok && board.supply().on_battery() {
-                    let limit = Instant::now().as_micros() + crate::tx::SETTLE_US + TX_WAIT_US;
-                    crate::tx::capture(board, &mut tx, limit, || true)
-                        .await
-                        .mv
-                        .map(Reading::floor)
-                } else {
-                    None
-                };
-                let cell = under_load(rest, load, host.usb);
+                let cell = under_load(rest.mv.map(Reading::floor), host.usb);
                 let level = cell.and_then(|v| battery.update(v, host.usb));
                 LEVEL.signal(level);
                 light::reading(cell);
@@ -579,38 +517,52 @@ pub async fn run(
                     s.stop();
                     STOP.store(true, Release)
                 }
-                next_battery = now().wrapping_add(60_000_000)
+                let wait = if battery.doubtful() {
+                    CELL_RECHECK_S
+                } else {
+                    CELL_EVERY_S
+                };
+                next_battery = now().wrapping_add(wait * 1_000_000)
             } else {
                 next_battery = now().wrapping_add(100_000)
             }
         }
         OMNIS_SLOT.store(stall.observe(w.job.as_ref().map(Job::kind), now()), Release);
-        // No lamp once shutdown is requested, during a USB suspend, nor on
-        // the right while the optics are powered, about to start or
-        // rewriting their stop record. A key press after boot arms the
-        // optics, which start 2 s after boot, just when the lamp may first
-        // light. The optics go first, so the lamp stays dark from the press.
-        // A hold darkens a lit lamp at once.
+        light::optics(s.powered());
+        // No lamp once shutdown is requested, nor on the right while the
+        // optics are powered, about to start or rewriting their stop record.
+        // A key press after boot arms the optics, which start 2 s after
+        // boot, just when the lamp may first light. The optics go first, so
+        // the lamp stays dark from the press. A hold darkens a lit lamp at
+        // once.
         let armed = authorized && s.state() == State::Off && !STOP.load(Acquire);
         let optics = right
             && (armed
                 || matches!(w.job, Some(Job::Start))
                 || !matches!(s.state(), State::Off | State::Locked | State::Uncalibrated));
         light::hold(STOP.load(Acquire) || yielding || optics || s.supply().suspended);
-        // During a TX capture keep the unique supervisor reference, so a
-        // slot cannot repurpose SAADC. USB, optics, flash and calibration
-        // all take precedence. Only idle battery operation reaches here.
+        // A lit lamp takes no battery reading. A sagging VSYS ends the light
+        // before the power-fail warning would.
+        if light::lit() {
+            let floor = s.supply().threshold();
+            if s.sample(Channel::System).is_none_or(|v| !v.at_least(floor)) {
+                light::cut()
+            }
+        }
+        // The cue task asked for a reading of its own. Optics, flash and
+        // calibration take precedence.
         #[cfg(feature = "status-light-qualified")]
         if !host.usb
             && !optics
             && !STOP.load(Acquire)
             && w.job.is_none()
             && !yielding
-            && let Some(need) = light::need()
+            && !light::lit()
+            && let Some(id) = light::need()
             && let Some(board) = s.idle()
+            && let Some(sample) = board.measure_cell(Measurement::Light)
         {
-            let sample = crate::tx::measure(board, &mut tx, need).await;
-            light::cell(sample, Some(need));
+            light::cell(sample, Some(id));
         }
         light::watch();
         let current = slot::THREAD_TICK.load(Acquire);

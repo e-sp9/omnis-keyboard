@@ -1,33 +1,9 @@
-//! The pin sequence shared by the normal image and the bench, its gates and
-//! the cutoff arithmetic.
-use omnis_core::{
-    light::*,
-    power::{CONNECT_SAMPLES, Channel, Reading, Source, VBUS_KEEP_MV},
-};
-const fn r(mv: u16) -> Reading {
-    Reading::mv(mv)
-}
+//! The charge pump's edge order, the sequencer shared by the normal image
+//! and the bench, and the cutoff arithmetic.
+use omnis_core::light::*;
 
-const SETTLE: u64 = guarded(LAMP.settle_ms as u64 * 1000);
 const RESTART: u64 = guarded(RESTART_AFTER_LIGHT_US);
-
-// No write latency in the ideal trace. Hardware timing tests supply
-// delayed completion times to Sequencer::drive directly.
-trait InstantWrite {
-    fn step(&mut self, hw: &Hardware, t: u64, power: bool, ticks: u16, gate: Gate) -> Step;
-}
-impl InstantWrite for Sequencer {
-    fn step(&mut self, hw: &Hardware, t: u64, power: bool, ticks: u16, gate: Gate) -> Step {
-        self.drive(hw, t, power, ticks, gate, |_| (true, t))
-    }
-}
-const PERIOD: u64 = guarded(1_000);
 const CAP: u64 = CAP_MS * 1000;
-const FLOOR: u16 = 10;
-const LIT: Pins = Pins {
-    enable: true,
-    ticks: 0,
-};
 
 struct Rng(u64);
 impl Rng {
@@ -39,368 +15,296 @@ impl Rng {
     }
 }
 
-/// Physical pin levels over time, checked against the board's rules after
-/// every step.
-struct Trace {
-    enable: bool,
-    ticks: u16,
-    rise: Option<u64>,
-    /// When the PWM first ran in this rise.
-    pulse: Option<u64>,
-    fell: u64,
-    rises: usize,
-    /// Rise and fall of the last enable pulse.
-    last: Option<(u64, u64)>,
+/// The rule itself, written out without the implementation: which half
+/// cycle may follow which.
+const ALLOWED: [(Pump, Pump); 7] = [
+    (Pump::Low, Pump::Low),
+    (Pump::Low, Pump::Charge),
+    (Pump::Charge, Pump::Charge),
+    (Pump::Charge, Pump::Lift),
+    (Pump::Lift, Pump::Lift),
+    (Pump::Lift, Pump::Charge),
+    // The only way to stop: both outputs fall together at the end of the
+    // high half of LED_PUMP.
+    (Pump::Lift, Pump::Low),
+];
+
+/// Pin levels as the PWM peripheral makes them, tick by tick, from the
+/// words it loads. Counter up, one word per cycle, two channel groups.
+struct Pwm {
+    pins: (bool, bool),
+    edges: usize,
 }
-impl Trace {
-    /// `fell`: when both pins were low at the start, as at reset.
-    fn new(fell: u64) -> Self {
+impl Pwm {
+    fn new() -> Self {
         Self {
-            enable: false,
-            ticks: 0,
-            rise: None,
-            pulse: None,
-            fell,
-            rises: 0,
-            last: None,
+            pins: (false, false),
+            edges: 0,
         }
     }
-    fn apply(&mut self, t: u64, step: &Step, gate: Gate, power: bool) {
-        let p = step.pins;
-        assert!(p.enable || p.ticks == 0, "PWM with the enable low at {t}");
-        assert!(
-            p.ticks == 0 || (FLOOR..=LAMP.top).contains(&p.ticks),
-            "duty {} at {t}",
-            p.ticks
-        );
-        if p.enable && !self.enable {
-            assert!(gate.start && power, "rose without a start at {t}");
-            assert!(gate.quiet, "rose while the radio may send at {t}");
-            let quiet = t - self.fell;
-            assert!(quiet >= RESTART, "rose {quiet} us after the fall");
-            self.rise = Some(t);
-            self.pulse = None;
-            self.rises += 1;
+    /// Set both pins at the same instant, checking the board's rule.
+    fn set(&mut self, led_on: bool, led_pump: bool) {
+        let next = (led_on, led_pump);
+        if next == self.pins {
+            return;
         }
-        if p.enable {
-            let on = t - self.rise.unwrap();
-            if p.ticks > 0 {
-                assert!(on >= SETTLE, "PWM {on} us after the rise");
-                if self.pulse.is_none() {
-                    // The first pulse needs a sample from after the wait.
-                    assert!(gate.start && gate.sampled >= self.rise.unwrap() + SETTLE);
-                    self.pulse = Some(t)
+        self.edges += 1;
+        let half = |(on, pump)| Pump::from_levels(on, pump).expect("LED_PUMP high alone");
+        let pair = (half(self.pins), half(next));
+        assert!(ALLOWED.contains(&pair), "{pair:?}");
+        self.pins = next
+    }
+    fn cycle(&mut self, word: u32) {
+        for tick in 0..CYCLE_TICKS {
+            let level = |compare: u16| {
+                let reached = tick >= compare & 0x7fff;
+                if compare & 0x8000 != 0 {
+                    !reached
+                } else {
+                    reached
                 }
-            } else {
-                // Never high in the dark but while it settles.
-                assert!(self.pulse.is_none(), "enable high at zero duty at {t}");
-                assert!(on < SETTLE + START_WAIT_US + 1_000, "settled for {on} us");
-            }
+            };
+            self.set(level(word as u16), level((word >> 16) as u16))
         }
-        if !p.enable && self.enable {
-            self.last = Some((self.rise.unwrap(), t));
-            self.rise = None;
-            self.fell = t
-        }
-        if !gate.keep {
-            assert_eq!(p, Pins::DARK, "closed gate at {t}");
-        }
-        // A burst may overlap only a lamp past its first full PWM period.
-        if p.enable && !gate.quiet {
-            assert!(
-                self.pulse.is_some_and(|first| t >= first + PERIOD),
-                "starting while the radio may send at {t}"
+    }
+    /// STOP: the running cycle ends, then both pins go to their latches.
+    fn stop(&mut self) {
+        self.set(false, false)
+    }
+}
+fn period(lit: u16) -> &'static [u32] {
+    &TABLE[window(lit)..][..usize::from(CYCLES)]
+}
+
+#[test]
+fn pump_edges_follow_the_board_order_and_nothing_else() {
+    let all = [Pump::Low, Pump::Charge, Pump::Lift];
+    for last in all {
+        for next in all {
+            assert_eq!(
+                next.may_follow(last),
+                ALLOWED.contains(&(last, next)),
+                "{last:?} to {next:?}"
             );
         }
-        self.enable = p.enable;
-        self.ticks = p.ticks
     }
+    // LED_ON alone falling after a low half of LED_PUMP.
+    assert!(!Pump::Low.may_follow(Pump::Charge));
+    // Starting with LED_PUMP high, before anything is charged.
+    assert!(!Pump::Lift.may_follow(Pump::Low));
+    assert_eq!(Pump::from_levels(false, true), None);
 }
 
 #[test]
-fn pwm_starts_40_ms_after_the_actual_rise_however_it_is_polled() {
-    // The bench asks for a duty at once; the lamp task polls late or early.
-    for seed in 1..=200u64 {
-        let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ seed);
-        let start = RESTART + rng.next(1 << 40);
-        let mut seq = Sequencer::new(0);
-        let mut pins = Trace::new(0);
-        let mut t = start;
-        let ticks = 1 + rng.next(1_000) as u16;
-        let mut first = None;
-        while t - start < 4_000_000 {
-            let step = seq.step(&LAMP, t, true, ticks, Gate::OPEN);
-            pins.apply(t, &step, Gate::OPEN, true);
-            if step.pins.ticks > 0 && first.is_none() {
-                first = Some(t - pins.rise.unwrap())
-            }
-            t += 1 + rng.next(if seed % 2 == 0 { 2_000 } else { 15_000 })
-        }
-        assert!(first.unwrap() >= SETTLE);
-        assert_eq!(pins.rises, 1);
+fn wrong_orders_are_detected() {
+    // (LED_ON, LED_PUMP) compare values, as the PWM loads them.
+    let word = |on: u16, pump: u16| u32::from(on) | u32::from(pump) << 16;
+    let (top, half) = (CYCLE_TICKS, CYCLE_TICKS / 2);
+    let lit = word(0x8000 | top, half);
+    let dark = word(0x8000, 0x7fff);
+    assert_eq!(halves(lit), Some([Pump::Charge, Pump::Lift]));
+    assert_eq!(halves(dark), Some([Pump::Low, Pump::Low]));
+    assert!(ordered(Pump::Low, &[dark, lit, lit, dark, lit]));
+    // LED_PUMP high first and low second, the usual polarity: the cycle
+    // ends on a low half, so stopping there drops LED_ON alone.
+    let reversed = word(0x8000 | top, 0x8000 | half);
+    assert_eq!(halves(reversed), Some([Pump::Lift, Pump::Charge]));
+    assert!(!ordered(Pump::Low, &[reversed]));
+    assert!(!ordered(Pump::Lift, &[reversed]));
+    // LED_ON falls in the middle of the cycle, or a tick away from the
+    // edge of LED_PUMP.
+    for on in [half, half - 1, half + 1, top - 1] {
+        assert!(!ordered(Pump::Low, &[word(0x8000 | on, half)]), "{on}");
     }
-    // The wake hint lands exactly on the end of the settling wait.
-    let t0 = RESTART + 7;
-    let mut seq = Sequencer::new(0);
-    let step = seq.step(&LAMP, t0, true, 375, Gate::OPEN);
-    assert_eq!((step.pins, step.wake), (LIT, Some(SETTLE)));
-    assert!(seq.strict());
-    let step = seq.step(&LAMP, t0 + SETTLE - 1, true, 375, Gate::OPEN);
-    assert_eq!((step.pins.ticks, step.wake), (0, Some(1)));
-    let step = seq.step(&LAMP, t0 + SETTLE, true, 375, Gate::OPEN);
-    assert_eq!((step.pins.ticks, step.wake), (375, Some(PERIOD)));
+    // LED_PUMP switches with LED_ON low, or never switches.
+    assert!(!ordered(Pump::Low, &[word(0x8000, half)]));
+    assert!(!ordered(Pump::Low, &[word(0x8000 | top, 0x7fff)]));
+    // The first cycle must not rise from dark with both at once.
+    assert!(!ordered(Pump::Low, &[word(0x8000 | top, 0)]));
+    // A lit cycle cannot follow one that ended charging.
+    assert!(!ordered(Pump::Charge, &[dark]));
 }
 
 #[test]
-fn duty_is_zero_or_at_least_one_percent_at_1_khz() {
-    assert_eq!(LAMP.floor_ticks(), FLOOR);
-    assert_eq!(
-        u32::from(FLOOR) * 1000,
-        u32::from(LAMP.floor) * u32::from(LAMP.top)
-    );
-    for wanted in 0..=u16::MAX {
-        let shown = LAMP.pulse(wanted);
-        assert!(shown == 0 || (FLOOR..=LAMP.top).contains(&shown));
-        assert_eq!(shown == 0, wanted == 0);
+fn every_brightness_and_every_change_keeps_the_order_on_the_pins() {
+    assert_eq!(CYCLE_TICKS, 160, "100 kHz from 16 MHz");
+    assert_eq!((CYCLES, TABLE.len()), (100, 200), "1 kHz dimming");
+    for lit in 0..=CYCLES {
+        assert!(ordered(Pump::Low, period(lit)));
+        let mut pwm = Pwm::new();
+        period(lit).iter().for_each(|&w| pwm.cycle(w));
+        pwm.stop();
+        // Two instants with an edge in every lit cycle, and one stop.
+        assert_eq!(pwm.edges, 2 * usize::from(lit) + usize::from(lit > 0));
+        let on = period(lit).iter().filter(|&&w| w == TABLE[0]).count();
+        assert_eq!(on, usize::from(lit));
     }
-    // Fades: every level above zero is at least the floor.
-    for level in 0..=FULL {
-        let ticks = LAMP.cue_ticks(level);
-        assert_eq!(ticks == 0, level == 0);
-        assert!(ticks == 0 || ticks >= FLOOR);
-    }
-    // 1 kHz, one tick per microsecond: 1% is a 10 us pulse. Level FULL and
-    // a 1000 permille bench duty fill the period, a constant high.
-    let hz = 16_000_000 >> LAMP.prescaler;
-    assert_eq!(hz / u32::from(LAMP.top), 1_000);
-    assert_eq!((LAMP.period_us(), hz), (1_000, 1_000_000));
-    assert_eq!(LAMP.cue_ticks(FULL), LAMP.top);
-    assert_eq!(LAMP.duty_ticks(1000), LAMP.top);
-    assert_eq!(LAMP.duty_ticks(10), FLOOR);
-}
-
-/// A sequencer whose PWM runs past the first period, at `t`.
-fn running(t: u64) -> Sequencer {
-    let mut seq = Sequencer::new(0);
-    let rise = t - SETTLE - PERIOD;
-    seq.step(&LAMP, rise, true, 375, Gate::OPEN);
-    seq.step(&LAMP, rise + SETTLE, true, 375, Gate::OPEN);
-    let kept = seq.step(&LAMP, t, true, 375, Gate::OPEN);
-    assert!(kept.pins.ticks == 375 && !seq.strict());
-    seq
-}
-
-#[test]
-fn every_turn_off_lowers_both_pins_at_once() {
-    let t = 1_000_000;
-    // Planned: power no longer wanted, or a zero compare value.
-    for (power, ticks) in [(false, 375), (false, 0), (true, 0)] {
-        let mut seq = running(t);
-        let off = seq.step(&LAMP, t + 1, power, ticks, Gate::OPEN);
-        assert_eq!(off.pins, Pins::DARK);
-        assert!(off.shown && !off.capped && !seq.lit());
-    }
-    // Also while settling, before the first pulse.
-    let mut seq = Sequencer::new(0);
-    seq.step(&LAMP, t, true, 375, Gate::OPEN);
-    let off = seq.step(&LAMP, t + 5_000, false, 0, Gate::OPEN);
-    assert_eq!(off.pins, Pins::DARK);
-    // A closed gate, settling or lit.
-    for at in [0, 1, SETTLE - 1, SETTLE, SETTLE + 1_000_000] {
-        let mut seq = Sequencer::new(0);
-        for before in [0, SETTLE, SETTLE + PERIOD] {
-            if before == 0 || before < at {
-                seq.step(&LAMP, t + before, true, 375, Gate::OPEN);
-            }
-        }
-        let keep_only = Gate {
-            start: false,
-            ..Gate::OPEN
-        };
-        assert!(seq.step(&LAMP, t + at, true, 375, keep_only).pins.enable);
-        let cut = seq.step(&LAMP, t + at, true, 375, Gate::SHUT);
-        assert_eq!(cut.pins, Pins::DARK);
-        assert!(!cut.shown && !cut.capped);
-        // No restart while the gate stays closed to a start.
-        let again = seq.step(&LAMP, t + at + 400_000, true, 375, keep_only);
-        assert_eq!(again.pins, Pins::DARK);
-        assert!(!again.shown);
-    }
-    // The cap counts from the rise, at once and also when polled late.
-    for poll in [1, 7_919, 400_000] {
-        let mut seq = Sequencer::new(0);
-        let mut pins = Trace::new(0);
-        let start = 400_123;
-        let mut t = start;
-        loop {
-            let step = seq.step(&LAMP, t, true, 500, Gate::OPEN);
-            pins.apply(t, &step, Gate::OPEN, true);
-            if !step.pins.enable {
-                assert!(step.capped && !step.shown);
-                assert!(t - start >= CAP && t - start < CAP + poll);
-                break;
-            }
-            assert!(t - start < CAP);
-            t += poll
-        }
-    }
-}
-
-#[test]
-fn light_again_waits_350_ms_after_the_fall_and_settles_again() {
-    // From reset: both pins low at 5 ms.
-    let mut seq = Sequencer::new(5_000);
-    let early = seq.step(&LAMP, 5_000 + RESTART - 1, true, 100, Gate::OPEN);
-    assert_eq!(
-        (early.pins, early.wake, early.shown),
-        (Pins::DARK, Some(1), true)
-    );
-    let t = 5_000 + RESTART;
-    assert_eq!(seq.step(&LAMP, t, true, 100, Gate::OPEN).pins, LIT);
-    seq.step(&LAMP, t + SETTLE, true, 100, Gate::OPEN);
-    // Dark again, then asked at once: the wait comes back in full, and so
-    // does the settling.
-    let fall = t + SETTLE + 10_000;
-    assert_eq!(seq.step(&LAMP, fall, false, 0, Gate::OPEN).pins, Pins::DARK);
-    for gap in [1, 100_000, RESTART - 1] {
-        let wait = seq.step(&LAMP, fall + gap, true, 100, Gate::OPEN);
-        assert_eq!(wait.pins, Pins::DARK);
-        assert_eq!(wait.wake, Some(RESTART - gap));
-        assert!(wait.shown);
-    }
-    let again = fall + RESTART;
-    let fresh = seq.step(&LAMP, again, true, 100, Gate::OPEN);
-    assert_eq!((fresh.pins, seq.rise()), (LIT, Some(again)));
-    // An outside cut counts from when the lamp task saw it.
-    seq.cut(again + 5);
-    assert!(!seq.lit());
-    let wait = seq.step(&LAMP, again + 6, true, 100, Gate::OPEN);
-    assert_eq!(wait.wake, Some(RESTART - 1));
-}
-
-#[test]
-fn start_limits_hold_through_settling_and_the_first_period() {
-    let t = 1_000_000;
-    let sampled = |at| Gate {
-        sampled: at,
-        ..Gate::OPEN
-    };
-    let mut seq = Sequencer::new(0);
-    seq.step(&LAMP, t, true, 375, sampled(t - 1));
-    // The wait is over, but the last sample came before its end.
-    let early = seq.step(
-        &LAMP,
-        t + SETTLE + 2_000,
-        true,
-        375,
-        sampled(t + SETTLE - 1),
-    );
-    assert_eq!(early.pins, LIT);
-    assert!(early.wake.unwrap() <= 1_000);
-    // A sample that fails the start limit holds the PWM too.
-    let low = Gate {
-        start: false,
-        ..sampled(t + SETTLE + 3_000)
-    };
-    assert_eq!(
-        seq.step(&LAMP, t + SETTLE + 3_000, true, 375, low).pins,
-        LIT
-    );
-    let first = t + SETTLE + 4_000;
-    let go = seq.step(&LAMP, first, true, 375, sampled(first));
-    assert_eq!(go.pins.ticks, 375);
-    assert!(seq.strict());
-    // The start limits stay through the first period and until a later
-    // sample meets them, the PWM running meanwhile.
-    let mid = seq.step(
-        &LAMP,
-        first + PERIOD,
-        true,
-        375,
-        sampled(first + PERIOD - 1),
-    );
-    assert!(mid.pins.ticks == 375 && seq.strict());
-    seq.step(
-        &LAMP,
-        first + PERIOD + 1,
-        true,
-        375,
-        sampled(first + PERIOD),
-    );
-    assert!(!seq.strict() && seq.lit());
-    // Without such a sample the lamp gives up after `START_WAIT_US`.
-    let mut seq = Sequencer::new(0);
-    seq.step(&LAMP, t, true, 375, Gate::OPEN);
-    let stale = sampled(t);
-    let held = seq.step(&LAMP, t + SETTLE + START_WAIT_US - 1, true, 375, stale);
-    assert_eq!(held.pins, LIT);
-    let gone = seq.step(&LAMP, t + SETTLE + START_WAIT_US, true, 375, stale);
-    assert!(gone.pins == Pins::DARK && !gone.shown);
-    let mut seq = Sequencer::new(0);
-    seq.step(&LAMP, t, true, 375, Gate::OPEN);
-    let first = t + SETTLE;
-    seq.step(&LAMP, first, true, 375, Gate::OPEN);
-    let stale = sampled(first);
-    let held = seq.step(&LAMP, first + PERIOD + START_WAIT_US - 1, true, 375, stale);
-    assert!(held.pins.ticks == 375 && seq.strict());
-    let gone = seq.step(&LAMP, first + PERIOD + START_WAIT_US, true, 375, stale);
-    assert!(gone.pins == Pins::DARK && !gone.shown);
-    // Asked to settle at zero duty, it does not wait for ever either.
-    let mut seq = Sequencer::new(0);
-    seq.step(&LAMP, t, true, 0, Gate::OPEN);
-    let held = seq.step(&LAMP, t + SETTLE + START_WAIT_US - 1, true, 0, Gate::OPEN);
-    assert_eq!(held.pins, LIT);
-    let gone = seq.step(&LAMP, t + SETTLE + START_WAIT_US, true, 0, Gate::OPEN);
-    assert_eq!(gone.pins, Pins::DARK);
-}
-
-#[test]
-fn random_requests_and_gates_keep_every_pin_rule() {
+    // Any brightness after any other, and a stop after any cycle.
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
-    let mut seq = Sequencer::new(0);
-    let mut pins = Trace::new(0);
-    let mut t = 0u64;
-    let (mut power, mut ticks) = (false, 0);
-    let (mut start, mut keep, mut sampled, mut quiet) = (true, true, 0, true);
-    let mut high = 0u64;
-    for _ in 0..2_000_000 {
-        match rng.next(400) {
-            0 => power = !power,
-            1 => ticks = rng.next(1_200) as u16,
-            2 => {
-                start = rng.next(3) != 0;
-                keep = rng.next(8) != 0;
+    for _ in 0..200 {
+        let mut pwm = Pwm::new();
+        for _ in 0..1 + rng.next(4) {
+            let words = period(rng.next(u64::from(CYCLES) + 1) as u16);
+            words.iter().for_each(|&w| pwm.cycle(w));
+        }
+        let words = period(rng.next(u64::from(CYCLES) + 1) as u16);
+        for &w in &words[..rng.next(u64::from(CYCLES)) as usize] {
+            pwm.cycle(w)
+        }
+        pwm.stop();
+        assert_eq!(pwm.pins, (false, false));
+    }
+    assert_eq!(window(u16::MAX), 0);
+}
+
+#[test]
+fn both_pins_are_always_driven() {
+    for cnf in [LED_ON_CNF, LED_PUMP_CNF] {
+        assert_eq!(cnf & 0b11, 0b11, "output with the input buffer off");
+        assert_eq!(cnf >> 2 & 0b11, 0, "no pull");
+        assert_eq!(cnf >> 16, 0, "no sense");
+    }
+    assert_eq!(LED_ON_CNF >> 8 & 0b111, 0, "S0S1");
+    assert_eq!(LED_PUMP_CNF >> 8 & 0b111, 3, "H0H1");
+}
+
+/// The pump over time, checked against the sequencer's rules after every
+/// step.
+struct Trace {
+    rise: Option<u64>,
+    fell: u64,
+    /// Start and end of every lit period.
+    lit: Vec<(u64, u64)>,
+}
+impl Trace {
+    fn new(fell: u64) -> Self {
+        Self {
+            rise: None,
+            fell,
+            lit: vec![],
+        }
+    }
+    fn step(&mut self, seq: &mut Sequencer, t: u64, cycles: u16, allowed: bool) -> Step {
+        let step = seq.drive(t, cycles, allowed, |_| (true, t));
+        assert!(step.cycles == 0 || step.cycles == cycles.min(CYCLES));
+        assert_eq!(seq.lit(), step.cycles > 0);
+        match (self.rise, step.cycles) {
+            (None, 1..) => {
+                assert!(allowed, "lit without a permit at {t}");
+                assert!(t - self.fell >= RESTART, "only {} us dark", t - self.fell);
+                self.rise = Some(t)
             }
-            3 => quiet = rng.next(4) != 0,
+            (Some(_), 1..) => assert!(allowed, "lit on without a permit at {t}"),
+            (Some(rise), 0) => {
+                self.lit.push((rise, t));
+                self.rise = None;
+                self.fell = t
+            }
             _ => (),
         }
-        // A new supply sample about every 5 ms, or none for a while.
-        if rng.next(5_000) < 4 {
-            sampled = t
-        }
-        let gate = Gate {
-            start: start && keep,
-            keep,
-            sampled,
-            quiet,
-        };
-        let step = seq.step(&LAMP, t, power, ticks, gate);
-        pins.apply(t, &step, gate, power);
-        if step.pins.enable {
-            high = t - pins.rise.unwrap()
-        }
-        assert!(high < CAP);
-        assert_eq!(seq.lit(), step.pins.enable);
-        t += 1 + rng.next(1_500);
+        step
     }
-    assert!(pins.rises > 100);
+}
+
+#[test]
+fn every_turn_off_stops_the_pump_in_the_same_step() {
+    let t = 1_000_000;
+    let lit = || {
+        let mut seq = Sequencer::new(0);
+        assert_eq!(seq.drive(t, 50, true, |_| (true, t)).cycles, 50);
+        seq
+    };
+    for (cycles, allowed, shown) in [(0, true, true), (0, false, true), (50, false, false)] {
+        let mut seq = lit();
+        let mut written = None;
+        let off = seq.drive(t + 1, cycles, allowed, |n| {
+            written = Some(n);
+            (true, t + 1)
+        });
+        assert_eq!(written, Some(0));
+        assert_eq!((off.cycles, off.shown, off.capped), (0, shown, false));
+        assert!(!seq.lit());
+        // A permit that comes back does not shorten the wait.
+        let again = seq.drive(t + 2, 50, true, |_| (true, t + 2));
+        assert_eq!((again.cycles, again.wake), (0, Some(RESTART - 1)));
+    }
+    // The cap counts from the start, at once and also when polled late.
+    for poll in [1, 7_919, 400_000] {
+        let mut seq = lit();
+        let mut now = t;
+        loop {
+            now += poll;
+            let step = seq.drive(now, 50, true, |_| (true, now));
+            if step.cycles == 0 {
+                assert!(step.capped && !step.shown);
+                assert!(now - t >= CAP && now - t < CAP + poll);
+                break;
+            }
+            assert!(now - t < CAP);
+            assert_eq!(step.wake, Some(CAP - (now - t)));
+        }
+    }
+}
+
+#[test]
+fn light_again_waits_350_ms_by_the_slowest_clock() {
+    // An RC clock 5 % fast counts 367.5 ms in 350 ms.
+    assert_eq!(RESTART, 350_000 + 31 + 17_500);
+    // From reset: both pins low at 5 ms.
+    let mut seq = Sequencer::new(5_000);
+    let mut at = |t, cycles| seq.drive(t, cycles, true, |_| (true, t));
+    let early = at(5_000 + RESTART - 1, 10);
+    assert_eq!(
+        (early.cycles, early.wake, early.shown),
+        (0, Some(1), true),
+        "still wanted"
+    );
+    let t = 5_000 + RESTART;
+    assert_eq!(at(t, 10).cycles, 10);
+    let fall = t + 10_000;
+    assert_eq!(at(fall, 0).cycles, 0);
+    for gap in [1, 100_000, RESTART - 1] {
+        assert_eq!(at(fall + gap, 10).wake, Some(RESTART - gap));
+    }
+    let again = fall + RESTART;
+    assert_eq!(at(again, 10).cycles, 10);
+    // A cut from outside counts from when it was made.
+    seq.cut(again + 5);
+    assert_eq!(seq, Sequencer::Dark { fell: again + 5 });
+    // One that finds the lamp dark does not move the time.
+    seq.cut(again + 500);
+    assert_eq!(seq, Sequencer::Dark { fell: again + 5 });
+}
+
+#[test]
+fn random_requests_and_permits_keep_every_rule() {
+    let mut lit = 0;
+    for seed in 1..=60u64 {
+        let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ seed);
+        let mut seq = Sequencer::new(0);
+        let mut pins = Trace::new(0);
+        let (mut t, mut cycles, mut allowed) = (0, 0, true);
+        for _ in 0..20_000 {
+            t += 1 + rng.next(20_000);
+            if rng.next(20) == 0 {
+                cycles = rng.next(3) as u16 * rng.next(80) as u16
+            }
+            if rng.next(60) == 0 {
+                allowed = rng.next(4) > 0
+            }
+            pins.step(&mut seq, t, cycles, allowed);
+        }
+        for &(rise, fall) in &pins.lit {
+            assert!(fall - rise < CAP + 20_000)
+        }
+        lit += pins.lit.len()
+    }
+    assert!(lit > 1_000);
 }
 
 #[test]
 fn same_tick_and_wrapping_clock_never_trip_the_cutoff() {
     let cutoff = (CUTOFF_MS * 1000) as u32;
-    // The old check stored `rise | 1`; in the same RTC tick that read as a
-    // rise one microsecond in the future and wrapped to 4294967295.
     for rise in [2_000_000u32, 2_000_001, 0, 1, u32::MAX - 1, u32::MAX] {
         assert_eq!(since(rise, rise), Some(0));
         assert!(!overdue(rise, rise));
@@ -417,310 +321,33 @@ fn same_tick_and_wrapping_clock_never_trip_the_cutoff() {
     assert_eq!(since(rise.wrapping_add(5_000), rise), Some(5_000));
     assert!(!overdue(3_000_000, rise));
     assert!(overdue(rise.wrapping_add(cutoff + 7), rise));
-    // The sequencer works in 64-bit microseconds: a step in the rise's own
-    // tick, even or odd, keeps the lamp on.
-    for rise in [2_000_000u64, 2_000_001, u64::from(u32::MAX), u64::MAX / 4] {
-        let mut seq = Sequencer::new(0);
-        let first = seq.step(&LAMP, rise, true, 375, Gate::OPEN);
-        let same = seq.step(&LAMP, rise, true, 375, Gate::OPEN);
-        assert!(first.pins.enable && same.pins.enable && !same.capped);
-        assert_eq!(seq.rise(), Some(rise));
-    }
 }
 
 #[test]
-fn cutoff_layers_stay_inside_five_seconds() {
-    // The longest enable pulse is the greeting's, settling included.
-    let longest = SETTLE / 1000 + Cue::Greeting.duration();
-    assert_eq!(longest, 1_540);
+fn cutoff_layers_stay_inside_five_seconds_with_an_rc_clock() {
     // Every cue ends before the cue cap, the sequencer cap, RTC2 and the
     // power task, and the absolute limit.
-    assert_eq!(SETTLE / 1000 + Cue::Seeking.duration(), 3_840);
-    assert_eq!(SETTLE / 1000 + Cue::Profile(MAX_PROFILE).duration(), 3_800);
-    const { assert!(CUE_MS <= CAP_MS) };
-    const { assert!(CAP_MS < CUTOFF_MS && CUTOFF_MS < MAX_ON_MS) };
-    // RTC2 at 32.768 kHz, started in the same masked section as the rise.
-    // Starting and clearing take up to one tick each.
-    assert_eq!(CUTOFF_TICKS, 157_286);
-    let latest_us = (u64::from(CUTOFF_TICKS) + 2) * 1_000_000 / 32_768;
-    assert!(latest_us <= 4_800_062);
-    // 199 ms are left for interrupt latency and flash stalls.
-    assert!(MAX_ON_MS * 1000 - latest_us > 199_000);
+    assert_eq!(Cue::Greeting.duration(), 1_500);
+    assert_eq!(Cue::Seeking.duration(), 3_800);
+    assert_eq!(Cue::Profile(MAX_PROFILE).duration(), 3_760);
+    const { assert!(CUE_MS <= CAP_MS && CAP_MS < CUTOFF_MS && CUTOFF_MS < MAX_ON_MS) };
+    // RTC2 at 32.768 kHz, started in the same masked section as the pump.
+    // Starting and clearing take up to one tick each. The oscillator may
+    // run 5 % slow.
+    assert_eq!(CLOCK_ERROR_PPM, 50_000);
+    let slowest = 32_768.0 * 0.95;
+    let latest_ms = f64::from(CUTOFF_TICKS + 2) * 1000.0 / slowest;
+    assert!(latest_ms < 4_948.0, "{latest_ms}");
+    // At least 50 ms are left for interrupt latency and flash stalls.
+    assert!(MAX_ON_MS as f64 - latest_ms > 50.0);
+    // The sequencer's own cap comes first by the same clock.
     const { assert!(CUTOFF_TICKS < 1 << 24) };
 }
 
-#[test]
-fn gate_follows_the_supply() {
-    let now = 9_000_000;
-    let at = now - 3_000;
-    let sample = |kind, mv: Option<u16>| {
-        Some(Sample {
-            kind,
-            mv: mv.map(Reading::mv),
-            sampled_start_us: at,
-            sampled_end_us: at + 100,
-            supply_gen: 0,
-        })
-    };
-    let battery = |mv| Permit {
-        pf_high: true,
-        sample: sample(Measurement::Tx, mv),
-        quiet: true,
-        ..Permit::default()
-    };
-    let open = Gate {
-        sampled: at,
-        ..Gate::OPEN
-    };
-    assert_eq!(battery(None).gate(now), Gate::SHUT);
-    assert_eq!(battery(Some(FAINT_MV - 1)).gate(now), Gate::SHUT);
-    assert_eq!(battery(Some(FAINT_MV)).gate(now), open);
-    let usb = |bus, high| Permit {
-        usb: true,
-        bus,
-        calibrated: true,
-        sample: sample(
-            Measurement::Usb(Source::Qualified),
-            Some(if high { 5000 } else { 4660 }),
-        ),
-        ..Permit::default()
-    };
-    assert_eq!(usb(true, true).gate(now), open);
-    assert_eq!(
-        usb(true, false).gate(now),
-        Gate {
-            start: false,
-            ..open
-        }
-    );
-    assert_eq!(usb(false, true).gate(now), Gate::SHUT);
-    // Anything that forbids light closes both.
-    for p in [
-        Permit {
-            suspended: true,
-            ..usb(true, true)
-        },
-        Permit {
-            held: true,
-            ..usb(true, true)
-        },
-        Permit {
-            dead: true,
-            ..usb(true, true)
-        },
-        Permit {
-            held: true,
-            ..battery(Some(1500))
-        },
-        Permit {
-            dead: true,
-            ..battery(Some(1500))
-        },
-    ] {
-        let g = p.gate(now);
-        assert!(!g.start && !g.keep, "{p:?}");
-    }
-}
-
-#[test]
-fn battery_start_needs_the_radio_held_off() {
-    let now = 9_000_000;
-    let cell = |kind| Sample {
-        kind,
-        mv: Some(r(1500)),
-        sampled_start_us: now - 3_000,
-        sampled_end_us: now - 2_900,
-        supply_gen: 0,
-    };
-    // A normal image runs the radio: on battery no start, whatever the
-    // cell reads under TX. On USB the radio does not matter.
-    let radio = Permit {
-        pf_high: true,
-        sample: Some(cell(Measurement::Tx)),
-        ..Permit::default()
-    };
-    assert!(!radio.quiet);
-    let g = radio.gate(now);
-    assert!(!g.start && !g.quiet && g.keep, "{g:?}");
-    let usb = Permit {
-        usb: true,
-        bus: true,
-        calibrated: true,
-        sample: Some(Sample {
-            kind: Measurement::Usb(Source::Qualified),
-            mv: Some(r(5000)),
-            ..cell(Measurement::Tx)
-        }),
-        ..Permit::default()
-    };
-    let g = usb.gate(now);
-    assert!(g.start && g.quiet, "{g:?}");
-    // The bench has no radio.
-    let bench = Permit {
-        sample: Some(cell(Measurement::Bench)),
-        quiet: true,
-        ..radio
-    };
-    assert!(bench.gate(now).start);
-    // Steps every 100 us for 10 s with the cell at 1,500 mV: never lit.
-    let mut seq = Sequencer::new(0);
-    let mut pins = Trace::new(0);
-    for t in (now..now + 10_000_000).step_by(100) {
-        let gate = radio.gate(t);
-        let step = seq.step(&LAMP, t, true, 500, gate);
-        pins.apply(t, &step, gate, true);
-        assert_eq!(step.pins, Pins::DARK);
-        assert!(!step.shown);
-    }
-    assert_eq!(pins.rises, 0);
-    // Losing the exclusion while settling or in the first period darkens
-    // at once. Past the first period, after the recheck, bursts may come.
-    let loud = Gate {
-        quiet: false,
-        ..Gate::OPEN
-    };
-    let rise = 1_000_000;
-    for at in [0, SETTLE - 1, SETTLE, SETTLE + PERIOD - 1] {
-        let mut seq = Sequencer::new(0);
-        seq.step(&LAMP, rise, true, 500, Gate::OPEN);
-        if at >= SETTLE {
-            let first = seq.step(&LAMP, rise + SETTLE, true, 500, Gate::OPEN);
-            assert_eq!(first.pins.ticks, 500);
-        }
-        let cut = seq.step(&LAMP, rise + at, true, 500, loud);
-        assert_eq!(cut.pins, Pins::DARK, "{at}");
-        assert!(!cut.shown && !seq.lit());
-    }
-    let mut seq = Sequencer::new(0);
-    seq.step(&LAMP, rise, true, 500, Gate::OPEN);
-    seq.step(&LAMP, rise + SETTLE, true, 500, Gate::OPEN);
-    let kept = seq.step(&LAMP, rise + SETTLE + PERIOD, true, 500, Gate::OPEN);
-    assert!(kept.pins.enable && !seq.strict());
-    let lit = seq.step(&LAMP, rise + SETTLE + PERIOD + 1, true, 500, loud);
-    assert_eq!(lit.pins.ticks, 500);
-    // Without the exclusion the enable never rises, even with a start.
-    let mut seq = Sequencer::new(0);
-    assert_eq!(seq.step(&LAMP, rise, true, 500, loud).pins, Pins::DARK);
-}
-
-#[test]
-fn usb_light_needs_the_connect_burst_and_d_plus() {
-    // (plugged for 1 s, connect burst passed, D+ connected) -> light.
-    for (plugged, tested, connected, ok) in [
-        (false, true, true, false),
-        (true, false, true, false),
-        (true, true, false, false),
-        (true, true, true, true),
-    ] {
-        assert_eq!(bus_ready(plugged, tested, connected), ok);
-    }
-    assert_eq!(PLUG_MS, 1_000);
-    // Limits for a qualified source. No light from any other source.
-    assert_eq!(usb_limits(Source::Qualified), Some(MEASURED));
-    assert_eq!(usb_limits(Source::Unknown), None);
-    assert_eq!(usb_limits(Source::Detached), None);
-    assert_eq!(
-        (MEASURED.start, MEASURED.keep, MEASURED.lows),
-        (4_671, 4_643, 2)
-    );
-    // Both stay above the D+ monitor's own limit, so the lamp goes dark
-    // first.
-    const { assert!(MEASURED.keep > VBUS_KEEP_MV) };
-    // The burst behind `tested` passes only with a sealed calibration, so
-    // without one the lamp has no USB limits at all.
-    let good = [Some(r(5_000)); CONNECT_SAMPLES];
-    assert_eq!(usb_limits(Source::qualify(false, good)), None);
-    assert_eq!(usb_limits(Source::qualify(true, good)), Some(MEASURED));
-    // The limits compare the exact calibrated value: 4,670.x mV is not
-    // 4,671 mV, and 4,642.x mV is not 4,643 mV.
-    let just_below = |mv: u16| {
-        (990_000..1_010_000)
-            .step_by(7)
-            .flat_map(|ppm| (1400..1500).map(move |c| (c, ppm)))
-            .map(|(c, ppm)| Reading::convert(Channel::Usb, c, ppm).unwrap())
-            .find(|v| v.floor() == mv - 1 && v.ceil() == mv)
-            .unwrap()
-    };
-    for mv in [MEASURED.start, MEASURED.keep] {
-        let v = just_below(mv);
-        assert!(!v.at_least(mv) && v.at_most(mv));
-    }
-    let l = Some(MEASURED);
-    let mut w = BusWatch::new();
-    assert!(
-        !w.observe(l, Some(just_below(MEASURED.start)), false, false)
-            .start
-    );
-    for _ in 0..2 {
-        assert!(!w.observe(l, Some(r(MEASURED.keep)), true, false).off);
-    }
-    assert!(
-        !w.observe(l, Some(just_below(MEASURED.keep)), true, false)
-            .off
-    );
-    assert!(
-        w.observe(l, Some(just_below(MEASURED.keep)), true, false)
-            .off
-    );
-}
-
-#[test]
-fn vbus_watch_counts_its_own_lows() {
-    let v = |start, off| Verdict { start, off };
-    for (limits, source) in [(MEASURED, Source::Qualified)] {
-        let l = usb_limits(source);
-        let lows = usize::from(limits.lows);
-        // Dark: a reading only decides whether a start may come.
-        let mut w = BusWatch::new();
-        assert_eq!(
-            w.observe(l, Some(r(limits.start)), false, false),
-            v(true, false)
-        );
-        assert_eq!(
-            w.observe(l, Some(r(limits.start - 1)), false, false),
-            v(false, false)
-        );
-        assert_eq!(w.observe(l, None, false, false), v(false, false));
-        // Settling and first period: the start limit, inclusive. A missed
-        // reading counts as low.
-        for low in [Some(r(limits.start - 1)), None] {
-            let mut w = BusWatch::new();
-            for i in 1..=lows {
-                assert_eq!(w.observe(l, low, true, true).off, i == lows, "{limits:?}");
-            }
-            let mut w = BusWatch::new();
-            assert_eq!(
-                w.observe(l, Some(r(limits.start)), true, true),
-                v(true, false)
-            );
-        }
-        // Lit: the keep limit, inclusive. A good reading resets the count.
-        let mut w = BusWatch::new();
-        for _ in 0..5 {
-            assert!(!w.observe(l, Some(r(limits.keep)), true, false).off);
-        }
-        let below = Some(r(limits.keep - 1));
-        if lows == 2 {
-            assert!(!w.observe(l, below, true, false).off);
-            assert!(!w.observe(l, Some(r(limits.keep)), true, false).off);
-            assert!(!w.observe(l, below, true, false).off);
-        }
-        assert!(w.observe(l, below, true, false).off);
-    }
-    // No limits: a lit lamp goes dark, a dark one may not start.
-    let mut w = BusWatch::new();
-    assert_eq!(w.observe(None, Some(r(5_000)), true, false), v(false, true));
-    assert_eq!(
-        w.observe(None, Some(r(5_000)), false, false),
-        v(false, false)
-    );
-}
-
-/// The lamp task as the device runs it: the cue, then the sequencer, woken
-/// at the earlier of the two hints.
+/// The lamp task as the device runs it: the cue, then the sequencer.
 #[test]
 fn every_cue_on_the_pins_keeps_the_board_rules() {
-    let cues: Vec<(Cue, usize)> = vec![
+    let cues = [
         (Cue::Greeting, 1),
         (Cue::Seeking, 3),
         (Cue::Profile(3), 3),
@@ -731,49 +358,19 @@ fn every_cue_on_the_pins_keeps_the_board_rules() {
         (Cue::Battery(Cell::Peer), 3),
     ];
     for (cue, count) in cues {
-        for pause in cue.pauses() {
-            assert_eq!(pause, PAUSE_MS);
-        }
         let mut seq = Sequencer::new(0);
         let mut pins = Trace::new(0);
         let start = 2_000_000;
         let mut t = start;
-        let mut pulses = vec![];
-        loop {
-            let at = (t - start) / 1000;
-            let frame = if at < SETTLE / 1000 {
-                Some((true, 0))
-            } else {
-                cue.sample(at - SETTLE / 1000).map(|(level, left)| {
-                    if level == 0 && left > SETTLE / 1000 {
-                        (false, 0)
-                    } else {
-                        (true, level)
-                    }
-                })
-            };
-            let (power, level) = frame.unwrap_or((false, 0));
-            let step = seq.step(&LAMP, t, power, LAMP.cue_ticks(level), Gate::OPEN);
-            pins.apply(t, &step, Gate::OPEN, power);
+        while let Some((level, _)) = cue.sample((t - start) / 1000) {
+            let step = pins.step(&mut seq, t, cue_cycles(level), true);
             assert!(step.shown, "{cue:?} refused at {t}");
-            if let Some((rise, fall)) = pins.last.take() {
-                pulses.push((rise, fall))
-            }
-            if !step.pins.enable && frame.is_none() {
-                break;
-            }
+            assert_eq!(step.cycles > 0, level > 0, "{cue:?} waits at {t}");
             t += 100
         }
-        // One enable pulse per flash, each with its settling wait, at least
-        // 350 ms apart.
-        assert_eq!(pins.rises, count, "{cue:?}");
-        assert_eq!(pulses.len(), count, "{cue:?}");
-        assert_eq!(pulses[0].0, start);
-        assert!(pulses.iter().all(|(rise, fall)| fall - rise < 1_600_000));
-        for pair in pulses.windows(2) {
-            assert!(pair[1].0 - pair[0].1 >= RESTART);
-        }
-        let end = pulses.last().unwrap().1 - start;
-        assert_eq!(end, 40_000 + cue.duration() * 1000, "{cue:?}");
+        pins.step(&mut seq, t, 0, true);
+        assert_eq!(t, start + cue.duration() * 1000);
+        assert_eq!(pins.lit.len(), count, "{cue:?}");
+        assert!(pins.lit.iter().all(|(rise, fall)| fall - rise <= 1_500_000));
     }
 }

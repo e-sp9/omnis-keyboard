@@ -16,7 +16,8 @@ impl Channel {
             Self::System => (3600, 1),
             Self::Usb => (13366, 1),
             Self::Sensor => (600 * SENSOR_DIVIDER.1, SENSOR_DIVIDER.0),
-            Self::Battery => (1802, 1),
+            // 0.6 V full scale through a fixed 1:11 divider.
+            Self::Battery => (6600, 1),
         }
     }
     /// Nominal value rounded to whole mV. Only the bench shows it, as the
@@ -27,8 +28,8 @@ impl Channel {
             .contains(&raw)
             .then(|| ((raw.max(0) as u32 * num + den * 2048) / (den * 4096)) as u16)
     }
-    /// SAADC acquisition time in µs. The battery input has no buffer, so
-    /// its divider and series resistor, about 38.0 kΩ, need 10 µs.
+    /// SAADC acquisition time in µs. The battery and sensor inputs have no
+    /// buffer, so their dividers need more than the shortest time.
     pub const fn acquisition_us(self) -> u8 {
         match self {
             Self::System | Self::Usb => 3,
@@ -106,9 +107,11 @@ impl Reading {
 pub const SENSOR_MV: (u16, u16) = (1769, 2029);
 /// The bench before an optical gain is sealed: the same readings at gain
 /// 1.0. Wide enough for a rail of 1,842 to 1,958 mV with every converter
-/// and divider tolerance, narrow enough to refuse a shorted or over-voltage
-/// fixture. A normal start always needs the sealed gain.
-pub const SENSOR_RAW_MV: (u16, u16) = (1745, 2081);
+/// and divider tolerance, so that a good board can always be calibrated. A
+/// shorted rail and one of 2,240 mV or more are refused. Between that and
+/// the 2.2 V limit only the oscilloscope of the bench procedure tells, with
+/// no sensor connected. A normal start always needs the sealed gain.
+pub const SENSOR_RAW_MV: (u16, u16) = (1729, 2100);
 pub const fn sensor_window(calibrated: bool) -> (u16, u16) {
     if calibrated { SENSOR_MV } else { SENSOR_RAW_MV }
 }
@@ -126,43 +129,47 @@ pub const VBUS_KEEP_MV: u16 = 4630;
 pub const VBUS_MAX_MV: u16 = 5214;
 /// Readings in one connect burst.
 pub const CONNECT_SAMPLES: usize = 8;
-/// A sensor start while D+ is attached needs this reading or more, the
-/// board's start limit under the same formula. No image takes this path
-/// now: the right never connects D+.
-pub const SENSOR_START_MV: u16 = 4839;
 pub fn vbus_ok(v: Reading) -> bool {
     v.within((VBUS_KEEP_MV, VBUS_MAX_MV))
 }
 
 /// Radio output for every role: advertising, scan requests, connection
-/// setup and connections. The board's 27.5 mA load step behind
-/// `VBUS_KEEP_MV` allows 0 dBm at most while D+ is attached.
+/// setup and connections. The board's load step behind `VBUS_KEEP_MV`
+/// allows 0 dBm at most while D+ is attached, and a cell near its end
+/// carries no larger burst either.
 pub const TX_POWER_DBM: i8 = 0;
 
-/// POWER.POFCON per side. The left has no PF_N, so the 2.5 V comparator
-/// (`POF_MV`, ±5 %) stops NVMC writes below it. The right keeps it off:
-/// PF_N starts its stop, and the stop record may finish down to 2.360 V.
-pub const fn pofcon(right: bool) -> u32 {
-    if right { 0 } else { 1 | 12 << 1 }
-}
+/// POWER.POFCON on both sides: the power-fail comparator at its 2.5 V step
+/// (`POF_MV`, ±5 %). A warning stops every NVMC write, and on the right it
+/// cuts the optics and on both sides the lamp, without the CPU. The
+/// comparator works only while the high-frequency clock runs, so the
+/// device keeps that clock on while anything depends on the cut.
+pub const POFCON: u32 = 1 | 12 << 1;
 pub const POF_MV: (u16, u16) = (2375, 2625);
+/// VSYS on the cell. Below this the optics never start, a running session
+/// ends at once and a lit lamp goes dark. The warning comes only later.
+pub const SYSTEM_MIN_MV: u16 = 2750;
+/// Between the highest VSYS on the cell and the lowest on USB. Readings on
+/// both sides of it mean that the supply changed over between them.
+pub const SYSTEM_USB_MV: u16 = 3146;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Supply {
     pub usb: bool,
     pub ready: bool,
-    /// PF_N is high. Always true on the left, which has no PF_N.
-    pub pf_high: bool,
+    /// The power-fail comparator has warned and the power task has not yet
+    /// dealt with it.
+    pub low: bool,
     pub suspended: bool,
     pub transition: bool,
     pub attached: bool,
 }
 impl Supply {
     pub fn usable(self) -> bool {
-        !self.transition && !self.suspended && (self.usb || self.pf_high)
+        !self.transition && !self.suspended && !self.low
     }
     pub fn threshold(self) -> u16 {
-        if self.usb { 2860 } else { 2750 }
+        if self.usb { 2860 } else { SYSTEM_MIN_MV }
     }
     /// `calibrated`: a sealed record is installed. The normal images write
     /// nothing on USB without one, the bench passes true to save it.
@@ -174,8 +181,9 @@ impl Supply {
                 sys.at_least(2741) && !vbus.at_least(120)
             }
     }
-    /// On the cell alone: no USB and PF_N high. A normal optical start
-    /// needs this from its first check to the power edge.
+    /// On the cell alone: no USB and no power-fail warning. A normal
+    /// optical start needs this from its first check to the power edge, and
+    /// the lamp for as long as it is lit.
     pub fn on_battery(self) -> bool {
         !self.usb && self.usable()
     }
@@ -204,8 +212,6 @@ pub enum Source {
     Unknown,
     /// Left: a full connect burst read inside the static window.
     Qualified,
-    // USB inserted while running on battery. No D+.
-    Detached,
 }
 impl Source {
     /// One missing or out-of-window reading refuses D+, and so does a
@@ -220,23 +226,19 @@ impl Source {
     pub fn keep(self, v: Reading) -> bool {
         self == Self::Qualified && vbus_ok(v)
     }
-    pub fn start(self, s: Supply, v: Reading) -> bool {
-        s.usable() && (!s.attached || (s.usb && self.keep(v) && v.at_least(SENSOR_START_MV)))
-    }
 }
 
-/// VBUS_MON before and after the cut when USB came during a battery
-/// session.
-pub const STOP_VBUS_MV: (u16, u16) = (4834, 5214);
-/// Snapshot at stop acceptance.
+/// Snapshot at stop acceptance. The right optics run on the cell alone, so
+/// USB in `supply` means that it was plugged in just before this stop. The
+/// boost converter behind the cell stays on then, and still holds VSYS if
+/// USB goes away again.
 #[derive(Clone, Copy, Debug)]
 pub struct Stop {
     pub supply: Supply,
-    pub source: Source,
-    pub previous: Option<Reading>,
-    pub age: u32,
+    /// VBUS_MON before the sensor checks and after the cut.
     pub before: Reading,
     pub after: Reading,
+    /// VSYS before the sensor checks and right at the cut.
     pub first: Reading,
     pub last: Reading,
     pub sensor: Reading,
@@ -257,26 +259,20 @@ impl StoreWindow {
 }
 impl Stop {
     pub fn valid(self) -> bool {
-        if self.supply.transition
-            || !self.first.at_least(2731)
-            || !self.last.at_least(self.supply.threshold())
+        if !self.supply.usable()
+            || self.supply.attached
+            || !self.first.at_least(SYSTEM_MIN_MV)
+            || !self.last.at_least(SYSTEM_MIN_MV)
             || self.cycles > 468
             || !self.sensor.within(SENSOR_MV)
         {
             return false;
         }
         if self.supply.usb {
-            (self.source == Source::Qualified
-                || (self.source == Source::Detached
-                    && !self.supply.attached
-                    && self.supply.pf_high))
-                && (!self.supply.attached || self.supply.ready)
-                && self.age <= 5279
-                && self.first.at_least(3146)
-                && self.last.at_least(3146)
-                && self.previous.is_some_and(|v| v.within(STOP_VBUS_MV))
-                && self.before.within(STOP_VBUS_MV)
-                && self.after.within(STOP_VBUS_MV)
+            // No changeover between the two VSYS readings, and VBUS not on
+            // its way down.
+            self.first.at_least(SYSTEM_USB_MV) == self.last.at_least(SYSTEM_USB_MV)
+                && self.after.at_least(self.before.floor().saturating_sub(50))
         } else {
             // Require a discharged bus on both sides, including before USBDETECTED.
             !self.before.at_least(120)
@@ -292,15 +288,17 @@ impl Stop {
             let n = finish_us.checked_sub(55)? * 92 / 100;
             Some(n.checked_sub(1)?.min(20_000))
         }
-        let battery = !self.supply.usb || self.supply.pf_high;
-        let (full, steady) = if battery { (3800, 1056) } else { (25760, 7156) };
+        // VSYS on the cell falls this fast, in µV/µs: the full load until
+        // the cut has taken effect, and the steady load from then on.
+        let (full, steady) = (3800, 1056);
         let worst = |v: u16| u32::from(v.saturating_sub(if v <= 2830 { 31 } else { 34 })) * 1000;
-        let pre = if self.supply.usb { 25760 } else { 3800 };
-        let at_cut = worst(self.last.floor()).checked_sub(5 * pre)?;
+        let at_cut = worst(self.last.floor()).checked_sub(5 * full)?;
         if at_cut < 2_700_000 {
             return None;
         }
-        // Preserve a strict > 2360 mV bound even on exact division.
+        // Preserve a strict > 2360 mV bound even on exact division. A rail
+        // that falls that far meets the power-fail comparator first. NVMC
+        // then refuses the word, and the open record locks the next boot.
         // 25 us at 90 mA then 25 mA is a qualification target. The fresh
         // sample must independently cover the full 90 mA to completion.
         let planned = 25 + at_cut.checked_sub(2_360_001 + 25 * full)? / steady;
@@ -353,27 +351,20 @@ impl Suspend {
         false
     }
 }
-/// The cell's drop during a +8 dBm burst: about 40 mA through up to 1 Ω
-/// of cell, holder and wiring. A periodic reading that saw no usable burst
-/// counts this much lower. At `TX_POWER_DBM` the drop is smaller. The value
-/// stays until prototypes are measured.
+/// How much lower than a periodic reading the cell may be under load. The
+/// input filter averages over several milliseconds, so no reading shows the
+/// drop during a radio burst. The figure is for a burst of +8 dBm, more
+/// than `TX_POWER_DBM` asks for, and stays until prototypes are measured.
 pub const TX_SAG_MV: u16 = 40;
-/// The value the warning and the stop judge, M_load. A TX-synchronised
-/// reading (`load`) is M_load. Without one, as when no packet went out in
-/// the window or none was long enough, the periodic reading less
-/// `TX_SAG_MV` stands in for it. A cell that reads 1,100 mV or less at
-/// rest therefore always counts as empty. With both, the lower one. On USB
-/// the periodic reading alone, as the board asks.
-pub fn under_load(rest: Option<u16>, load: Option<u16>, usb: bool) -> Option<u16> {
-    if usb {
-        return rest;
-    }
-    match (rest, load) {
-        (Some(r), Some(l)) => Some(r.min(l)),
-        (None, l) => l,
-        (Some(r), None) => Some(r.saturating_sub(TX_SAG_MV)),
-    }
+/// The value the warning and the stop judge, M_load: the periodic reading
+/// less `TX_SAG_MV` on battery, the reading itself on USB.
+pub fn under_load(rest: Option<u16>, usb: bool) -> Option<u16> {
+    rest.map(|v| if usb { v } else { v.saturating_sub(TX_SAG_MV) })
 }
+/// Seconds from one periodic reading to the next, and while `Battery` counts
+/// towards empty.
+pub const CELL_EVERY_S: u32 = 60;
+pub const CELL_RECHECK_S: u32 = 1;
 #[derive(Default)]
 pub struct Battery {
     warn: u8,
@@ -381,6 +372,11 @@ pub struct Battery {
 }
 
 impl Battery {
+    /// At least one reading counts towards empty. The next one must follow
+    /// after `CELL_RECHECK_S`, so an empty cell stops the half in seconds.
+    pub fn doubtful(&self) -> bool {
+        self.empty > 0
+    }
     /// `mv` is M_load on battery, see `under_load`, and the periodic
     /// reading on USB. Samples below 300 mV on USB denote an absent cell.
     pub fn update(&mut self, mv: u16, usb: bool) -> Option<u8> {
@@ -418,7 +414,8 @@ impl Supply {
     // removal, a suspended bus or a change in the USB presence level.
     pub fn same_session(self, other: Self) -> bool {
         self.usb == other.usb
-            && (self.usb || self.pf_high == other.pf_high)
+            && !self.low
+            && !other.low
             && self.suspended == other.suspended
             && !self.transition
             && !other.transition
@@ -436,9 +433,7 @@ pub enum Link {
 }
 impl Monitor {
     /// Two readings in a row below `VBUS_KEEP_MV` drop D+. A missing
-    /// reading counts as low. The status lamp keeps its own count of the
-    /// same readings, see `light::BusWatch`, and goes dark before D+ acts
-    /// on them.
+    /// reading counts as low.
     pub fn observe(&mut self, source: Source, sample: Option<Reading>, missed: bool) -> Link {
         if missed || sample.is_some_and(|v| !v.at_most(VBUS_MAX_MV)) || source != Source::Qualified
         {

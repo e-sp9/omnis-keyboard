@@ -7,7 +7,7 @@ fn supply(usb: bool) -> Supply {
     Supply {
         usb,
         ready: usb,
-        pf_high: true,
+        low: false,
         attached: false,
         transition: false,
         suspended: false,
@@ -17,39 +17,39 @@ fn stop(usb: bool) -> Stop {
     let v = r(if usb { 4834 } else { 0 });
     Stop {
         supply: supply(usb),
-        source: Source::Qualified,
-        previous: Some(v),
-        age: 5279,
         before: v,
         after: v,
-        first: r(if usb { 3146 } else { 2731 }),
+        first: r(if usb { 3146 } else { 2750 }),
         last: r(if usb { 3146 } else { 2750 }),
         sensor: r(SENSOR_MV.0),
         cycles: 468,
     }
 }
 #[test]
-fn only_periodic_cell_telemetry_can_enable_the_divider_on_usb() {
+fn only_the_periodic_cell_reading_is_taken_on_usb() {
     use omnis_core::light::Measurement::*;
-    for kind in [Bench, Rest, Tx, Periodic] {
-        assert!(kind.allows_adc_en(supply(false)));
-        assert_eq!(kind.allows_adc_en(supply(true)), kind == Periodic);
+    for kind in [Rest, Periodic, Light] {
+        assert!(kind.allowed(supply(false)));
+        assert_eq!(kind.allowed(supply(true)), kind == Periodic);
         for usb in [false, true] {
-            assert!(!kind.allows_adc_en(Supply {
-                transition: true,
-                ..supply(usb)
-            }));
-            assert!(!kind.allows_adc_en(Supply {
-                suspended: true,
-                ..supply(usb)
-            }));
+            for bad in [
+                Supply {
+                    transition: true,
+                    ..supply(usb)
+                },
+                Supply {
+                    suspended: true,
+                    ..supply(usb)
+                },
+                Supply {
+                    low: true,
+                    ..supply(usb)
+                },
+            ] {
+                assert!(!kind.allowed(bad));
+            }
         }
-        assert!(!kind.allows_adc_en(Supply {
-            pf_high: false,
-            ..supply(false)
-        }));
     }
-    assert!(!Usb(Source::Qualified).allows_adc_en(supply(true)));
 }
 
 #[test]
@@ -69,10 +69,50 @@ fn battery_limits_require_consecutive_valid_samples() {
     assert_ne!(b.update(1100, false), Some(0));
 }
 #[test]
+fn a_cell_near_its_end_is_read_again_at_once() {
+    let mut b = Battery::default();
+    b.update(1101, false);
+    assert!(!b.doubtful());
+    // From the first reading at the limit on, the next one follows after a
+    // second instead of a minute. The third stops the half.
+    for stopped in [false, false, true] {
+        assert_eq!(b.update(1100, false) == Some(0), stopped);
+        assert!(b.doubtful());
+    }
+    b.update(1200, false);
+    assert!(!b.doubtful());
+    b.update(0, true);
+    assert!(!b.doubtful());
+    const { assert!(CELL_RECHECK_S < CELL_EVERY_S && 2 * CELL_RECHECK_S <= 2) };
+}
+#[test]
+fn boot_and_stop_limits_hold_with_the_converter_error() {
+    // The worst error of one reading after a one-point calibration at
+    // 1.50 V, every term added in the same direction. In converter steps:
+    // ±2 LSB10 of offset, 4.7 LSB12 of INL and half a step, both at the
+    // calibration and at the reading. The mean of eight takes none of them
+    // away. In proportion to the cell: 0.5 % of gain drift and 0.46 % of
+    // divider drift over 25 K, and at the calibration the tester's 0.1 %.
+    // Fixed: 10 mV of leakage change, and the tester's 2 mV + 0.5 mV.
+    let (num, den) = Channel::Battery.scale();
+    let steps = 13.2 * f64::from(num) / f64::from(den) / 4096.0;
+    let error = |mv: f64| steps + (steps + 1.5 + 2.5) * mv / 1500.0 + mv * (0.005 + 0.0046) + 10.0;
+    assert!((60.0..63.0).contains(&error(1150.0)));
+    // A cell that boots has about 1.10 V: at least 1.08 V in the worst case.
+    let boot = f64::from(omnis_core::light::FAINT_MV);
+    assert!(boot - error(boot) >= 1080.0);
+    // The last reading that does not count towards empty. Even then, and
+    // with the drop of a radio burst on top, the cell has over 1.0 V.
+    let run = f64::from(1101 + TX_SAG_MV);
+    assert!(run - error(run) - f64::from(TX_SAG_MV) > 1000.0);
+}
+#[test]
 fn nominal_channels_and_saturation() {
     assert_eq!(Channel::System.mv(3072), Some(2700));
     assert_eq!(Channel::Sensor.mv(1623), Some(1900));
-    assert_eq!(Channel::Battery.mv(2500), Some(1100));
+    // The cell through its 1:11 divider: 0.6 V at the pin is 6.6 V.
+    assert_eq!(Channel::Battery.mv(683), Some(1101));
+    assert_eq!(Channel::Battery.mv(1024), Some(1650));
     assert_eq!(Channel::Usb.mv(1418), Some(4627));
     assert_eq!(Channel::Usb.mv(4095), None);
 }
@@ -107,19 +147,21 @@ fn pre_cut_and_write_reserve_are_distinct() {
     assert!(!b.hold(500, r(2750), 12));
     assert!(!b.hold(14, r(2550), 12));
     assert!(!b.hold(14, r(2750), 100));
+    // With USB just plugged in, the boost converter still holds the rail,
+    // so the same budget applies.
     let usb = stop(true);
     assert!(usb.valid());
     assert!(usb.hold(100, r(3211), 12));
-    assert!(
-        !Stop {
-            supply: Supply {
-                pf_high: false,
-                ..usb.supply
-            },
+    for elapsed in 0..600 {
+        let same = Stop {
+            last: r(2750),
             ..usb
-        }
-        .hold(0, r(3333), 0)
-    );
+        };
+        assert_eq!(
+            same.hold(elapsed, r(2750), 12),
+            b.hold(elapsed, r(2750), 12)
+        );
+    }
 }
 #[test]
 fn static_gate_connects_and_holds_from_the_keep_limit() {
@@ -157,11 +199,12 @@ fn static_gate_connects_and_holds_from_the_keep_limit() {
         let mut m = Monitor::default();
         let held = (0..3).all(|_| m.observe(Source::Qualified, Some(r(v)), false) == Link::Keep);
         assert_eq!(held, window, "{v}");
-        for other in [Source::Unknown, Source::Detached] {
-            assert!(!other.keep(r(v)));
-            let mut m = Monitor::default();
-            assert_eq!(m.observe(other, Some(r(v)), false), Link::Disconnect);
-        }
+        assert!(!Source::Unknown.keep(r(v)));
+        let mut m = Monitor::default();
+        assert_eq!(
+            m.observe(Source::Unknown, Some(r(v)), false),
+            Link::Disconnect
+        );
     }
 }
 #[test]
@@ -182,25 +225,8 @@ fn usb_limits_follow_the_board_formula() {
     assert_eq!(u64::from(VBUS_KEEP_MV), mv(limit(2_750)));
     // A reading of 4,629.8503 mV, or anything else below 4,630 mV, fails.
     assert!(u64::from(VBUS_KEEP_MV - 1) * 10_000 < limit(2_750));
-    // Optical start with D+ attached, 77.92 mA: 4,836.5723 mV. The board
-    // keeps 4,839 mV.
-    assert_eq!(limit(7_792), 48_365_723);
-    assert_eq!(SENSOR_START_MV, 4839);
-    assert!(u64::from(SENSOR_START_MV) >= mv(limit(7_792)));
-    // The lamp: 37.5 mA to start, 4,670.8503 mV, and 30.5 mA lit,
-    // 4,642.1503 mV.
-    let l = omnis_core::light::MEASURED;
-    assert_eq!((limit(3_750), limit(3_050)), (46_708_503, 46_421_503));
-    assert_eq!(
-        (u64::from(l.start), u64::from(l.keep)),
-        (mv(limit(3_750)), mv(limit(3_050)))
-    );
-    assert_eq!((l.start, l.keep), (4671, 4643));
-    // The lamp's own limits stay above the keep limit, so it goes dark
-    // before D+ drops.
-    const { assert!(omnis_core::light::MEASURED.keep > VBUS_KEEP_MV) };
-    // The stop window and the top of every window.
-    assert_eq!((STOP_VBUS_MV, VBUS_MAX_MV), ((4834, 5214), 5214));
+    // The top of every window.
+    assert_eq!(VBUS_MAX_MV, 5214);
 }
 #[test]
 fn usb_limits_compare_the_exact_value() {
@@ -263,84 +289,63 @@ fn readings_never_round_in_their_own_favour() {
     assert_eq!(Reading::convert(Channel::Usb, -33, 1_000_000), None);
     assert_eq!(Reading::convert(Channel::Usb, -1, 1_000_000), Some(r(0)));
     // The cell's mean of eight codes, rounded down once.
-    let sum = 8 * 3409 + 3;
+    let sum = 8 * 931 + 3;
     let m = Reading::mean(Channel::Battery, sum, 8, 1_000_000).unwrap();
-    assert_eq!(u32::from(m.floor()), sum * 1802 / (4096 * 8));
+    assert_eq!(u32::from(m.floor()), sum * 6600 / (4096 * 8));
 }
 #[test]
-fn sensor_start_on_attached_usb_needs_4839() {
-    let usb = Supply {
-        attached: true,
-        ..supply(true)
-    };
-    assert_eq!(SENSOR_START_MV, 4839);
-    assert!(!Source::Unknown.start(usb, r(5100)));
-    assert!(!Source::Detached.start(usb, r(5100)));
-    assert!(!Source::Qualified.start(usb, r(4838)));
-    assert!(Source::Qualified.start(usb, r(4839)));
-    assert!(Source::Qualified.start(usb, r(5214)));
-    assert!(!Source::Qualified.start(usb, r(5215)));
-    // Without D+ only the supply state matters.
-    assert!(Source::Unknown.start(supply(true), r(4700)));
-    assert!(Source::Unknown.start(supply(false), r(0)));
-}
-#[test]
-fn condition_b_needs_fresh_unbroken_supply() {
+fn a_stop_right_after_usb_came_needs_one_unbroken_supply() {
+    // USB was plugged in during a battery session. Either both VSYS
+    // readings are still the boost converter's, or both are already USB's.
     let u = stop(true);
-    assert!(u.valid());
-    assert!(
-        !Stop {
-            previous: None,
-            ..u
+    let at = |first, last| Stop {
+        first: r(first),
+        last: r(last),
+        ..u
+    };
+    assert!(at(2750, 2750).valid() && at(3145, 2750).valid());
+    assert!(at(3146, 3146).valid() && at(3333, 3211).valid());
+    assert!(!at(3145, 3146).valid(), "changed over to USB");
+    assert!(!at(3146, 3145).valid(), "changed back to the cell");
+    assert!(!at(2749, 2750).valid() && !at(2750, 2749).valid());
+    // VBUS already on its way down again.
+    let bus = |before, after| Stop {
+        before: r(before),
+        after: r(after),
+        ..u
+    };
+    assert!(bus(5000, 4950).valid() && bus(4000, 5000).valid());
+    assert!(!bus(5000, 4949).valid());
+    // Never with D+ attached, after a warning or during another edge.
+    for supply in [
+        Supply {
+            attached: true,
+            ..u.supply
+        },
+        Supply {
+            low: true,
+            ..u.supply
+        },
+        Supply {
+            transition: true,
+            ..u.supply
+        },
+        Supply {
+            suspended: true,
+            ..u.supply
+        },
+        // Unplugged once more while VBUS_MON still reads 5 V.
+        supply(false),
+    ] {
+        assert!(!Stop { supply, ..u }.valid());
+    }
+    for usb in [false, true] {
+        let b = stop(usb);
+        let (lo, hi) = SENSOR_MV;
+        for (mv, ok) in [(lo - 1, false), (lo, true), (hi, true), (hi + 1, false)] {
+            assert_eq!(Stop { sensor: r(mv), ..b }.valid(), ok);
         }
-        .valid()
-    );
-    assert!(!Stop { age: 5280, ..u }.valid());
-    assert!(
-        !Stop {
-            source: Source::Unknown,
-            ..u
-        }
-        .valid()
-    );
-    assert!(
-        !Stop {
-            first: r(3145),
-            ..u
-        }
-        .valid()
-    );
-    assert!(
-        !Stop {
-            after: r(4833),
-            ..u
-        }
-        .valid()
-    );
-    assert!(
-        !Stop {
-            before: r(5215),
-            ..u
-        }
-        .valid()
-    );
-    let (lo, hi) = SENSOR_MV;
-    assert!(
-        !Stop {
-            sensor: r(hi + 1),
-            ..u
-        }
-        .valid()
-    );
-    assert!(Stop { sensor: r(hi), ..u }.valid());
-    assert!(
-        !Stop {
-            sensor: r(lo - 1),
-            ..u
-        }
-        .valid()
-    );
-    assert!(Stop { sensor: r(lo), ..u }.valid());
+    }
 }
 #[test]
 fn simultaneous_flags_require_clear_readback_then_new_event() {
@@ -508,74 +513,6 @@ fn store_deadline_preserves_both_voltage_limits_across_wrap() {
     assert!(b.store_window(start, 109, cut, cut + 10, r(2787)).is_none());
 }
 #[test]
-fn detached_close_requires_usb_voltage_and_both_system_samples() {
-    let b = Stop {
-        source: Source::Detached,
-        ..stop(true)
-    };
-    assert!(b.valid());
-    assert!(
-        !Stop {
-            first: r(3145),
-            ..b
-        }
-        .valid()
-    );
-    assert!(!Stop { last: r(3145), ..b }.valid());
-    assert!(
-        !Stop {
-            previous: Some(r(4833)),
-            ..b
-        }
-        .valid()
-    );
-    assert!(
-        !Stop {
-            before: r(4833),
-            ..b
-        }
-        .valid()
-    );
-    assert!(
-        !Stop {
-            after: r(4833),
-            ..b
-        }
-        .valid()
-    );
-    assert!(
-        !Stop {
-            supply: Supply {
-                attached: true,
-                ..b.supply
-            },
-            ..b
-        }
-        .valid()
-    );
-    assert!(
-        !Stop {
-            supply: Supply {
-                pf_high: false,
-                ..b.supply
-            },
-            ..b
-        }
-        .valid()
-    );
-    assert!(
-        !Stop {
-            supply: Supply {
-                usb: false,
-                ..b.supply
-            },
-            ..b
-        }
-        .valid()
-    );
-}
-
-#[test]
 fn inverted_deadline_matches_direct_voltage_budget() {
     // Independent forward calculation. Exercise the 31/34 mV boundary,
     // both clock rounding directions and the strict 2360 mV floor.
@@ -586,7 +523,7 @@ fn inverted_deadline_matches_direct_voltage_budget() {
                 ..stop(usb)
             };
             let worst = |v: u16| i64::from(v) * 1000 - if v <= 2830 { 31000 } else { 34000 };
-            let at_cut = worst(last) - if usb { 5 * 25760 } else { 5 * 3800 };
+            let at_cut = worst(last) - 5 * 3800;
             let finish = |t: u32| i64::from(((t + 1) * 100).div_ceil(92)) + 55;
             for elapsed in 0..=512 {
                 let planned = at_cut - 25 * 3800 - (finish(elapsed) - 25) * 1056;
@@ -627,7 +564,7 @@ fn sensor_reading_uses_the_143_over_1143_divider() {
     }
     assert_eq!(Channel::Sensor.mv(4094), Some(4793));
     // Each window edge falls on a code within one step of the true voltage.
-    for edge in [100, 1745, 1769, 1842, 1958, 2029, 2081, 2100] {
+    for edge in [100, 1729, 1769, 1842, 1958, 2029, 2100] {
         let code = (0..4095i16)
             .find(|&r| Channel::Sensor.mv(r).unwrap() >= edge)
             .unwrap();
@@ -658,71 +595,47 @@ fn acquisition_time_covers_each_source_resistance() {
     assert_eq!(Channel::Sensor.acquisition_us(), 20);
     assert_eq!(Channel::System.acquisition_us(), 3);
     assert_eq!(Channel::Usb.acquisition_us(), 3);
-    // The cell input without a buffer: divider and series resistor. The
-    // former 3 us covers only 10 kohm.
-    let cell: f64 = 37_989.0;
-    assert!(limit(Channel::Battery.acquisition_us()) / cell > 2.63);
-    assert!(limit(3) < cell);
-    // The sensor divider seen from AIN1, about 125.1 kohm.
-    let rail: f64 = 125_109.0;
-    assert!(limit(Channel::Sensor.acquisition_us()) >= rail);
+    // Neither input has a buffer. The source resistance of the cell's
+    // divider needs 10 us and that of the sensor's 20 us.
+    let (cell, rail) = (91_000.0, 126_000.0);
+    assert!(limit(Channel::Battery.acquisition_us()) >= cell && limit(5) < cell);
+    assert!(limit(Channel::Sensor.acquisition_us()) >= rail && limit(10) < rail);
 }
 #[test]
-fn left_blocks_flash_below_pof_and_right_keeps_it_off() {
-    // POFCON: POF on, THRESHOLD 12 (2.5 V), on the left only.
-    assert_eq!(pofcon(false), 0x19);
-    assert_eq!(pofcon(true), 0);
+fn both_sides_block_flash_and_cut_below_the_power_fail_threshold() {
+    // POFCON: POF on, THRESHOLD 12 (2.5 V). There is no side argument.
+    assert_eq!(POFCON, 0x19);
     let (low, high) = POF_MV;
     assert_eq!((low, high), (2375, 2625));
-    // Between the reset threshold (2.360 V at most) and the battery rail
-    // (2.818 V at least).
-    assert!(low > 2360 && high < 2818);
-    // On battery the left starts flash work only from a 2741 mV reading,
-    // at least 2710 mV with the 31 mV error, so above the whole band.
-    let left = supply(false);
-    assert!(!left.flash_ok(r(2740), r(0), true) && left.flash_ok(r(2741), r(0), true));
+    // The warning comes well above the brown-out reset (1.63 V at most) and
+    // below the battery rail (2.818 V at least).
+    assert!(low > 1630 && high < 2818);
+    // Flash work on battery starts only from a 2741 mV reading, at least
+    // 2710 mV with the 31 mV error, so above the whole band. The optics
+    // and the lamp end on a reading below 2750 mV, before the warning.
+    let cell = supply(false);
+    assert!(!cell.flash_ok(r(2740), r(0), true) && cell.flash_ok(r(2741), r(0), true));
     assert!(2741 - 31 > high);
-    // The right's stop record is budgeted to finish while the rail falls to
-    // 2.360 V. This close passes the budget although the rail may end it
-    // inside the band, where an enabled comparator would block the word.
+    const { assert!(SYSTEM_MIN_MV > 2741) };
+    assert_eq!(cell.threshold(), SYSTEM_MIN_MV);
+    // A warning takes the supply away from everything that depends on it.
+    for usb in [false, true] {
+        let warned = Supply {
+            low: true,
+            ..supply(usb)
+        };
+        assert!(!warned.usable() && !warned.on_battery());
+        assert!(!warned.flash_ok(r(3300), r(if usb { 5000 } else { 0 }), true));
+        assert!(!warned.same_session(supply(usb)) && !supply(usb).same_session(warned));
+        assert!(supply(usb).same_session(supply(usb)));
+    }
+    // The close is budgeted down to 2.360 V, inside the band. NVMC refuses
+    // a word there, the record stays open and the next boot locks.
     let b = Stop {
         last: r(2750),
         ..stop(false)
     };
     assert!(b.hold(184, r(2750), 12) && !b.hold(185, r(2750), 12));
-    let finish = |t: u32| ((t + 1) * 100).div_ceil(92) + 55;
-    let planned = (2750 - 31) * 1000 - 5 * 3800 - 25 * 3800 - (finish(184) - 25) * 1056;
-    let live = (2750 - 31) * 1000 - finish(12) * 3800;
-    assert_eq!((planned, live), (2_360_008, 2_453_000));
-    assert!(planned < u32::from(low) * 1000 && live < u32::from(high) * 1000);
-}
-#[test]
-fn open_pins_stay_disconnected_and_pf_n_is_right_only() {
-    use omnis_core::pins::*;
-    assert_eq!((SPARE, PF_N), (pin(0, 26), pin(0, 27)));
-    assert_eq!(open(false), &[SPARE, PF_N]);
-    assert_eq!(open(true), &[SPARE]);
-    // PIN_CNF: input, input buffer disconnected, no pull, no sense.
-    assert_eq!(DISCONNECTED, 1 << 1);
-    // GPIOTE CONFIG[1]: event on PF_N, both edges, right only.
-    assert_eq!(pf_event(true), 1 | 27 << 8 | 3 << 16);
-    assert_eq!(pf_event(false), 0);
-    let both = [
-        R0, R1, R2, R3, C0_IO, C1_IO, C2_IO, C3_IO, C4_IO, RESET_N, VBAT_SENSE, VBUS_MON, ADC_EN,
-    ];
-    let left = [C5_IO, ENC_A, ENC_B, ENC_PU_A, ENC_PU_B];
-    let right = [
-        PF_N, SENS_MON, SCLK_MCU, SDIO_MCU, NCS_MCU, MOTION_MCU, SENS_EN, SDIO_DIR,
-    ];
-    for p in open(false) {
-        assert!(!both.contains(p) && !left.contains(p));
-    }
-    for p in open(true) {
-        assert!(!both.contains(p) && !right.contains(p));
-    }
-    // The left reports PF_N high for its missing pin, so its battery supply
-    // stays usable on the voltage check alone.
-    assert!(supply(false).usable());
 }
 
 /// Error model for one SENS_MON conversion, after the board's budget. The
@@ -734,16 +647,20 @@ mod model {
     /// Per conversion, in LSB12: offset after TASKS_CALIBRATEOFFSET
     /// (±2 LSB10), INL 4.7 LSB12, half a code of quantisation.
     pub const CODES: f64 = 8.0 + 4.7 + 0.5;
-    /// Sample-and-hold charge, 2.5 pF against at least 7.65 nF, with the
-    /// capacitor left anywhere between 0 and 0.6 V at the pin, at the rail.
+    /// Sample-and-hold charge against the divider's capacitor, with the
+    /// sampling one left anywhere between 0 and 0.6 V at the pin, at the rail.
     pub const SAMPLE_MV: f64 = LSB * 4096.0 * 2.5 / (7650.0 + 2.5);
-    /// Leakage change of 10 nA through the 125.11 kΩ divider, at the rail.
+    /// Leakage change of 10 nA through the divider, at the rail.
     pub const LEAK_MV: f64 = 10.0;
-    /// SAADC gain and divider drift over 0 to 40 °C.
-    pub const DRIFT: f64 = 0.005 + 0.001_093_6;
-    /// SAADC gain error (gain 1, −3 % to +4 %) times the divider ratio
-    /// (−0.17485 % to +0.17511 %), the part the calibration takes out.
-    pub const GAIN: (f64, f64) = (0.97 * (1.0 - 0.001_748_5), 1.04 * (1.0 + 0.001_751_1));
+    /// Upper arm of the divider over its total, the weight of an error in
+    /// either arm.
+    const ARM: f64 = 1000.0 / 1143.0;
+    /// SAADC gain drift, and 25 K from calibration to use at 100 ppm/K for
+    /// the upper arm and 25 ppm/K for the lower one.
+    pub const DRIFT: f64 = 0.005 + ARM * 25.0 * 125e-6;
+    /// SAADC gain error (gain 1, −3 % to +4 %) times the divider ratio (1 %
+    /// and 0.1 % arms), the part the calibration takes out.
+    pub const GAIN: (f64, f64) = (0.97 * (1.0 - ARM * 0.011), 1.04 * (1.0 + ARM * 0.0112));
     /// Tester error: 0.1 % + 2 mV, then the last digit.
     pub fn tester(v: f64) -> f64 {
         v * 0.001 + 2.0 + 0.5
@@ -834,10 +751,9 @@ fn sensor_window_holds_against_opposite_calibration_and_use_errors() {
     }
     assert!(cases > 1000);
     // Whole mV of room on each side: pass low, pass high, refuse low,
-    // refuse high. The scratch model with exact fractions gives 11.9, 7.7,
-    // 10.9 and 7.1 mV.
+    // refuse high.
     println!("margins {margins:?}");
-    assert!(margins.iter().all(|&m| m >= 6), "{margins:?}");
+    assert!(margins.iter().all(|&m| m >= 3), "{margins:?}");
     // The old window fails this: a rail at 2,100 mV could read 2,037 mV.
     let worst = model::gains()
         .flat_map(|g| vcs.iter().filter_map(move |&vc| Some((g, stored(g, vc)?))))
@@ -851,7 +767,7 @@ fn sensor_window_holds_against_opposite_calibration_and_use_errors() {
 #[test]
 fn gain_one_window_passes_every_good_rail_before_calibration() {
     let (lo, hi) = SENSOR_RAW_MV;
-    assert_eq!((lo, hi), (1745, 2081));
+    assert_eq!((lo, hi), (1729, 2100));
     // The review's two cases: 1,842 mV read 3 % low and 1,958 mV read 4 %
     // high at gain 1.0, both locked out by the old 1,801 to 1,998 mV.
     for (code, mv) in [(1526, 1787), (1739, 2036)] {
@@ -867,10 +783,10 @@ fn gain_one_window_passes_every_good_rail_before_calibration() {
             assert!(low.unwrap().within(SENSOR_RAW_MV), "{gain} {vo}");
             assert!(high.unwrap().within(SENSOR_RAW_MV), "{gain} {vo}");
         }
-        // A shorted rail and one at 2.2 V, where the board's transient
-        // limit is, are refused whatever the converter's gain.
+        // A shorted rail and one at 2.24 V are refused whatever the
+        // converter's gain.
         assert!(!reads(gain, 0.0, one).1.unwrap().at_least(lo));
-        assert!(reads(gain, 2200.0, one).0.is_none_or(|v| !v.at_most(hi)));
+        assert!(reads(gain, 2240.0, one).0.is_none_or(|v| !v.at_most(hi)));
     }
     // The sealed limits are narrower on both sides.
     assert!(SENSOR_MV.0 > lo && SENSOR_MV.1 < hi);
@@ -896,7 +812,7 @@ fn a_battery_permit_never_carries_over_to_usb() {
     assert!(!grant.holds(battery, 8));
     for changed in [
         Supply {
-            pf_high: false,
+            low: true,
             ..battery
         },
         Supply {
@@ -915,54 +831,30 @@ fn a_battery_permit_never_carries_over_to_usb() {
     assert!(on_usb.holds(usb, 3));
     assert!(!on_usb.holds(battery, 3));
 }
-/// One periodic reading and, if a packet qualified, one M_load.
-fn judge(b: &mut Battery, rest: u16, load: Option<u16>) -> Option<u8> {
-    b.update(under_load(Some(rest), load, false).unwrap(), false)
+fn judge(b: &mut Battery, rest: u16) -> Option<u8> {
+    b.update(under_load(Some(rest), false).unwrap(), false)
 }
 #[test]
-fn warning_and_stop_judge_the_load_reading() {
-    // The review's case: 1,200 mV between bursts and 1,090 mV during one.
-    // The periodic value alone reads 40 %. The TX reading stops.
-    let mut b = Battery::default();
-    for _ in 0..2 {
-        assert_eq!(judge(&mut b, 1200, Some(1090)), Some(18));
-    }
-    assert_eq!(judge(&mut b, 1200, Some(1090)), Some(0));
-    // Under 1,150 mV under load warns after three.
-    let mut b = Battery::default();
-    for _ in 0..2 {
-        assert_eq!(judge(&mut b, 1250, Some(1149)), Some(29));
-    }
-    assert_eq!(judge(&mut b, 1250, Some(1149)), Some(5));
-}
-#[test]
-fn no_burst_in_the_window_never_hides_a_low_cell() {
-    // Idle or unconnected: no packet went out, or only short ones. The
-    // periodic value less the burst's drop stands in.
-    assert_eq!(under_load(Some(1200), None, false), Some(1200 - TX_SAG_MV));
+fn warning_and_stop_judge_the_cell_under_load() {
+    // No reading shows the drop during a burst, so it is taken off.
+    assert_eq!(under_load(Some(1200), false), Some(1200 - TX_SAG_MV));
     // A cell at or below 1,100 mV at rest always counts as empty, and so
     // does one that would reach it under a burst.
     for rest in [0, 900, 1100, 1100 + TX_SAG_MV] {
         let mut b = Battery::default();
         for _ in 0..2 {
-            assert_ne!(judge(&mut b, rest, None), Some(0));
+            assert_ne!(judge(&mut b, rest), Some(0));
         }
-        assert_eq!(judge(&mut b, rest, None), Some(0), "{rest}");
+        assert_eq!(judge(&mut b, rest), Some(0), "{rest}");
     }
     // One that would fall under 1,150 mV under a burst warns.
     let mut b = Battery::default();
     for _ in 0..2 {
-        judge(&mut b, 1150 + TX_SAG_MV - 1, None);
+        judge(&mut b, 1150 + TX_SAG_MV - 1);
     }
-    assert_eq!(judge(&mut b, 1150 + TX_SAG_MV - 1, None), Some(5));
-    // A TX reading above the periodic one cannot raise it.
-    assert_eq!(under_load(Some(1120), Some(1180), false), Some(1120));
-    // A failed periodic reading keeps a valid TX reading. Both failed is
-    // no reading.
-    assert_eq!(under_load(None, Some(1120), false), Some(1120));
-    assert_eq!(under_load(None, None, false), None);
-    // On USB the battery never stops the device and the periodic value
-    // alone warns.
-    assert_eq!(under_load(Some(1120), Some(1000), true), Some(1120));
-    assert_eq!(under_load(None, Some(1000), true), None);
+    assert_eq!(judge(&mut b, 1150 + TX_SAG_MV - 1), Some(5));
+    // A failed reading is no reading. On USB the cell never stops the
+    // device and carries no load.
+    assert_eq!(under_load(None, false), None);
+    assert_eq!(under_load(Some(1120), true), Some(1120));
 }

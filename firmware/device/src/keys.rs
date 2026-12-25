@@ -151,11 +151,11 @@ async fn encoder() {
     }
 }
 pub async fn matrix(right: bool) {
-    let cols = &COLS[..if right { 5 } else { 6 }];
+    let Side { rows, cols, .. } = *side(right);
     for &c in cols {
         drive(c, false, true)
     }
-    for r in ROWS {
+    for r in rows {
         mode(r, 0)
     }
     let mut stable = 0u32;
@@ -171,7 +171,7 @@ pub async fn matrix(right: bool) {
             for &c in cols {
                 set(c, true)
             }
-            for r in ROWS {
+            for r in rows {
                 mode(r, 2 << 16)
             }
             arm_rows();
@@ -182,14 +182,14 @@ pub async fn matrix(right: bool) {
             for &c in cols {
                 set(c, false)
             }
-            for r in ROWS {
+            for r in rows {
                 mode(r, 0)
             }
         }
         for (col, &c) in cols.iter().enumerate() {
             set(c, true);
-            wait(12);
-            let sample = ROWS.map(get);
+            wait(ROW_SETTLE_US);
+            let sample = rows.map(get);
             set(c, false);
             for (row, pressed) in sample.into_iter().enumerate() {
                 let Some(k) = position(right, row as u8, col as u8) else {
