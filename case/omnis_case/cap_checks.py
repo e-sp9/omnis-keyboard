@@ -261,18 +261,18 @@ def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
     def cap(name, angle=0.0, press=0.0):
         k = keys[name]
         shape = caps[name]
-        return shape.rotate((0.0, 0.0, angle)).rotate((0.0, 180.0, k.rot)).translate((k.u, k.v, press))
+        return shape.rotate((0.0, 0.0, angle)).rotate((0.0, 180.0, k.rot)).translate((k.u, k.v, p.corner_sink + press))
 
     def switch(name):
         k = keys[name]
-        return up.rotate((0.0, 180.0, k.rot + c.switch_turn(k))).translate((k.u, k.v, 0.0))
+        return up.rotate((0.0, 180.0, k.rot + c.switch_turn(k))).translate((k.u, k.v, p.corner_sink))
 
     clicks = [k.name for k in c.clicks(p)]
     a, b = clicks
-    pitch = abs(keys[a].v - keys[b].v)
-    gap = cap(a).min_gap(cap(b), 5.0)
+    pitch = abs(keys[a].u - keys[b].u)
+    gap = cap(a).min_gap(cap(b), 20.0)
     edge = p.travel_max + p.sw_stem_tol
-    rep.add("左手の角のクリック2個（どちらも1.75u）。上のクリックと下のクリックの間のすき間と、回って当たる"
+    rep.add("左手の角のクリック2個（どちらも1.75u）。間にドラムをはさむ左右のクリックのすき間と、回って当たる"
             "角度を、ファセットの上で測った。相手はもう一方のクリックのキャップ、コーナーモジュール、アッパーケース、ダイヤル、"
             "音声入力キーのキャップ、自分のスイッチ。「片方だけ」はもう一方を止めたまま回したとき、「逆向き」は 2 個が"
             "同じ角度だけ互いに近づく向きへ回ったとき（どちらの組み合わせでも、小さいほう）。")
@@ -291,7 +291,7 @@ def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
                           for s in (1.0, -1.0)))
     rep.table(["クリック", "位置（ファセットの座標）", "片方だけ回って当たる角度：押していないとき",
                f"同：公差の端 {edge:.2f} mm まで押したとき"], rows)
-    rep.add(f"クリックの縦ピッチ {pitch:.2f} mm、キャップの間のすき間 {gap:.3f} mm（各キャップのSTL を、"
+    rep.add(f"クリックの左右のピッチ {pitch:.2f} mm、キャップの間のすき間 {gap:.3f} mm（各キャップのSTL を、"
             "params.py の corner_keys の位置に置いて測った値。コーナーモジュールの STL の穴の位置は、「各 STL の形と外寸」の"
             f"検査で記録の寸法と照らしている）。2 個が逆向きに回ると、押していないときはそれぞれ {deg(both[0])}、2 個とも公差の端"
             f"まで押したときは {deg(both[1])} で触れる。")

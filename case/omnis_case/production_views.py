@@ -316,10 +316,10 @@ def render(p, stl, files, out, read):
             )
         save(im, "section_horizontal", full + front)
         im = v.sheet(
-            hand + "の内部", "左図は組み立てた状態の断面です。右図は操作部の基板に沿って切った拡大図です。"
+            hand + "の内部", "左図は組み立てた状態の断面です。右図は操作部を窓に垂直に切った拡大図です。"
         )
         caption(380, "縦断面")
-        caption(1110, "エンコーダーと押さえ" if left else "レンズ受けの段（光軸から 7 mm）")
+        caption(1110, "ドラムの中央の断面" if left else "レンズ受けの段（光軸から 7 mm）")
         v.slice_scene(
             im, section, xyz[1] * p.ball_y, (xyz[0], xyz[2]), (50, 210, 718, 735), (-5, -4, 115, 88), palette
         )
@@ -330,7 +330,7 @@ def render(p, stl, files, out, read):
             hub + face[:, 0] * (p.dial_x if left else 7.0),
             (face[:, 1], face[:, 2]),
             (775, 210, 1445, 735),
-            (0, -5, 36, 24) if left else (-15, -10, 15, 12),
+            (-29, -10, 15, 25) if left else (-15, -10, 15, 12),
             palette,
         )
         save(im, "internal_cutaway", full + front + ["voice_cap", "click_caps"])

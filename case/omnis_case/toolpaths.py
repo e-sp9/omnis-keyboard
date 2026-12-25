@@ -566,51 +566,19 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
         out["latch_perimeters"] = min(counts)
     if name == "left_corner_module":
         from .fasteners import saddle_sites
+        # Rings round the two inserts of the retainer, towards the open middle of the module.
         out["encoder_boss_perimeters"] = min(
-            _walls(layers[8.0], (x + .1, y), (x + 3.6, y)) for x, y in saddle_sites(p)
+            _walls(layers[10.0], (x, y), (x + dx, y)) for x, y in saddle_sites(p) for dx in (-3.6, 3.6)
         )
-        if shape is not None:
-            from .left_sections import brow_neck
-
-            roads = []
-            for z in np.arange(p.layer, p.brow_depth + p.layer / 2, p.layer):
-                for sign in (-1, 1):
-                    neck = brow_neck(shape.slice(z - p.layer / 2), sign, p)
-                    count = 0
-                    if neck is not None:
-                        _, a, b = neck
-                        count = _walls(layers[round(z, 3)], a, b, end_radius=0.08)
-                    roads.append(count)
-            out["brow_joint_perimeters"] = min(roads)
-            out["brow_joint_layers"] = len(roads) // 2
-            out["brow_joint_missing"] = sum(
-                min(roads[i : i + 2]) == 0 for i in range(0, len(roads), 2)
-            )
     if name == "left_encoder_retainer":
-        from .left_corner import rig
-
-        x0, y0 = rig(p)
-        top = y0 + p.encoder_bridge_top
-        # Audit the rear beam through to its top skin. Its front ends at module z=19.5
-        # where the encoder-board insertion path now opens to the dial side.
+        # The bar carries the thumb load edge-on. Count the roads of its two long flanks at mid-height.
         counts = []
-        end = p.encoder_back_z - 19.5
-        for z in np.arange(p.layer, end + .01, p.layer):
-            h = z - p.layer/2
-            for x in (x0+p.encoder_lead_x, x0, x0-p.encoder_lead_x):
-                face = shape.ray_cast((x, -top-.1, h), (x, -top+2., h))
-                if not face:
-                    raise ValueError("左押さえの横梁が2 mm以上欠けている")
-                y = face[0].position[1]
-                roads = layers[round(z, 3)]
-                count = _walls(roads, (x, y-.08), (x, y+1.20), end_radius=.08)
-                if z < end - .01:
-                    counts.append(count)
-                else:
-                    # Bambu prints the exposed top as one perimeter and solid surface roads.
-                    patch = rear_roads.ink(roads, np.array([x, y]), (x-1, y-1, x+1, y+2))
-                    if not count or (g.rect(0., .60, .15, 1.0) - patch).area() > .005:
-                        raise ValueError("押さえの横梁の上面が欠けている")
+        for z in np.arange(p.layer, p.encoder_depth, p.layer):
+            for y in (-24.0, p.dial_y, 2.0):
+                for z0, sign in zip(p.retainer_z, (1, -1)):
+                    q = np.array([-z0 if p.encoder_side > 0 else z0, y])
+                    d = np.array([-1. if p.encoder_side > 0 else 1., 0.]) * sign
+                    counts.append(_walls(layers[round(z, 3)], q - .1 * d, q + 1.4 * d, end_radius=.08))
         out["encoder_crossbar_perimeters"] = min(counts)
     if name == "right_foot":
         rot, orig = fixtures.optical_frame(p)

@@ -35,7 +35,7 @@ sys.path.insert(0, str(HERE))
 import build  # noqa: E402
 from omnis_case import keycaps, analysis, assembly, geom, manifest, parts, plate as plate_mod, shell, workdir  # noqa: E402
 from omnis_case.layout import Key  # noqa: E402
-from omnis_case.params import MODEL, Params  # noqa: E402
+from omnis_case.params import LIP_BEVEL, MODEL, Params  # noqa: E402
 
 PRINTED = manifest.PARTS
 JP = {"left": "左", "right": "右"}
@@ -1199,7 +1199,7 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
             # The general 0.20 mm slope rule does not describe the variable
             # layers at the dial mouth. Check actual mid-layer footprints.
             x, y, z = mesh.triangles_center.T
-            taper = (abs(x - 2.5) < 11.46) & (y >= 15.04) & (y <= 25.01) & (z > .15) & (z < .61)
+            taper = (z > .15) & (z < .2 + LIP_BEVEL / .65 + .01)
             solid = Manifold(Mesh(np.asarray(mesh.vertices, np.float32), np.asarray(mesh.faces, np.uint32)))
             previous = solid.slice(.10)
             for i in range(10):

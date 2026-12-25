@@ -19,71 +19,154 @@ def detects(rep, condition, label):
     rep.add(f"- 境界試験　{label}　" + ("検出" if condition else "見逃し"))
 
 
+def board_margins(p):
+    """Minimum material to the routed contour, in each board's own frame.
+
+    Use the actual Rev C drills here. The interference models have larger
+    gauge holes and use the switch contacts instead of the collar centres.
+    Points and line segments with a radius describe exact circles and slots.
+    """
+    from shapely import LineString, Point, Polygon, box
+
+    outline = Polygon(c.board_outline(p).to_polygons()[0])
+    card = Polygon(c.card_outline(p).to_polygons()[0])
+    result = {}
+
+    def measure(board, group, shape, radius=0.):
+        edge = board.boundary.distance(shape) - radius if board.covers(shape) else -np.inf
+        result[group] = min(edge, result.get(group, np.inf))
+
+    def pad(x, y, w, d):
+        return box(x-w/2, y-d/2, x+w/2, y+d/2)
+
+    for key in c.keys(p):
+        rot = g.rot_z(key.rot + c.switch_turn(key))[:2, :2]
+        # F as viewed in the layout drawing: both axes reverse on the module.
+        def centre(x, y):
+            return [key.u, key.v] - rot @ [x, y]
+
+        for x, y in ((8.575, -3.75), (-3.575, -5.95)):
+            measure(outline, "socket", pad(*centre(x, y), 2.60, 2.60))
+        for x, y, d in ((0, 0, 5.), (-5., 5.15, 1.6), (5., -3.75, 3.25), (0, -5.95, 3.25)):
+            measure(outline, "switch", Point(centre(x, y)), d/2)
+    for site in p.corner_screws:
+        measure(outline, "clamp", Point(site), (p.insert_boss_d + .4)/2)
+    for site in p.corner_locators:
+        measure(outline, "locator", Point(site), p.dowel_d/2 + p.dowel_gap)
+
+    # Eight through holes centred on the harness exit. Bound rounded pads by
+    # their full rectangle so the check also covers the square first pad.
+    x, y = p.corner_fpc[:2]
+    for i in range(8):
+        u = x + (i-3.5)*1.27
+        measure(outline, "harness", pad(u, y, 1.1, 1.1))
+        measure(outline, "harness_drill", Point(u, y), .30)
+    for x, y in zip(p.corner_lead_x, p.encoder_lead_y, strict=True):
+        measure(outline, "corner_lead", pad(p.encoder_side*x, p.corner_lead_y, 1.3, 2.))
+        measure(card, "card_lead", pad(p.encoder_side*p.encoder_lead_x, y, 2., 1.3))
+
+    for site in c.ear_sites(p):
+        measure(card, "screw", Point(site), p.m2_clear_d/2)
+    for x in (-5.77, 5.77):
+        axis = LineString([(x, -.90), (x, .90)])
+        measure(card, "tab", axis, 1.30)
+        measure(card, "slot", axis, .85)
+    for x in (-2.5, 0., 2.5):
+        measure(card, "terminal", pad(x, -7.5, 1.95, 1.95))
+        measure(card, "terminal_drill", Point(x, -7.5), .55)
+    return result
+
+
+def check_edges(rep, p):
+    gaps = board_margins(p)
+    for name, lands, holes in (
+        ("コーナー基板", ("socket", "corner_lead", "harness"),
+         ("switch", "clamp", "locator", "harness_drill")),
+        ("小基板", ("tab", "terminal", "card_lead"), ("slot", "terminal_drill", "screw")),
+    ):
+        for label, groups, limit in (("ランド", lands, .80), ("穴", holes, 1.00)):
+            edge = min(gaps[k] for k in groups)
+            msg = f"{name}の{label}から外形まで最小 {edge:.3f} mm"
+            rep.expect(edge >= limit - 1e-6, msg)
+            rep.add(f"- {msg}。")
+
+
+def backup(wall):
+    """Both front feet need a full stop behind them, with a small assembly gap."""
+    for x in (-5., 5.):
+        footprint = g.rect(x, 5.85, 1., 1.)
+        if volume(wall, g.prism(footprint, -.099, 0.)) > EPS:
+            return False
+        stop = g.prism(footprint, -.80, -.40)
+        if (stop - wall).volume() > EPS:
+            return False
+    return True
+
+
+def solder_relief(p, module):
+    x, y = p.corner_fpc[:2]
+    # 0.6 mm of lead and solder plus 0.2 mm of seating allowance.
+    return volume(module, f.patch(x, y, 10.4, 1.5, p.corner_datum - .8, p.corner_datum)) < EPS
+
+
+def router_stock(p):
+    """Material left by a 2 mm end mill inside concave corners of the board."""
+    import shapely as sh
+
+    outline = sh.Polygon(p.corner_board)
+    extra = outline.buffer(1., 128).buffer(-1., 128).difference(outline)
+    return g.union_all(
+        g.prism(g.section(np.array(sh.orient_polygons(q).exterior.coords)[:-1]),
+                p.corner_datum, p.corner_datum + p.pcb_t)
+        for q in sh.get_parts(extra) if q.area > 1e-9
+    )
+
+
 def corner(rep, p, lay, parts):
     frame = shell.ball_cup_frame(p, lay)
     module, card, enc, dial = [local(parts[k], frame) for k in ("corner_module", "corner_pcb", "encoder", "wheel")]
 
-    pad = g.rect(3.25, -24.975, 2.6, 2.6)
-    pads_area = g.grow(pad, .50, True)
-    pocket = g.prism(g.grow(pad, .75, True), 2.2, 32)
-    seated = card.slice(2.21)
-    missing = (pads_area - seated).area()
+    # Lands of the three sockets (CPG135001S30) stay on the board and out of the walls of its pocket.
+    datum = p.corner_datum
+    _, pads = f.rev_c_socket(p, False)
+    lands = g.union_all(pads.project().rotate(k.rot + c.switch_turn(k)).translate((k.u, k.v))
+                        for k in c.keys(p))
+    check_edges(rep, p)
+    stock = router_stock(p)
+    hit = volume(stock, module + enc + dial)
+    rep.expect(hit < EPS, f"基板の内角に残る材料との干渉 {hit:.4f} mm³")
+    rep.add(f"- 直径2 mmの刃で基板の内角に残る材料は {stock.volume():.3f} mm³。"
+            f"モジュール、エンコーダー、ドラムとの干渉は {hit:.4f} mm³。")
+    rep.expect(solder_relief(p, module), "8極線のはんだとモジュールのすき間")
+    pocket = g.prism(g.grow(lands, .25, True), datum + .1, 32)
     hit = volume(pocket, module)
-    # Distance from the opening to the outside, including the front flare.
-    def skin(u):
-        a = np.array([u, -27.025, 2.20])
-        b = np.array([u, -28.18, 1.80])
-        rays = module.ray_cast(a + .001*(b-a), a + 2*(b-a))
-        return np.linalg.norm(rays[0].position - a) if rays else 0.
+    rep.expect(hit < EPS, f"ソケットの組立すき間 {hit:.4f} mm³")
+    rep.add(f"- 3キーのランドを0.25 mm広げた挿入域とモジュールの干渉 {hit:.3f} mm³。")
 
-    residual = min(skin(u) for u in np.linspace(1.95, 4.55, 17))
-    rep.expect(missing < EPS and hit < EPS and residual >= 1.222, "SK2の銅端、組立すき間、前縁の厚み")
-    rep.add(f"- SK2 1番ランドの外周0.50 mmで基板からはみ出す面積 {missing:.5f} mm²。"
-            f"さらに0.25 mm広げた挿入域との干渉 {hit:.3f} mm³、前縁の最短残肉 {residual:.3f} mm。")
-    detects(rep, volume(pocket, module.translate((0, .05, 0))) > EPS, "SK2の壁を0.05 mm狭めると検出")
-
-    # Keep the other three seating edges. Measure the upper edge separately
-    # so the intended switch/clip contacts cannot mask a zero-clearance edge.
-    upper = g.box(.001, 13.999, 8.45, 8.5, .01, 2.19)
-    stop = module ^ g.box(.001, 13.999, 8.5, 12, 0, 2.2)
-    sw = g.box(0, 14, -5.5, 8.5, 0, 2.2)
-    gap = upper.min_gap(stop, 2)
-    pcb = sw.min_gap(enc, 2)
-    bearing = (sw.slice(1) ^ seated).area()
-    rep.expect(volume(sw, module) < EPS and min(gap, pcb) >= .15 and bearing >= 140, "SK1の実支持と14 mm角上限")
-    detects(rep, upper.min_gap(stop.translate((0, -.04, 0)), 2) < .15, "SK1の逃げを0.04 mm減らすと検出")
-    rep.add(f"- SK1の14 mm角下面は切り欠き側の壁まで {gap:.3f} mm、小基板まで {pcb:.3f} mm。"
-            f"穴と切り欠きを除いた支持面積は {bearing:.2f} mm²。")
+    # The housings of the switches bear on the seats. The board stays 0.15 mm away from the encoder.
+    pcb = card.min_gap(enc, 2)
+    rep.expect(pcb >= .25, f"コーナー基板とエンコーダーのすき間 {pcb:.3f} mm")
 
     transform = c.encoder_transform(p)
     wall, shaft, hub = [local(obj, transform).translate((0, 0, -p.encoder_board[2]))
                         for obj in (module, enc, dial)]
-    body = f.patch(0, 0, 12.4, 13.2, 1.2, 5.8) + f.patch(0, 0, 14, 2, 1.2, 5.6)
-    for sign in (-1, 1):
-        body += f.patch(0, 5.85 * sign, 12.4, 1.5, 0, 1.21)
-    front = g.box(-6.2, 6.2, 5, 6.80, 3.48, 5.8)
-    distances = []
-    for x in np.linspace(-6.19, 6.19, 13):
-        for z in np.linspace(3.48, 6, 20):
-            profile = wall.ray_cast([x, 5, z], [x, 12, z])
-            if len(profile) >= 2:
-                first, last = [q.position[1] for q in profile[:2]]
-                # Below the hub, only the rounded clearance can intersect
-                # the 1.2 mm front wall. Bound it from the shaft drawing.
-                dz = 6.10 - z
-                radius = 7.0 + np.sqrt(.82**2 - dz**2) if dz < .82 else 0.
-                relief = np.sqrt(max(0., radius**2 - x**2))
-                cosine = np.cos(np.radians(p.facet_elev))
-                distances.append([first, (last - first) * cosine, first - relief])
-    face, thickness = np.min([row[:2] for row in distances] or [[0, 0]], axis=0)
-    rep.expect(len(distances) == 260 and face >= 6.80 - 1e-5 and thickness >= .37
-               and all(width >= 1.2 or excess <= .001 for _, width, excess in distances)
-               and volume(wall, front + body) < EPS, "EC12Eの段付き正面と残肉")
-    detects(rep, volume(wall, front.translate((0, .10, 0))) > EPS, "EC12E正面を0.10 mm詰めると検出")
+    # EC12E-085 drawing: body 12.4 x 13.2 x 5.8, snap tabs on both sides, 0.20 mm assembly room.
+    body = f.patch(0, 0, 12.4 + .4, 13.2 + .4, 0, 5.8 + .2) + f.patch(0, 0, 14 + .4, 2.4, 0, 5.8)
+    clear = volume(wall, body)
+    rep.expect(clear < EPS, f"EC12Eの胴と受けの組立すき間 {clear:.4f} mm³")
+    detects(rep, volume(wall, body.translate((.20, 0, 0))) > EPS, "EC12Eの胴の受けを0.20 mm詰めると検出")
+    # The two front feet of the body stand past the edge of the card. The wall behind them is a stop.
+    foot = f.patch(0, 5.85, 12.4, 1.5, -.01, .10)
+    rear = [w.position[2] for x in (-5., 5.) for w in wall.ray_cast([x, 5.85, 1.], [x, 5.85, -3.])[:1]]
+    rep.expect(len(rear) == 2 and backup(wall), "EC12E前側の足の裏当て")
+    if rear:
+        rep.add(f"- EC12Eの前側の足2か所は小基板の前縁より外にある。裏の壁まで {-max(rear):.3f} mmで、傾いたときの止めになる。")
+    detects(rep, volume(wall, foot.translate((0, 0, -.5))) > EPS, "前側の足が0.5 mm沈むと壁に当たる")
 
     retainer = local(local(parts["saddle"], frame), transform).translate((0, 0, -p.encoder_board[2]))
     seat = hub.ray_cast([2., 0., 5.8], [2., 0., 15.])[0].position[2]
-    bottom = hub.bounding_box()[2]
+    sleeve = hub ^ b.shaft(p.dial_hub_d + .2, 5.9, 30)
+    bottom = sleeve.bounding_box()[2]
     key = hub ^ g.box(-1.6, 1.6, -1.6, 1.6, 5.8, seat-.01)
     peg = key.bounding_box()[2]
     top = hub.bounding_box()[5]
@@ -157,31 +240,41 @@ def corner(rep, p, lay, parts):
     rep.expect(p.dial_axle_d*sine < seat-bottom-(depth-.15), "傾き計算に使う軸の有効長")
 
     def envelope(t, offset):
-        # Circumscribed cylinders cover every azimuth, both shaft-tip
-        # heights, lateral offset and rocking about the edge of the shaft.
-        rim, skirt = p.dial_d/2, p.dial_hub_d/2
+        # Circumscribed solids cover every azimuth, both shaft-tip heights, lateral offset and
+        # rocking about the edge of the shaft. The drum folds back over the body of the encoder.
+        rim, skirt, bore = p.dial_d/2, p.dial_hub_d/2, p.dial_bore/2
         def sweep(radius, lo, hi):
             return b.shaft(2*radius / np.cos(np.pi/64), lo, hi)
-        wheel = sweep(rim+offset+(top-seat)*t, 8.45-rim*t, top+(rim+axle)*t)
-        sleeve = sweep(skirt+offset+(seat-bottom)*t, bottom-.05-skirt*t, seat+(skirt+axle)*t)
-        return wheel + sleeve
+        low = top - p.dial_w
+        # Both edges of the drum carry a 45 degree break.
+        r, lo, hi, e = rim+offset+p.dial_w*t, low-.05-rim*t, top+(rim+axle)*t, p.dial_edge
+        wheel = g.Manifold.batch_hull([sweep(r, lo+e, hi-e), sweep(r-e, lo, hi)])
+        wheel -= b.shaft(2*(bore-offset-p.dial_w*t), low-5, seat-p.dial_web-.05-rim*t)
+        return wheel + sweep(skirt+offset+(seat-bottom)*t, bottom-.05-skirt*t, seat+(skirt+axle)*t)
 
     fixed, tilted = envelope(0, 0), envelope(sine, eccentric)
     rim = local(local(parts["control_frame"], frame), transform).translate((0, 0, -p.encoder_board[2]))
     clearance = tilted.min_gap(rim, 3)
-    rep.expect(clearance > .10 and volume(tilted, rim) < EPS, "傾いたダイヤルと八角枠のすき間")
-    rep.add(f"- ダイヤルを全方位に傾けたときの八角枠までの最小距離 {clearance:.3f} mm。")
+    rep.expect(clearance > .10 and volume(tilted, rim) < EPS, "傾いたドラムと八角枠のすき間")
+    rep.add(f"- ドラムを全方位に傾けたときの八角枠までの最小距離 {clearance:.3f} mm。")
+    can = shaft ^ g.box(-15, 15, -20, 15, -3, 5.8)
+    around = (tilted - b.shaft(p.dial_bore - 3, -20, seat - .5)).min_gap(can, 3)
+    rubbing = tilted.min_gap(can, 3)
+    rep.expect(around > .30 and rubbing > .001, f"傾いたドラムの内面とエンコーダーの胴 {around:.3f} mm、ハブ {rubbing:.3f} mm")
+    rep.add(f"- 圧入パッドがないと仮定した最大の傾きで、ドラムの内面からエンコーダーの胴と小基板まで最小 {around:.3f} mm、"
+            f"ハブの端から胴まで {rubbing:.3f} mm。")
     near = [fixed.min_gap(q, 3) for q in (retainer, wall)]
     limits = [tilted.min_gap(q, 3) for q in (retainer, wall)]
     collisions = max(volume(tilted, retainer), volume(tilted, wall), volume(hub, shaft),
                      volume(hub.translate((0,0,-.05)), b.shaft(6.70, 5, 5.85)))
     rep.expect(min(near) >= .30 and min(limits) > .10 and collisions < EPS, "着座と最大傾きでの押さえ、窓と肩")
     for name, gauge, minimum in (("着座", fixed, .30), ("傾き", tilted, .10)):
-        lip = g.box(-1, 1, -8., -7., 6.5, 8.45 - minimum + .10 - (p.dial_d/2*sine if gauge is tilted else 0))
-        detects(rep, gauge.min_gap(retainer+lip, 2) < minimum, name+"時のすき間を下限から0.10 mm減らす")
+        lift = gauge.bounding_box()[5] + minimum - .10
+        lip = g.box(-1, 1, 5., 6., lift, lift + 1)
+        detects(rep, gauge.min_gap(wall+lip, 2) < minimum, name+"時のすき間を下限から0.10 mm減らす")
     detects(rep, volume(hub.translate((0, 0, -.30)), b.shaft(6.70,5,5.85)) > EPS and depth-.20 < 2,
             "ハブを0.30 mm延ばすと肩に当たり、0.20 mm短くすると掛かり不足")
-    rep.add(f"- EC12Eの受けは軸から {face:.3f} mm、前壁はハブの逃げを除き1.20 mm以上、逃げの縁で {thickness:.3f} mm。ハブ下端 h={bottom:.3f} mm、"
+    rep.add(f"- ハブ下端 h={bottom:.3f} mm、"
             f"掛かりは公称 {seat-bottom:.3f} mm、面取りを除き {depth:.3f} mm。"
             f"軸肩まで最小 {bottom-.05-5.85:.3f} mm。内外のD面による片側の回転遊び上限 {angle:.3f}°。")
     rep.add(f"- 軸先端に着座したときの押さえ／モジュールまでの距離 {near[0]:.3f}／{near[1]:.3f} mm。"

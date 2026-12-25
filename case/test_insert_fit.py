@@ -105,7 +105,7 @@ def test_plate_clearance_before_contact():
 
 
 def test_complete_insert_threads():
-    expected = {"底面": 2.30, "コーナー基板": 2.10, "押さえ": 1.90, "ファセット": 2.00}
+    expected = {"底面": 2.30, "コーナー基板": 2.10, "押さえ": 2.30, "ファセット": 2.00}
     lengths = {}
     for side in assembly.SIDES:
         for i, j in enumerate(fasteners.joints(P, assembly.layout(P, side)), 1):
@@ -115,7 +115,7 @@ def test_complete_insert_threads():
             assert length == pytest.approx(expected.get(j.group, 2.60))
             lengths[side, i] = length
     assert len(lengths) == 32
-    assert {site for site, length in lengths.items() if length < 1.95} == {("left", 14), ("left", 15)}
+    assert {site for site, length in lengths.items() if length < 2.05} == {("left", 18), ("left", 19)}
 
 
 @pytest.mark.parametrize("grip, passes", [(3.50, True), (3.51, False)])

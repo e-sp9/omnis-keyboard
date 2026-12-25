@@ -1,9 +1,9 @@
 {
  "format": 2,
- "code_digest": "5af2f6059218",
+ "code_digest": "1a14ed1afd13",
  "sets": {
-  "4c4e7833e2": {
-   "model": "REV.0",
+  "f93118dfa3": {
+   "model": "REV.0-drum",
    "params": {
     "tilt": 50.0,
     "slope": 0.0,
@@ -171,51 +171,60 @@
     "latch_land": 25.95,
     "latch_clearance": 0.2,
     "latch_engagement": 0.46,
-    "control_clearance": 1.05,
+    "control_clearance": 0.75,
     "control_clip": 1.6,
-    "dial_window_w": 22.9,
-    "dial_window_bottom": 15.05,
-    "dial_window_top": 25.0,
-    "dial_lip": 1.0,
     "corner_keys": [
      [
       "click1",
       "click",
-      7.0,
-      1.5,
-      180.0,
-      -90.0
+      16.1,
+      -5.65,
+      90.0,
+      180.0
      ],
      [
       "click2",
       "click",
-      7.0,
-      -16.4,
-      180.0,
-      -90.0
+      -16.1,
+      -5.65,
+      90.0,
+      0.0
      ],
      [
       "voice",
       "voice",
-      -16.0,
-      1.5,
-      180.0,
+      0.0,
+      18.0,
+      0.0,
       0.0
      ]
     ],
-    "corner_datum": 2.2,
-    "dial_x": 2.5,
-    "dial_y": 22.5,
-    "dial_d": 23.1,
-    "dial_t": 4.6,
+    "corner_sink": 3.2,
+    "corner_datum": 5.4,
+    "click_well": [
+     1.51,
+     6.0,
+     12.4
+    ],
+    "dial_x": 0.0,
+    "dial_y": -11.0,
+    "dial_axis_z": 6.8,
+    "dial_d": 30.4,
+    "dial_w": 8.4,
+    "dial_t": 1.4,
+    "dial_web": 1.8,
+    "dial_bore": 24.4,
+    "dial_edge": 0.6,
+    "dial_slot_gap": 0.95,
+    "dial_slot_clip": 0.5,
+    "dial_body_relief": 0.5,
     "dial_tip_width": 0.42,
-    "dial_teeth": 40,
+    "dial_teeth": 52,
     "dial_knurl": 0.6,
     "dial_axle_d": 6.05,
     "dial_measured_d": 0.0,
     "dial_radial_gap": 0.035,
-    "dial_gap": 0.82,
-    "dial_room": 0.78,
+    "dial_gap": 1.0,
     "dial_outer_flat_y": 2.2,
     "dial_flat_gap": 0.06,
     "dial_inner_flat_gap": 0.042,
@@ -223,7 +232,9 @@
     "dial_flat_y": 0.55,
     "dial_key_gap": 0.095,
     "dial_engagement": 2.4,
-    "dial_hub_d": 14.0,
+    "dial_hub_d": 10.8,
+    "dial_rib_tip_d": 5.85,
+    "encoder_side": -1,
     "encoder_whd": [
      12.4,
      13.2,
@@ -231,26 +242,138 @@
     ],
     "encoder_tip": 8.5,
     "encoder_shoulder": 5.85,
-    "encoder_face_gap": 0.2,
-    "sk1_relief": 0.18,
-    "sk2_margin": 0.5,
-    "sk2_fit": 0.25,
     "encoder_board": [
-     16.8,
-     16.0,
+     28.0,
+     19.5,
      1.6
     ],
-    "encoder_front": 7.0,
-    "encoder_neck": 2.6,
-    "encoder_lead_x": -4.0,
+    "encoder_front": 3.1,
     "encoder_ear_xy": [
-     10.5,
-     -8.0
+     11.5,
+     -13.4
     ],
-    "encoder_ear_r": 3.4,
-    "encoder_ear_inner": 7.0,
-    "encoder_back_z": 23.7,
-    "dial_rib_tip_d": 5.85,
+    "encoder_boss_wall": 4.85,
+    "encoder_seat_gap": 0.1,
+    "encoder_lead_x": 11.9,
+    "encoder_lead_y": [
+     -1.7,
+     -4.24,
+     -6.78
+    ],
+    "corner_lead_x": [
+     12.4,
+     14.94,
+     17.48
+    ],
+    "corner_lead_y": 2.1,
+    "retainer_screws": [
+     [
+      -22.0,
+      -19.7
+     ],
+     [
+      -21.2,
+      7.6
+     ]
+    ],
+    "retainer_grip": 3.0,
+    "retainer_cheek": 2.25,
+    "retainer_z": [
+     16.6,
+     26.4
+    ],
+    "retainer_y": [
+     -26.0,
+     4.0
+    ],
+    "retainer_window": [
+     -13.4,
+     3.3
+    ],
+    "corner_board": [
+     [
+      -24.85,
+      -16.4
+     ],
+     [
+      -13.5,
+      -16.4
+     ],
+     [
+      -13.5,
+      -14.3
+     ],
+     [
+      -8.9,
+      -14.3
+     ],
+     [
+      -8.9,
+      -7.5
+     ],
+     [
+      -9.7,
+      -7.5
+     ],
+     [
+      -9.7,
+      -3.4
+     ],
+     [
+      -8.9,
+      -3.4
+     ],
+     [
+      -8.9,
+      5.15
+     ],
+     [
+      7.6,
+      5.15
+     ],
+     [
+      7.6,
+      -13.6
+     ],
+     [
+      24.85,
+      -13.6
+     ],
+     [
+      24.85,
+      5.15
+     ],
+     [
+      17.7,
+      5.15
+     ],
+     [
+      17.7,
+      19.5
+     ],
+     [
+      10.15,
+      26.9
+     ],
+     [
+      -10.15,
+      26.9
+     ],
+     [
+      -17.7,
+      19.5
+     ],
+     [
+      -17.7,
+      4.3
+     ],
+     [
+      -24.85,
+      4.3
+     ]
+    ],
+    "corner_board_inner": 9.7,
+    "corner_bridge_y": 5.15,
     "left_wire_guide_xy": [
      58.55,
      25.7
@@ -279,21 +402,6 @@
      3.2
     ],
     "lower_post_margin": 1.4,
-    "dial_register_drop": 0.22,
-    "brow_depth": 3.0,
-    "brow_back_flare": 0.72,
-    "encoder_mount_x": [
-     15.5,
-     18.0
-    ],
-    "encoder_bridge_top": 5.1,
-    "encoder_card_dy": -5.35,
-    "encoder_mount_dy": [
-     1.65,
-     -8.5
-    ],
-    "encoder_head_z": 20.0,
-    "encoder_seat_gap": 0.1,
     "corner_pull": 8.5,
     "corner_roll": -4.1,
     "left_cell_counts": [
@@ -303,8 +411,8 @@
      8
     ],
     "corner_fpc": [
-     -6.8,
-     -9.15,
+     0.0,
+     7.4,
      10.0,
      2.9,
      4.25
@@ -411,22 +519,22 @@
     ],
     "corner_screws": [
      [
-      -17.0,
-      -13.2
+      -13.0,
+      15.5
      ],
      [
-      19.5,
-      -9.5
+      13.0,
+      15.5
      ]
     ],
     "corner_locators": [
      [
-      -6.7,
-      -5.0
+      -22.8,
+      2.35
      ],
      [
-      15.9,
-      1.0
+      22.8,
+      2.35
      ]
     ],
     "clamp_screws": [
@@ -699,115 +807,115 @@
  },
  "files": {
   "keycap_1u.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "46e72b478cc2815c4a8da9947369e9329b8dc536bd95e6d71c8c9922a90296a5"
   },
   "keycap_click.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "cdab30d5b28693019c22f733ae4af19350bb75e6f9345c0139247980bf887e79"
   },
   "keycap_home.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "69fff9ded788b2aa9ee6cb420063e67d4742e3f3b70be2a5400425c7bc01fe99"
   },
   "keycap_thumb_main.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "875c629cac06df17c116a860bf42d5fe180a2d7941f5411125eb0c29be22ad8a"
   },
   "keycap_thumb_sub.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "4f6a00698da2533d1651c1ca8d106ad0e2a47dda829474bedb5b55e7b7103bb8"
   },
   "keycap_voice.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "d51993816c0284623f34cb8577a999099fb52ed0a11e810ac2f4d5b74630a349"
   },
   "left_base.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "610496d9e0ac7d74e7aee721e2cbcf7609090a3eb9261beda0916b8be71dae1a"
   },
   "left_battery_cap.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "3f20e1e8bc3c53bea872327bb3c39bf42018ebe02242bc23b7c0c23d8b85fa8c"
   },
   "left_battery_leaf.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "66fbd55f3a98d7ec5f6993b03a04e33860cfab03e5e8ddde94cfeff311de465b"
   },
   "left_battery_roof.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "4475427c738d5222288cd43d21c0a46adcb299822b07dd042232f78b7dc4a2dc"
   },
   "left_control_frame.stl": {
-   "set": "4c4e7833e2",
-   "sha256": "0df7b040ec93b879bcb5981e758fb96e812520aeedc022cb01fc7d4a6e39b3c6"
+   "set": "f93118dfa3",
+   "sha256": "deb17fcab4a304a4a22baec2d321648563d3fe64699bac370fdc8f22f25c2626"
   },
   "left_corner_clamp.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "50e6e6bedcf873156e10b41635d6c2e8424cb586d1a833607e53b4a9d6877938"
   },
   "left_corner_module.stl": {
-   "set": "4c4e7833e2",
-   "sha256": "8e527b2f9c432ac6edb935d4822619d917fb0a91ccab5e0e330bec3e4eaedc4e"
+   "set": "f93118dfa3",
+   "sha256": "31b861e209cb65b3b9dfccc86703972b5e9d7725e2f5585cb86ec9cbfdeb7a28"
   },
   "left_corner_washer.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "af1364f95984d1c4f8d6f061e4ab171560fd5fbf60cb39bb3cddd384dadb14fe"
   },
   "left_encoder_retainer.stl": {
-   "set": "4c4e7833e2",
-   "sha256": "5e5eda8c45b1871486ea9ae441ecfcfea1f934f985191936aa069a8f7a6bb1f5"
+   "set": "f93118dfa3",
+   "sha256": "363f801df870a07b29e21c8942273e5f03ba4147a4c2e2c10cee4c131e2562c9"
   },
   "left_foot.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "c85929cd496fbb12d153abd73bb4a3a9de8afd6888f741f2971f8908bd2b2b71"
   },
   "left_plate.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "32d1620b8470c5915a70311c4375b0583a13d9e3c513f8706f91a524c99e75fa"
   },
   "left_wheel.stl": {
-   "set": "4c4e7833e2",
-   "sha256": "e4352d969a242653d748c3baea9d357f865803963a54e74a89436d330c9f3df8"
+   "set": "f93118dfa3",
+   "sha256": "e755e65d2eb643706f83a247df2fb045eec11eb81bc9820714c4582ca94def38"
   },
   "plate_key.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "afe22cd2a37a7ab59dc2d15f3ecdea2bf1097b9550ad0109745ff639e5e5f83d"
   },
   "rear_switch_slider.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f"
   },
   "right_ball_bezel.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "6bc47f5e56ed7516490c3c9798c7198e5fd14ef7e0921c01610051b602ce2b6a"
   },
   "right_ball_cup.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "17926a375864997bbb67849c0126acce9bc685e08b9ee22a45ec677de9fab1a1"
   },
   "right_base.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "c3643ca9d5916cb66c39e1e1672ae21e9d487bc8923c3c4ec120f0050b45dbd7"
   },
   "right_battery_cap.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "6df6c02c1ab92238824e0c29032d89f04a8a19590cf6d5fadf97e43670e87e0c"
   },
   "right_battery_leaf.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "a065276a05934dd10f294cf42b9cf0e0c2925e0e4982905b090c23d5c0b94b8a"
   },
   "right_battery_roof.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "b443807eaa0eec3b982079e0512b66d593e555bd1848d8c19865fdfb875cb874"
   },
   "right_foot.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "dc44b3db267078dc4bb4532be365d291f2bbc3273abb42aa6fdf7a4f0d2041ba"
   },
   "right_plate.stl": {
-   "set": "4c4e7833e2",
+   "set": "f93118dfa3",
    "sha256": "0ead5df4f8fe5d5f75ed66dda3b05741c6e4b359c223ae69a4ff5acd1d0d02b4"
   }
  }

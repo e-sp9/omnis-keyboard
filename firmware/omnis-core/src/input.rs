@@ -229,7 +229,8 @@ impl Layout {
         } else if self.down(SHIFT) {
             [0xdb, 0xdc]
         } else {
-            [0xda, 0xd9]
+            // Viewed from the shaft tip, pulling the exposed rim down is CW (+1).
+            [0xd9, 0xda]
         };
         self.tap(key(keys[usize::from(dir > 0)]), out)
     }

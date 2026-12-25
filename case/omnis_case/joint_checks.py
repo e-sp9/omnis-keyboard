@@ -20,8 +20,8 @@ def installed(j, h):
                      'encoder', 'encoder_leads', 'wheel'),
     }
     groups['押さえ'] = groups['コーナー基板'] + ('saddle',)
-    # The two ear screws go in on the bench, before pressing the dial onto the shaft.
-    groups['エンコーダー基板'] = ('saddle', 'encoder')
+    # Also check retightening with the drum already pressed onto the shaft.
+    groups['エンコーダー基板'] = ('saddle', 'encoder', 'wheel')
     groups['ファセット'] = groups['押さえ'] + ('base', 'clamps')
     groups['プレート'] = groups['ファセット'] + groups['メイン基板'] + ('ball_cup', 'ball', 'wire')
     return [k for k in groups.get(j.group, h) if k in h]
@@ -41,7 +41,8 @@ def radial(m, height, ray=8):
     radius = (x1[0] - x0[0]) / 2
     if x1[0] - x0[0] > 1.1 * (y1[1] - y0[1]):
         radius = (y1[1] - y0[1]) / 2
-        return np.array([x0[0] + radius, (y0[1] + y1[1])/2]), radius
+        x = x0[0] + radius if x1[0] > -x0[0] else x1[0] - radius
+        return np.array([x, (y0[1] + y1[1])/2]), radius
     y = (y0[1] + y1[1]) / 2
     if y1[1] - y0[1] > radius * 2.2:
         y = y0[1] + radius
@@ -74,9 +75,6 @@ def cutter(p, j):
         return b.crown(p, j.depth).mirror((0, 1, 0))
     if j.group == 'ファセット':
         return b.crown(p, j.depth, slope=b.facet_boss(p)[2])
-    if j.group == 'エンコーダー基板':
-        from .left_corner import ear_pilot
-        return ear_pilot(p)
     void = b.pilot(p, j.depth)
     if j.group == '底面':
         void += b.pillar_tip(p).mirror((0, 0, 1))
@@ -158,30 +156,10 @@ def fit_errors(host, p, j, depth, grip):
 
 def measure(p, j, h):
     host, mate = j.local(h[j.host]), j.local(h[j.mate])
-    # The flat floor at the mouth of an ear pilot runs 1.61 deep; probe the round bore under it.
-    centre, radius = radial(host, -2. if j.group == 'エンコーダー基板' else -1.)
+    centre, radius = radial(host, -1.)
     offsets = []
-    slot = j.group == "押さえ" and j.local(h["encoder"]).bounding_box()[0] > 0
     for z in (.30*j.grip, .66*j.grip):
-        if slot:
-            # Left lug opens to +X. The end arc and parallel walls locate
-            # the shank. The complete upper bore locates the head.
-            rays = [mate.ray_cast([0, 0, z], [x, y, z]) for x, y in ((-2, 0), (0, 2), (0, -2))]
-            if not all(rays):
-                offsets.append(np.inf)
-                continue
-            end, top, bottom = (hits[0].position for hits in rays)
-            r = (top[1] - bottom[1]) / 2
-            q = np.array([end[0] + r, (top[1] + bottom[1])/2])
-        else:
-            q, r = radial(mate, z)
-        offsets.append(np.linalg.norm(centre - q) if abs(2*r - p.m2_clear_d) < .012 else np.inf)
-    if slot:
-        q, r = radial(mate, j.grip - .7)
-        opening = g.box(0, 1.55, -1.14, 1.14, .01, j.grip - 1.01)
-        seat = mate.slice(j.grip - .01) ^ b.disc((0, 0), 3.8)
-        if abs((opening ^ mate).volume()) > EPS or seat.area() < 3.1:
-            offsets.append(np.inf)
+        q, r = radial(mate, z)
         offsets.append(np.linalg.norm(centre - q) if abs(2*r - p.m2_clear_d) < .012 else np.inf)
     floor, depth = blind_end(host, p, j)
     wall, skin = walls(host, p, j)
@@ -342,7 +320,7 @@ def inspect(rep, p, lay, h):
                           p.corner_datum, 19, -1)
         rep.add(f"- 音声入力キー周囲の受け面積 {bearing['voice']:.2f} mm²。")
         for q in p.corner_screws:
-            region = g.move(b.shaft(10.4, 2., 2.4, q), r, o)
+            region = g.move(b.shaft(10.4, p.corner_datum - .2, p.corner_datum + .2, q), r, o)
             area = ((h["corner_pcb"].translate(-.05*r[:,2]) ^ h["corner_module"]) ^ region).volume() / .05
             rep.add(f"- コーナー基板 {q} の支持面積 {area:.2f} mm²。")
             rep.expect(area > 10, f"コーナー基板の両側支持 {q}")

@@ -37,7 +37,7 @@ def wall_loops(roads, centre, seam):
 
 def window_walls(layers, p):
     """Verify every lip layer, including the transition back to 0.20 mm."""
-    from shapely import hausdorff_distance
+    from . import left_corner
     from .params import HEIGHT
 
     levels = sorted(z for z in layers if z <= HEIGHT)
@@ -46,35 +46,44 @@ def window_walls(layers, p):
     previous = None
     counts = []
     for z in levels:
-        paths = wall_loops(layers[z], (p.dial_x, 20.), 1e-5)
-        loops = sorted((q for q in paths if q[0].bounds[1] > 10), key=lambda q: q[0].area)
-        counts.append(len(loops))
-        label = f"ダイヤル窓 z={z:g} mm"
-        require(4 <= len(loops) <= 5 and "Outer wall" in loops[0][2] and "Inner wall" in loops[1][2], label)
-        for (a, _, _), (b, _, _) in zip(loops, loops[1:]):
-            require(b.contains(a) and b.boundary.distance(a.boundary) > .24, label + " 壁の間隔")
+        paths = wall_loops(layers[z], (p.dial_x, p.dial_y), 1e-5)
+        loops = sorted(paths, key=lambda q: q[0].area)
+        label = f"ドラムの窓 z={z:g} mm"
+        require(loops and "Outer wall" in loops[0][2], label)
+        # The two ribs between the slot and the clicks are the narrowest members of the frame.
+        edge = p.dial_w / 2 + p.dial_slot_gap
+        k = left_corner.clicks(p)[0]
+        far = abs(k.u) - k.cap_d / 2 - p.control_clearance
+        for sign in (-1, 1):
+            for y in (-18., k.v, 0.):
+                n = _walls(layers[z], (sign * (edge - .1), y), (sign * (far + .1), y), end_radius=.08)
+                require(n >= 2, label + f" クリックとの間の造形線 {n} 本")
+                counts.append(n)
         poly, width, _ = loops[0]
         if previous is not None:
-            step = hausdorff_distance(poly.boundary, previous.boundary, densify=.1)
-            require(step < (width + last_width) / 2, label + " 前層との重なり")
+            # New material may overhang the last layer by less than one mean bead.
+            require(poly.contains(previous.buffer(-(width + last_width) / 2)), label + " 前層との重なり")
         previous, last_width = poly, width
-    return counts
+    return min(counts)
 
 
 def tooth_walls(layers, feeds, p):
     """The slicer's 0.06 mm seam is smaller than the width of one bead."""
     pitch = 2 * np.pi / p.dial_teeth
-    count = round(p.dial_t / p.layer)
+    count = round(p.dial_w / p.layer)
     for i in range(1, count + 1):
         z = round(i * p.layer, 3)
+        middle = z - p.layer / 2
+        inset = max(0., p.dial_edge - middle, p.dial_edge - (p.dial_w - middle))
         loops = wall_loops(layers[z], (0., 0.), .065)
         outer = [poly for poly, width, kinds in loops if "Outer wall" in kinds and width > .065]
-        require(len(outer) == 1, f"ダイヤル外周 z={z:g} mm")
-        xy = np.asarray(outer[0].exterior.coords)
+        # Above the web the bore, the hub and the inside of the rim are outer walls too.
+        require(outer, f"ダイヤル外周 z={z:g} mm")
+        xy = np.asarray(max(outer, key=lambda q: q.area).exterior.coords)
         indices = np.rint(np.arctan2(xy[:, 1], xy[:, 0]) / pitch).astype(int) % p.dial_teeth
         peaks = np.zeros(p.dial_teeth)
         np.maximum.at(peaks, indices, np.linalg.norm(xy, axis=1))
-        require(peaks.min() > p.dial_d / 2 - .30, f"ダイヤルの山先 z={z:g} mm")
+        require(peaks.min() > p.dial_d / 2 - inset - .30, f"ダイヤルの山先 z={z:g} mm")
     for feature, upper in (("Outer wall", 25.), ("Inner wall", 30.)):
         speeds = [v for z, roads in layers.items() for road, v in zip(roads, feeds[z], strict=True)
                   if road[3] == feature]
@@ -175,7 +184,7 @@ def inspect(layers, name, p, rep=None):
         hub(layers[p.dial_t], p, True)
         flats = [hub(layers[round(z, 3)], p, False)
                  for z in np.arange(p.dial_t+p.layer, last+p.layer/2, p.layer)]
-        require(max(layers) == last, "ハブの先端高さ")
+        require(max(layers) == round(p.dial_w, 3), "ドラムの幅")
         boundary("先端の空洞を天井層で埋める", lambda q: hub(q, p, False), layers[p.dial_t])
         boundary("天井を開口する", lambda q: hub(q, p, True), layers[last])
         return {"dial_flats_mm": np.round(flats[-1], 3).tolist(), "hub_layers": len(flats),

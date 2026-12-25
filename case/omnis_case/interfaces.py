@@ -620,8 +620,9 @@ def corner(rep, p, lay, h):
     width = dimensions(card)[0]
     reach = -card.bounding_box()[1]
     saddle = local(local(h["saddle"], face), enc)
-    solder = g.union_all(f.patch(x, 0, 2.8, 2.5, -1.0, 0.0) for x in (-6.6, 6.6))
-    solder += f.patch(0, -7.5, 7.0, 2.0, -1.0, 0.0)
+    # Tails of 3.5 mm with 0.3 mm of solder on every side.
+    solder = g.union_all(f.patch(x, 0, 3.2, 5.0, -2.2, 0.0) for x in (-5.77, 5.77))
+    solder += f.patch(0, -7.5, 7.6, 2.6, -2.2, 0.0)
     rep.expect(
         width >= 16.4 and reach >= 8.6 and (solder ^ saddle).volume() < EPS,
         "小基板の幅・端子側の奥行きとはんだ逃げ",

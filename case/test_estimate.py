@@ -70,7 +70,7 @@ class PublishedGuides(unittest.TestCase):
             profile = build_3mf.walls(items, d)
             for name, _, _ in items:
                 self.assertEqual(profile, estimate.reinforcement(name, d))
-            self.assertEqual(profile.get("minimum_sparse_infill_area"), "50")
+            self.assertEqual(profile.get("minimum_sparse_infill_area"), "150")
             self.assertEqual((profile["top_shell_layers"], profile["bottom_shell_layers"]), ("7", "7"))
 
     def test_mixed_plate_keeps_retainer_shells_and_wheel_fit(self):
@@ -82,10 +82,11 @@ class PublishedGuides(unittest.TestCase):
         retainer = bs.object_settings("left_encoder_retainer", values)
         self.assertTrue({"left_wheel", "left_encoder_retainer"} <= {part for part, _, _ in items})
         self.assertEqual((wheel["wall_generator"], wheel["wall_loops"], wheel["xy_hole_compensation"]),
-                         ("arachne", "2", "0.006"))
+                         ("arachne", "4", "0.006"))
         self.assertEqual((retainer["wall_loops"], retainer["top_shell_layers"], retainer["bottom_shell_layers"]),
                          ("5", "7", "7"))
-        self.assertEqual(retainer["minimum_sparse_infill_area"], "50")
+        self.assertEqual(retainer["minimum_sparse_infill_area"], "1000")
+        self.assertEqual(wheel["bottom_shell_layers"], "16")
 
     def test_facet_boss_pocket(self):
         import build_3mf

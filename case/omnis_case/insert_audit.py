@@ -13,12 +13,12 @@ def bands(p, lay, name):
         if name != lay.side + "_" + {"saddle": "encoder_retainer"}.get(j.host, j.host):
             continue
         if j.host == "saddle":
-            # Retainer print: module frame turned 180 degrees about x, back plate on the bed.
+            # Retainer print (left_corner.saddle_print): the face of the card is on the bed.
+            from .left_corner import encoder_transform
             rot, off = shell.ball_cup_frame(p, lay)
-            mat = np.diag([1.0, -1.0, -1.0]) @ rot.T
-            from .left_corner import ear_pilot
-            axes.append((ear_pilot(p), j.depth, mat @ j.rotation,
-                         mat @ (j.origin - off) + [0.0, 0.0, p.encoder_back_z]))
+            mat = geom.rot_y(-90 * p.encoder_side) @ rot.T
+            axes.append((joint_checks.cutter(p, j), j.depth, mat @ j.rotation,
+                         mat @ (j.origin - off) - [0.0, 0.0, abs(encoder_transform(p)[1][0])]))
             continue
         if j.host == "plate":
             rot, off = shell.frame(p, lay)

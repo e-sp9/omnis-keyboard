@@ -59,9 +59,7 @@ class Joint:
 
 
 def saddle_sites(p):
-    from .left_corner import mounts
-
-    return [(x, y - 3.90) for _, x, y in mounts(p)]
+    return list(p.retainer_screws)
 
 
 def rear_frame(p, lay):
@@ -127,19 +125,18 @@ def joints(p, lay):
         add("光学", "foot", "ball_pcb", p.optical_screws, (r @ a, o + r @ b), 0.0, p.pcb_t, 5, True)
     else:
         face = shell.ball_cup_frame(p, lay)
-        add("コーナー基板", "corner_module", "washer", p.corner_screws, face, 6.2, 2.2, 5)
+        add("コーナー基板", "corner_module", "washer", p.corner_screws, face, p.corner_datum + 4.0, 2.2, 5)
         add(
             "押さえ",
             "corner_module",
             "saddle",
             saddle_sites(p),
             face,
-            10.5,
-            p.encoder_head_z - p.encoder_seat_gap - 10.5,
-            12,
-            depth=p.encoder_depth,
+            parts.ball_cup_flange_top_z(p),
+            p.retainer_grip,
+            6,
         )
-        # M2 x 5 from the F side through the ears into the retainer bosses.
+        # M2 x 5 from the F side through the card into the bar of the retainer.
         from .left_corner import ear_sites, encoder_transform
         card, origin = encoder_transform(p)
         add("エンコーダー基板", "saddle", "encoder", ear_sites(p),
@@ -450,6 +447,6 @@ def clamp(p):
 def corner_keepers(p, cap, strap):
     h = parts.ball_cup_flange_top_z(p)
     return dict(
-        washer=repeated(cap.mirror((0, 0, 1)), p.corner_screws, 8.4),
+        washer=repeated(cap.mirror((0, 0, 1)), p.corner_screws, p.corner_datum + 6.2),
         clamps=repeated(strap.mirror((0, 0, 1)), p.clamp_screws, h + 3),
     )
