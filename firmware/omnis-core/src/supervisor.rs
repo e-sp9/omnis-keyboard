@@ -1,10 +1,11 @@
 //! One executor owns the port. Interrupts only latch requests. No async
 //! cancellation point exists between a decision and the corresponding edge.
+use crate::calibration::{self, RUN_SPAN, START_SPAN};
 use crate::journal::{self, Boot, Flash, Rotation, Step};
 use crate::light::{Dark, OPTICAL_AFTER_LIGHT_US};
 use crate::power::{
     Channel, Channel::*, Reading, SENSOR_MV, SYSTEM_MIN_MV, Source, Stop, StoreWindow, Supply,
-    sensor_window,
+    VBUS_ABSENT_MV, sensor_window,
 };
 use crate::sensor::{self, Bus, Delta, Diagnostics, Fault};
 
@@ -15,6 +16,22 @@ fn verify(v: Reading, window: (u16, u16)) -> Result<(), Fault> {
         Err(Fault::Voltage)
     }
 }
+/// The two enables of the optics, in the order they rise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rail {
+    Logic,
+    Sensor,
+}
+/// What became of a request to raise one of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Edge {
+    /// Refused right before the edge, which never came.
+    Refused,
+    /// The supply changed between the last check and the edge, or during it.
+    /// Both enables are low again, but one was high for a moment.
+    Cut,
+    Up,
+}
 pub trait Port: Bus + Flash {
     fn reset_ok(&self) -> bool;
     /// The gains in use come from a sealed record read back at boot. A
@@ -24,18 +41,24 @@ pub trait Port: Bus + Flash {
     /// every later conversion failing until a calibration succeeds.
     fn refresh_offset(&mut self) -> bool;
     fn sample(&mut self, c: Channel) -> Option<Reading>;
+    /// The die, in 0.25 °C. `None` without a recent reading.
+    fn temperature(&self) -> Option<i32>;
+    /// The die when the sealed optical gain was captured. `None` without a
+    /// sealed record.
+    fn calibrated_at(&self) -> Option<i32>;
+    /// Read from the registers at every call. On the normal right image any
+    /// USB event since the power task last dealt with one is a transition.
     fn supply(&self) -> Supply;
     /// Stop the status lamp's pump, which leaves both of its pins low.
     /// `None` if it was running, else how long both pins have been low and
     /// how often the lamp has been lit since boot.
     fn lamp_off(&mut self) -> Option<Dark>;
-    /// Raise the optics' logic supply, only if the live supply still is
-    /// `session`, and for a normal start still the battery alone. False
-    /// leaves both optical supplies down. From here on the power-fail
-    /// comparator cuts both without the CPU.
-    fn regulator_on(&mut self, session: Supply) -> bool;
-    /// Raise the sensor supply as well, under the same conditions.
-    fn power_on(&mut self, session: Supply) -> bool;
+    /// Before the first edge: run the clock behind the power-fail
+    /// comparator, which from then on cuts both supplies without the CPU.
+    fn watch_power(&mut self);
+    /// Raise one optical supply. The write has reached the pin on return.
+    /// `Supervisor::raise` checks the supply right before and after it.
+    fn set_rail(&mut self, rail: Rail);
     /// Both optical supplies low, at once.
     fn off(&mut self);
     fn mask_motion(&mut self);
@@ -59,6 +82,9 @@ pub trait Port: Bus + Flash {
 pub enum State {
     Locked,
     Uncalibrated,
+    /// The die is too far from the temperature of the calibration, or its
+    /// temperature is unknown. Otherwise like `Off`.
+    Temperature,
     Off,
     /// The logic supply is up, the sensor supply still down.
     Regulating,
@@ -157,10 +183,32 @@ impl<P: Port> Supervisor<P> {
         step
     }
     pub fn state(&self) -> State {
-        if self.state == State::Off && !self.port.calibrated() {
-            State::Uncalibrated
-        } else {
+        if self.state != State::Off {
             self.state
+        } else if !self.port.calibrated() {
+            State::Uncalibrated
+        } else if !self.near_calibration(START_SPAN) {
+            State::Temperature
+        } else {
+            State::Off
+        }
+    }
+    fn near_calibration(&self, span: i32) -> bool {
+        self.port
+            .calibrated_at()
+            .zip(self.port.temperature())
+            .is_some_and(|(at, now)| calibration::holds(at, now, span))
+    }
+    /// The die permits this start. The sealed limits need it near the
+    /// temperature of the calibration. A capture for a new calibration, and
+    /// the bench before the first one, need the capture range.
+    pub fn temperature_ok(&self, capture: bool) -> bool {
+        if capture || !self.port.calibrated() {
+            self.port
+                .temperature()
+                .is_some_and(calibration::capture_temperature)
+        } else {
+            self.near_calibration(START_SPAN)
         }
     }
     pub fn refresh_offset(&mut self) -> bool {
@@ -229,7 +277,7 @@ impl<P: Port> Supervisor<P> {
     /// Sensor absent, SWD-commanded test only. The same START interlock,
     /// voltage checks and manual recovery apply to both bench commands.
     pub fn start_measurement(&mut self) -> bool {
-        if !self.start(true) {
+        if !self.begin(true, true) {
             return false;
         }
         self.measure = true;
@@ -239,9 +287,13 @@ impl<P: Port> Supervisor<P> {
     /// right never starts its optics on USB. Only the bench starts on USB,
     /// and never with D+ attached.
     pub fn start(&mut self, bench: bool) -> bool {
+        self.begin(bench, false)
+    }
+    fn begin(&mut self, bench: bool, capture: bool) -> bool {
         if self.state != State::Off
             || !self.port.reset_ok()
             || (!bench && (!self.port.calibrated() || self.supply().usb))
+            || !self.temperature_ok(capture)
         {
             return false;
         }
@@ -257,8 +309,7 @@ impl<P: Port> Supervisor<P> {
         };
         // One snapshot decides the start, is compared at both power edges
         // and becomes the session. USB can come during the lamp check above,
-        // and the right sees no transition then, so the battery check is
-        // repeated on this snapshot.
+        // so the battery check is repeated on this snapshot.
         let supply = self.supply();
         let allowed = if bench {
             supply.usb && supply.usable()
@@ -271,7 +322,7 @@ impl<P: Port> Supervisor<P> {
         let Some(v) = self.sample(Usb) else {
             return false;
         };
-        if (!supply.usb && v.at_least(120))
+        if (!supply.usb && v.at_least(VBUS_ABSENT_MV))
             || self
                 .sample(System)
                 .is_none_or(|v| !v.at_least(supply.threshold()))
@@ -292,15 +343,21 @@ impl<P: Port> Supervisor<P> {
         // Re-sample after START and its readback. A decline during that
         // word must not authorize the edge from the earlier reading.
         let voltage = self.sample(System);
-        let energized = self.port.critical(|p| {
-            voltage.is_some_and(|v| v.at_least(supply.threshold()))
-                && p.supply() == supply
-                && !p.interrupted()
-                && p.reset_ok()
-                && p.regulator_on(supply)
-        });
-        if !energized {
-            // No power edge was issued. A partial close still locks at boot.
+        let edge = if voltage.is_some_and(|v| v.at_least(supply.threshold())) {
+            self.port.watch_power();
+            self.raise(Rail::Logic)
+        } else {
+            Edge::Refused
+        };
+        if edge != Edge::Up {
+            // A supply that changed since the snapshot locks, whether or not
+            // an edge came of it.
+            if edge == Edge::Cut || !self.supply().same_session(self.active) {
+                self.fail(self.disturbance());
+                return false;
+            }
+            // Otherwise no power edge was issued, and the start is called
+            // off. A partial close still locks at boot.
             self.state = State::Locked;
             if self.port.permit(false)
                 && journal::append(&mut self.port, self.slot + 1, journal::END)
@@ -312,11 +369,49 @@ impl<P: Port> Supervisor<P> {
             return false;
         }
         self.enter(State::Regulating);
-        if !self.supply().same_session(self.active) || self.port.interrupted() {
-            self.fail(Fault::Interrupted);
+        if !self.bus_absent() || !self.supply().same_session(self.active) || self.port.interrupted()
+        {
+            self.fail(self.disturbance());
             return false;
         }
         true
+    }
+    /// One edge of the optical supplies. A plug or a warning can come at any
+    /// instant, also with interrupts masked, so the live registers are
+    /// compared with the session right before the edge and again right after
+    /// it, in one critical section. One that comes later still finds the
+    /// supply up and is cut by the hardware.
+    fn raise(&mut self, rail: Rail) -> Edge {
+        let session = self.active;
+        self.port.critical(|p| {
+            let steady = |p: &P| p.supply() == session && !p.interrupted() && p.reset_ok();
+            if !steady(p) {
+                p.off();
+                return Edge::Refused;
+            }
+            p.set_rail(rail);
+            if !steady(p) {
+                p.off();
+                return Edge::Cut;
+            }
+            Edge::Up
+        })
+    }
+    /// Why the supply no longer is the session's.
+    fn disturbance(&self) -> Fault {
+        if self.supply().low {
+            Fault::Voltage
+        } else {
+            Fault::Interrupted
+        }
+    }
+    /// On the cell VBUS_MON must stay near zero for the whole session. It
+    /// shows a slow plug before the chip detects USB. The bench runs on USB.
+    fn bus_absent(&mut self) -> bool {
+        self.active.usb
+            || self
+                .sample(Usb)
+                .is_some_and(|v| !v.at_least(VBUS_ABSENT_MV))
     }
     fn enter(&mut self, next: State) {
         self.state = next;
@@ -351,6 +446,17 @@ impl<P: Port> Supervisor<P> {
             self.fail(Fault::Voltage);
             return None;
         }
+        if !self.bus_absent() {
+            self.fail(Fault::Interrupted);
+            return None;
+        }
+        // The limits of the sealed gain hold near the temperature of its
+        // calibration only. This is no fault: the readings are still good
+        // at the limit, so the session ends clean and waits.
+        if self.state == State::Running && !self.near_calibration(RUN_SPAN) {
+            self.stop();
+            return None;
+        }
         match self.poll(motion) {
             Ok(d) => d,
             Err(e) => {
@@ -375,14 +481,13 @@ impl<P: Port> Supervisor<P> {
                 if self.sample(Sensor).is_none_or(|v| v.at_least(100)) {
                     return Err(Fault::Voltage);
                 }
-                let session = self.active;
-                if !self
-                    .port
-                    .critical(|p| p.supply() == session && !p.interrupted() && p.power_on(session))
-                {
+                if self.raise(Rail::Sensor) != Edge::Up {
+                    return Err(self.disturbance());
+                }
+                self.enter(State::Rising);
+                if !self.bus_absent() {
                     return Err(Fault::Interrupted);
                 }
-                self.enter(State::Rising)
             }
             State::Rising => {
                 if elapsed >= 150_000 {
@@ -473,16 +578,16 @@ impl<P: Port> Supervisor<P> {
         Ok(None)
     }
     /// Accept a stop once, never restart its deadline on another request.
-    /// USB plugged in during a battery session is such a request: the cut
-    /// follows at once, and the record closes only if the supply did not
-    /// change over during the last checks.
     pub fn stop(&mut self) {
         match self.state {
             State::Locked | State::Off | State::Servicing => return,
-            // The comparator has already cut the optics. Nothing that the
-            // last checks could read would describe the session any more.
-            _ if self.supply().low => {
-                self.fail(Fault::Voltage);
+            // A warning, or USB in any form: detected now, or detected or
+            // removed at any time since the start. The hardware has already
+            // cut the optics, and VSYS may have changed over to the other
+            // source and back. Nothing that the last checks could read
+            // proves that it did not, so the record never closes clean.
+            _ if !self.supply().same_session(self.active) => {
+                self.fail(self.disturbance());
                 return;
             }
             State::Running => (),
@@ -510,8 +615,8 @@ impl<P: Port> Supervisor<P> {
             return;
         }
         let s = self.supply();
-        if !s.usable() || (self.active.usb && !s.usb) {
-            self.fail(Fault::Interrupted);
+        if !s.same_session(self.active) {
+            self.fail(self.disturbance());
             return;
         }
         let Some((check, cut)) = self.preflight(s) else {

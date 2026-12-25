@@ -99,7 +99,6 @@ fn bus_power() {
 #[embassy_executor::task]
 pub async fn bridge(m: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>, right: bool) {
     let mut clocks = None;
-    let mut last = now().wrapping_sub(1_000_000);
     let mut split = right.then(SleepStateEvent::subscriber);
     let mut statuses = (!right).then(ConnectionStatusChangeEvent::subscriber);
     let mut cells = (!right).then(PeripheralBatteryEvent::subscriber);
@@ -112,10 +111,6 @@ pub async fn bridge(m: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>, ri
             }
         } else {
             clocks = None
-        }
-        if now().wrapping_sub(last) >= 1_000_000 {
-            last = now();
-            TEMP.store(m.get_temperature().raw(), Release)
         }
         if let Some(sub) = &mut statuses {
             while let Some(e) = sub.try_next_message_pure() {
@@ -190,6 +185,35 @@ pub async fn bridge(m: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>, ri
             .await;
         }
         Timer::after_millis(if right { 8 } else { 2 }).await
+    }
+}
+
+/// The die temperature once a second, apart from the bridge, which may wait
+/// for a subscriber. The sensor keeps its ±5 °C only on the crystal
+/// oscillator. The optical limits depend on that, so the right runs it for
+/// the reading. The left takes the reading for the SAADC offset only.
+#[embassy_executor::task]
+pub async fn thermometer(m: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>, right: bool) {
+    loop {
+        // One guard at a time: on the left the bridge holds it on USB.
+        let crystal = if right {
+            m.request_hfclk().await.ok()
+        } else {
+            None
+        };
+        let steady = !right
+            || crystal.is_some()
+                && matches!(
+                    with_timeout(Duration::from_millis(20), nrf_mpsl::Hfclk::wait()).await,
+                    Ok(Ok(()))
+                );
+        if steady {
+            let raw = m.get_temperature().raw();
+            TEMP.store(raw, Release);
+            die(raw)
+        }
+        drop(crystal);
+        Timer::after_secs(1).await
     }
 }
 
@@ -475,6 +499,7 @@ pub async fn run(
                 match s.state() {
                     State::Locked => 2,
                     State::Uncalibrated => 3,
+                    State::Temperature => 8,
                     State::Servicing if now().wrapping_sub(progress) >= 60_000_000 => 5,
                     State::Servicing => 4,
                     State::Running => 6,
@@ -539,7 +564,10 @@ pub async fn run(
         let optics = right
             && (armed
                 || matches!(w.job, Some(Job::Start))
-                || !matches!(s.state(), State::Off | State::Locked | State::Uncalibrated));
+                || !matches!(
+                    s.state(),
+                    State::Off | State::Locked | State::Uncalibrated | State::Temperature
+                ));
         light::hold(STOP.load(Acquire) || yielding || optics || s.supply().suspended);
         // A lit lamp takes no battery reading. A sagging VSYS ends the light
         // before the power-fail warning would.

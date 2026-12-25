@@ -96,7 +96,14 @@ fn chip(bench: bool) -> nrf::Peripherals {
 }
 pub async fn bringup<const RIGHT: bool>() {
     let p = chip(true);
-    let board = board::Board::new(RIGHT, true, p.SAADC, p.NVMC, p.TIMER2, p.PPI_CH0);
+    let board = board::Board::new(
+        RIGHT,
+        true,
+        p.SAADC,
+        p.NVMC,
+        p.TIMER2,
+        (p.PPI_CH0, p.PPI_CH3),
+    );
     let cuts = (p.PPI_CH1, p.PPI_CH2);
     let (lamp, ..) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3, cuts);
     bench::run(board, RIGHT, board::watchdog(p.WDT), lamp).await
@@ -104,7 +111,14 @@ pub async fn bringup<const RIGHT: bool>() {
 
 pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     let p = chip(false);
-    let mut board = board::Board::new(RIGHT, false, p.SAADC, p.NVMC, p.TIMER2, p.PPI_CH0);
+    let mut board = board::Board::new(
+        RIGHT,
+        false,
+        p.SAADC,
+        p.NVMC,
+        p.TIMER2,
+        (p.PPI_CH0, p.PPI_CH3),
+    );
     // The lamp pins are driven low before the first path to System OFF.
     let cuts = (p.PPI_CH1, p.PPI_CH2);
     let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3, cuts);
@@ -158,6 +172,7 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     spawner.spawn(radio(m).unwrap());
     spawner.spawn(slot::scheduler().unwrap());
     spawner.spawn(power::bridge(m, RIGHT).unwrap());
+    spawner.spawn(power::thermometer(m, RIGHT).unwrap());
     // Light only once prototypes have passed the board's qualification.
     #[cfg(feature = "status-light-qualified")]
     spawner.spawn(light::run(RIGHT, lamp, boot).unwrap());

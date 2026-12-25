@@ -1,13 +1,13 @@
 use omnis_core::{
-    calibration::Gains,
+    calibration::{CAPTURE_TEMP, Gains, RUN_SPAN, START_SPAN},
     journal::{self, Boot, CHECK, END, Flash, Rotation, START, Step, WORDS},
     light::{Dark, OPTICAL_AFTER_LIGHT_US},
     power::{
         CONNECT_SAMPLES, Channel, OpticalGate, Reading, SENSOR_MV, SENSOR_RAW_MV, Source, Supply,
-        VBUS_KEEP_MV,
+        VBUS_ABSENT_MV, VBUS_KEEP_MV,
     },
     sensor::{self, Bus, Clock, Delta, Diagnostics, Fault},
-    supervisor::{Port, REGULATOR_US, State, Supervisor},
+    supervisor::{Port, REGULATOR_US, Rail, State, Supervisor},
 };
 use std::{cell::Cell, rc::Rc};
 #[derive(Default)]
@@ -23,7 +23,10 @@ struct Stimulus {
     armed: Cell<bool>,
     connected: Cell<bool>,
     lost: Cell<bool>,
+    /// VBUSDETECT after a plug.
     inserted: Cell<bool>,
+    /// The latch of USBDETECTED.
+    detected: Cell<bool>,
     /// The power-fail comparator has warned.
     warned: Cell<bool>,
     uncalibrated: Cell<bool>,
@@ -53,10 +56,15 @@ struct Stimulus {
     offset_fails: Cell<bool>,
     /// USB comes at 5,000 mV while the start checks the lamp.
     insert_at_lamp_check: Cell<bool>,
-    /// The device's last check before the logic or the sensor supply rises
-    /// refuses.
-    refuse_regulator: Cell<bool>,
-    refuse_power: Cell<bool>,
+    /// What happens around an edge of the optical supplies.
+    edge: Cell<Option<(Rail, When, Event)>>,
+    /// Edges issued.
+    edges: Cell<u32>,
+    /// An event during the reading with this number.
+    at_read: Cell<Option<(usize, Event)>>,
+    /// The die now and at the calibration, in 0.25 °C.
+    die: Cell<Option<i32>>,
+    die_calibrated: Cell<i32>,
     /// The warning comes while the last VSYS sample is taken.
     warn_at_cut: Cell<bool>,
     /// VSYS at the cut, when it differs.
@@ -64,7 +72,61 @@ struct Stimulus {
     /// USB comes at 5,000 mV while START is written.
     insert_at_start_word: Cell<bool>,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum When {
+    /// Inside the critical section, before its check.
+    BeforeCheck,
+    /// After the check passed, before TASKS_SET.
+    BeforeSet,
+    /// After TASKS_SET, before the check that follows it.
+    AfterSet,
+}
+/// Each one alone is enough to end a session on the cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Event {
+    /// USB comes and stays.
+    Plug,
+    /// VBUSDETECT alone, its event already cleared.
+    Level,
+    /// USB came and is gone again. Only the latches tell.
+    Glitch,
+    Removed,
+    Warning,
+}
 impl Stimulus {
+    fn plug(&self, mv: u16) {
+        self.inserted.set(true);
+        self.detected.set(true);
+        self.bus.set(mv)
+    }
+    fn happen(&self, e: Event) {
+        match e {
+            Event::Plug => self.plug(5000),
+            Event::Level => {
+                self.inserted.set(true);
+                self.bus.set(5000)
+            }
+            Event::Glitch => self.detected.set(true),
+            Event::Removed => self.removed.set(true),
+            Event::Warning => self.warned.set(true),
+        }
+    }
+    fn at_reading(&self) {
+        if let Some((n, e)) = self.at_read.get()
+            && n == self.reads.get()
+        {
+            self.at_read.set(None);
+            self.happen(e)
+        }
+    }
+    fn at_edge(&self, rail: Rail, when: When) {
+        if let Some((r, w, e)) = self.edge.get()
+            && (r, w) == (rail, when)
+        {
+            self.edge.set(None);
+            self.happen(e)
+        }
+    }
     fn advance(&self, t: u32) {
         self.time.set(self.time.get().wrapping_add(t))
     }
@@ -91,6 +153,10 @@ struct Fixture {
     history: Vec<(u8, u8)>,
     inverse: u8,
     readbacks: usize,
+    /// The clock behind the power-fail comparator runs.
+    watched: bool,
+    /// Inside a critical section.
+    masked: bool,
 }
 impl Fixture {
     fn blank() -> Self {
@@ -98,6 +164,8 @@ impl Fixture {
         s.status.set(8);
         s.vsys.set(3050);
         s.sensor.set(1900);
+        s.die.set(Some(96));
+        s.die_calibrated.set(96);
         Self {
             samples: s,
             words: [u32::MAX; 2 * WORDS],
@@ -109,6 +177,8 @@ impl Fixture {
             history: vec![],
             inverse: 0xc1,
             readbacks: 0,
+            watched: false,
+            masked: false,
         }
     }
     fn new() -> Self {
@@ -133,7 +203,9 @@ impl Flash for Fixture {
     }
     fn permit(&mut self, _: bool) -> bool {
         self.checks += 1;
-        self.ok
+        // The device refuses every word while an edge or a warning is
+        // pending.
+        self.ok && self.supply().usable()
     }
     fn program(&mut self, i: usize, v: u32) -> bool {
         assert!(!self.samples.enabled.get() && !self.samples.regulator.get());
@@ -147,8 +219,7 @@ impl Flash for Fixture {
         self.words[i] &= v;
         self.delay(43);
         if v == START && self.samples.insert_at_start_word.replace(false) {
-            self.samples.inserted.set(true);
-            self.samples.bus.set(5000);
+            self.samples.plug(5000)
         }
         if v == END {
             self.delay(self.samples.after_end.get());
@@ -193,7 +264,7 @@ impl Bus for Fixture {
         self.samples.low.get()
     }
     fn interrupted(&self) -> bool {
-        self.samples.removed.get() || self.samples.warned.get()
+        !self.supply().usable()
     }
 }
 impl Port for Fixture {
@@ -209,6 +280,7 @@ impl Port for Fixture {
         self.reset
     }
     fn sample(&mut self, c: Channel) -> Option<Reading> {
+        self.samples.at_reading();
         self.samples.reads.set(self.samples.reads.get() + 1);
         if c == Channel::Sensor
             && self.samples.enabled.get()
@@ -225,15 +297,14 @@ impl Port for Fixture {
             ready: self.usb,
             low: self.samples.warned.get(),
             suspended: false,
-            transition: self.samples.removed.get(),
+            transition: self.samples.removed.get() || self.samples.detected.get(),
             attached: false,
         }
     }
     fn lamp_off(&mut self) -> Option<Dark> {
         let s = &self.samples;
         if s.insert_at_lamp_check.replace(false) {
-            s.inserted.set(true);
-            s.bus.set(5000);
+            s.plug(5000)
         }
         s.lamp_asked.set(true);
         if s.lamp_high.replace(false) {
@@ -248,27 +319,30 @@ impl Port for Fixture {
             rises: s.lamp_rises.get(),
         })
     }
-    fn regulator_on(&mut self, session: Supply) -> bool {
-        assert!(self.words.contains(&START));
-        assert_eq!(self.supply(), session);
-        let s = &self.samples;
-        assert!(!s.enabled.get() && !s.regulator.get());
-        if s.refuse_regulator.get() {
-            return false;
-        }
-        s.regulator.set(true);
-        s.regulated.set(s.time.get());
-        true
+    fn temperature(&self) -> Option<i32> {
+        self.samples.die.get()
     }
-    fn power_on(&mut self, session: Supply) -> bool {
-        // The device compares the live supply once more, and on a normal
-        // start requires the battery alone.
-        assert_eq!(self.supply(), session);
-        if self.samples.refuse_power.get() {
-            return false;
+    fn calibrated_at(&self) -> Option<i32> {
+        self.calibrated().then(|| self.samples.die_calibrated.get())
+    }
+    fn watch_power(&mut self) {
+        self.watched = true
+    }
+    fn set_rail(&mut self, rail: Rail) {
+        assert!(self.words.contains(&START) && self.watched && self.masked);
+        // Checked right before, in the same critical section.
+        assert!(self.supply().usable());
+        let s = &self.samples;
+        s.edges.set(s.edges.get() + 1);
+        s.at_edge(rail, When::BeforeSet);
+        if rail == Rail::Logic {
+            assert!(!s.enabled.get() && !s.regulator.get());
+            s.regulator.set(true);
+            s.regulated.set(s.time.get());
+            s.at_edge(rail, When::AfterSet);
+            return;
         }
         // Never without the logic supply, up for its settling time.
-        let s = &self.samples;
         assert!(s.regulator.get());
         assert!(s.time.get().wrapping_sub(s.regulated.get()) >= REGULATOR_US);
         // The optics never rise with the lamp lit or under 350 ms after it.
@@ -278,9 +352,9 @@ impl Port for Fixture {
                 .get()
                 .is_none_or(|t| s.time.get().wrapping_sub(t) >= 350_000)
         );
-        self.samples.enabled.set(true);
-        self.samples.ever.set(true);
-        true
+        s.enabled.set(true);
+        s.ever.set(true);
+        s.at_edge(rail, When::AfterSet)
     }
     fn off(&mut self) {
         self.samples.armed.set(false);
@@ -300,6 +374,8 @@ impl Port for Fixture {
         self.samples.armed.set(true)
     }
     fn sample_and_cut(&mut self) -> Option<(Reading, u32, u32)> {
+        self.samples.at_reading();
+        self.samples.reads.set(self.samples.reads.get() + 1);
         self.delay(8);
         self.off();
         if self.samples.cut_rise.get() {
@@ -317,7 +393,15 @@ impl Port for Fixture {
     }
     fn critical<T>(&mut self, op: impl FnOnce(&mut Self) -> T) -> T {
         self.readbacks += 1;
-        op(self)
+        if self.watched {
+            let up = self.samples.regulator.get();
+            let rail = if up { Rail::Sensor } else { Rail::Logic };
+            self.samples.at_edge(rail, When::BeforeCheck)
+        }
+        self.masked = true;
+        let r = op(self);
+        self.masked = false;
+        r
     }
 }
 
@@ -384,13 +468,13 @@ fn running_at(rail: u16) -> (Supervisor<Fixture>, Rc<Stimulus>) {
     s.tick(false);
     assert!(h.connected.get());
     assert!(!h.armed.get());
-    // The VSYS check of each tick takes the last 10 us.
-    h.advance(9_989);
+    // The VSYS and VBUS checks of each tick take the last 20 us.
+    h.advance(9_979);
     s.tick(false);
     assert_eq!(s.state(), State::Reset);
     h.advance(1);
     s.tick(false);
-    h.advance(14_989);
+    h.advance(14_979);
     s.tick(false);
     assert_eq!(s.state(), State::Testing);
     h.advance(1);
@@ -857,42 +941,126 @@ fn all_calibrated_battery_stops_close_including_intervening_irq() {
     }
 }
 #[test]
-fn usb_ends_a_running_session_at_once_and_closes_it_on_a_steady_supply() {
-    // VSYS still from the cell, or already from USB, at every VBUS level a
-    // slow plug can give.
-    for vsys in [2850, 3050, 3145, 3146, 3250, 3333] {
-        for bus in [0, 3400, 4630, 5000, 5300] {
-            let (mut s, h) = running();
-            h.inserted.set(true);
-            h.bus.set(bus);
-            h.vsys.set(vsys);
-            let begun = h.time.get();
-            s.tick(false);
-            assert!(cut(&h) && !h.armed.get());
-            assert!(h.time.get() - begun < 1_000, "no wait for a stable bus");
-            assert_eq!(s.state(), State::Off, "{vsys} {bus}");
-            assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
-            // On USB no normal start follows. Unplugging changes nothing.
-            assert!(!s.start(false));
-            h.inserted.set(false);
-            h.removed.set(true);
-            s.tick(false);
-            assert_eq!(s.state(), State::Off);
+fn usb_during_a_running_session_cuts_at_once_and_never_closes_clean() {
+    // At every VBUS level a slow, low or good plug can give, whichever
+    // source holds VSYS, and whether the level, the latch or both tell.
+    for event in [Event::Plug, Event::Level, Event::Glitch, Event::Removed] {
+        for vsys in [2850, 3050, 3145, 3146, 3250, 3333] {
+            for bus in [0, 3400, 4000, 4400, 4630, 5000, 5300] {
+                let (mut s, h) = running();
+                h.happen(event);
+                h.bus.set(bus);
+                h.vsys.set(vsys);
+                let (begun, reads) = (h.time.get(), h.reads.get());
+                s.tick(false);
+                assert!(cut(&h) && !h.armed.get());
+                // Nothing is measured before the cut and nothing waits.
+                assert_eq!(h.reads.get(), reads);
+                assert!(h.time.get() - begun < 200);
+                assert_eq!(
+                    (s.state(), s.fault),
+                    (State::Locked, Some(Fault::Interrupted)),
+                    "{event:?} {vsys} {bus}"
+                );
+                let f = s.idle().unwrap();
+                assert_eq!(f.words[4], START);
+                assert!(f.words[5] != END && f.words[6] == u32::MAX);
+                // Neither the power task's clearing of the latches nor the
+                // battery alone brings the optics back.
+                h.detected.set(false);
+                h.inserted.set(false);
+                h.removed.set(false);
+                h.bus.set(0);
+                h.vsys.set(3050);
+                s.tick(false);
+                s.stop();
+                assert!(!s.start(false) && cut(&h));
+                assert_eq!(journal::boot(s.idle().unwrap(), true), Boot::Locked);
+            }
         }
     }
 }
 #[test]
-fn usb_that_changes_the_supply_over_during_the_cut_locks() {
-    for (first, last) in [(3050, 3250), (3250, 3050), (3145, 3146)] {
+fn a_changeover_dip_that_no_reading_shows_still_locks() {
+    // The review's case: USB at 4,400 mV, VSYS 3,050 mV before and after,
+    // and between the readings a 15 us dip to 2,650 mV, above the 2.5 V
+    // comparator. The dip is over before anything can look. The same with
+    // USB gone again, so that every level reads as before the plug.
+    for back in [false, true] {
         let (mut s, h) = running();
-        h.inserted.set(true);
-        h.bus.set(5000);
-        h.vsys.set(first);
-        h.cut_vsys.set(Some(last));
+        h.plug(4400);
+        h.vsys.set(2650);
+        h.advance(15);
+        h.vsys.set(3050);
+        if back {
+            h.inserted.set(false);
+            h.removed.set(true);
+            h.bus.set(0);
+        }
         s.tick(false);
         assert!(cut(&h));
-        assert_eq!((s.state(), s.fault), (State::Locked, Some(Fault::Voltage)));
-        assert_eq!(journal::boot(s.idle().unwrap(), true), Boot::Locked);
+        assert_eq!(
+            (s.state(), s.fault),
+            (State::Locked, Some(Fault::Interrupted))
+        );
+        assert_ne!(s.idle().unwrap().words[5], END);
+        // The power task's own stop, before any tick, ends the same way.
+        let (mut s, h) = running();
+        h.plug(4400);
+        h.inserted.set(!back);
+        s.stop();
+        assert!(cut(&h));
+        assert_eq!(s.state(), State::Locked);
+        assert_ne!(s.idle().unwrap().words[5], END);
+    }
+}
+#[test]
+fn usb_at_any_point_of_the_last_checks_leaves_no_clean_record() {
+    // The plug comes during reading n of the stop: VBUS, VSYS, the optical
+    // rail, VSYS at the cut, VBUS after it, then VSYS before END and CHECK.
+    let mut clean = 0;
+    for n in 0..8 {
+        for event in [Event::Plug, Event::Level, Event::Glitch, Event::Warning] {
+            let (mut s, h) = running();
+            h.at_read.set(Some((h.reads.get() + n, event)));
+            s.stop();
+            assert!(cut(&h));
+            if h.at_read.get().is_some() {
+                // The record was complete before the plug.
+                assert_eq!(s.state(), State::Off);
+                clean += 1;
+                continue;
+            }
+            assert_eq!(s.state(), State::Locked, "{n} {event:?}");
+            assert_eq!(s.idle().unwrap().words[6], u32::MAX);
+        }
+    }
+    // There is no eighth reading.
+    assert_eq!(clean, 4);
+}
+#[test]
+fn a_slow_plug_ends_the_session_before_usb_is_detected() {
+    // VBUS_MON alone, below the 3.4 to 4.3 V at which the chip sees USB.
+    for steps in 0..6 {
+        for (mv, runs) in [(VBUS_ABSENT_MV - 1, true), (VBUS_ABSENT_MV, false)] {
+            let f = Fixture::new();
+            let h = f.samples.clone();
+            let mut s = Supervisor::new(f);
+            assert!(s.start(false));
+            for _ in 0..steps {
+                h.advance(15_000);
+                s.tick(false);
+            }
+            assert_eq!(s.running(), steps == 5);
+            h.bus.set(mv);
+            s.tick(false);
+            assert_eq!(h.regulator.get(), runs, "{steps} {mv}");
+            if !runs {
+                assert!(cut(&h));
+                assert_eq!(s.state(), State::Locked);
+                assert_ne!(s.idle().unwrap().words[5], END);
+            }
+        }
     }
 }
 #[test]
@@ -908,14 +1076,172 @@ fn usb_before_the_optics_run_cuts_them_and_locks() {
             s.tick(false);
         }
         assert!(h.regulator.get());
-        h.inserted.set(true);
-        h.bus.set(5000);
+        h.plug(5000);
         s.tick(false);
         assert!(cut(&h), "{steps}");
         assert_eq!(
             (s.state(), s.fault),
             (State::Locked, Some(Fault::Interrupted))
         );
+    }
+}
+#[test]
+fn usb_around_an_optical_edge_is_cut_in_the_same_call() {
+    // The review's race: USB comes after the last check and before
+    // TASKS_SET, so the hardware clears a pin that then rises. The check
+    // after the edge must take it down in the same critical section.
+    for rail in [Rail::Logic, Rail::Sensor] {
+        for when in [When::BeforeCheck, When::BeforeSet, When::AfterSet] {
+            for event in [
+                Event::Plug,
+                Event::Level,
+                Event::Glitch,
+                Event::Removed,
+                Event::Warning,
+            ] {
+                let f = Fixture::new();
+                let h = f.samples.clone();
+                let mut s = Supervisor::new(f);
+                h.edge.set(Some((rail, when, event)));
+                let begun;
+                if rail == Rail::Logic {
+                    begun = h.time.get();
+                    assert!(!s.start(false));
+                } else {
+                    assert!(s.start(false));
+                    h.advance(REGULATOR_US);
+                    begun = h.time.get();
+                    s.tick(false);
+                }
+                let case = format!("{rail:?} {when:?} {event:?}");
+                assert_eq!(h.edge.get(), None, "{case}");
+                // Down on return, without another tick.
+                assert!(cut(&h), "{case}");
+                assert!(h.time.get() - begun < 1000);
+                let edges = u32::from(rail == Rail::Sensor) + u32::from(when != When::BeforeCheck);
+                assert_eq!(h.edges.get(), edges, "{case}");
+                let fault = if event == Event::Warning {
+                    Fault::Voltage
+                } else {
+                    Fault::Interrupted
+                };
+                assert_eq!((s.state(), s.fault), (State::Locked, Some(fault)), "{case}");
+                let f = s.idle().unwrap();
+                assert_eq!(f.words[4], START);
+                assert_ne!(f.words[5], END, "{case}");
+                assert_eq!(journal::boot(&*f, true), Boot::Locked);
+            }
+        }
+    }
+}
+#[test]
+fn bench_edges_on_usb_need_the_same_supply_before_and_after() {
+    // The bench raises the optics on USB. Pulling the plug or a warning
+    // around an edge cuts there too, and nothing else does.
+    for event in [None, Some(Event::Removed), Some(Event::Warning)] {
+        for rail in [Rail::Logic, Rail::Sensor] {
+            let mut f = Fixture::new();
+            f.usb = true;
+            f.samples.bus.set(5000);
+            let h = f.samples.clone();
+            let mut s = Supervisor::new(f);
+            h.edge.set(event.map(|e| (rail, When::BeforeSet, e)));
+            let started = s.start(true);
+            assert_eq!(started, event.is_none() || rail == Rail::Sensor);
+            if started {
+                h.advance(REGULATOR_US);
+                s.tick(false);
+            }
+            assert_eq!(cut(&h), event.is_some());
+            assert_eq!(s.state() == State::Locked, event.is_some());
+        }
+    }
+}
+#[test]
+fn the_optics_run_only_near_the_temperature_of_the_calibration() {
+    // Also where the two temperatures straddle zero.
+    for at in [CAPTURE_TEMP.0, 96, CAPTURE_TEMP.1] {
+        for sign in [-1, 1] {
+            let f = Fixture::new();
+            f.samples.die_calibrated.set(at);
+            let h = f.samples.clone();
+            let mut s = Supervisor::new(f);
+            // Too far, or no recent reading: nothing starts, and no record
+            // is written.
+            for die in [
+                None,
+                Some(at + sign * (START_SPAN + 1)),
+                Some(at + sign * 400),
+            ] {
+                h.die.set(die);
+                assert_eq!(s.state(), State::Temperature);
+                assert!(!s.start(false) && !h.regulator.get());
+                assert_eq!(s.idle().unwrap().words[4], u32::MAX);
+            }
+            h.die.set(Some(at + sign * START_SPAN));
+            assert_eq!(s.state(), State::Off);
+            assert!(s.start(false));
+        }
+    }
+    for (die, runs) in [
+        (Some(96 + RUN_SPAN), true),
+        (Some(96 - RUN_SPAN), true),
+        (Some(96 + RUN_SPAN + 1), false),
+        (Some(96 - RUN_SPAN - 1), false),
+        (None, false),
+    ] {
+        let (mut s, h) = running();
+        h.die.set(die);
+        s.tick(false);
+        assert_eq!(s.running(), runs, "{die:?}");
+        if !runs {
+            // A clean stop on good readings. It starts again by itself once
+            // the die is back, with room to the limit.
+            assert!(cut(&h));
+            assert_eq!((s.state(), s.fault), (State::Temperature, None));
+            assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
+            h.die.set(Some(96 + RUN_SPAN));
+            assert!(!s.start(false));
+            h.die.set(Some(96 + START_SPAN));
+            assert!(s.start(false));
+        }
+    }
+}
+#[test]
+fn the_bench_captures_the_optical_gain_in_its_temperature_range_only() {
+    let (lo, hi) = CAPTURE_TEMP;
+    // (sealed at, die, TEST runs, MEASURE runs)
+    for (sealed, die, test, measure) in [
+        (None, Some(lo), true, true),
+        (None, Some(hi), true, true),
+        (None, Some(lo - 1), false, false),
+        (None, Some(hi + 1), false, false),
+        (None, None, false, false),
+        // After sealing the test follows the sealed record, a new capture
+        // still needs the range.
+        (Some(hi), Some(hi + START_SPAN), true, false),
+        (Some(hi), Some(hi + START_SPAN + 1), false, false),
+        (Some(lo), Some(hi), false, true),
+    ] {
+        for capture in [false, true] {
+            let mut f = Fixture::new();
+            f.usb = true;
+            f.samples.bus.set(5000);
+            f.samples.uncalibrated.set(sealed.is_none());
+            f.samples.die_calibrated.set(sealed.unwrap_or(0));
+            f.samples.die.set(die);
+            let h = f.samples.clone();
+            let mut s = Supervisor::new(f);
+            let want = if capture { measure } else { test };
+            assert_eq!(s.temperature_ok(capture), want, "{sealed:?} {die:?}");
+            let started = if capture {
+                s.start_measurement()
+            } else {
+                s.start(true)
+            };
+            assert_eq!(started, want, "{sealed:?} {die:?} {capture}");
+            assert_eq!(h.regulator.get(), want);
+        }
     }
 }
 #[test]
@@ -985,26 +1311,13 @@ fn the_logic_supply_leads_the_sensor_supply() {
     let mut s = Supervisor::new(f);
     assert!(s.start(false));
     // Before its settling time nothing follows, however often it is asked.
-    while h.time.get().wrapping_sub(h.regulated.get()) + 10 < REGULATOR_US {
+    while h.time.get().wrapping_sub(h.regulated.get()) + 20 < REGULATOR_US {
         s.tick(false);
         assert!(h.regulator.get() && !h.enabled.get());
     }
     h.advance(REGULATOR_US);
     s.tick(false);
     assert!(h.enabled.get());
-    // A refusal right before the second edge drops both.
-    let f = Fixture::new();
-    f.samples.refuse_power.set(true);
-    let h = f.samples.clone();
-    let mut s = Supervisor::new(f);
-    assert!(s.start(false));
-    h.advance(REGULATOR_US);
-    s.tick(false);
-    assert!(cut(&h) && !h.ever.get());
-    assert_eq!(
-        (s.state(), s.fault),
-        (State::Locked, Some(Fault::Interrupted))
-    );
 }
 #[test]
 fn status_edge_cancels_high_suspicion() {
@@ -1052,17 +1365,6 @@ fn torn_generation_store_is_not_a_retry() {
         assert_eq!(r.advance(&mut f), Step::Failed);
         assert_eq!(journal::boot(&f, true), Boot::Locked);
     }
-}
-#[test]
-fn removal_after_end_in_an_inserted_session_refuses_check() {
-    let (mut s, h) = running();
-    h.inserted.set(true);
-    h.bus.set(5000);
-    h.lost.set(true);
-    s.tick(false);
-    assert!(cut(&h));
-    assert_eq!(s.state(), State::Locked);
-    assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, u32::MAX]);
 }
 #[test]
 fn meter_hold_requires_usb_and_always_cuts_without_spi() {
@@ -1133,7 +1435,7 @@ fn opposite_calibration_and_use_errors_trip_at_the_first_check() {
     // The review's case: a 2,101 mV rail calibrated with its errors one way
     // and read with them the other way, 2,044 mV after the stored gain.
     // The old 2,050 mV limit let it run. The rise already refuses it now.
-    let gain = Gains::derive(true, [3300, 5000, 1300, 1914], [3300, 5000, 1300, 1896]).unwrap();
+    let gain = Gains::derive(true, [3300, 5000, 1300, 1914], [3300, 5000, 1300, 1896], 96).unwrap();
     assert_eq!(gain.ppm(Channel::Sensor), 990_596);
     let read = Reading::convert(Channel::Sensor, 1762, 990_596).unwrap();
     assert_eq!((read.floor(), read.ceil()), (2043, 2044));
@@ -1205,8 +1507,8 @@ fn d_plus_needs_a_sealed_calibration() {
 #[test]
 fn usb_inserted_during_the_lamp_check_never_starts_the_normal_optics() {
     // The review's case: the start reads the supply, then checks the lamp,
-    // and USB comes at 5,000 mV in between. The right sees no transition
-    // and no D+, so only the snapshot itself can refuse the start.
+    // and USB comes at 5,000 mV in between. The snapshot after the check
+    // refuses the start.
     let f = Fixture::new();
     let h = f.samples.clone();
     let mut s = Supervisor::new(f);
@@ -1258,30 +1560,17 @@ fn a_right_booted_on_usb_refuses_the_optics_before_any_reading() {
     assert!(h.ever.get());
 }
 #[test]
-fn usb_inserted_while_start_is_written_cancels_the_edge() {
+fn usb_inserted_while_start_is_written_locks_without_an_edge() {
     let f = Fixture::new();
     f.samples.insert_at_start_word.set(true);
     let h = f.samples.clone();
     let mut s = Supervisor::new(f);
     assert!(!s.start(false));
     assert!(s.supply().usb);
-    assert!(!h.ever.get());
-    // A cancelled start: START, END and CHECK, ready for the next one.
-    assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
-    assert_eq!(s.state(), State::Off);
-}
-#[test]
-fn a_refused_first_edge_cancels_the_start() {
-    // The device's own check right before the logic supply rises: USB
-    // detected, a USB event or a power-fail warning on a normal start.
-    let f = Fixture::new();
-    f.samples.refuse_regulator.set(true);
-    let h = f.samples.clone();
-    let mut s = Supervisor::new(f);
-    assert!(!s.start(false));
-    assert!(!h.ever.get());
-    assert_eq!(&s.idle().unwrap().words[4..7], &[START, END, CHECK]);
-    assert_eq!(s.state(), State::Off);
+    assert_eq!((h.edges.get(), h.ever.get()), (0, false));
+    // The session has begun with START, so USB leaves it open.
+    assert_eq!(&s.idle().unwrap().words[4..7], &[START, u32::MAX, u32::MAX]);
+    assert_eq!(s.state(), State::Locked);
 }
 #[test]
 fn a_normal_start_needs_no_warning_in_the_same_snapshot() {

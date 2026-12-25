@@ -1,6 +1,6 @@
 //! Register-level I/O. The power task moves in the SAADC, NVMC and TIMER2
 //! tokens at construction. No other task gets access to these peripherals.
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering, compiler_fence};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering, compiler_fence};
 use embassy_nrf::{
     Peri,
     interrupt::{self, InterruptExt},
@@ -14,7 +14,7 @@ use omnis_core::{
     pins::*,
     power::{Channel, Grant, POFCON, Reading, StoreWindow, Supply, word_fits},
     sensor::{self, Bus, Clock, Wire},
-    supervisor::Port,
+    supervisor::{Port, Rail},
 };
 
 /// Last stop, in core clock cycles: sample-to-cut, END setup, CHECK setup.
@@ -199,10 +199,23 @@ pub fn emergency() {
     }
 }
 /// GPIOTE channels that drive the optical supplies. The GPIO latches of
-/// both pins stay low, so a pin is low whenever its channel is off, and
-/// PPI channel 0 lowers both on a power-fail warning without the CPU.
+/// both pins stay low, so a pin is low whenever its channel is off. PPI
+/// lowers both without the CPU: channel 0 on a power-fail warning and, in
+/// the normal image, channel 3 when USB is detected. Channels 0 to 3 are
+/// ours, 17 to 31 belong to MPSL and the SoftDevice Controller.
 const SENS_CH: usize = 1;
 const V18_CH: usize = 2;
+const WARNING_CUT: usize = 0;
+const USB_CUT: usize = 3;
+/// `event` lowers both optical supplies from here on.
+fn cut_on(channel: usize, event: *mut u32) {
+    let [sens, v18] = [SENS_CH, V18_CH].map(|c| GPIOTE.tasks_clr(c).as_ptr() as u32);
+    PPI.ch(channel).eep().write_value(event as u32);
+    PPI.ch(channel).tep().write_value(sens);
+    PPI.fork(channel).tep().write_value(v18);
+    PPI.chenset().write(|w| w.0 = 1 << channel);
+    assert!(PPI.chen().read().0 & 1 << channel != 0);
+}
 /// Turning the channels off hands both pins to their low latches at once.
 #[inline(always)]
 fn rails_off() {
@@ -216,6 +229,17 @@ fn rails_low() -> bool {
     GPIOTE.config(SENS_CH).read().0 | GPIOTE.config(V18_CH).read().0 == 0
         && P0.out().read().0 & PINS == 0
         && P0.dir().read().0 & PINS == PINS
+}
+
+/// The last die temperature in 0.25 °C, and when it was read. The normal
+/// image reads it through MPSL at thread priority, the bench on its own.
+static DIE: AtomicI32 = AtomicI32::new(i32::MIN);
+static DIE_AT: AtomicU32 = AtomicU32::new(0);
+/// A reading older than this is none. The normal image takes one a second.
+const DIE_MAX_AGE_US: u32 = 10_000_000;
+pub fn die(raw: i32) {
+    DIE_AT.store(now(), Ordering::Release);
+    DIE.store(raw, Ordering::Release)
 }
 
 pub struct MotionIrq;
@@ -314,8 +338,13 @@ pub struct Board {
     _adc: Peri<'static, peripherals::SAADC>,
     _flash: Peri<'static, peripherals::NVMC>,
     _timer: Peri<'static, peripherals::TIMER2>,
-    _cut: Peri<'static, peripherals::PPI_CH0>,
+    _cuts: Cuts,
 }
+/// PPI channels that cut the optics, see `WARNING_CUT` and `USB_CUT`.
+pub type Cuts = (
+    Peri<'static, peripherals::PPI_CH0>,
+    Peri<'static, peripherals::PPI_CH3>,
+);
 impl Board {
     pub fn new(
         right: bool,
@@ -323,7 +352,7 @@ impl Board {
         adc: Peri<'static, peripherals::SAADC>,
         flash: Peri<'static, peripherals::NVMC>,
         timer: Peri<'static, peripherals::TIMER2>,
-        cut: Peri<'static, peripherals::PPI_CH0>,
+        cuts: Cuts,
     ) -> Self {
         RIGHT.store(right, Ordering::Relaxed);
         NVMC.icachecnf().modify(|w| w.set_cacheen(true));
@@ -338,16 +367,12 @@ impl Board {
             rails_off();
             drive(SENS_EN, false, false);
             drive(V18_EN, false, false);
-            PPI.ch(0)
-                .eep()
-                .write_value(POWER.events_pofwarn().as_ptr() as u32);
-            PPI.ch(0)
-                .tep()
-                .write_value(GPIOTE.tasks_clr(SENS_CH).as_ptr() as u32);
-            PPI.fork(0)
-                .tep()
-                .write_value(GPIOTE.tasks_clr(V18_CH).as_ptr() as u32);
-            PPI.chenset().write(|w| w.0 = 1);
+            cut_on(WARNING_CUT, POWER.events_pofwarn().as_ptr());
+            // The bench tests the optics on USB, the normal image never runs
+            // them there.
+            if !bench {
+                cut_on(USB_CUT, POWER.events_usbdetected().as_ptr())
+            }
             mode(MOTION_MCU, 2);
             for p in [NCS_MCU, SCLK_MCU, SDIO_MCU] {
                 drive(p, true, false)
@@ -398,7 +423,7 @@ impl Board {
             _adc: adc,
             _flash: flash,
             _timer: timer,
-            _cut: cut,
+            _cuts: cuts,
         }
     }
     fn convert(&mut self, c: Channel, cut: bool) -> Option<(Reading, u32)> {
@@ -461,30 +486,6 @@ impl Board {
         self.nominal[i] = u32::from(c.mv(sample)?);
         self.last_code = sample;
         Some((Reading::convert(c, sample, self.ppm(c))?, elapsed))
-    }
-    /// Called with interrupts masked, right before the edge. The registers
-    /// are read once more: the supply must still be the session's, and a
-    /// normal start must still run on the cell alone, with no USB detected
-    /// and no USB event latched since the edges were cleared. A warning that
-    /// comes in between cuts the rail in hardware, and one that came just
-    /// before the edge shows afterwards. Otherwise both supplies stay low.
-    fn raise(&mut self, channel: usize, pin: u8, session: Supply) -> bool {
-        assert!(self.right);
-        let cell = !POWER.usbregstatus().read().vbusdetect()
-            && POWER.events_usbdetected().read() == 0
-            && POWER.events_usbremoved().read() == 0;
-        if self.supply() != session || !(self.bench || (cell && session.on_battery())) {
-            rails_off();
-            return false;
-        }
-        GPIOTE.config(channel).write(|w| w.0 = task_output(pin));
-        GPIOTE.tasks_set(channel).write_value(1);
-        cortex_m::asm::dsb();
-        if pof_seen() {
-            rails_off();
-            return false;
-        }
-        true
     }
     fn ppm(&self, c: Channel) -> u32 {
         self.gains.map_or(1_000_000, |g| g.ppm(c))
@@ -707,12 +708,7 @@ impl Board {
     }
     /// A word needs the grant of the permit just before it, unless it closes
     /// the right's stop record, which `commit_close` checks on its own.
-    fn program_checked(
-        &mut self,
-        addr: usize,
-        v: u32,
-        closing: Option<(Supply, StoreWindow)>,
-    ) -> bool {
+    fn program_checked(&mut self, addr: usize, v: u32, closing: Option<StoreWindow>) -> bool {
         let grant = self.grant.take();
         if !word_fits(slack())
             || read_word(addr) & v != v
@@ -728,10 +724,10 @@ impl Board {
         let issued = Since::now();
         // At the store boundary check the live peripheral flags once more.
         let ok = idle
-            && if let Some((supply, window)) = closing {
+            && if let Some(window) = closing {
                 // Right only: no USBD monitoring. All slow work, including
                 // NVMC setup, precedes the final timestamp check.
-                commit_close(supply, window, addr, v)
+                commit_close(window, addr, v)
             } else {
                 cortex_m::interrupt::free(|_| {
                     let live = self.supply();
@@ -855,8 +851,24 @@ impl Port for Board {
     fn reset_ok(&self) -> bool {
         self.right && (0..2).all(|i| UICR.pselreset(i).read().0 == u32::from(RESET_N))
     }
+    fn temperature(&self) -> Option<i32> {
+        if now().wrapping_sub(DIE_AT.load(Ordering::Acquire)) > DIE_MAX_AGE_US {
+            // Gone for good, also after `now` has wrapped.
+            DIE.store(i32::MIN, Ordering::Release)
+        }
+        Some(DIE.load(Ordering::Acquire)).filter(|&t| t != i32::MIN)
+    }
+    fn calibrated_at(&self) -> Option<i32> {
+        self.gains
+            .filter(|_| !self.provisional)
+            .map(Gains::temperature)
+    }
+    /// The bench image on the right tests the optics on USB, so only there a
+    /// plug that is still in is no transition. In every other image any USB
+    /// event is one until the power task clears it.
     fn supply(&self) -> Supply {
         let status = POWER.usbregstatus().read();
+        let expected = self.right && self.bench && status.vbusdetect();
         Supply {
             usb: status.vbusdetect(),
             ready: status.outputrdy(),
@@ -864,20 +876,26 @@ impl Port for Board {
             suspended: !self.right
                 && (SLEEP.load(Ordering::Acquire) || USBD.eventcause().read().suspend()),
             transition: POWER.events_usbremoved().read() != 0
-                || POWER.events_usbdetected().read() != 0 && !(self.right && status.vbusdetect()),
+                || POWER.events_usbdetected().read() != 0 && !expected,
             attached: !self.right && USBD.usbpullup().read().connect(),
         }
     }
     fn lamp_off(&mut self) -> Option<omnis_core::light::Dark> {
         crate::light::dark_for()
     }
-    fn regulator_on(&mut self, session: Supply) -> bool {
-        // The clock behind the power-fail comparator, before the first edge.
-        crate::light::optics(true);
-        self.raise(V18_CH, V18_EN, session)
+    fn watch_power(&mut self) {
+        crate::light::optics(true)
     }
-    fn power_on(&mut self, session: Supply) -> bool {
-        self.raise(SENS_CH, SENS_EN, session)
+    #[inline(always)]
+    fn set_rail(&mut self, rail: Rail) {
+        assert!(self.right);
+        let (channel, pin) = match rail {
+            Rail::Logic => (V18_CH, V18_EN),
+            Rail::Sensor => (SENS_CH, SENS_EN),
+        };
+        GPIOTE.config(channel).write(|w| w.0 = task_output(pin));
+        GPIOTE.tasks_set(channel).write_value(1);
+        cortex_m::asm::dsb()
     }
     fn off(&mut self) {
         if self.right {
@@ -914,11 +932,13 @@ impl Port for Board {
         result.map(|(v, c)| (v, c, self.cut))
     }
     fn close_word(&mut self, supply: Supply, index: usize, word: u32, window: StoreWindow) -> bool {
-        // Check the supply once more *inside* the final store check.
+        // Check the supply once more *inside* the final store check. Only a
+        // session on the cell closes clean.
         self.right
+            && supply.on_battery()
             && index < WORDS * 2
             && self.word(index) == u32::MAX
-            && self.program_checked(LOG + 4 * index, word, Some((supply, window)))
+            && self.program_checked(LOG + 4 * index, word, Some(window))
     }
     fn critical<T>(&mut self, op: impl FnOnce(&mut Self) -> T) -> T {
         cortex_m::interrupt::free(|_| op(self))
@@ -928,13 +948,13 @@ impl Port for Board {
 // Keep both timed paths separate for release disassembly. No logging,
 // conversions or NVMC preparation between the final checks and the store.
 #[inline(never)]
-fn commit_close(s: Supply, window: StoreWindow, addr: usize, word: u32) -> bool {
+fn commit_close(window: StoreWindow, addr: usize, word: u32) -> bool {
     let (ok, duration) = cortex_m::interrupt::free(|_| {
         let start = cycles();
         let allowed = window.allows(fine())
-            && (s.usb || POWER.events_usbdetected().read() == 0)
+            && POWER.events_usbdetected().read() == 0
             && !pof_seen()
-            && POWER.usbregstatus().read().vbusdetect() == s.usb
+            && !POWER.usbregstatus().read().vbusdetect()
             && POWER.events_usbremoved().read() == 0;
         let elapsed = cycles().wrapping_sub(start);
         if !allowed || elapsed > 470 {

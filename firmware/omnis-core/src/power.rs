@@ -103,7 +103,9 @@ impl Reading {
 /// check every 950 ms and the stop. With calibration and use erring
 /// independently and in opposite directions, a rail of 1,840 to 1,958 mV
 /// always passes, and one at or below 1,700 mV or at or above 2,100 mV is
-/// always refused. See `tests/power.rs` for the error model.
+/// always refused. That holds for a chip and divider up to 25 K away from
+/// the calibration, which `calibration::holds` enforces. See
+/// `tests/power.rs` for the error model.
 pub const SENSOR_MV: (u16, u16) = (1769, 2029);
 /// The bench before an optical gain is sealed: the same readings at gain
 /// 1.0. Wide enough for a rail of 1,842 to 1,958 mV with every converter
@@ -149,9 +151,9 @@ pub const POF_MV: (u16, u16) = (2375, 2625);
 /// VSYS on the cell. Below this the optics never start, a running session
 /// ends at once and a lit lamp goes dark. The warning comes only later.
 pub const SYSTEM_MIN_MV: u16 = 2750;
-/// Between the highest VSYS on the cell and the lowest on USB. Readings on
-/// both sides of it mean that the supply changed over between them.
-pub const SYSTEM_USB_MV: u16 = 3146;
+/// VBUS_MON from here on is a plug coming in, also below the level at which
+/// the chip detects USB (3.4 to 4.3 V). A session on the cell ends on it.
+pub const VBUS_ABSENT_MV: u16 = 120;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Supply {
@@ -178,7 +180,7 @@ impl Supply {
             && if self.usb {
                 calibrated && sys.at_least(2781) && vbus_ok(vbus)
             } else {
-                sys.at_least(2741) && !vbus.at_least(120)
+                sys.at_least(2741) && !vbus.at_least(VBUS_ABSENT_MV)
             }
     }
     /// On the cell alone: no USB and no power-fail warning. A normal
@@ -190,9 +192,9 @@ impl Supply {
 }
 /// What a flash permit saw: the supply and the supply generation, which
 /// every edge advances. It covers one word or one erase pulse, and only
-/// while both are unchanged. The right sees no transition when USB comes,
-/// so a permit given on battery must not reach a write on USB, where the
-/// unsealed right may not write at all.
+/// while both are unchanged. Once the power task has dealt with the edge,
+/// USB looks like any steady supply again, so a permit given on battery must
+/// not reach a write on USB, where an unsealed image may not write at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grant {
     supply: Supply,
@@ -228,10 +230,12 @@ impl Source {
     }
 }
 
-/// Snapshot at stop acceptance. The right optics run on the cell alone, so
-/// USB in `supply` means that it was plugged in just before this stop. The
-/// boost converter behind the cell stays on then, and still holds VSYS if
-/// USB goes away again.
+/// The last checks of a session on the cell. No session on USB ends clean:
+/// the normal image runs the optics on the cell alone, and every bench
+/// session ends as abnormal by design. A plug during a session may move
+/// VSYS to the other source and back between two readings, and neither the
+/// readings nor the 2.5 V comparator show that dip. So USB in any form, in
+/// the supply or on VBUS_MON, refuses the clean record, whatever VSYS reads.
 #[derive(Clone, Copy, Debug)]
 pub struct Stop {
     pub supply: Supply,
@@ -259,7 +263,7 @@ impl StoreWindow {
 }
 impl Stop {
     pub fn valid(self) -> bool {
-        if !self.supply.usable()
+        if !self.supply.on_battery()
             || self.supply.attached
             || !self.first.at_least(SYSTEM_MIN_MV)
             || !self.last.at_least(SYSTEM_MIN_MV)
@@ -268,17 +272,10 @@ impl Stop {
         {
             return false;
         }
-        if self.supply.usb {
-            // No changeover between the two VSYS readings, and VBUS not on
-            // its way down.
-            self.first.at_least(SYSTEM_USB_MV) == self.last.at_least(SYSTEM_USB_MV)
-                && self.after.at_least(self.before.floor().saturating_sub(50))
-        } else {
-            // Require a discharged bus on both sides, including before USBDETECTED.
-            !self.before.at_least(120)
-                && !self.after.at_least(120)
-                && self.after.at_most(self.before.floor().saturating_add(20))
-        }
+        // Require a discharged bus on both sides, including before USBDETECTED.
+        !self.before.at_least(VBUS_ABSENT_MV)
+            && !self.after.at_least(VBUS_ABSENT_MV)
+            && self.after.at_most(self.before.floor().saturating_add(20))
     }
     // Invert ceil((ticks + 1) * 100 / 92) + 55 <= finish_us.
     // One tick for quantization, slowest HFINT, 8 us for checks, 2 us

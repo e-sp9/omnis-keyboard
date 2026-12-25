@@ -1,4 +1,4 @@
-use omnis_core::calibration::Gains;
+use omnis_core::calibration::{CAPTURE_TEMP, Gains, MODEL_SPAN, RUN_SPAN, TEMP_ERROR};
 use omnis_core::power::*;
 const fn r(mv: u16) -> Reading {
     Reading::mv(mv)
@@ -147,21 +147,6 @@ fn pre_cut_and_write_reserve_are_distinct() {
     assert!(!b.hold(500, r(2750), 12));
     assert!(!b.hold(14, r(2550), 12));
     assert!(!b.hold(14, r(2750), 100));
-    // With USB just plugged in, the boost converter still holds the rail,
-    // so the same budget applies.
-    let usb = stop(true);
-    assert!(usb.valid());
-    assert!(usb.hold(100, r(3211), 12));
-    for elapsed in 0..600 {
-        let same = Stop {
-            last: r(2750),
-            ..usb
-        };
-        assert_eq!(
-            same.hold(elapsed, r(2750), 12),
-            b.hold(elapsed, r(2750), 12)
-        );
-    }
 }
 #[test]
 fn static_gate_connects_and_holds_from_the_keep_limit() {
@@ -233,7 +218,7 @@ fn usb_limits_compare_the_exact_value() {
     // The review's case: calibration code 1532, nominal 4,999 mV, tester
     // 4,956 mV. Code 1431 is 4,629.448 mV after the gain. Rounding twice
     // read it as 4,630 mV.
-    let g = Gains::derive(false, [3300, 4999, 1300, 0], [3300, 4956, 1300, 0]).unwrap();
+    let g = Gains::derive(false, [3300, 4999, 1300, 0], [3300, 4956, 1300, 0], 0).unwrap();
     let ppm = g.ppm(Channel::Usb);
     assert_eq!(ppm, 991_398);
     let v = Reading::convert(Channel::Usb, 1431, ppm).unwrap();
@@ -294,57 +279,65 @@ fn readings_never_round_in_their_own_favour() {
     assert_eq!(u32::from(m.floor()), sum * 6600 / (4096 * 8));
 }
 #[test]
-fn a_stop_right_after_usb_came_needs_one_unbroken_supply() {
-    // USB was plugged in during a battery session. Either both VSYS
-    // readings are still the boost converter's, or both are already USB's.
-    let u = stop(true);
-    let at = |first, last| Stop {
-        first: r(first),
-        last: r(last),
-        ..u
-    };
-    assert!(at(2750, 2750).valid() && at(3145, 2750).valid());
-    assert!(at(3146, 3146).valid() && at(3333, 3211).valid());
-    assert!(!at(3145, 3146).valid(), "changed over to USB");
-    assert!(!at(3146, 3145).valid(), "changed back to the cell");
-    assert!(!at(2749, 2750).valid() && !at(2750, 2749).valid());
-    // VBUS already on its way down again.
-    let bus = |before, after| Stop {
-        before: r(before),
-        after: r(after),
-        ..u
-    };
-    assert!(bus(5000, 4950).valid() && bus(4000, 5000).valid());
-    assert!(!bus(5000, 4949).valid());
-    // Never with D+ attached, after a warning or during another edge.
+fn no_stop_with_usb_ever_closes_clean() {
+    // No voltage excuses it: a low, a rising or a perfect VBUS, both VSYS
+    // readings from the cell, both from USB, or a changeover in between.
+    for (before, after) in [
+        (0, 0),
+        (3400, 3400),
+        (4000, 5000),
+        (4400, 4400),
+        (4834, 4834),
+        (5000, 5000),
+        (5000, 4949),
+        (5300, 5300),
+    ] {
+        for first in [2750, 3050, 3145, 3146, 3333] {
+            for last in [2750, 3050, 3145, 3146, 3333] {
+                let s = Stop {
+                    before: r(before),
+                    after: r(after),
+                    first: r(first),
+                    last: r(last),
+                    ..stop(true)
+                };
+                assert!(!s.valid(), "{before} {after} {first} {last}");
+                // VBUS_MON alone refuses it too, with no USB detected.
+                let quiet = Stop {
+                    supply: supply(false),
+                    ..s
+                };
+                assert_eq!(quiet.valid(), after == 0);
+            }
+        }
+    }
+    let b = stop(false);
+    assert!(b.valid());
+    // Never with D+ attached, after a warning or after any USB edge, even
+    // when every level is back to what it was.
     for supply in [
         Supply {
             attached: true,
-            ..u.supply
+            ..b.supply
         },
         Supply {
             low: true,
-            ..u.supply
+            ..b.supply
         },
         Supply {
             transition: true,
-            ..u.supply
+            ..b.supply
         },
         Supply {
             suspended: true,
-            ..u.supply
+            ..b.supply
         },
-        // Unplugged once more while VBUS_MON still reads 5 V.
-        supply(false),
     ] {
-        assert!(!Stop { supply, ..u }.valid());
+        assert!(!Stop { supply, ..b }.valid());
     }
-    for usb in [false, true] {
-        let b = stop(usb);
-        let (lo, hi) = SENSOR_MV;
-        for (mv, ok) in [(lo - 1, false), (lo, true), (hi, true), (hi + 1, false)] {
-            assert_eq!(Stop { sensor: r(mv), ..b }.valid(), ok);
-        }
+    let (lo, hi) = SENSOR_MV;
+    for (mv, ok) in [(lo - 1, false), (lo, true), (hi, true), (hi + 1, false)] {
+        assert_eq!(Stop { sensor: r(mv), ..b }.valid(), ok);
     }
 }
 #[test]
@@ -412,7 +405,7 @@ fn zero_offsets_valid_but_faults_are_not() {
 #[test]
 fn calibration_is_side_specific_and_sealed() {
     use omnis_core::calibration::*;
-    let g = Gains::derive(true, [3200, 4850, 1250, 1850], [3300, 5000, 1300, 1900]).unwrap();
+    let g = Gains::derive(true, [3200, 4850, 1250, 1850], [3300, 5000, 1300, 1900], 96).unwrap();
     for (i, c) in CHANNELS.into_iter().enumerate() {
         let (m, want) = (
             [3200u64, 4850, 1250, 1850][i],
@@ -424,7 +417,13 @@ fn calibration_is_side_specific_and_sealed() {
     let (lo, hi) = SENSOR_REFERENCE_MV;
     assert_eq!((lo, hi), (1838, 1962));
     let at = |v: u16| {
-        Gains::derive(true, [3200, 4850, 1250, 1900], [3300, 5000, 1300, v.into()]).is_some()
+        Gains::derive(
+            true,
+            [3200, 4850, 1250, 1900],
+            [3300, 5000, 1300, v.into()],
+            96,
+        )
+        .is_some()
     };
     assert!(at(lo) && at(hi) && !at(lo - 1) && !at(hi + 1));
     let words = g.encode(true);
@@ -437,9 +436,37 @@ fn calibration_is_side_specific_and_sealed() {
             assert_eq!(Gains::decode(true, bad), None)
         }
     }
-    assert!(Gains::derive(true, [3200, 4850, 1250, 0], [3300, 5000, 1300, 1900]).is_none());
-    assert!(Gains::derive(true, [3000, 4850, 1250, 1850], [3300, 5000, 1300, 1900]).is_none());
-    assert!(Gains::derive(false, [3200, 4850, 1250, 0], [3300, 5000, 1300, 0]).is_some());
+    assert!(Gains::derive(true, [3200, 4850, 1250, 0], [3300, 5000, 1300, 1900], 96).is_none());
+    assert!(Gains::derive(true, [3000, 4850, 1250, 1850], [3300, 5000, 1300, 1900], 96).is_none());
+    // The left has no optics and stores no temperature.
+    let left = Gains::derive(false, [3200, 4850, 1250, 0], [3300, 5000, 1300, 0], -7).unwrap();
+    assert_eq!(left.temperature(), 0);
+    assert_eq!(Gains::decode(false, left.encode(false)), Some(left));
+    // The right stores the one of the capture, inside its range only.
+    let (cold, warm) = CAPTURE_TEMP;
+    assert_eq!((cold, warm), (60, 120));
+    for (t, ok) in [
+        (cold - 1, false),
+        (cold, true),
+        (97, true),
+        (warm, true),
+        (warm + 1, false),
+        (0, false),
+        (65535, false),
+        (i32::MIN, false),
+    ] {
+        let g = Gains::derive(true, [3200, 4850, 1250, 1850], [3300, 5000, 1300, 1900], t);
+        assert_eq!(g.map(Gains::temperature), ok.then_some(t), "{t}");
+        // Nor does a sealed record with another one decode.
+        let mut w = words;
+        (w[10], w[11]) = (t as u32, !(t as u32));
+        assert_eq!(Gains::decode(true, w).is_some(), ok, "{t}");
+    }
+    // A record of the older format, without a temperature, is no record.
+    let mut old = [u32::MAX; WORDS];
+    old[..10].copy_from_slice(&words[..10]);
+    old[10] = 0x4144_4302;
+    assert_eq!(Gains::decode(true, old), None);
     assert!(!recalibrate(100, 139));
     assert!(recalibrate(100, 140));
     assert!(recalibrate(30, -10))
@@ -655,9 +682,12 @@ mod model {
     /// Upper arm of the divider over its total, the weight of an error in
     /// either arm.
     const ARM: f64 = 1000.0 / 1143.0;
-    /// SAADC gain drift, and 25 K from calibration to use at 100 ppm/K for
-    /// the upper arm and 25 ppm/K for the lower one.
-    pub const DRIFT: f64 = 0.005 + ARM * 25.0 * 125e-6;
+    /// SAADC gain drift of 0.02 %/K, and the divider at 100 ppm/K for the
+    /// upper arm and 25 ppm/K for the lower one, `kelvin` away from the
+    /// calibration.
+    pub fn drift(kelvin: f64) -> f64 {
+        kelvin * (200e-6 + ARM * 125e-6)
+    }
     /// SAADC gain error (gain 1, −3 % to +4 %) times the divider ratio (1 %
     /// and 0.1 % arms), the part the calibration takes out.
     pub const GAIN: (f64, f64) = (0.97 * (1.0 - ARM * 0.011), 1.04 * (1.0 + ARM * 0.0112));
@@ -672,11 +702,26 @@ mod model {
         let hi = gain * (1.0 + drift) * v / LSB + err;
         ((lo - 1e-6).ceil() as i16, (hi + 1e-6).floor() as i16)
     }
+    /// The converter gain at `i` of `n` steps across `GAIN`.
+    pub fn gain(i: u32, n: u32) -> f64 {
+        GAIN.0 + (GAIN.1 - GAIN.0) * f64::from(i) / f64::from(n)
+    }
     pub fn gains() -> impl Iterator<Item = f64> {
-        (0..=60).map(|i| GAIN.0 + (GAIN.1 - GAIN.0) * f64::from(i) / 60.0)
+        (0..=60).map(|i| gain(i, 60))
     }
 }
 
+/// The gain the bench stores for one captured code and tester reading.
+fn sealed_ppm(code: i16, reference: u32) -> Option<u32> {
+    let m = u32::from(Channel::Sensor.mv(code)?);
+    let g = Gains::derive(
+        true,
+        [3300, 5000, 1300, m],
+        [3300, 5000, 1300, reference],
+        96,
+    )?;
+    Some(g.ppm(Channel::Sensor))
+}
 /// The lowest and highest optical gain (ppm) the bench can store when the
 /// true rail is `vc` and the converter's gain is `gain`.
 fn stored(gain: f64, vc: f64) -> Option<(u32, u32)> {
@@ -690,78 +735,194 @@ fn stored(gain: f64, vc: f64) -> Option<(u32, u32)> {
     if refs.0 > refs.1 {
         return None;
     }
-    let ppm = |code: i16, r: u32| {
-        let m = u32::from(Channel::Sensor.mv(code)?);
-        Some(
-            Gains::derive(true, [3300, 5000, 1300, m], [3300, 5000, 1300, r])?.ppm(Channel::Sensor),
-        )
-    };
-    Some((ppm(hi, refs.0)?, ppm(lo, refs.1)?))
+    Some((sealed_ppm(hi, refs.0)?, sealed_ppm(lo, refs.1)?))
 }
 
 /// The lowest and highest reading a true rail `vo` can give after any
-/// calibration `stored` allows, `None` where no code exists (a fault).
+/// calibration `stored` allows, at the edge of the temperature model. `None`
+/// where no code exists (a fault).
 fn reads(gain: f64, vo: f64, (low, high): (u32, u32)) -> (Option<Reading>, Option<Reading>) {
-    let (lo, hi) = model::codes(gain, vo, model::LEAK_MV, model::DRIFT);
+    let drift = model::drift(f64::from(MODEL_SPAN) / 4.0);
+    let (lo, hi) = model::codes(gain, vo, model::LEAK_MV, drift);
     let at = |code: i16, ppm| Reading::convert(Channel::Sensor, code.clamp(0, 4095), ppm);
     (at(lo, low), at(hi, high))
+}
+
+/// Room in mV, never rounded: a good rail over the lower and under the upper
+/// limit, 1,700 mV under the lower one and 2,100 mV over the upper one.
+/// Negative means that the window fails.
+type Margins = [f64; 4];
+fn worst(a: Margins, b: Margins) -> Margins {
+    core::array::from_fn(|i| a[i].min(b[i]))
+}
+/// The lowest reading decides the first and the last margin.
+fn low_margins(gain: f64, kelvin: f64, ppm: u32) -> [f64; 2] {
+    let read = |vo| {
+        let code = model::codes(gain, vo, model::LEAK_MV, model::drift(kelvin)).0;
+        exact(code, ppm)
+    };
+    [
+        read(1840.0) - f64::from(SENSOR_MV.0),
+        read(2100.0) - f64::from(SENSOR_MV.1),
+    ]
+}
+/// The highest reading decides the other two.
+fn high_margins(gain: f64, kelvin: f64, ppm: u32) -> [f64; 2] {
+    let read = |vo| {
+        let code = model::codes(gain, vo, model::LEAK_MV, model::drift(kelvin)).1;
+        exact(code, ppm)
+    };
+    [
+        f64::from(SENSOR_MV.1) - read(1958.0),
+        f64::from(SENSOR_MV.0) - read(1700.0),
+    ]
+}
+/// The value the firmware judges, code × scale × gain. The product stays
+/// below 2^53, so only the last division rounds.
+fn exact(code: i16, ppm: u32) -> f64 {
+    let (num, den) = Channel::Sensor.scale();
+    (f64::from(code) * f64::from(num) * f64::from(ppm)) / (f64::from(den) * 4096e6)
+}
+
+/// The worst margins over a grid of `gains` × `rails` steps of converter
+/// gain and true rail at the calibration.
+fn grid_margins(gains: u32, rails: u32, kelvin: f64) -> (Margins, u32) {
+    let next = std::sync::atomic::AtomicU32::new(0);
+    let work = || {
+        let (mut m, mut cases) = ([f64::MAX; 4], 0);
+        loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if i > gains {
+                return (m, cases);
+            }
+            let gain = model::gain(i, gains);
+            for j in 0..=rails {
+                let vc = 1833.0 + (1967.0 - 1833.0) * f64::from(j) / f64::from(rails);
+                let Some((low, high)) = stored(gain, vc) else {
+                    continue;
+                };
+                cases += 1;
+                let [a, d] = low_margins(gain, kelvin, low);
+                let [b, c] = high_margins(gain, kelvin, high);
+                m = worst(m, [a, b, c, d]);
+            }
+        }
+    };
+    std::thread::scope(|s| {
+        let threads: Vec<_> = (0..std::thread::available_parallelism().map_or(1, |n| n.get()))
+            .map(|_| s.spawn(work))
+            .collect();
+        threads
+            .into_iter()
+            .map(|t| t.join().unwrap())
+            .fold(([f64::MAX; 4], 0), |(m, n), (a, k)| (worst(m, a), n + k))
+    })
+}
+
+/// The worst margins over every converter gain and calibration rail, not
+/// only those on a grid. The calibration is a whole code and a whole mV of
+/// the tester, so there are finitely many. Each one bounds the converter
+/// gain that can have given it, and a reading only moves one way with the
+/// gain, so the ends of that range are the worst cases.
+fn margins(kelvin: f64) -> Margins {
+    use model::{CODES, GAIN, LSB, SAMPLE_MV};
+    let mut m = [f64::MAX; 4];
+    for reference in u32::from(SENSOR_REFERENCE_MV.0)..=u32::from(SENSOR_REFERENCE_MV.1) {
+        // True rails that the tester can show as `reference`.
+        let r = f64::from(reference);
+        let (vmin, vmax) = ((r - 2.5) / 1.001 - 1e-6, (r + 2.5) / 0.999 + 1e-6);
+        for code in 1300..2000i16 {
+            let c = f64::from(code);
+            let least = (c - CODES) * LSB / (vmax + SAMPLE_MV) * (1.0 - 1e-8);
+            let most = (c + CODES) * LSB / (vmin - SAMPLE_MV) * (1.0 + 1e-8);
+            if least > GAIN.1 || most < GAIN.0 {
+                continue;
+            }
+            let Some(ppm) = sealed_ppm(code, reference) else {
+                continue;
+            };
+            let [a, d] = low_margins(least.max(GAIN.0), kelvin, ppm);
+            let [b, c] = high_margins(most.min(GAIN.1), kelvin, ppm);
+            m = worst(m, [a, b, c, d]);
+        }
+    }
+    m
 }
 
 #[test]
 fn sensor_window_holds_against_opposite_calibration_and_use_errors() {
     let (lo, hi) = SENSOR_MV;
     assert_eq!((lo, hi), (1769, 2029));
-    // Every true rail a tester reading in SENSOR_REFERENCE_MV can stand for.
-    let vcs: Vec<f64> = (0..=40)
-        .map(|i| 1833.0 + (1967.0 - 1833.0) * f64::from(i) / 40.0)
-        .collect();
-    let mut margins = [u16::MAX; 4];
-    let mut cases = 0u32;
+    // The firmware lets the die move this far, by a sensor that may be off
+    // by 5 °C each time: together the 25 K of the model.
+    assert_eq!((RUN_SPAN, TEMP_ERROR, MODEL_SPAN), (60, 40, 100));
+    let span = f64::from(RUN_SPAN + TEMP_ERROR) / 4.0;
+    assert_eq!(span, 25.0);
+    // At every change up to that, each side keeps room.
+    let mut last = [f64::MAX; 4];
+    for kelvin in 0..=25 {
+        let m = margins(f64::from(kelvin));
+        assert!(m.iter().all(|&v| v > 0.0), "{kelvin} K: {m:?}");
+        assert!((0..4).all(|i| m[i] <= last[i]), "{kelvin} K: {m:?}");
+        last = m;
+    }
+    println!("margins at {span} K: {last:.4?} mV");
+    // Every rail in between and beyond, through the firmware's comparison.
     for gain in model::gains() {
-        for &vc in &vcs {
-            let Some(g) = stored(gain, vc) else { continue };
-            cases += 1;
-            // A good rail, 1,840 to 1,958 mV, always passes.
+        for vc in (1834..=1966).step_by(6) {
+            let Some(g) = stored(gain, f64::from(vc)) else {
+                continue;
+            };
             for vo in 1840..=1958 {
                 let (low, high) = reads(gain, f64::from(vo), g);
-                let (low, high) = (low.unwrap(), high.unwrap());
-                assert!(
-                    low.within(SENSOR_MV) && high.within(SENSOR_MV),
-                    "{gain} {vc} {vo}"
-                );
-                margins[0] = margins[0].min(low.floor() - lo);
-                margins[1] = margins[1].min(hi - high.ceil());
+                assert!(low.unwrap().within(SENSOR_MV), "{gain} {vc} {vo}");
+                assert!(high.unwrap().within(SENSOR_MV), "{gain} {vc} {vo}");
             }
-            // At or below 1,700 mV, always refused: even the highest reading
-            // is under the lower limit.
-            for vo in (0..=1700).step_by(10) {
+            for vo in (0..=1700).step_by(20) {
                 let high = reads(gain, f64::from(vo), g).1.unwrap();
                 assert!(!high.at_least(lo), "{gain} {vc} {vo}");
-                margins[2] = margins[2].min(lo - high.floor());
             }
-            // At or above 2,100 mV, always refused: even the lowest reading
-            // is over the upper limit, or no reading exists.
-            for vo in (2100..=4800).step_by(10) {
-                if let Some(low) = reads(gain, f64::from(vo), g).0 {
-                    assert!(!low.at_most(hi), "{gain} {vc} {vo}");
-                    margins[3] = margins[3].min(low.ceil() - hi);
-                }
+            // The lowest reading is over the limit, or no reading exists.
+            for vo in (2100..=4800).step_by(20) {
+                let low = reads(gain, f64::from(vo), g).0;
+                assert!(low.is_none_or(|v| !v.at_most(hi)), "{gain} {vc} {vo}");
             }
         }
     }
-    assert!(cases > 1000);
-    // Whole mV of room on each side: pass low, pass high, refuse low,
-    // refuse high.
-    println!("margins {margins:?}");
-    assert!(margins.iter().all(|&m| m >= 3), "{margins:?}");
-    // The old window fails this: a rail at 2,100 mV could read 2,037 mV.
-    let worst = model::gains()
-        .flat_map(|g| vcs.iter().filter_map(move |&vc| Some((g, stored(g, vc)?))))
-        .filter_map(|(g, s)| reads(g, 2100.0, s).0)
-        .map(Reading::floor)
-        .min()
-        .unwrap();
-    assert!(worst < 2050, "{worst}");
+}
+#[test]
+fn a_dense_grid_never_finds_less_room_than_the_bound() {
+    // The review's grid, 6,001 converter gains by 1,341 calibration rails.
+    let (grid, cases) = grid_margins(6000, 1340, 25.0);
+    let bound = margins(25.0);
+    println!("{cases} cases: grid {grid:.4?} mV, bound {bound:.4?} mV");
+    assert!(cases > 6_000_000);
+    assert!((0..4).all(|i| 0.0 < bound[i] && bound[i] <= grid[i]));
+}
+#[test]
+fn the_window_needs_the_temperature_limit() {
+    // The review's case at 30 K: a 2,100 mV rail reads 2,028.8 mV and
+    // passes. The reading stands for the lowest code of the model.
+    let ppm = sealed_ppm(1537, 1851).unwrap();
+    assert_eq!((Channel::Sensor.mv(1537), ppm), (Some(1800), 1_028_333));
+    let v = Reading::convert(Channel::Sensor, 1685, ppm).unwrap();
+    assert!(v.within(SENSOR_MV) && (v.floor(), v.ceil()) == (2028, 2029));
+    let code = |kelvin| model::codes(0.960_993_178, 2100.0, model::LEAK_MV, model::drift(kelvin)).0;
+    assert_eq!(code(30.0), 1685);
+    assert!(margins(30.0)[3] < 0.0);
+    // With the change the firmware allows, the same calibration refuses it.
+    let v = Reading::convert(Channel::Sensor, code(25.0), ppm).unwrap();
+    assert!(!v.at_most(SENSOR_MV.1));
+    // The die may read 15 K away at most, and 30 K is far outside.
+    use omnis_core::calibration::{START_SPAN, holds};
+    for at in CAPTURE_TEMP.0..=CAPTURE_TEMP.1 {
+        for now in -160..=340 {
+            let d: i32 = now - at;
+            assert_eq!(holds(at, now, RUN_SPAN), d.abs() <= 60);
+            assert_eq!(holds(at, now, START_SPAN), d.abs() <= 52);
+        }
+    }
+    assert!(!holds(96, i32::MIN, RUN_SPAN) && !holds(96, i32::MAX, RUN_SPAN));
 }
 
 #[test]
@@ -795,8 +956,8 @@ fn gain_one_window_passes_every_good_rail_before_calibration() {
 #[test]
 fn a_battery_permit_never_carries_over_to_usb() {
     // The review's case: an unsealed right is permitted on battery at
-    // 3,000 mV with 0 mV of VBUS, then USB comes. The right sees no
-    // transition and the supply stays usable, so only the grant refuses.
+    // 3,000 mV with 0 mV of VBUS, then USB comes. Once the power task has
+    // cleared the edge the supply is usable again, so only the grant refuses.
     let battery = supply(false);
     assert!(battery.on_battery());
     assert!(battery.flash_ok(r(3000), r(0), false));

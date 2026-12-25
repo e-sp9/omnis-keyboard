@@ -1,12 +1,12 @@
 //! SWD mailbox. No USB enumeration, radio or automatic test pulse.
 use crate::{
-    board::{Board, clear_edges, now, pof_clear},
+    board::{Board, clear_edges, die, now, pof_clear},
     light::{self, Lamp},
 };
 use core::sync::atomic::{AtomicU32, Ordering::*};
 use embassy_time::Timer;
 use omnis_core::{
-    calibration::{Gains, recalibrate},
+    calibration::{CAPTURE_TEMP, Gains, recalibrate},
     light::{CYCLES, Measurement, OPTICAL_AFTER_LIGHT_US},
     power::{Channel::*, Reading, vbus_ok},
     sensor::Fault,
@@ -21,9 +21,11 @@ const LIGHT: u32 = 0x4c45;
 
 // Single-command protocol: command, status, system, USB, battery, optical,
 // peak, settled, elapsed-to-discharge, result, flags, sequence, then
-// four nominal readings, four reference values and four captured readings.
+// four nominal readings, four reference values, four captured readings and
+// the die in 0.25 °C: now, at the end of the last pulse, and as captured.
 #[unsafe(no_mangle)]
-pub static OMNIS_BENCH: [AtomicU32; 24] = [const { AtomicU32::new(0) }; 24];
+pub static OMNIS_BENCH: [AtomicU32; 27] = [const { AtomicU32::new(0) }; 27];
+/// Also makes the reading current for the supervisor.
 fn temperature() -> i32 {
     // No MPSL or SDC in this image. The normal firmware uses MPSL.
     let t = embassy_nrf::pac::TEMP;
@@ -34,6 +36,7 @@ fn temperature() -> i32 {
     }
     let raw = t.temp().read() as i32;
     t.tasks_stop().write_value(1);
+    die(raw);
     raw
 }
 
@@ -56,7 +59,13 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
             nominal[2..].copy_from_slice(&[1300, 1900]);
             reference[2..].copy_from_slice(&[1300, 1900]);
         }
-        let Some(g) = Gains::derive(right, nominal, reference) else {
+        // The preview never reaches the optics or the flash.
+        let captured = if preview {
+            CAPTURE_TEMP.0
+        } else {
+            OMNIS_BENCH[26].load(Acquire) as i32
+        };
+        let Some(g) = Gains::derive(right, nominal, reference, captured) else {
             return 17;
         };
         let b = s.idle().unwrap();
@@ -74,7 +83,16 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
             s.service(true);
             if s.state() == State::Servicing { 0 } else { 15 }
         }
-        TEST | MEASURE if matches!(s.state(), State::Off | State::Uncalibrated) => {
+        TEST | MEASURE
+            if matches!(
+                s.state(),
+                State::Off | State::Uncalibrated | State::Temperature
+            ) =>
+        {
+            temperature();
+            if !s.temperature_ok(command == MEASURE) {
+                return 21;
+            }
             // Offset calibration with the optical rail down, right before
             // the readings that decide the start and, for MEASURE, the
             // calibration capture.
@@ -175,8 +193,8 @@ pub async fn run(
                 out(9, 20)
             }
         }
-        // The right sees no transition when USB comes. Its event is dealt
-        // with here and must not stay latched.
+        // This image sees no transition when USB comes to the right. Its
+        // event is dealt with here and must not stay latched.
         let came = supply.usb && !usb;
         usb = supply.usb;
         if supply.transition || supply.low || came || !supply.usb {
@@ -208,6 +226,7 @@ pub async fn run(
                 let code = accept(&mut s, right, command);
                 if matches!(command, TEST | MEASURE) && code == 0 {
                     out(15, u32::from(u16::MAX));
+                    out(25, u32::from(u16::MAX));
                     peak = 0;
                     out(7, 0);
                     out(8, u32::MAX)
@@ -232,6 +251,7 @@ pub async fn run(
             if s.state() == State::Locked {
                 discharge = Some(before);
                 out(15, s.idle().unwrap().nominal[3]);
+                out(25, temperature() as u32);
                 out(7, mv);
                 out(
                     9,
@@ -262,6 +282,7 @@ pub async fn run(
         if !energized && now().wrapping_sub(last) >= 100_000 {
             last = now();
             let temp = temperature();
+            out(24, temp as u32);
             // The optical rail is down here. A calibration that did not
             // finish, at boot, before TEST or MEASURE or here, runs again
             // every 100 ms until one does, at any temperature.
@@ -299,7 +320,7 @@ pub async fn run(
                 0
             } else {
                 match s.state() {
-                    State::Off | State::Uncalibrated => 1,
+                    State::Off | State::Uncalibrated | State::Temperature => 1,
                     State::Locked => 2,
                     State::Servicing => 3,
                     _ => 4,
