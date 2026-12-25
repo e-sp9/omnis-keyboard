@@ -52,8 +52,8 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 | --- | --- | --- | ---: | ---: |
 | [01a_left_case.3mf](case/3mf/01a_left_case.3mf) | 左アッパーケース | 5・Arachne | 03:21:29 | 63.78 |
 | [01b_right_case.3mf](case/3mf/01b_right_case.3mf) | 右アッパーケース | 5・Arachne | 03:03:47 | 60.69 |
-| [02a_left_plate.3mf](case/3mf/02a_left_plate.3mf) | 左スイッチプレート | 5・Arachne | 00:51:54 | 19.89 |
-| [02b_right_plate.3mf](case/3mf/02b_right_plate.3mf) | 右スイッチプレート | 5・Arachne | 00:52:11 | 19.90 |
+| [02a_left_plate.3mf](case/3mf/02a_left_plate.3mf) | 左スイッチプレート | 5・Arachne | 00:51:50 | 19.89 |
+| [02b_right_plate.3mf](case/3mf/02b_right_plate.3mf) | 右スイッチプレート | 5・Arachne | 00:52:15 | 19.90 |
 | [03a_left_bottom.3mf](case/3mf/03a_left_bottom.3mf) | 左ボトムベース | 5・Arachne | 02:02:21 | 63.76 |
 | [03b_right_bottom.3mf](case/3mf/03b_right_bottom.3mf) | 右ボトムベース | 5・Arachne | 02:16:47 | 69.18 |
 | [03c_battery_parts.3mf](case/3mf/03c_battery_parts.3mf) | 左右の電池蓋・受け・板ばね | 4・Arachne | 01:07:07 | 21.59 |
@@ -71,7 +71,7 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 <details>
 <summary>STL全28種類の必要数と1個あたりの見積もり</summary>
 
-[部品一覧](case/preview/parts.jpg)の一式の指紋は `c73627e6fb0f` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
+[部品一覧](case/preview/parts.jpg)の一式の指紋は `7680d29423a1` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
 
 | STL | 必要数 | 設定 | 1個の時間（時:分:秒） | 1個の重さ（g） |
 | --- | ---: | --- | ---: | ---: |
@@ -79,8 +79,8 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 | [`right_base.stl`](case/stl/right_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:29:27 | 42.32 |
 | [`left_foot.stl`](case/stl/left_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:02:21 | 63.76 |
 | [`right_foot.stl`](case/stl/right_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:16:49 | 69.18 |
-| [`left_plate.stl`](case/stl/left_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:51:53 | 19.89 |
-| [`right_plate.stl`](case/stl/right_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:52:10 | 19.90 |
+| [`left_plate.stl`](case/stl/left_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:51:50 | 19.89 |
+| [`right_plate.stl`](case/stl/right_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:52:12 | 19.90 |
 | [`plate_key.stl`](case/stl/plate_key.stl) | 4 | 標準（既定） | 00:06:43 | 0.08 |
 | [`rear_switch_slider.stl`](case/stl/rear_switch_slider.stl) | 2 | 標準（既定） | 00:07:41 | 0.16 |
 | [`left_corner_module.stl`](case/stl/left_corner_module.stl) | 1 | 壁ループ5 ＋ Arachne | 01:03:29 | 22.33 |
@@ -108,7 +108,7 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。**
 
 ## 設計と検査
 
-ケースの単体テストは281件です。左のドラムは軸穴と基板の位置ずれに加え、5 Nで押したときの変位を見込んでも、回転時に0.55 mmのすき間が残ります。
+ケースの単体テストは289件です。左のドラムは軸穴と基板の位置ずれに加え、5 Nで押したときの変位を見込んでも、回転時に0.55 mmのすき間が残ります。
 
 [ケースの説明書](case/README.md)に、部品の調達、組み立て、分解、データの再生成と検査の手順をまとめました。全39キーを上端の公差を含む＋0.15 mmから−3.60 mmまで動かす計算では、周囲の部品との干渉は0.000 mm³でした。造形後のはまり具合や打鍵感、電池の持ち、光学センサーがグレーの球の動きを追えるかどうかは実機で確認する予定です。
 

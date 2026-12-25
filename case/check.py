@@ -415,6 +415,16 @@ def latch_grip(solid: Manifold, placed: list, play: float, p: Params) -> tuple[f
     return gap, hook, caught and hook > HOOK_MIN
 
 
+def check_plate_layers(rep, p, lay, plate):
+    """The bed face and every layer below the latch ledge must be connected."""
+    heights = [0.0001, *np.arange(p.layer / 2, p.seat_t - p.clip_t, p.layer)]
+    for z in heights:
+        islands = plate.slice(z).decompose()
+        smallest = min((part.area() for part in islands), default=0.)
+        rep.expect(len(islands) == 1, f"{lay.side} プレートの孤立片 z={z:.4f} mm、最小面積 {smallest:.3f} mm²")
+    rep.add(f"- {lay.side} プレートの造形面と爪の下の{len(heights) - 1}層で断面のつながりを検査。")
+
+
 def check_columns(rep, p, lay, plate, centres):
     """STLの穴中心から列ごとのずれとキャップのすき間を測り、内端の爪の両脇を調べる。"""
     from itertools import combinations
@@ -475,6 +485,7 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
     for side in assembly.SIDES:
         lay = assembly.layout(p, side)
         _mesh, m = load_manifold(stl / f"{side}_plate.stl")
+        check_plate_layers(rep, p, lay, m)
         sign = 1.0 if side == "left" else -1.0
         groups: dict[str, dict] = {}
         centres = {}
@@ -1434,6 +1445,24 @@ def tipping(rep: Report, p: Params) -> None:
                "倒れ始める力（キャップを囲む長方形の角。下限）"], rows)
 
 
+def locator_clearance(rep, p, lay):
+    from shapely import Point, Polygon
+    from omnis_case import fixtures
+
+    left = lay.side == "left"
+    _, pads = fixtures.rev_c_socket(p, left)
+    lands = [(key.name, Polygon(loop)) for key in lay.keys
+             for loop in fixtures.on_board_key(p, key, pads, left).project().to_polygons()]
+    # Use the exact Edge.Cuts radius, not the inscribed polygon of the fit gauge.
+    radius = p.dowel_d / 2 + p.key_pcb_gap
+    for centre in p.plate_locators:
+        point = Point(centre)
+        gap, name = min((point.distance(land) - radius, name) for name, land in lands)
+        result = f"{lay.side} 位置決め穴 {centre} の縁から {name} のランドまで {gap:.3f} mm"
+        rep.expect(gap >= .50, result)
+        rep.add(f"- {result}。")
+
+
 def main_pcb_clearance(rep, p, lay, base, board):
     """Keep the F face fixed and vary only the substrate, excluding mock components."""
     r, o = shell.frame(p, lay)
@@ -1501,6 +1530,7 @@ def main() -> None:
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, read)
         halves.append((lay, h))
+        locator_clearance(rep, p, lay)
         main_pcb_clearance(rep, p, lay, h["base"], h["main_pcb"])
         seam_checks.inspect(rep, p, side, h["base"], h["foot"])
         pad_checks.inspect(rep, p, lay, h["foot"])

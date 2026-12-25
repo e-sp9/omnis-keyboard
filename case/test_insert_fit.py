@@ -96,7 +96,11 @@ def test_b2_clearance_before_contact(side, nominal):
     x, y, z = battery.BOLTS[1]
     ok, (gap, _) = battery_checks.head_clearance((x, y, z), thick, plate)
     assert ok and gap == pytest.approx(nominal, abs=.001)
-    ok, (gap, plate_gap) = battery_checks.head_clearance((x, y - 1.15, z), thick, plate)
+    # The edge around the locator moved forward by 0.40 mm. Straddle the
+    # 0.10 mm limit at that edge while keeping the head clear of the plate.
+    ok, (gap, _) = battery_checks.head_clearance((x, y - 1.50, z), thick, plate)
+    assert ok and .10 < gap < .12
+    ok, (gap, plate_gap) = battery_checks.head_clearance((x, y - 1.55, z), thick, plate)
     assert not ok and 0 < gap < .10 < plate_gap
 
 

@@ -231,10 +231,10 @@ def plate_back(p, m, inner_home):
     m += shaft(p.insert_boss_d, -p.seat_t, -0.8, p.plate_screws[-1])
     holes = repeated(pilot(p, p.insert_depth).mirror((0, 0, 1)), p.plate_screws + p.deck_screws, -p.seat_t)
     holes += key_socket(p)
-    for centre in (11.6, 21.35):
+    # Keep both ribs on solid web outside the home latch (v=10.25..16.25).
+    # The 9.60 mm span between them stays below the unsupported bridge limit.
+    for centre in (9.20, 20.70):
         m += g.loft(g.rect(75.63, centre, 0.98, 1.9), -p.seat_t, g.rect(75.86, centre, 1.44, 1.9), -1.2)
-    # The lower tongue rib crosses the open clip slot on the inner home key.
-    # Keep the outer part of the rib while clearing the latch under the ledge.
     edge = inner_home.u + p.hole / 2
     half = p.clip_w / 2
     holes += g.box(edge, edge + p.clip_d, inner_home.v - half, inner_home.v + half,

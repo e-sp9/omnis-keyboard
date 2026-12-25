@@ -1,8 +1,8 @@
 {
  "format": 2,
- "code_digest": "c72bd47e53d7",
+ "code_digest": "d765b2552203",
  "sets": {
-  "6d8bdf3631": {
+  "07cf22c745": {
    "model": "REV.0",
    "params": {
     "tilt": 50.0,
@@ -496,7 +496,7 @@
     "plate_locators": [
      [
       -10.35,
-      15.25
+      14.85
      ],
      [
       47.0,
@@ -823,116 +823,116 @@
  },
  "files": {
   "keycap_1u.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "46e72b478cc2815c4a8da9947369e9329b8dc536bd95e6d71c8c9922a90296a5"
   },
   "keycap_click.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "cdab30d5b28693019c22f733ae4af19350bb75e6f9345c0139247980bf887e79"
   },
   "keycap_home.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "69fff9ded788b2aa9ee6cb420063e67d4742e3f3b70be2a5400425c7bc01fe99"
   },
   "keycap_thumb_main.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "875c629cac06df17c116a860bf42d5fe180a2d7941f5411125eb0c29be22ad8a"
   },
   "keycap_thumb_sub.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "4f6a00698da2533d1651c1ca8d106ad0e2a47dda829474bedb5b55e7b7103bb8"
   },
   "keycap_voice.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "d51993816c0284623f34cb8577a999099fb52ed0a11e810ac2f4d5b74630a349"
   },
   "left_base.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "bcb519bf5862f1c8755768ba404b6724a9b3b3d4527046e28d68d8446060e3ab"
   },
   "left_battery_cap.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "3f20e1e8bc3c53bea872327bb3c39bf42018ebe02242bc23b7c0c23d8b85fa8c"
   },
   "left_battery_leaf.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "66fbd55f3a98d7ec5f6993b03a04e33860cfab03e5e8ddde94cfeff311de465b"
   },
   "left_battery_roof.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "4475427c738d5222288cd43d21c0a46adcb299822b07dd042232f78b7dc4a2dc"
   },
   "left_control_frame.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "deb17fcab4a304a4a22baec2d321648563d3fe64699bac370fdc8f22f25c2626"
   },
   "left_corner_clamp.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "50e6e6bedcf873156e10b41635d6c2e8424cb586d1a833607e53b4a9d6877938"
   },
   "left_corner_module.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "5433aa23506118bc550077e966a69f4e5b46ac8d8c6e216444d455f5f564e8b0"
   },
   "left_corner_washer.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "af1364f95984d1c4f8d6f061e4ab171560fd5fbf60cb39bb3cddd384dadb14fe"
   },
   "left_encoder_retainer.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "f4c305e05560ac1e30bcbc6bc130dfed3dce0ff5c5a79c6ad55a43c5b0f339d2"
   },
   "left_foot.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "d15b1aaa24a41a77bcf321ccbb5b12759d8c95de5365f3e3a32414e8c3f8a633"
   },
   "left_plate.stl": {
-   "set": "6d8bdf3631",
-   "sha256": "7d4dfc5f1b7d02e9b26ef5493fcd79b999d517f65993da3182255c49fbacff01"
+   "set": "07cf22c745",
+   "sha256": "f1552c9b83e4a7480808ba9ee8c41f92285e01b8c539658f7491dfe1e1c8d875"
   },
   "left_wheel.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "e755e65d2eb643706f83a247df2fb045eec11eb81bc9820714c4582ca94def38"
   },
   "plate_key.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "afe22cd2a37a7ab59dc2d15f3ecdea2bf1097b9550ad0109745ff639e5e5f83d"
   },
   "rear_switch_slider.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f"
   },
   "right_ball_bezel.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "6bc47f5e56ed7516490c3c9798c7198e5fd14ef7e0921c01610051b602ce2b6a"
   },
   "right_ball_cup.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "17926a375864997bbb67849c0126acce9bc685e08b9ee22a45ec677de9fab1a1"
   },
   "right_base.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "27111c1353f1f01ad4b7f69a7a41cfcd596ebf8961110b01d8ce8ec6e6e7d510"
   },
   "right_battery_cap.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "6df6c02c1ab92238824e0c29032d89f04a8a19590cf6d5fadf97e43670e87e0c"
   },
   "right_battery_leaf.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "a065276a05934dd10f294cf42b9cf0e0c2925e0e4982905b090c23d5c0b94b8a"
   },
   "right_battery_roof.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "b443807eaa0eec3b982079e0512b66d593e555bd1848d8c19865fdfb875cb874"
   },
   "right_foot.stl": {
-   "set": "6d8bdf3631",
+   "set": "07cf22c745",
    "sha256": "329c7653372653bdcdb1b7c631241b842463d928cd7025ecfc4e3c61ca9c68b9"
   },
   "right_plate.stl": {
-   "set": "6d8bdf3631",
-   "sha256": "dee9a10f5bb33e712a954d7c170072a8878c6dd915b28a17e94423ad76160baf"
+   "set": "07cf22c745",
+   "sha256": "8847f7ac0a554dc080b6fa21158c2f1da7ab0f372acbc2f6fa885328f22e0bcb"
   }
  }
 }

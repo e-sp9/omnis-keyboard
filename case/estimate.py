@@ -97,6 +97,9 @@ def reinforcement(name, pilot_d=DEFAULT.insert_hole_d):
     if name.endswith("_foot"):
         # Fill the entire 5.60 mm slab, including the four pilot lands.
         settings["bottom_shell_layers"] = "28"
+    if name == "left_plate":
+        # Anchor the bridge beside the pinky locator at Z=2.4 on both ends.
+        settings["bridge_angle"] = "90"
     if name in manifest.BATTERY:
         settings["wall_loops"] = "4"
     # Cover the two oblique inserts at Z=7.8 and 8.0 with solid infill.

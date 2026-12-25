@@ -323,7 +323,7 @@ class Params:
     key_depth: float = 1.40
     seat_t: float = 2.20
     plate_screws: tuple = ((-2.3, -26.5), (18.5, 38.5), (32.0, -13.0), (72.80, -15.25))
-    plate_locators: tuple = ((-10.35, 15.25), (47.0, -35.20))
+    plate_locators: tuple = ((-10.35, 14.85), (47.0, -35.20))
     tongues: tuple = (3.0, 29.0)
     pcb_relief: float = 0.20
 
