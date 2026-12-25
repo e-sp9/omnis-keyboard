@@ -81,7 +81,7 @@ class Seam(unittest.TestCase):
             area = {}
             for i in np.flatnonzero(low & (abs(lean - P.keel_deg) < 0.05)):
                 area[round(yaw[i], 1)] = area.get(round(yaw[i], 1), 0) + size[i] / 2
-            self.assertEqual(sorted(area), [16.1, 42.0, 90.0, 118.6, 149.2, 180.0], side)
+            self.assertEqual(sorted(area), [16.1, 42.0, 90.0, 115.6, 147.7, 180.0], side)
             self.assertGreater(min(area.values()), 5.0)
             # 小指側の手前の角（−134.8°）は、折り目のすぐ上の1点で終わる。
             corner = tri[(size > 1e-4) & (abs(yaw - 225.158) < 0.05) & (tri[:, :, 2].max(axis=1) < P.foot_h + 1e-3)]
@@ -91,7 +91,7 @@ class Seam(unittest.TestCase):
 
     def test_seam_is_measured_at_the_parting_height(self):
         rows, whole = seam_checks.measure(self.base, self.foot, P)
-        self.assertEqual(f"{whole['slope']:.1f}", "29.6")
+        self.assertEqual(f"{whole['slope']:.1f}", "29.9")
         self.assertLess(whole["step"], seam_checks.SHELF)
         for row in rows:
             self.assertAlmostEqual(row["reveal"], P.seam_reveal, places=3)
@@ -121,7 +121,7 @@ class Seam(unittest.TestCase):
 
     def test_lost_fold(self):
         # 折り返しを1面だけ外す。広い面は机まで下りたまま、狭い面は折り目より下で1点に狭まる。
-        for yaw, message in ((180.0, "180.0° の辺：足もとの折り返しが 0.00°"), (149.191, "149.2° の辺：高さ 1.151 mm で1点に狭まる")):
+        for yaw, message in ((180.0, "180.0° の辺：足もとの折り返しが 0.00°"), (147.714, "147.7° の辺：高さ 1.130 mm で1点に狭まる")):
             flat = np.array([math.cos(math.radians(yaw)), math.sin(math.radians(yaw))])
             faces = [f for f in shell.foot_planes(P, self.lay)
                      if self.under(f) < P.keel_deg - 1 or float(geom.unit(f.n[:2]) @ flat) < 0.999]
@@ -161,7 +161,7 @@ class Seam(unittest.TestCase):
         for side in ("left", "right"):
             rows, _ = seam_checks.measure(*self.desk(side), P, side)
             found = {round(r["yaw"] % 360, 1): r for r in rows if r["kind"] == "fold"}
-            for yaw, length in {16.1: 4.032, 42.0: 11.656, 90.0: 75.786, 118.6: 21.702, 149.2: 2.681, 180.0: 70.696}.items():
+            for yaw, length in {16.1: 4.032, 42.0: 11.656, 90.0: 75.790, 115.6: 21.098, 147.7: 2.633, 180.0: 72.026}.items():
                 row = found.pop(yaw)
                 for key in ("fold", "upper", "lower"):
                     line = row["lines"][key]
@@ -171,31 +171,31 @@ class Seam(unittest.TestCase):
 
     def test_fold_touching_only_at_its_ends(self):
         # 小指側の折り目を約0.10 mm内側まで削る。面も両端の頂点も残るが、上下の面が共有する辺はほとんど残らない。
-        ends = (-38.67664337158203, 32.019325256347656)
-        taper = [(-1.5, ends[0]), (-1.1112507581710815, ends[0]), (-1.01, -38.5),
-                 (-1.01, 31.9), (-1.111250400543213, ends[1]), (-1.5, ends[1])]
+        ends = (-38.67665100097656, 33.34957504272461)
+        taper = [(-1.5, ends[0]), (-1.111250638961792, ends[0]), (-1.01, -38.5),
+                 (-1.01, 33.23), (-1.111249327659607, ends[1]), (-1.5, ends[1])]
         for name, cut, left in (
-                ("両端の短い辺だけ", geom.box(-1.5, -1.01, -38.5, 31.9, -1, 2.2), (0.119, 0.177)),
+                ("両端の短い辺だけ", geom.box(-1.5, -1.01, -38.5, 33.23, -1, 2.2), (0.120, 0.177)),
                 ("両端の頂点だけ", geom.prism(geom.section(taper), -1, 2.2), ()),
-                ("中央の0.5 mmだけ欠けた辺", geom.box(-1.5, -1.01, -0.25, 0.25, -1, 2.2), (31.769, 38.427))):
+                ("中央の0.5 mmだけ欠けた辺", geom.box(-1.5, -1.01, -0.25, 0.25, -1, 2.2), (33.100, 38.427))):
             with self.subTest(name):
                 raw, foot = self.reload(self.foot - cut)
                 shared = self.adjacent(raw)
                 self.assertEqual(len(shared), len(left))
                 np.testing.assert_allclose(shared, left, atol=0.001)
                 line = self.hem_row(foot, 180.0)["lines"]["fold"]
-                np.testing.assert_allclose(self.lengths([line.ends]), [70.696], atol=0.001)
+                np.testing.assert_allclose(self.lengths([line.ends]), [72.026], atol=0.001)
                 np.testing.assert_allclose(self.lengths(line.runs), left, atol=0.001)
                 self.assertIn("180.0° の辺：折り目で上下の面が続けて共有する辺が、隣の面から求めた区間と合わない", self.inspect(foot))
 
     def test_fold_cut_from_one_end(self):
         # 奥の折り目を片端から削る。残った頂点の両端も同じだけ縮むので、隣の面から求めた区間と比べる。
-        whole, left = 75.786, 1.608
+        whole, left = 75.790, 1.608
         for name, z, upper, lower, span in (("上の面だけ", (2.0, 2.5), left, whole, whole),
                                             ("下の面だけ", (1.5, 2.0), whole, left, whole),
                                             ("両方の面", (1.5, 2.5), left, left, left)):
             with self.subTest(name):
-                foot = self.reload(self.foot - geom.box(19.25, 93.5, 43.8, 45, *z))[1]
+                foot = self.reload(self.foot - geom.box(18.0, 93.5, 43.75, 45, *z))[1]
                 lines = self.hem_row(foot, 90.0)["lines"]
                 for runs, value in ((lines["upper"].runs, upper), (lines["lower"].runs, lower), (lines["fold"].runs, left),
                                     ([lines["fold"].ends], span), (lines["fold"].ideal, whole)):
@@ -392,7 +392,7 @@ class Seam(unittest.TestCase):
                 # Compare the reported volume numerically across rounding boundaries.
                 missing = re.search(r"不足 ([0-9.]+) mm³", errors)
                 self.assertIsNotNone(missing, errors)
-                self.assertAlmostEqual(float(missing[1]), volume, delta=.001)
+                self.assertAlmostEqual(float(missing[1]), self.parts[0].volume() - worn.volume(), delta=.001)
                 self.assertNotIn("ひとつながりでない", errors)
         self.assertIn("余分 0.125", self.coupon(top=self.parts[0] + geom.box(x - 0.5, x + 0.1, 0, 0.5, 3.0, 3.5)))
 

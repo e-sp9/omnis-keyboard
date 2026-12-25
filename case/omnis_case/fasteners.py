@@ -9,6 +9,7 @@ from . import geom as g, parts, shell
 
 
 HEAD_D = 3.8
+SHELF_OVERHANG = 0.85  # Distance from the high seat centre to the free edge.
 
 
 def disc(xy, diameter):
@@ -223,14 +224,23 @@ def edge_section(points, v, half):
     return g.move(g.prism(g.section(points), -half, half), g.rot_x(90), np.array([0, v, 0]))
 
 
-def plate_back(p, m):
+def plate_back(p, m, inner_home):
     m -= g.box(-120, 120, -120, 120, -20, -p.seat_t)
+    # The inner insert sits next to the sloping edge. Complete its mouth
+    # before cutting the pilot so the chamfer keeps a full annular wall.
+    m += shaft(p.insert_boss_d, -p.seat_t, -0.8, p.plate_screws[-1])
     holes = repeated(pilot(p, p.insert_depth).mirror((0, 0, 1)), p.plate_screws + p.deck_screws, -p.seat_t)
     holes += key_socket(p)
-    for centre in (11.6, 21.35):
+    # Keep both ribs on solid web outside the home latch (v=10.25..16.25).
+    # The 9.60 mm span between them stays below the unsupported bridge limit.
+    for centre in (9.20, 20.70):
         m += g.loft(g.rect(75.63, centre, 0.98, 1.9), -p.seat_t, g.rect(75.86, centre, 1.44, 1.9), -1.2)
+    edge = inner_home.u + p.hole / 2
+    half = p.clip_w / 2
+    holes += g.box(edge, edge + p.clip_d, inner_home.v - half, inner_home.v + half,
+                   -p.seat_t - .1, -p.clip_t)
     for v in p.tongues:
-        m += g.box(75.80, 79.39, v - 3.50, v + 3.50, -p.seat_t, -0.40)
+        m += g.box(edge + p.clip_d, 79.39, v - 3.50, v + 3.50, -p.seat_t, -0.40)
         holes += edge_section(
             [(77.78, -0.38), (81, -0.38), (81, 1.18), (78.37, 1.18), (77.78, 0.59)], v, 3.90
         )
@@ -245,6 +255,14 @@ def pocket(p, v, *, mock_datum=False):
     return g.loft(g.rect(77.16, v, 4.72, 7.46), -2.55, g.rect(77.27, v, 4.94, 7.46), -0.20) + edge_section(
         [(75, -0.30), (tip, -0.30), (tip + 0.10, 0.55), (75, 0.55)], v, 3.73
     )
+
+
+def web_transition(p, lay):
+    """Height interval in which the web leans towards the high PCB seat."""
+    r, o = shell.frame(p, lay)
+    u, v = p.supports(lay.side)[2]
+    toe = o + r @ [u - SHELF_OVERHANG, v, -p.seat_t - p.pcb_t]
+    return p.foot_h + 59.8, toe[2]
 
 
 def supports(p, lay, *, relief=0.0):
@@ -262,17 +280,29 @@ def supports(p, lay, *, relief=0.0):
         if i == 0:
             root = g.box(-1, x + 0.1, v - 1.05, v + 1.05, p.foot_h, p.foot_h + 0.2)
         elif i == 1:
-            root = g.box(x, x + 2, 43.25, 44.0, h - 7.4, h - 3)
+            root = g.box(x, x + 2, 43.25, 44.0, h - 7.6, h - 3)
         else:
             # A short shelf with a triangular web under the pad.
             # Centre the left web between the two possible pin envelopes.
             half = 0.77 if lay.side == "left" else 0.92
-            pad = g.move(g.box(u - 1.1, 77, v - half, v + half, z - 1.2, z), r, o)
-            toe = o + r @ [u - 1.1, v, z]
+            pad = g.move(g.box(u - SHELF_OVERHANG, 77, v - half, v + half, z - 1.2, z), r, o)
+            toe = o + r @ [u - SHELF_OVERHANG, v, z]
             # Continue the lower face into the wall so even the first layer
             # of the shelf grows directly out of the shell.
             heel = g.box(105, 105.1, v - half, v + half, toe[2] - (105 - toe[0]) / 0.98, 71)
             shelf = Manifold.batch_hull([pad, heel])
+            # Leave the web behind the cup and keep the rib under the roof.
+            # Only the last few millimetres lean forward to the new seat.
+            split, end = web_transition(p, lay)
+            shift = p.web_v(lay.side) - v
+            lower = (shelf ^ g.box(0, 110, -60, 60, 0, split)).translate((0, shift, 0))
+            neck = shelf ^ g.box(0, 110, -60, 60, split, end)
+            lean = shift / (end - split)
+            neck = neck.transform([[1, 0, 0, 0], [0, 1, -lean, lean * end], [0, 0, 1, 0]])
+            top = shelf ^ g.box(0, 110, -60, 60, end, 90)
+            # Continue the rear edge into the roof to avoid an enclosed pocket.
+            bridge = Manifold.batch_hull([neck, top, top.translate((0, shift, 0))])
+            shelf = lower + neck + top + (bridge ^ g.box(70, 105, v, p.web_v(lay.side) + 0.1, split, 90))
             if relief:
                 shelf ^= limit
             out.append(shelf ^ shell.monolith(p, lay))

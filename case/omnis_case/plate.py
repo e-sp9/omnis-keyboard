@@ -227,7 +227,7 @@ def plate(p: Params, lay: Layout) -> Manifold:
             m += lip(p, lay)
         m -= wheel_axle_cut(p, lay)
     from . import fasteners
-    return fasteners.plate_back(p, m)
+    return fasteners.plate_back(p, m, lay.key("c4r1"))
 
 
 def printable(p: Params, lay: Layout) -> Manifold:

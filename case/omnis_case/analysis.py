@@ -22,9 +22,9 @@ BALL_DENSITY = 1.35e-3
 FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 # Normalize the printed parts to solid PLA. The loose keys are counted separately.
 RIGHT_FILL = {
-    "plate": 19.58 / (PLA * 18568.58422),
-    "base": 42.40 / (PLA * 39295.40346),
-    "foot": 69.12 / (PLA * 60517.52484),
+    "plate": 19.90 / (PLA * 18747.42834),
+    "base": 42.32 / (PLA * 39303.61686),
+    "foot": 69.18 / (PLA * 60562.02249),
     "ball_cup": 12.12 / (PLA * 10378.86960),
     "ball_bezel": 3.50 / (PLA * 2838.59587),
     "main_pcb": 12.54 / (PLA * 10048.03411),

@@ -727,7 +727,7 @@ def _corner_pieces(p: Params, lay: Layout, inset: float, *, mock_datum=False) ->
     # Split at the PCB support web. Grow the front half from this web,
     # falling towards it by 0.06 mm/mm (44.95 degrees from vertical).
     # The cup lane, outer shell and the rear half keep their old planes.
-    web_y = p.supports(lay.side)[2][1]
+    web_y = p.web_v(lay.side)
     ramp = Plane.through((-1, 0.06, 1), (67, web_y, p.foot_h + 57 - extra))
     front = base + [ramp if face.n[2] > 0.99 else c for face, c in gentle]
     gable = pieces.pop()[-1]

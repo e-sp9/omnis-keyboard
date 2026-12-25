@@ -49,7 +49,7 @@ class Pads(unittest.TestCase):
     def test_position(self):
         for index, delta, expected in (
             (1, (.01, 0), "の外周余白"),
-            (4, (0, .06), "底面での外周余白"),
+            (4, (0, 1.15), "底面での外周余白"),
             (3, (-1.3, 1.4), "ざぐりとの壁厚"),
             (5, P.base_screws[1] - self.centres[5], "ドライバーの干渉"),
             (5, (6.5, -1), "背面下穴の平面投影"),
