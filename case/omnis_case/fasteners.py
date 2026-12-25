@@ -8,6 +8,9 @@ from manifold3d import CrossSection, Manifold
 from . import geom as g, parts, shell
 
 
+HEAD_D = 3.8
+
+
 def disc(xy, diameter):
     return CrossSection.circle(diameter / 2, 64).translate(xy)
 
@@ -44,9 +47,8 @@ class Joint:
         return g.move(m, self.rotation.T, -self.rotation.T @ self.origin)
 
     def screw(self):
-        head = 3.8
         return self.world(
-            shaft(2, self.grip - self.length, self.grip + 0.1) + shaft(head, self.grip, self.grip + 2)
+            shaft(2, self.grip - self.length, self.grip + 0.1) + shaft(HEAD_D, self.grip, self.grip + 2)
         )
 
     def brass(self, p):

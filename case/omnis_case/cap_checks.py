@@ -273,7 +273,7 @@ def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
     gap = cap(a).min_gap(cap(b), 20.0)
     edge = p.travel_max + p.sw_stem_tol
     rep.add("左手の角のクリック2個（どちらも1.75u）。間にドラムをはさむ左右のクリックのすき間と、回って当たる"
-            "角度を、ファセットの上で測った。相手はもう一方のクリックのキャップ、コーナーモジュール、アッパーケース、ダイヤル、"
+            "角度を、ファセットの上で測った。相手はもう一方のクリックのキャップ、コーナーモジュール、アッパーケース、ドラム、"
             "音声入力キーのキャップ、自分のスイッチ。「片方だけ」はもう一方を止めたまま回したとき、「逆向き」は 2 個が"
             "同じ角度だけ互いに近づく向きへ回ったとき（どちらの組み合わせでも、小さいほう）。")
     rep.add()
@@ -341,4 +341,4 @@ def inspect(rep, p, stl, files):
     rep.add(f"- クリックを逆向きに各 {click['play_deg']}° 回したときの最小すき間（mm）は、"
             f"相互 {gaps['turned_pair']}、八角枠 {gaps['turned_control_frame']}、"
             f"モジュール {gaps['turned_corner_module']}、音声入力 {gaps['turned_voice']}、"
-            f"ダイヤル {gaps['turned_wheel']}、ハウジング {click['turned_gap_mm']}。")
+            f"ドラム {gaps['turned_wheel']}、ハウジング {click['turned_gap_mm']}。")

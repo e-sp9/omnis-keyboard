@@ -212,7 +212,7 @@ def corner(rep, p, lay, parts):
     hub -= mask
     rep.expect(bite > EPS and np.allclose(tips, p.dial_rib_tip_d, atol=.002)
                and np.max(tips) < min(sizes), "ハブの圧入パッド3か所と締め代")
-    rep.expect(0 < min(force) and max(force) < ALPS_PUSH / 2, "ダイヤルの押し込み力の見積もり")
+    rep.expect(0 < min(force) and max(force) < ALPS_PUSH / 2, "ドラムの押し込み力の見積もり")
     rep.add(f"- 圧入パッドの内接円 Ø{np.mean(tips):.3f} mm。軸径、片側の締め代、推定圧入力は "
             + "、".join(f"Ø{d:.2f} mmで {(d - np.mean(tips))/2:.3f} mm・{load:.1f} N"
                         for d, load in zip(sizes, force)) + "。")

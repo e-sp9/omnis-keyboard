@@ -10,7 +10,6 @@ SECTION = {
     "corner_module": PALETTE["corner_module"], "saddle": PALETTE["saddle"], "corner_pcb": PALETTE["corner_pcb"],
     "encoder": ("#a16a45", "エンコーダー小基板（模型）"), "wheel": PALETTE["wheel"],
     "ear_inserts": ("#c9a227", "インサート（M2）"), "ear_screws": ("#6f7c88", "M2×5（耳）"),
-    "bar_screws": ("#9aa7b2", "M2×6（押さえ）"),
 }
 
 
@@ -23,8 +22,7 @@ def render(p, stl, files, read):
     jobs = fasteners.joints(p, lay)
     ears = [j for j in jobs if j.group == "エンコーダー基板"]
     bars = [j for j in jobs if j.group == "押さえ"]
-    h.update(ear_screws=geom.union_all(j.screw() for j in ears), ear_inserts=geom.union_all(j.brass(p) for j in ears),
-             bar_screws=geom.union_all(j.screw() for j in bars))
+    h.update(ear_screws=geom.union_all(j.screw() for j in ears), ear_inserts=geom.union_all(j.brass(p) for j in ears))
     out = {}
     im = v.sheet("ドラムと小基板の断面",
                  f"左は軸の中心を通る断面、右は小基板のM2×5を2本通る断面（y = {p.encoder_ear_xy[1]:.2f}）。座標は小基板の E 座標。")
@@ -65,6 +63,6 @@ def render(p, stl, files, read):
             for j in bars:
                 v.dash(im, *px([j.origin, j.origin + into * 32]), "#b46b1b")
     v.words(im, (52, 753), "3の後に両基板を3芯でつなぎます。4で着座したら、基板押さえにM2×5を2本、エンコーダー押さえにM2×6を2本締めます。", 19)
-    v.legend(im, {k: v for k, v in palette.items() if k != "bar_screws"}, 800)
+    v.legend(im, palette, 800)
     out["left_encoder_ears_assembly.png"] = im
     return out

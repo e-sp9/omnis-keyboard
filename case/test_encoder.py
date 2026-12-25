@@ -91,6 +91,64 @@ class DialAccess(unittest.TestCase):
             bump = geom.box(x-.1, x+.1, 7., 8., 4.4, 5.0)
             self.assertFalse(satellite_checks.solder_relief(DEFAULT, self.module + bump))
 
+    def test_solder_gauge_rejects_shallow_shelves_on_both_parts(self):
+        from omnis_case.interfaces import encoder_relief, local
+
+        frame = left_corner.encoder_transform(DEFAULT)
+        module = local(self.module, frame)
+        saddle = local(left_corner.encoder_saddle(DEFAULT), frame)
+        rep = Report()
+        encoder_relief(rep, module, saddle)
+        self.assertEqual(rep.failures, [])
+        for x in (5.77, -5.77):
+            for y in (0., -2.35, 2.35):
+                shelf = geom.box(x - .2, x + .2, y - .1, y + .1, -2.4, -.95)
+                rep = Report()
+                encoder_relief(rep, module + shelf, saddle + shelf)
+                self.assertEqual(rep.failures, ["モジュールのはんだ逃げ", "押さえのはんだ逃げ"])
+
+    def test_switch_limits_the_upper_fillet_but_not_the_lower_one(self):
+        from omnis_case import fixtures, shell
+        from omnis_case.interfaces import local
+
+        p = DEFAULT
+        lay = assembly.layout(p, "left")
+        switch = left_corner.corner_items(p, lay)["corner_switch"]
+        body = local(local(switch, shell.ball_cup_frame(p, lay)), left_corner.encoder_transform(p))
+        for x, height in ((-5.77, 1.60), (5.77, 2.20)):
+            fillet = fixtures.patch(x, 0, 3.2, 5., -height, 0.)
+            self.assertGreater(fillet.min_gap(body, 1), .20)
+        overfilled = fixtures.patch(-5.77, 0, 3.2, 5., -2.2, 0.)
+        self.assertGreater((overfilled ^ body).volume(), 1.)
+
+    def test_module_seats_before_retainer_even_with_print_allowance(self):
+        from omnis_case import shell
+        from omnis_case.interfaces import local
+
+        frame = shell.ball_cup_frame(DEFAULT, assembly.layout(DEFAULT, "left"))
+        foot = local(assembly.foot_world(DEFAULT, "left"), frame)
+        for back, passes in ((26., True), (26.2, False), (26.4, False)):
+            rep = Report()
+            saddle = left_corner.encoder_saddle(DEFAULT.with_(retainer_z=(16.6, back)))
+            play = left_checks.seating_order(rep, self.module, saddle, foot)
+            self.assertAlmostEqual(play, .14, places=3)
+            self.assertEqual(not rep.failures, passes)
+
+    def test_retainer_pressure_rejects_a_damaged_head_seat(self):
+        from omnis_case import parts
+
+        p = DEFAULT
+        saddle = left_corner.encoder_saddle(p)
+        z = parts.ball_cup_flange_top_z(p) + p.retainer_grip
+        for x, y in p.retainer_screws:
+            for width, passes in ((0., True), (2., False), (4., False)):
+                body = saddle
+                if width:
+                    body -= geom.box(x - 2, x - 2 + width, y - 2, y + 2, z - 1, z + 1)
+                rep = Report()
+                left_checks.bearing_pressure(rep, "押さえ", body, z, p.retainer_screws, 35., 50 / 3)
+                self.assertEqual(not rep.failures, passes)
+
     def test_small_wheel_recessed(self):
         small = DEFAULT.with_(dial_d=28.)
         wheel = geom.move(left_corner.dial(small), *left_corner.dial_frame(small))

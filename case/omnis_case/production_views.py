@@ -321,7 +321,10 @@ def render(p, stl, files, out, read):
         caption(380, "縦断面")
         caption(1110, "ドラムの中央の断面" if left else "レンズ受けの段（光軸から 7 mm）")
         v.slice_scene(
-            im, section, xyz[1] * p.ball_y, (xyz[0], xyz[2]), (50, 210, 718, 735), (-5, -4, 115, 88), palette
+            # This plane only grazes the corner of the voice cap. Keep
+            # that tangent out of the drawing and its colour-based legend.
+            im, {k: m for k, m in section.items() if k != "voice_cap"},
+            xyz[1] * p.ball_y, (xyz[0], xyz[2]), (50, 210, 718, 735), (-5, -4, 115, 88), palette
         )
         closeup = {k: h[k] for k in front + ["base", "foot"]}
         v.slice_scene(
@@ -333,7 +336,7 @@ def render(p, stl, files, out, read):
             (-29, -10, 15, 25) if left else (-15, -10, 15, 12),
             palette,
         )
-        save(im, "internal_cutaway", full + front + ["voice_cap", "click_caps"])
+        save(im, "internal_cutaway", full + front + ["click_caps"])
         im = v.sheet(("左手" if left else "右手") + "の配線とウエイト",
                      "メイン基板から引き出す配線と、電池用小基板の位置を示しています。")
         shown = set()

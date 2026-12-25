@@ -309,12 +309,15 @@ def inspect(rep, p, stl, files, read):
         )
         rep.expect(web >= 0.85, f"{k.name}の枠・段間橋・留め爪の座まで {web:.3f} mm")
         face_webs.append(web)
-        # Clip thickness on an actual planar column outside the switch hole.
-        q = np.array([k.u + p.hole / 2 + 0.4, k.v, sink - 1.0])
-        hits = module.ray_cast(q, q + [0, 0, 3])
-        t = hits[1].position[2] - sink if len(hits) >= 2 else 0
-        lip = hits[1].position[2] - hits[0].position[2] if len(hits) >= 2 else 0
-        rep.expect(abs(t - p.clip_t) < 0.002 and p.sw_clip > t and lip >= 1.0, "スイッチ爪の掛かり")
+        # Follow the actual pair of clips. The clicks are rotated 90 degrees,
+        # so their lateral wall beside the solder pocket is not a clip seat.
+        for side in (-1, 1):
+            offset = geom.rot_z(k.rot + c.switch_turn(k)) @ [side * (p.hole / 2 + .4), 0, 0]
+            q = np.array([k.u, k.v, sink - 1.0]) + offset
+            hits = module.ray_cast(q, q + [0, 0, 3])
+            t = hits[1].position[2] - sink if len(hits) >= 2 else 0
+            lip = hits[1].position[2] - hits[0].position[2] if len(hits) >= 2 else 0
+            rep.expect(abs(t - p.clip_t) < .002 and p.sw_clip > t and lip >= 1., f"{k.name}の爪の掛かり")
         # The housing stops on the board, so the 45 degree ring must not hold it up.
         ring = geom.prism(k.square(p.sw_flange + .08), sink - .5, sink)
         rep.expect(abs((ring ^ module).volume()) < .0005, f"{k.name}の筐体が座の斜面に乗り上げる")
@@ -449,7 +452,18 @@ def lead_notch_gaps(h, lateral_axis, screws):
     return lead.min_gap(retainer, 2), min(gaps)
 
 
-PRELOAD = 45.  # assumed residual clamping force per card screw (N), verify on the bench
+PRELOAD = 45.  # assumed residual clamping force per screw (N), verify on the bench
+
+
+def bearing_pressure(rep, label, body, z, sites, reaction, limit):
+    # Intersect the underside of each actual head with the seat just below
+    # it. This excludes the gabled bore and any missing edge material.
+    section = body.slice(z - .001)
+    area = min((section ^ fasteners.disc(xy, fasteners.HEAD_D)).area() for xy in sites)
+    pressure = (PRELOAD + reaction) / area if area > 0 else np.inf
+    rep.expect(pressure <= limit, f"{label}のねじ頭の面圧")
+    rep.add(f"- {label}のねじ頭の最小座面 {area:.3f} mm²、軸力{PRELOAD:g} Nと反力{reaction:.2f} Nで"
+            f"平均面圧 {pressure:.2f} MPa（上限{limit:.2f} MPa）。")
 
 
 def encoder_loads(rep, p, rot, local):
@@ -479,7 +493,17 @@ def encoder_loads(rep, p, rot, local):
     shaft = np.hypot(bend, np.sqrt(3) * torque)
     rep.add(f"- 親指で15 Nをかけたとき、ドラムの円板の曲げ {web:.2f} MPa（幅の中心から1.5 mmずれた荷重）、"
             f"EC12Eの軸 {shaft:.2f} MPa。ドラムの駆動腕は {p.dial_d / 2:.1f} mm、1ノッチで {np.pi * p.dial_d / 24:.2f} mm。")
-    rep.expect(web <= 50 / 3 and shaft <= 60, "ドラムの円板と軸の応力（PLA 50 MPa に対し安全率3）")
+    # Short-term PLA reference 50 MPa / 3 for the web and printed seat.
+    # Retain the stricter 10 MPa screen for the purchased shaft
+    # (no assumption about the shaft material or its rated load).
+    rep.expect(web <= 50 / 3 and shaft <= 10, "ドラムの円板と軸の応力")
+    # One lug takes the direct load plus the couple at the two screws.
+    mounts = np.asarray(p.retainer_screws)
+    span = np.linalg.norm(mounts[1] - mounts[0])
+    lever = np.linalg.norm(c.dial_centre(p)[:2] - mounts.mean(axis=0)) + p.dial_d / 2
+    seat_z = parts.ball_cup_flange_top_z(p) + p.retainer_grip
+    bearing_pressure(rep, "押さえ", saddle, seat_z, mounts, force * (1 + lever / span), 50 / 3)
+    max_pull = 0.
     ears = np.asarray(c.ear_sites(p))
     centre = np.r_[ears.mean(axis=0), 0.]
     gap = abs(np.diff(ears[:, 0])[0])
@@ -496,13 +520,18 @@ def encoder_loads(rep, p, rot, local):
         # In-plane pushes load the card screws in shear and friction. Sideways pushes pry the card.
         moment = np.cross(rim - centre, push)
         pull = abs(moment[1]) / gap + abs(moment[0]) / et.PRY / 2 + max(push[2], 0.) / 2
-        rep.expect(delta < min(play, room) and delta < .60, f"ドラム{label}の荷重で基板や受けに当たらない")
+        max_pull = max(max_pull, pull)
+        # Linear FEM: 15 N permits 3 times the 5 N operating travel.
+        rep.expect(delta < min(play, room, et.RIM_LIMIT * force / et.FORCE), f"ドラム{label}の荷重で基板や受けに当たらない")
         rep.expect(pull / 5 < PRELOAD, "小基板のネジの残留軸力")
         rep.add(f"- ドラムを{label}へ押すと、5／15 Nの弾性変位 {delta / 3:.3f}／{delta:.3f} mm"
                 f"（押さえ {mount:.3f} mm、ドラム {drum:.3f} mm）。基板まで {play:.3f} mm、受けまで {room:.3f} mm。"
                 f"横に3 Nで押したときの小基板のネジ1本の引張は {pull / 5:.1f} N。" if direction[2] else
                 f"- ドラムを{label}へ押すと、5／15 Nの弾性変位 {delta / 3:.3f}／{delta:.3f} mm"
                 f"（押さえ {mount:.3f} mm、ドラム {drum:.3f} mm）。基板まで {play:.3f} mm、受けまで {room:.3f} mm。")
+    # Use the same 50/3 MPa screen on the card as a design assumption,
+    # not a material rating for the laminate.
+    bearing_pressure(rep, "小基板", card(enc), p.encoder_board[2], ears, max_pull, 50 / 3)
     return stiffness
 
 
@@ -620,6 +649,18 @@ def card_access(rep, p, enc, retainer, inserts, board):
             f"EC12Eの胴は小基板の前縁から {over:.2f} mm出る。")
 
 
+def seating_order(rep, module, saddle, foot):
+    def clearance(body):
+        return fc.first_hit(body, foot, lambda m, t: m.translate((0, 0, t)))
+
+    play, gap = clearance(module), clearance(saddle)
+    # Reserve 0.15 mm per printed face for differential error after seating.
+    rep.expect(gap - play >= .30, "03aの支柱にモジュールが先に着座する")
+    rep.add(f"- 03aの支柱までモジュールは {play:.3f} mm、押さえは {gap:.3f} mm。"
+            f"着座後に押さえと支柱の間に {gap - play:.3f} mm残る。")
+    return play
+
+
 def mechanics(rep, p, lay, h, stl, files, read):
     r, o = shell.ball_cup_frame(p, lay)
     deck, _ = shell.frame(p, lay)
@@ -634,7 +675,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
         turn = geom.rot_x(angle)
         return geom.move(body, turn, pivot - turn @ pivot)
 
-    play = fc.first_hit(module, foot, lambda m, t: m.translate((0, 0, t)))
+    play = seating_order(rep, module, local(h["saddle"]), foot)
     contact = module ^ foot.translate((0, 0, -play - 0.025))
     patches = sorted(
         q.project().area() for q in contact.decompose() if q.volume() > 1e-6

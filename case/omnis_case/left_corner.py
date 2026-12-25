@@ -369,8 +369,9 @@ def encoder_pocket(p):
     # Fillets of the two mounting tabs. The upper one meets the clip notch of the click beside the card,
     # so take out the whole strip between them.
     clip = p.corner_sink + p.clip_t
-    y = o[1] - 5.77
-    cut += geom.box(seat - .1, seat + .95, y - 1.45, y + 1.45, clip, 50)
+    # Leave 0.15 mm beyond the 2.2 mm solder gauge and 0.10 around its footprint.
+    for y in (o[1] - 5.77, o[1] + 5.77):
+        cut += geom.box(seat - .1, seat + 2.35, y - 1.70, y + 1.70, o[2] - 2.60, 50)
     k = min(clicks(p), key=lambda k: abs(k.u - o[0]))
     cut += geom.box(seat - .1, abs(k.u) - p.hole / 2 - p.clip_d + .05, k.v - p.clip_w / 2, k.v + p.clip_w / 2, clip, 50)
     # Join the drum channel and the board pocket above it.

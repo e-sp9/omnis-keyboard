@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-MODEL = "REV.0-drum"
+MODEL = "REV.0"
 
 # Fixed tooling shared by the full case, cell gauge and fit coupon.
 AA_X, AA_Y, AA_Z = 23.8, 29.0, 9.35
@@ -248,7 +248,7 @@ class Params:
     retainer_screws: tuple = ((-22.0, -19.7), (-21.2, 7.6))
     retainer_grip: float = 3.00
     retainer_cheek: float = 2.25
-    retainer_z: tuple = (16.60, 26.40)
+    retainer_z: tuple = (16.60, 26.00)
     retainer_y: tuple = (-26.0, 4.0)
     retainer_window: tuple = (-13.4, 3.3)
     # コーナー基板の外形。直線だけで囲む

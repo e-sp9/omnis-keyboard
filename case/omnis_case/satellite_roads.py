@@ -78,16 +78,16 @@ def tooth_walls(layers, feeds, p):
         loops = wall_loops(layers[z], (0., 0.), .065)
         outer = [poly for poly, width, kinds in loops if "Outer wall" in kinds and width > .065]
         # Above the web the bore, the hub and the inside of the rim are outer walls too.
-        require(outer, f"ダイヤル外周 z={z:g} mm")
+        require(outer, f"ドラム外周 z={z:g} mm")
         xy = np.asarray(max(outer, key=lambda q: q.area).exterior.coords)
         indices = np.rint(np.arctan2(xy[:, 1], xy[:, 0]) / pitch).astype(int) % p.dial_teeth
         peaks = np.zeros(p.dial_teeth)
         np.maximum.at(peaks, indices, np.linalg.norm(xy, axis=1))
-        require(peaks.min() > p.dial_d / 2 - inset - .30, f"ダイヤルの山先 z={z:g} mm")
+        require(peaks.min() > p.dial_d / 2 - inset - .30, f"ドラムの山先 z={z:g} mm")
     for feature, upper in (("Outer wall", 25.), ("Inner wall", 30.)):
         speeds = [v for z, roads in layers.items() for road, v in zip(roads, feeds[z], strict=True)
                   if road[3] == feature]
-        require(speeds and min(speeds) >= 24.99 and max(speeds) <= upper + .01, "ダイヤルの壁速度")
+        require(speeds and min(speeds) >= 24.99 and max(speeds) <= upper + .01, "ドラムの壁速度")
     return count
 
 
@@ -95,13 +95,13 @@ def hub(lines, p, ceiling):
     roads = ink(lines, np.zeros(2), (-4,-5,4,5))
     slit = g.rect(0, 0, .04, 9)
     if ceiling:
-        require((slit - roads).area() < .002, "ダイヤル穴の天井")
+        require((slit - roads).area() < .002, "ドラム穴の天井")
         return
     cuts = sorted(q.bounds()[1::2] for q in (roads ^ slit).decompose() if q.area() > .005)
-    require(len(cuts) == 3, "ダイヤルのハブと中央突起")
+    require(len(cuts) == 3, "ドラムのハブと中央突起")
     flats = cuts[1][1], cuts[2][0]
     require(abs(flats[0] - (p.dial_flat_y-p.dial_inner_flat_gap)) < .02
-            and abs(flats[1] - (p.dial_outer_flat_y+p.dial_flat_gap)) < .02, "ダイヤル内外のD面")
+            and abs(flats[1] - (p.dial_outer_flat_y+p.dial_flat_gap)) < .02, "ドラム内外のD面")
     return flats
 
 
@@ -221,7 +221,7 @@ def replay(rep, folder, p):
         values = inspect(layers, name, p, rep)
         if name == "left_wheel":
             inner, outer = values["dial_flats_mm"]
-            rep.add(f"- ダイヤルのハブは{values['hub_layers']}層。内外のD面は y={inner:.3f}／{outer:.3f} mm。")
+            rep.add(f"- ドラムのハブは{values['hub_layers']}層。内外のD面は y={inner:.3f}／{outer:.3f} mm。")
         else:
             for key in ("BAT+", "BAT-", "lug"):
                 q = values[key]

@@ -224,8 +224,9 @@ impl Layout {
         if dir == 0 {
             return;
         }
+        // Each pair is [push away (-1), pull down (+1)].
         let keys = if self.down(NAV) {
-            [0xaa, 0xa9]
+            [0xa9, 0xaa]
         } else if self.down(SHIFT) {
             [0xdb, 0xdc]
         } else {
