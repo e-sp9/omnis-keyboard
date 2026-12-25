@@ -480,17 +480,22 @@ pub struct OpticalGate {
     armed: bool,
     /// A temperature has been read since boot.
     measured: bool,
+    /// The last update found the die out of the range.
+    far: bool,
 }
 impl OpticalGate {
     /// `near`: the die permits a start, see `Supervisor::start_range`. Out
     /// of the range no key counts and an earlier one is forgotten, so the
-    /// optics never rise by themselves when the die comes back. A key
-    /// pressed before the first reading after boot, as the one that woke
-    /// the half, still counts.
+    /// optics never rise by themselves when the die comes back. `activity`
+    /// only tells that a key was pressed since the last update, so the
+    /// update that finds the die back drops it: the key may have come first.
+    /// A key pressed before the first reading after boot, as the one that
+    /// woke the half, still counts.
     pub fn update(&mut self, usb: bool, activity: bool, near: Option<bool>) -> bool {
         self.measured |= near.is_some();
         let far = self.measured && near != Some(true);
-        self.armed = !usb && !far && (self.armed || activity);
+        let back = core::mem::replace(&mut self.far, far) && !far;
+        self.armed = !usb && !far && (self.armed || activity && !back);
         self.armed
     }
 }

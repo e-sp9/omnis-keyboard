@@ -854,16 +854,17 @@ impl Port for Board {
     fn reset_ok(&self) -> bool {
         self.right && (0..2).all(|i| UICR.pselreset(i).read().0 == u32::from(RESET_N))
     }
-    fn temperature(&self) -> Option<i32> {
+    fn temperature_lasting(&self, left: u32) -> Option<i32> {
         cortex_m::interrupt::free(|cs| {
             let last = DIE.borrow(cs);
             // Inside the section, so never before the time of the reading.
-            let current = last.get().and_then(|d| d.current(now()));
+            let now = now();
+            let current = last.get().filter(|d| d.current(now).is_some());
             if current.is_none() {
                 // Gone for good, also after `now` has wrapped.
                 last.set(None)
             }
-            current
+            current?.lasting(now, left)
         })
     }
     fn calibrated_at(&self) -> Option<i32> {

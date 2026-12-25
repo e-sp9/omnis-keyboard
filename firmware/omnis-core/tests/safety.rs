@@ -1,5 +1,8 @@
 use omnis_core::{
-    calibration::{CAPTURE_TEMP, Gains, RUN_SPAN, START_SPAN, STOP_SPAN},
+    calibration::{
+        CAPTURE_TEMP, DIE_MAX_AGE_US, DIE_START_LEFT_US, Die, Gains, RUN_SPAN, START_SPAN,
+        STOP_SPAN,
+    },
     journal::{self, Boot, CHECK, END, Flash, Rotation, START, Step, WORDS},
     light::{Dark, OPTICAL_AFTER_LIGHT_US},
     power::{
@@ -45,6 +48,8 @@ struct Stimulus {
     samples: Cell<usize>,
     /// ADC readings on any channel.
     reads: Cell<usize>,
+    /// Registers read from the sensor.
+    spi_reads: Cell<usize>,
     lamp_high: Cell<bool>,
     lamp_rises: Cell<u32>,
     lamp_fell: Cell<Option<u32>>,
@@ -54,8 +59,8 @@ struct Stimulus {
     exact: Cell<Option<Reading>>,
     offsets: Cell<u32>,
     offset_fails: Cell<bool>,
-    /// USB comes at 5,000 mV while the start checks the lamp.
-    insert_at_lamp_check: Cell<bool>,
+    /// An event while the lamp is checked, before a start or a stop.
+    at_lamp_check: Cell<Option<Event>>,
     /// What happens around an edge of the optical supplies.
     edge: Cell<Option<(Rail, When, Event)>>,
     /// Edges issued.
@@ -65,6 +70,9 @@ struct Stimulus {
     /// The die now and at the calibration, in 0.25 °C.
     die: Cell<Option<i32>>,
     die_calibrated: Cell<i32>,
+    /// When `die` was read, judged on the RTC as the device does. `None`:
+    /// just now.
+    die_read: Cell<Option<u32>>,
     /// SENS_MON with the sensor supply down.
     leak: Cell<u16>,
     /// The warning comes while the last VSYS sample is taken.
@@ -96,6 +104,8 @@ enum Event {
     Warning,
     /// A new die temperature, or the last one is too old.
     Die(Option<i32>),
+    /// Nothing but time, in µs.
+    Pass(u32),
 }
 impl Stimulus {
     fn plug(&self, mv: u16) {
@@ -114,6 +124,7 @@ impl Stimulus {
             Event::Removed => self.removed.set(true),
             Event::Warning => self.warned.set(true),
             Event::Die(t) => self.die.set(t),
+            Event::Pass(us) => self.advance(us),
         }
     }
     fn at_reading(&self) {
@@ -244,6 +255,7 @@ impl Bus for Fixture {
         assert!(self.samples.connected.get())
     }
     fn read(&mut self, r: u8) -> u8 {
+        self.samples.spi_reads.set(self.samples.spi_reads.get() + 1);
         self.delay(36);
         match r {
             0 => 0x3e,
@@ -271,6 +283,12 @@ impl Bus for Fixture {
     fn interrupted(&self) -> bool {
         !self.supply().usable()
     }
+}
+/// The device's `now()`: whole ticks of 32,768 Hz, in whole µs. It started
+/// 40 s before the fixture, so that a reading can be older than the test.
+fn rtc(us: u32) -> u32 {
+    let ticks = u64::from(us.wrapping_add(40_000_000)) * 32_768 / 1_000_000;
+    (ticks * 1_000_000 / 32_768) as u32
 }
 impl Port for Fixture {
     fn calibrated(&self) -> bool {
@@ -308,8 +326,8 @@ impl Port for Fixture {
     }
     fn lamp_off(&mut self) -> Option<Dark> {
         let s = &self.samples;
-        if s.insert_at_lamp_check.replace(false) {
-            s.plug(5000)
+        if let Some(e) = s.at_lamp_check.take() {
+            s.happen(e)
         }
         s.lamp_asked.set(true);
         if s.lamp_high.replace(false) {
@@ -324,8 +342,12 @@ impl Port for Fixture {
             rises: s.lamp_rises.get(),
         })
     }
-    fn temperature(&self) -> Option<i32> {
-        self.samples.die.get()
+    fn temperature_lasting(&self, left: u32) -> Option<i32> {
+        let raw = self.samples.die.get()?;
+        let Some(at) = self.samples.die_read.get() else {
+            return Some(raw);
+        };
+        Die { raw, at: rtc(at) }.lasting(rtc(self.now()), left)
     }
     fn calibrated_at(&self) -> Option<i32> {
         self.calibrated().then(|| self.samples.die_calibrated.get())
@@ -337,6 +359,8 @@ impl Port for Fixture {
         assert!(self.words.contains(&START) && self.watched && self.masked);
         // Checked right before, in the same critical section.
         assert!(self.supply().usable());
+        // A normal start also keeps the reserve on the die reading.
+        assert!(self.usb || self.temperature_lasting(DIE_START_LEFT_US).is_some());
         let s = &self.samples;
         s.edges.set(s.edges.get() + 1);
         s.at_edge(rail, When::BeforeSet);
@@ -1443,6 +1467,134 @@ fn a_die_out_of_range_at_the_sensor_edge_or_later_cuts_and_locks() {
     }
 }
 #[test]
+fn a_reading_about_to_run_out_never_raises_a_supply() {
+    // The clock runs on while interrupts are masked. In every phase of the
+    // sample and of the edge against the ticks, around both ends of the
+    // reserve, time passes before the check, between it and the edge, or
+    // right after the edge.
+    let (mut rose, mut refused) = (0, 0);
+    for (end, last) in [
+        (DIE_MAX_AGE_US - DIE_START_LEFT_US, false),
+        (DIE_MAX_AGE_US, true),
+    ] {
+        for (when, pass) in [
+            // An interrupt between the check of the tick and the one at the edge.
+            (When::BeforeCheck, 1_000),
+            (When::BeforeSet, 1),
+            (When::BeforeSet, 31),
+            (When::AfterSet, 31),
+            (When::BeforeSet, 1_000),
+        ] {
+            for age in end - 130..=end + 65 {
+                for phase in (0..31).step_by(3) {
+                    let case = format!("{when:?} {pass} {age} {phase}");
+                    // The sensor supply.
+                    let (mut s, h) = regulating();
+                    h.advance(REGULATOR_US + phase);
+                    h.die_read.set(Some(h.time.get().wrapping_sub(age)));
+                    h.edge.set(Some((Rail::Sensor, when, Event::Pass(pass))));
+                    s.tick(false);
+                    if h.ever.get() {
+                        assert!(h.enabled.get() && !last, "{case}");
+                        assert_eq!((s.state(), s.fault), (State::Rising, None), "{case}");
+                        rose += 1;
+                    } else {
+                        h.die_read.set(None);
+                        h.die.set(None);
+                        called_off(&mut s, &h, &case);
+                        refused += 1;
+                    }
+                    // The logic supply.
+                    let f = Fixture::new();
+                    let h = f.samples.clone();
+                    let mut s = Supervisor::new(f);
+                    h.advance(phase);
+                    h.die_read.set(Some(h.time.get().wrapping_sub(age)));
+                    h.edge.set(Some((Rail::Logic, when, Event::Pass(pass))));
+                    if s.start(false) {
+                        assert!(h.regulator.get() && !last, "{case}");
+                        rose += 1;
+                    } else {
+                        assert!(cut(&h) && h.edges.get() == 0, "{case}");
+                        assert_eq!((s.state(), s.fault), (State::Temperature, None), "{case}");
+                        refused += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(rose > 0 && refused > 0);
+}
+#[test]
+fn a_reading_that_runs_out_during_a_tick_skips_the_last_checks() {
+    // Only the two conversions every tick begins with are made. Then the
+    // optics are cut, with no last checks over SPI or by the converter.
+    let out = [None, Some(96 + RUN_SPAN + 1), Some(96 - RUN_SPAN - 1)];
+    for first in [96, 96 + STOP_SPAN, 96 + STOP_SPAN + 1, 96 + RUN_SPAN] {
+        for die in out {
+            for n in 0..2 {
+                let (mut s, h) = running();
+                h.die.set(Some(first));
+                let (reads, spi) = (h.reads.get(), h.spi_reads.get());
+                h.at_read.set(Some((reads + n, Event::Die(die))));
+                s.tick(true);
+                let case = format!("{first} {die:?} at reading {n}");
+                assert_eq!(h.reads.get(), reads + 2, "{case}");
+                assert_eq!(h.spi_reads.get(), spi, "{case}");
+                locked_by_temperature(&mut s, &h, &case);
+            }
+        }
+    }
+    // The same by the age alone, in every phase of the clock.
+    let mut during = 0;
+    for age in DIE_MAX_AGE_US - 60..=DIE_MAX_AGE_US + 35 {
+        for phase in 0..31 {
+            let (mut s, h) = running();
+            h.advance(phase);
+            let (reads, spi) = (h.reads.get(), h.spi_reads.get());
+            h.die_read.set(Some(h.time.get().wrapping_sub(age)));
+            let valid = age_of(&h) <= DIE_MAX_AGE_US;
+            s.tick(false);
+            let case = format!("{age} {phase}");
+            assert_eq!(h.spi_reads.get(), spi, "{case}");
+            if age_of(&h) <= DIE_MAX_AGE_US {
+                assert!(s.running(), "{case}");
+                continue;
+            }
+            let made = if valid { 2 } else { 0 };
+            assert_eq!(h.reads.get(), reads + made, "{case}");
+            during += u32::from(valid);
+            h.die_read.set(None);
+            locked_by_temperature(&mut s, &h, &case);
+        }
+    }
+    assert!(during > 0);
+    // Right before the last checks begin, whoever asked for the stop.
+    for die in out {
+        for tick in [false, true] {
+            let (mut s, h) = running();
+            if tick {
+                h.die.set(Some(96 + STOP_SPAN + 1))
+            }
+            let (reads, spi) = (h.reads.get(), h.spi_reads.get());
+            h.at_lamp_check.set(Some(Event::Die(die)));
+            if tick {
+                s.tick(false);
+            } else {
+                s.stop()
+            }
+            assert_eq!(h.at_lamp_check.get(), None);
+            assert_eq!(h.reads.get(), reads + if tick { 2 } else { 0 });
+            assert_eq!(h.spi_reads.get(), spi);
+            locked_by_temperature(&mut s, &h, &format!("{die:?} {tick}"));
+        }
+    }
+}
+/// The age of the die reading on the RTC.
+fn age_of(h: &Stimulus) -> u32 {
+    rtc(h.time.get()) - rtc(h.die_read.get().unwrap())
+}
+#[test]
 fn the_bench_measures_whatever_the_die_does_meanwhile() {
     // The bench checks the die before it starts, and the captured value
     // when the calibration is saved. No sensor is mounted.
@@ -1500,6 +1652,36 @@ fn after_a_temperature_stop_only_a_new_key_starts_the_optics() {
         assert_eq!(s.state(), State::Off);
         assert!(gate.update(false, true, s.start_range()));
         assert!(gate.update(false, false, s.start_range()));
+        assert!(s.start(false));
+    }
+}
+#[test]
+fn a_key_from_before_the_die_came_back_never_starts_the_optics() {
+    // The matrix leaves one flag. The power task takes it at its next poll,
+    // and the die may come back in between.
+    for away in [Some(96 + START_SPAN + 1), Some(96 + RUN_SPAN), None] {
+        let (mut s, h) = running();
+        let mut gate = OpticalGate::default();
+        let mut key = true;
+        let mut poll = |s: &mut Supervisor<_>, key: &mut bool| {
+            gate.update(false, core::mem::take(key), s.start_range())
+        };
+        assert!(poll(&mut s, &mut key));
+        h.die.set(Some(96 + STOP_SPAN + 1));
+        s.tick(false);
+        assert_eq!(s.state(), State::Temperature);
+        h.die.set(away);
+        assert!(!poll(&mut s, &mut key));
+        assert!(!poll(&mut s, &mut key));
+        key = true;
+        h.die.set(Some(96));
+        assert!(!poll(&mut s, &mut key) && !key);
+        for _ in 0..100 {
+            assert!(!poll(&mut s, &mut key));
+        }
+        assert_eq!(s.state(), State::Off);
+        key = true;
+        assert!(poll(&mut s, &mut key) && poll(&mut s, &mut key));
         assert!(s.start(false));
     }
 }
@@ -1827,7 +2009,7 @@ fn usb_inserted_during_the_lamp_check_never_starts_the_normal_optics() {
     let f = Fixture::new();
     let h = f.samples.clone();
     let mut s = Supervisor::new(f);
-    h.insert_at_lamp_check.set(true);
+    h.at_lamp_check.set(Some(Event::Plug));
     assert!(!s.start(false));
     assert!(s.supply().usb);
     assert!(!h.ever.get());

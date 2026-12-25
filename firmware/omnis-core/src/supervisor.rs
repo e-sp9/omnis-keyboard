@@ -1,6 +1,6 @@
 //! One executor owns the port. Interrupts only latch requests. No async
 //! cancellation point exists between a decision and the corresponding edge.
-use crate::calibration::{self, RUN_SPAN, START_SPAN, STOP_SPAN};
+use crate::calibration::{self, DIE_START_LEFT_US, RUN_SPAN, START_SPAN, STOP_SPAN};
 use crate::journal::{self, Boot, Flash, Rotation, Step};
 use crate::light::{Dark, OPTICAL_AFTER_LIGHT_US};
 use crate::power::{
@@ -27,8 +27,8 @@ pub enum Rail {
 enum Edge {
     /// The supply changed. Refused right before the edge, which never came.
     Refused,
-    /// The die is out of the range for a start. The edge never came, and
-    /// the supply is unchanged.
+    /// The die is out of the range for a start, or its reading is about to
+    /// run out. The edge never came, and the supply is unchanged.
     Far,
     /// The supply changed between the last check and the edge, or during it.
     /// Both enables are low again, but one was high for a moment.
@@ -44,9 +44,13 @@ pub trait Port: Bus + Flash {
     /// every later conversion failing until a calibration succeeds.
     fn refresh_offset(&mut self) -> bool;
     fn sample(&mut self, c: Channel) -> Option<Reading>;
-    /// The die, in 0.25 °C. `None` without a recent reading. The value and
-    /// its age come from one snapshot.
-    fn temperature(&self) -> Option<i32>;
+    /// The die, in 0.25 °C. `None` without a reading that is recent now and
+    /// still will be in `left` µs. The value and its age come from one
+    /// snapshot.
+    fn temperature_lasting(&self, left: u32) -> Option<i32>;
+    fn temperature(&self) -> Option<i32> {
+        self.temperature_lasting(0)
+    }
     /// The die when the sealed optical gain was captured. `None` without a
     /// sealed record.
     fn calibrated_at(&self) -> Option<i32>;
@@ -106,8 +110,19 @@ pub const REGULATOR_US: u32 = 1_000;
 /// The die is within `span` of the temperature of the sealed calibration.
 /// False without a calibration or a recent reading.
 fn near(port: &impl Port, span: i32) -> bool {
+    within(port, port.temperature(), span)
+}
+/// The die permits a start, and its reading outlasts the next edge.
+fn startable(port: &impl Port) -> bool {
+    within(
+        port,
+        port.temperature_lasting(DIE_START_LEFT_US),
+        START_SPAN,
+    )
+}
+fn within(port: &impl Port, die: Option<i32>, span: i32) -> bool {
     port.calibrated_at()
-        .zip(port.temperature())
+        .zip(die)
         .is_some_and(|(at, now)| calibration::holds(at, now, span))
 }
 pub struct Supervisor<P> {
@@ -203,7 +218,7 @@ impl<P: Port> Supervisor<P> {
             self.state
         } else if !self.port.calibrated() {
             State::Uncalibrated
-        } else if !near(&self.port, START_SPAN) {
+        } else if !startable(&self.port) {
             State::Temperature
         } else {
             State::Off
@@ -220,7 +235,7 @@ impl<P: Port> Supervisor<P> {
             Some(true)
         } else {
             self.port.temperature()?;
-            Some(near(&self.port, START_SPAN))
+            Some(startable(&self.port))
         }
     }
     /// The die permits this start. The sealed limits need it near the
@@ -232,7 +247,7 @@ impl<P: Port> Supervisor<P> {
                 .temperature()
                 .is_some_and(calibration::capture_temperature)
         } else {
-            near(&self.port, START_SPAN)
+            startable(&self.port)
         }
     }
     pub fn refresh_offset(&mut self) -> bool {
@@ -408,8 +423,9 @@ impl<P: Port> Supervisor<P> {
     /// compared with the session right before the edge and again right after
     /// it, in one critical section. One that comes later still finds the
     /// supply up and is cut by the hardware. A normal session needs the die
-    /// in the range for a start as well: before both edges, and after the
-    /// one of the sensor supply, which the sealed limits judge. The bench
+    /// in the range for a start as well: before both edges, with time left on
+    /// the reading, since the clock is not masked, and after the one of the
+    /// sensor supply, which the sealed limits judge. The bench
     /// has its own rule in `temperature_ok`, checked as it starts.
     fn raise(&mut self, rail: Rail) -> Edge {
         let session = self.active;
@@ -420,7 +436,7 @@ impl<P: Port> Supervisor<P> {
                 p.off();
                 return Edge::Refused;
             }
-            if !bench && !near(p, START_SPAN) {
+            if !bench && !startable(p) {
                 return Edge::Far;
             }
             p.set_rail(rail);
@@ -486,7 +502,7 @@ impl<P: Port> Supervisor<P> {
         // the optics are cut without the last checks, which would prove
         // nothing. The bench runs without a sensor and may have no gain yet.
         if !self.bench {
-            if self.state == State::Regulating && !near(&self.port, START_SPAN) {
+            if self.state == State::Regulating && !startable(&self.port) {
                 self.close_for_temperature();
                 return None;
             }
@@ -509,9 +525,14 @@ impl<P: Port> Supervisor<P> {
         // On its way out of the range, but still inside it: this is no
         // fault, the last checks count, and the session ends clean. A start
         // that gets here first reaches `Running` within the hard limit and
-        // ends right after.
+        // ends right after. The reading may have run out during the two
+        // conversions above. Then it is a fault, as at the top.
         if self.state == State::Running && !near(&self.port, STOP_SPAN) {
-            self.close_for_temperature();
+            if near(&self.port, RUN_SPAN) {
+                self.close_for_temperature()
+            } else {
+                self.fail(Fault::Temperature)
+            }
             return None;
         }
         match self.poll(motion) {
@@ -700,9 +721,12 @@ impl<P: Port> Supervisor<P> {
             self.fail(self.disturbance());
             return;
         }
-        let Some((check, cut)) = self.preflight(s) else {
-            self.fail(Fault::Voltage);
-            return;
+        let (check, cut) = match self.preflight(s) {
+            Ok(v) => v,
+            Err(why) => {
+                self.fail(why);
+                return;
+            }
         };
         self.state = State::Locked;
         let clean = if ran {
@@ -745,21 +769,26 @@ impl<P: Port> Supervisor<P> {
         }
         self.scan()
     }
-    fn preflight(&mut self, s: Supply) -> Option<(Stop, u32)> {
+    fn preflight(&mut self, s: Supply) -> Result<(Stop, u32), Fault> {
+        let ran = self.state == State::Running;
         let calibrated_at = self.port.calibrated_at();
         let die = self.port.temperature();
-        let before = self.sample(Usb)?;
-        let first = self.sample(System)?;
-        if !first.at_least(SYSTEM_MIN_MV)
-            || self.state == State::Running
-                && (self.port.read(0) != 0x3e || sensor::status(&mut self.port).is_err())
-        {
-            return None;
+        // Running optics are not measured any more once that proves nothing.
+        // `Stop::valid` judges the same reading, and one after the cut.
+        if ran && !within(&self.port, die, RUN_SPAN) {
+            return Err(Fault::Temperature);
         }
-        let sensor = self.sample(Sensor)?;
-        let (last, cycles, cut) = self.port.sample_and_cut()?;
-        let after = self.sample(Usb)?;
-        Some((
+        let before = self.sample(Usb).ok_or(Fault::Voltage)?;
+        let first = self.sample(System).ok_or(Fault::Voltage)?;
+        if !first.at_least(SYSTEM_MIN_MV)
+            || ran && (self.port.read(0) != 0x3e || sensor::status(&mut self.port).is_err())
+        {
+            return Err(Fault::Voltage);
+        }
+        let sensor = self.sample(Sensor).ok_or(Fault::Voltage)?;
+        let (last, cycles, cut) = self.port.sample_and_cut().ok_or(Fault::Voltage)?;
+        let after = self.sample(Usb).ok_or(Fault::Voltage)?;
+        Ok((
             Stop {
                 supply: s,
                 before,

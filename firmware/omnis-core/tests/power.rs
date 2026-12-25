@@ -1,6 +1,6 @@
 use omnis_core::calibration::{
-    CAPTURE_TEMP, DIE_MAX_AGE_US, Die, Gains, MODEL_SPAN, RUN_SPAN, START_SPAN, STOP_SPAN,
-    TEMP_ERROR, holds,
+    CAPTURE_TEMP, DIE_MAX_AGE_US, DIE_START_LEFT_US, Die, Gains, MODEL_SPAN, RUN_SPAN, START_SPAN,
+    STOP_SPAN, TEMP_ERROR, holds,
 };
 use omnis_core::power::*;
 const fn r(mv: u16) -> Reading {
@@ -487,6 +487,20 @@ fn usb_gate_waits_for_an_operation_after_removal() {
     assert!(!g.update(false, false, Some(true)))
 }
 #[test]
+fn a_key_counts_from_the_update_after_the_die_came_back() {
+    for away in [None, Some(false)] {
+        let mut g = OpticalGate::default();
+        // Before the first reading, and in the update that brings it.
+        assert!(g.update(false, true, None) && g.update(false, false, Some(true)));
+        assert!(OpticalGate::default().update(false, true, Some(true)));
+        assert!(!g.update(false, true, away));
+        assert!(!g.update(false, true, Some(true)));
+        assert!(!g.update(false, false, Some(true)));
+        assert!(g.update(false, true, Some(true)));
+        assert!(g.update(false, false, Some(true)));
+    }
+}
+#[test]
 fn consecutive_low_and_deadline_drop_d_plus() {
     let mut m = Monitor::default();
     let src = Source::Qualified;
@@ -968,6 +982,18 @@ fn a_die_reading_lasts_ten_seconds_from_its_own_time() {
             (60_000_000, None),
         ] {
             assert_eq!(d.current(at.wrapping_add(age)), want, "{at} {age}");
+        }
+        // A start needs 100 ms more: at most 9.9 s.
+        assert_eq!(DIE_MAX_AGE_US - DIE_START_LEFT_US, 9_900_000);
+        for (age, want) in [
+            (0, Some(-7)),
+            (9_900_000, Some(-7)),
+            (9_900_001, None),
+            (DIE_MAX_AGE_US, None),
+            (u32::MAX, None),
+        ] {
+            let now = at.wrapping_add(age);
+            assert_eq!(d.lasting(now, DIE_START_LEFT_US), want, "{at} {age}");
         }
     }
 }

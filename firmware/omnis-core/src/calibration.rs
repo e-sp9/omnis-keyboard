@@ -55,9 +55,18 @@ pub struct Die {
 }
 /// A reading older than this is none. The normal image takes one a second.
 pub const DIE_MAX_AGE_US: u32 = 10_000_000;
+/// A start needs a reading that stays valid for this much longer. The clock
+/// runs on while interrupts are masked, in steps of 31 µs, so a reading at
+/// the very end of its life could run out between the check and the edge of
+/// a supply. The two and the check after the edge take a few µs.
+pub const DIE_START_LEFT_US: u32 = 100_000;
 impl Die {
     pub fn current(self, now: u32) -> Option<i32> {
-        (now.wrapping_sub(self.at) <= DIE_MAX_AGE_US).then_some(self.raw)
+        self.lasting(now, 0)
+    }
+    /// The value, if it is still current `left` µs from `now`.
+    pub fn lasting(self, now: u32, left: u32) -> Option<i32> {
+        (now.wrapping_sub(self.at).saturating_add(left) <= DIE_MAX_AGE_US).then_some(self.raw)
     }
 }
 
