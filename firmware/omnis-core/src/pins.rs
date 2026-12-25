@@ -1,61 +1,76 @@
-//! nRF GPIO numbers, encoded as 32 * port + bit. USB and SWD use dedicated pads.
+//! nRF GPIO numbers, encoded as 32 * port + bit. USB and SWD use dedicated
+//! pads. The two boards route the matrix and the lamp differently, so every
+//! pin that differs is looked up by side. A pin that is not listed here is
+//! not connected. It keeps its reset state, an input with the buffer off.
 pub const fn pin(port: u8, bit: u8) -> u8 {
     port * 32 + bit
 }
-pub const R0: u8 = pin(0, 13);
-pub const R1: u8 = pin(0, 14);
-pub const R2: u8 = pin(0, 15);
-pub const R3: u8 = pin(0, 16);
-pub const C0_IO: u8 = pin(0, 24);
-pub const C1_IO: u8 = pin(0, 25);
-pub const C2_IO: u8 = pin(0, 11);
-pub const C3_IO: u8 = pin(1, 9);
-pub const C4_IO: u8 = pin(1, 8);
-pub const C5_IO: u8 = pin(0, 12);
-pub const ROWS: [u8; 4] = [R0, R1, R2, R3];
-pub const COLS: [u8; 6] = [C0_IO, C1_IO, C2_IO, C3_IO, C4_IO, C5_IO];
+/// What one board connects apart from the pins both sides share.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Side {
+    pub rows: [u8; 4],
+    pub cols: &'static [u8],
+    /// Drives the charge pump of the status lamp.
+    pub led_pump: u8,
+}
+pub const LEFT_PINS: Side = Side {
+    rows: [pin(0, 13), pin(0, 25), pin(0, 27), pin(0, 22)],
+    cols: &[
+        pin(0, 26),
+        pin(0, 7),
+        pin(0, 11),
+        pin(0, 14),
+        pin(0, 15),
+        pin(0, 20),
+    ],
+    led_pump: pin(0, 23),
+};
+pub const RIGHT_PINS: Side = Side {
+    rows: [pin(0, 19), pin(0, 11), pin(0, 15), pin(0, 26)],
+    cols: &[pin(0, 14), pin(0, 13), pin(0, 16), pin(0, 7), pin(0, 22)],
+    led_pump: pin(0, 25),
+};
+pub const fn side(right: bool) -> &'static Side {
+    if right { &RIGHT_PINS } else { &LEFT_PINS }
+}
+/// From a column going high to reading the rows. The rows have pull-downs
+/// only, so a row left high by the previous column needs this long to fall.
+pub const ROW_SETTLE_US: u32 = 15;
+
+/// Both sides. The lamp's supply side, see `light::Pump`.
+pub const LED_ON: u8 = pin(0, 24);
 pub const RESET_N: u8 = pin(0, 18);
 pub const VBAT_SENSE: u8 = pin(0, 4);
 pub const VBUS_MON: u8 = pin(0, 5);
-pub const SENS_MON: u8 = pin(0, 3);
-pub const ADC_EN: u8 = pin(0, 6);
-/// Right only. The left board leaves P0.27 open.
-pub const PF_N: u8 = pin(0, 27);
-/// Open on both boards.
-pub const SPARE: u8 = pin(0, 26);
-/// Pins with nothing attached: P0.26 on both sides, P0.27 on the left.
-/// They stay inputs with the buffer disconnected and no pull, PIN_CNF = 2,
-/// as the board's final pin assignment specifies for all three. This draws
-/// no current and raises no event. IN does not read such a pin, so no
-/// code may take a level from it: the left's PF_N counts as high.
-pub const fn open(right: bool) -> &'static [u8] {
-    if right { &[SPARE] } else { &[SPARE, PF_N] }
-}
-/// PIN_CNF for an open pin: input, buffer disconnected, no pull.
-pub const DISCONNECTED: u32 = 2;
-pub const ENC_A: u8 = pin(0, 23);
+
+/// Left only.
+pub const ENC_A: u8 = pin(0, 19);
 pub const ENC_B: u8 = pin(0, 21);
-pub const ENC_PU_A: u8 = pin(0, 20);
-pub const ENC_PU_B: u8 = pin(0, 22);
-pub const SCLK_MCU: u8 = pin(0, 23);
-pub const SDIO_MCU: u8 = pin(0, 21);
-pub const NCS_MCU: u8 = pin(0, 22);
-pub const MOTION_MCU: u8 = pin(0, 20);
-pub const SENS_EN: u8 = pin(0, 17);
-pub const SDIO_DIR: u8 = pin(0, 19);
+pub const ENC_PU_A: u8 = pin(0, 17);
+pub const ENC_PU_B: u8 = pin(0, 16);
+
+/// Right only. `V18_EN` turns on the logic supply of the optics and
+/// `SENS_EN` the switch to the sensor. The module allows these two and
+/// `SENS_MON` below 10 kHz at standard drive only.
+pub const SENS_EN: u8 = pin(0, 2);
+pub const V18_EN: u8 = pin(0, 30);
+pub const SENS_MON: u8 = pin(0, 3);
+pub const NCS_MCU: u8 = pin(0, 17);
+pub const SCLK_MCU: u8 = pin(0, 21);
+pub const SDIO_MCU: u8 = pin(0, 20);
+pub const SDIO_DIR: u8 = pin(0, 23);
+pub const MOTION_MCU: u8 = pin(0, 27);
 
 /// SAADC channel indices (the PSELP encoding is one higher).
 pub const VBAT_AIN: u8 = 2;
 pub const VBUS_AIN: u8 = 3;
 pub const SENS_AIN: u8 = 1;
-/// GPIOTE CONFIG[1]: PF_N edges in both directions on the right. Off on
-/// the left, so the open pin can never raise an event.
-pub const fn pf_event(right: bool) -> u32 {
-    if right {
-        1 | (PF_N as u32) << 8 | 3 << 16
-    } else {
-        0
-    }
+
+/// GPIOTE CONFIG for an output driven by tasks alone, initially low. While
+/// the channel is on, the pin ignores the GPIO latch, which stays low. When
+/// the channel is turned off or the chip resets, the pin is low again.
+pub const fn task_output(pin: u8) -> u32 {
+    3 | (pin as u32) << 8
 }
 
 pub const LEFT: [[&str; 6]; 4] = [

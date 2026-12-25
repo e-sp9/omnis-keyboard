@@ -6,7 +6,6 @@ mod light;
 mod power;
 mod settings;
 mod slot;
-mod tx;
 use embassy_nrf::interrupt::{self, InterruptExt};
 
 use defmt_rtt as _;
@@ -80,9 +79,16 @@ fn addr() -> [u8; 6] {
         .try_into()
         .unwrap()
 }
+/// The board has no 32.768 kHz crystal: the low-frequency clock is the
+/// chip's RC oscillator in both images. VDD and VDDH are tied together, so
+/// only regulator stage 1 works, and its DC/DC converter has its inductor on
+/// the module. Stage 0 (`dcdc.reg0`) is for a supply on VDDH alone and
+/// stays off.
 fn chip(bench: bool) -> nrf::Peripherals {
     let mut config = nrf::config::Config::default();
-    config.lfclk_source = nrf::config::LfclkSource::ExternalXtal;
+    config.lfclk_source = nrf::config::LfclkSource::InternalRC;
+    config.dcdc.reg0 = false;
+    config.dcdc.reg1 = true;
     if bench {
         config.hfclk_source = nrf::config::HfclkSource::ExternalXtal;
     }
@@ -90,17 +96,32 @@ fn chip(bench: bool) -> nrf::Peripherals {
 }
 pub async fn bringup<const RIGHT: bool>() {
     let p = chip(true);
-    let board = board::Board::new(RIGHT, true, p.SAADC, p.NVMC, p.TIMER2);
-    // No radio in this image.
-    let (lamp, ..) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3, false);
+    let board = board::Board::new(
+        RIGHT,
+        true,
+        p.SAADC,
+        p.NVMC,
+        p.TIMER2,
+        (p.PPI_CH0, p.PPI_CH3),
+    );
+    let cuts = (p.PPI_CH1, p.PPI_CH2);
+    let (lamp, ..) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3, cuts);
     bench::run(board, RIGHT, board::watchdog(p.WDT), lamp).await
 }
 
 pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     let p = chip(false);
-    let mut board = board::Board::new(RIGHT, false, p.SAADC, p.NVMC, p.TIMER2);
-    // The lamp pins are driven inactive before the first path to System OFF.
-    let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3, true);
+    let mut board = board::Board::new(
+        RIGHT,
+        false,
+        p.SAADC,
+        p.NVMC,
+        p.TIMER2,
+        (p.PPI_CH0, p.PPI_CH3),
+    );
+    // The lamp pins are driven low before the first path to System OFF.
+    let cuts = (p.PPI_CH1, p.PPI_CH2);
+    let (lamp, reset, lit) = light::Lamp::new(&board, p.PWM0, p.RTC2, p.TIMER3, cuts);
     let powered = || nrf::pac::POWER.usbregstatus().read().vbusdetect();
     let mut cell = None;
     if !powered() {
@@ -124,11 +145,15 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
         usb: powered(),
         mv: cell,
     };
+    // MPSL calibrates the RC oscillator against the crystal of the radio:
+    // it looks every 4 s, and calibrates when the temperature has moved, or
+    // at every second look otherwise. That keeps it within 500 ppm, which
+    // both hands and the host then allow for in their receive windows.
     let clock = mpsl::raw::mpsl_clock_lfclk_cfg_t {
-        source: mpsl::raw::MPSL_CLOCK_LF_SRC_XTAL as u8,
-        rc_ctiv: 0,
-        rc_temp_ctiv: 0,
-        accuracy_ppm: 50,
+        source: mpsl::raw::MPSL_CLOCK_LF_SRC_RC as u8,
+        rc_ctiv: mpsl::raw::MPSL_RECOMMENDED_RC_CTIV as u8,
+        rc_temp_ctiv: mpsl::raw::MPSL_RECOMMENDED_RC_TEMP_CTIV as u8,
+        accuracy_ppm: mpsl::raw::MPSL_WORST_CLOCK_ACCURACY_PPM as u16,
         skip_wait_lfclk_started: false,
     };
     static MPSL: StaticCell<MultiprotocolServiceLayer<'static>> = StaticCell::new();
@@ -147,6 +172,7 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     spawner.spawn(radio(m).unwrap());
     spawner.spawn(slot::scheduler().unwrap());
     spawner.spawn(power::bridge(m, RIGHT).unwrap());
+    spawner.spawn(power::thermometer(m, RIGHT).unwrap());
     // Light only once prototypes have passed the board's qualification.
     #[cfg(feature = "status-light-qualified")]
     spawner.spawn(light::run(RIGHT, lamp, boot).unwrap());
@@ -254,17 +280,6 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     };
     interrupt::EGU1_SWI1.set_priority(interrupt::Priority::P5);
     let safety = SAFETY.start(interrupt::EGU1_SWI1);
-    let tx = (
-        p.TIMER4,
-        p.PPI_GROUP0,
-        p.PPI_GROUP1,
-        p.PPI_CH0,
-        p.PPI_CH1,
-        p.PPI_CH2,
-        p.PPI_CH3,
-        p.PPI_CH4,
-        p.PPI_CH5,
-    );
-    safety.spawn(power::run(board, RIGHT, vbus, board::watchdog(p.WDT), tx).unwrap());
+    safety.spawn(power::run(board, RIGHT, vbus, board::watchdog(p.WDT)).unwrap());
     join(services, keys::matrix(RIGHT)).await;
 }

@@ -1,152 +1,208 @@
 //! Status light under Space (left) and Enter (right). Dark unless an event
-//! asks for a cue. `Light` picks the cue and its levels, in milliseconds
-//! since boot, with levels in permille of the standard cue brightness as the
-//! eye sees it. `Sequencer` turns each request into the two pin levels, in
-//! microseconds, for the normal image and the bench alike. All board facts
+//! asks for a cue, and always dark on USB. `Light` picks the cue and its
+//! levels, in milliseconds since boot, with levels in permille of the
+//! standard cue brightness as the eye sees it. `Sequencer` decides when the
+//! pump may run, in microseconds, for the normal image and the bench alike.
+//! `Pump` fixes what the two pins do in every half cycle. All board facts
 //! and tunables are in this file.
-use crate::pins::pin;
-use crate::power::{Reading, Source};
+use crate::power::Reading;
 
-/// Board contract, as fixed in the schematic.
+/// The two outputs of the lamp in one half of a pump cycle. A charge pump
+/// doubles the supply: `LED_ON` charges it while `LED_PUMP` is low, and
+/// `LED_PUMP` going high lifts that charge to the LED.
+///
+/// Both outputs are always driven. An input would let the pump float, so
+/// "off" is `Low`, never a disconnected pin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Hardware {
-    /// Load switch that powers the whole lamp circuit.
-    pub enable: u8,
-    /// Gate of the LED switch, driven by PWM.
-    pub pwm: u8,
-    /// Level that turns each output on. Pull resistors hold the opposite.
-    pub enable_high: bool,
-    pub pwm_high: bool,
-    /// From the enable rising to the first PWM pulse, at least.
-    pub settle_ms: u16,
-    /// PWM clock is 16 MHz >> `prescaler`, one period is `top` ticks.
-    pub prescaler: u8,
-    pub top: u16,
-    /// Duty cycle of level `FULL`, in permille.
-    pub peak: u16,
-    /// Smallest duty cycle other than zero, in permille.
-    pub floor: u16,
+pub enum Pump {
+    /// Both low. Dark.
+    Low,
+    /// `LED_ON` high, `LED_PUMP` low.
+    Charge,
+    /// Both high.
+    Lift,
 }
-/// Both hands use the same pins, so either image on either board drives
-/// only the lamp. P1.00 doubles as SWO: TRACECONFIG must select GPIO first,
-/// which `Board::new` does and checks.
-///
-/// P0.31 sits next to the radio. The module vendor allows it below 10 kHz
-/// at standard drive, so the enable is never a PWM output: it rises once
-/// when a flash starts and falls once when it ends. It is also AIN7, which
-/// no SAADC channel selects.
-///
-/// The enable closes a load switch that powers the whole lamp circuit,
-/// including a coil-free converter for the negative side. The board allows
-/// the first PWM pulse 40 ms after the rise at the earliest. PWM runs at
-/// 1 kHz, from 1% (10 us) to 100%, which may be a constant high. Zero
-/// stops the PWM with the pin low, and the enable never stays high at zero
-/// duty except while it settles. A turn-off lowers the PWM and then, with
-/// no wait, the enable.
-///
-/// At 100% duty the LED passes about 0.55 mA at the lowest battery rail and
-/// 0.68 mA at 3.113 V, about 23 and 28 mcd. Level `FULL` is 100% duty.
-pub const LAMP: Hardware = Hardware {
-    enable: pin(0, 31),
-    pwm: pin(1, 0),
-    enable_high: true,
-    pwm_high: true,
-    settle_ms: 40,
-    prescaler: 4,
-    top: 1000,
-    peak: 1000,
-    floor: 10,
-};
-/// PIN_CNF of both lamp pins: output, input buffer off, no pull, standard
-/// drive (S0S1), no sense.
-pub const PIN_CNF: u32 = 0b11;
-impl Hardware {
-    /// Compare value for a duty cycle in permille.
-    pub fn duty_ticks(&self, duty: u16) -> u16 {
-        ((u32::from(duty.min(1000)) * u32::from(self.top) + 500) / 1000) as u16
-    }
-    /// Compare value of the smallest duty cycle other than zero.
-    pub fn floor_ticks(&self) -> u16 {
-        (u32::from(self.floor) * u32::from(self.top))
-            .div_ceil(1000)
-            .clamp(1, u32::from(self.top)) as u16
-    }
-    /// A compare value as the PWM may show it: zero, or `floor_ticks` up to
-    /// `top`.
-    pub fn pulse(&self, ticks: u16) -> u16 {
-        if ticks == 0 {
-            0
-        } else {
-            ticks.clamp(self.floor_ticks(), self.top)
+impl Pump {
+    /// The half cycle for two pin levels. `LED_PUMP` alone high never
+    /// occurs.
+    pub const fn from_levels(led_on: bool, led_pump: bool) -> Option<Self> {
+        match (led_on, led_pump) {
+            (false, false) => Some(Self::Low),
+            (true, false) => Some(Self::Charge),
+            (true, true) => Some(Self::Lift),
+            (false, true) => None,
         }
     }
-    /// One PWM period in microseconds.
-    pub fn period_us(&self) -> u64 {
-        (u64::from(self.top) << self.prescaler) / 16
+    /// The board's order of edges. The pump starts by charging and stops
+    /// only from `Lift`, with both outputs falling together. Lowering
+    /// `LED_ON` alone after a low half of `LED_PUMP` pulls a pin beyond its
+    /// rating, so `Charge` to `Low` is refused.
+    pub const fn may_follow(self, last: Self) -> bool {
+        matches!(
+            (last, self),
+            (Self::Low, Self::Low | Self::Charge)
+                | (Self::Charge, Self::Charge | Self::Lift)
+                | (Self::Lift, Self::Lift | Self::Charge | Self::Low)
+        )
     }
-    /// Compare value for a cue level. Perceived brightness is roughly the
-    /// square root of the duty cycle. Any level above zero gives light, at
-    /// least at `floor`.
-    pub fn cue_ticks(&self, level: u16) -> u16 {
-        let level = u64::from(level.min(FULL));
-        let scale = u64::from(self.peak.min(1000)) * u64::from(self.top);
-        let ticks = (level * level * scale + 500_000_000) / 1_000_000_000;
-        self.pulse(ticks.max(u64::from(level != 0)) as u16)
+}
+/// PWM clock 16 MHz over this many ticks: 100 kHz, one pump cycle.
+pub const CYCLE_TICKS: u16 = 160;
+/// Pump cycles in one dimming period of 1 ms. The brightness is the number
+/// of cycles that run, from the start of the period. In the others both
+/// outputs are low.
+pub const CYCLES: u16 = 100;
+/// PIN_CNF: output, input buffer off, no pull, no sense. `LED_ON` at
+/// standard drive (S0S1), `LED_PUMP` at high drive (H0H1).
+pub const LED_ON_CNF: u32 = 0b11;
+pub const LED_PUMP_CNF: u32 = 0b11 | 3 << 8;
+
+/// One cycle as the PWM loads it, for two channel groups: the compare value
+/// of `LED_ON` in the low half word, that of `LED_PUMP` in the high one.
+/// Bit 15 set: high from the start of the cycle until the compare value.
+/// Clear: low until the compare value, then high to the end. A compare
+/// value beyond the cycle never matches.
+///
+/// Lit: `LED_ON` high throughout, `LED_PUMP` low in the first half and high
+/// in the second. The end of every cycle is therefore the end of a high
+/// half, and a PWM that stops at the end of a cycle, as this one always
+/// does, lowers both outputs together.
+const LIT_CYCLE: u32 = pair(0x8000 | CYCLE_TICKS, CYCLE_TICKS / 2);
+const DARK_CYCLE: u32 = pair(0x8000, 0x7fff);
+const fn pair(led_on: u16, led_pump: u16) -> u32 {
+    led_on as u32 | (led_pump as u32) << 16
+}
+/// Pin level `tick` ticks into a cycle, by the rule above.
+const fn level(compare: u16, tick: u16) -> bool {
+    let at = compare & 0x7fff;
+    if compare & 0x8000 != 0 {
+        tick < at
+    } else {
+        tick >= at
     }
+}
+/// The two halves of a cycle, or `None` if an output changes elsewhere or
+/// `LED_PUMP` is high alone.
+pub const fn halves(cycle: u32) -> Option<[Pump; 2]> {
+    let (on, pump) = (cycle as u16, (cycle >> 16) as u16);
+    let half = CYCLE_TICKS / 2;
+    let mut tick = 0;
+    while tick < CYCLE_TICKS {
+        let first = if tick < half { 0 } else { half };
+        if level(on, tick) != level(on, first) || level(pump, tick) != level(pump, first) {
+            return None;
+        }
+        tick += 1;
+    }
+    match (
+        Pump::from_levels(level(on, 0), level(pump, 0)),
+        Pump::from_levels(level(on, half), level(pump, half)),
+    ) {
+        (Some(a), Some(b)) => Some([a, b]),
+        _ => None,
+    }
+}
+/// Every order of edges in `cycles` is allowed, played after `last`, and so
+/// is stopping after any one of them.
+pub const fn ordered(last: Pump, cycles: &[u32]) -> bool {
+    let mut last = last;
+    let mut i = 0;
+    while i < cycles.len() {
+        let Some([first, second]) = halves(cycles[i]) else {
+            return false;
+        };
+        if !first.may_follow(last) || !second.may_follow(first) || !Pump::Low.may_follow(second) {
+            return false;
+        }
+        last = second;
+        i += 1;
+    }
+    true
+}
+/// All dimming periods in one table: `CYCLES` lit cycles, then `CYCLES`
+/// dark ones. A window of `CYCLES` words that starts `CYCLES - n` words in
+/// holds `n` lit cycles. The brightness changes with the start address
+/// alone, so the PWM never reads a word while it is being written.
+pub const TABLE: [u32; 2 * CYCLES as usize] = {
+    let mut table = [LIT_CYCLE; 2 * CYCLES as usize];
+    let mut i = CYCLES as usize;
+    while i < table.len() {
+        table[i] = DARK_CYCLE;
+        i += 1;
+    }
+    table
+};
+/// First word of the window for `lit` cycles out of `CYCLES`.
+pub const fn window(lit: u16) -> usize {
+    (CYCLES - if lit > CYCLES { CYCLES } else { lit }) as usize
+}
+// The table from dark, and any window after any other: a window ends lit or
+// dark and starts lit or dark, so the four cases below cover them all.
+const _: () = assert!(
+    ordered(Pump::Low, &TABLE)
+        && ordered(
+            Pump::Low,
+            &[LIT_CYCLE, LIT_CYCLE, DARK_CYCLE, DARK_CYCLE, LIT_CYCLE]
+        )
+);
+/// Lit cycles for a cue level. Perceived brightness is roughly the square
+/// root of the duty cycle. Any level above zero gives light.
+pub fn cue_cycles(level: u16) -> u16 {
+    let level = u32::from(level.min(FULL));
+    let full = u32::from(FULL) * u32::from(FULL);
+    ((level * level * u32::from(CYCLES) + full / 2) / full).max(u32::from(level != 0)) as u16
 }
 
 /// No light this long after boot or a wake from System OFF. The board does
-/// not need the wait; it keeps the greeting 2 s after boot, as before.
+/// not need the wait.
 pub const BOOT_MS: u64 = 2_000;
-/// After the enable falls, or after reset has driven both pins low, the
-/// enable rises again no sooner than this. The board discharges both lamp
-/// rails within it.
+/// After the pump stops, or after reset has driven both pins low, it starts
+/// again no sooner than this. The board needs a few milliseconds until the
+/// LED passes no current. The rest is margin until prototypes are measured.
 pub const RESTART_AFTER_LIGHT_US: u64 = 350_000;
 /// The optical supply rises no sooner than this after the lamp went dark,
 /// for the same reason.
 pub const OPTICAL_AFTER_LIGHT_US: u32 = 350_000;
-/// After the settling wait, and again after the first PWM period, the
-/// sequencer waits this long at most for a supply sample that meets the
-/// start conditions. Without one it turns the lamp off.
-pub const START_WAIT_US: u64 = 20_000;
-/// The enable is never high longer than this at a time.
+/// The lamp is never lit longer than this at a time.
 pub const MAX_ON_MS: u64 = 5_000;
-/// An RTC2 interrupt, and the power task as a second check, cut the enable
-/// this long after it rose, whatever the lamp task is doing. The margin to
-/// `MAX_ON_MS` covers interrupt latency, flash stalls and one RTC tick.
-pub const CUTOFF_MS: u64 = 4_800;
-/// RTC2 ticks at 32.768 kHz from the enable rising to the cutoff.
+/// The low-frequency clock is the chip's RC oscillator. The radio stack
+/// calibrates it in the normal image. The bench image does not, so every
+/// limit holds for the oscillator's full tolerance.
+pub const CLOCK_ERROR_PPM: u64 = 50_000;
+/// An RTC2 interrupt, and the power task as a second check, stop the pump
+/// this long after it started, whatever the lamp task is doing. The margin
+/// to `MAX_ON_MS` covers the clock, interrupt latency, flash stalls and one
+/// RTC tick.
+pub const CUTOFF_MS: u64 = 4_700;
+/// RTC2 ticks at 32.768 kHz from the start of the pump to the cutoff.
 pub const CUTOFF_TICKS: u32 = (CUTOFF_MS * 32_768 / 1_000) as u32;
-/// The sequencer itself cuts the enable this long after it rose. The bench
-/// uses it as its automatic turn-off.
+/// The sequencer itself stops the pump this long after it started. The
+/// bench uses it as its automatic turn-off.
 pub const CAP_MS: u64 = 4_600;
+const _: () = assert!(CUTOFF_MS * (1_000_000 + CLOCK_ERROR_PPM) < (MAX_ON_MS - 50) * 1_000_000);
 /// A cue still running this long after it started is cut short. The
-/// longest one, the wait for a host, ends after 3.84 s. The enable is high
-/// for 1.54 s at most at a time, in the greeting.
+/// longest one, the wait for a host, ends after 3.8 s. The lamp is lit for
+/// 1.5 s at most at a time, in the greeting.
 pub const CUE_MS: u64 = 4_400;
-/// A dark pause inside a cue. The enable falls for all of it but the last
-/// `settle_ms`, which is longer than `RESTART_AFTER_LIGHT_US`.
+/// A dark pause inside a cue, longer than `RESTART_AFTER_LIGHT_US` by any
+/// clock.
 pub const PAUSE_MS: u16 = 400;
 /// Dark time between two cues.
 pub const GAP_MS: u64 = 400;
 pub const FULL: u16 = 1000;
-/// 48% duty, about 13 mcd at 3.113 V.
+/// 48 of 100 cycles.
 pub const SOFT: u16 = 693;
-/// 27% duty, about 7 mcd at 3.113 V.
+/// 27 of 100 cycles.
 pub const DIM: u16 = 516;
-/// On battery, no cue at all unless the reading that permits light is at
-/// least this: the level at which the battery monitor asks for a new cell.
-/// Each cue, including the delayed greeting, needs a new TX reading.
-/// The boot reading at rest is only for the pre-radio boot check.
-/// At this reading the board allows the 10 mA start of the lamp or a
-/// +8 dBm radio burst, but not both at once: a burst during the start
-/// leaves too little margin at the input of the 3.3 V converter. Once the
-/// lamp draws its steady 3 mA, bursts may come again. So on battery the
-/// enable rises only when no burst can come from the rise until the first
-/// full PWM period is over, see `Permit::quiet`.
+/// No cue at all unless the reading that permits light is at least this:
+/// the level at which the battery monitor asks for a new cell. Each cue,
+/// including the delayed greeting, needs a new reading taken after it was
+/// asked for, with the lamp dark. The boot reading only decides whether to
+/// boot. While the lamp is lit the cell is not read: the pump would disturb
+/// the reading, and its input filter would hide a short sag. VSYS, the
+/// power-fail comparator and USB detection turn a lit lamp off instead.
 pub const FAINT_MV: u16 = 1150;
-/// No greeting below this cell voltage, 50 mV above `FAINT_MV`. The board
-/// asks for 1150 mV before the first light after boot.
+/// No greeting below this cell voltage, 50 mV above `FAINT_MV`.
 pub const GREET_MV: u16 = 1200;
 /// The own-cell warning shows while the cell reads from `FAINT_MV` up to
 /// this, on `WARN_SAMPLES` readings in a row. Below `FAINT_MV` the lamp
@@ -155,9 +211,6 @@ pub const WARN_MV: u16 = 1200;
 pub const WARN_SAMPLES: u8 = 3;
 pub const WARN_EVERY_MS: u64 = 600_000;
 pub const SEEK_EVERY_MS: u64 = 60_000;
-/// No light this long after USB is plugged in, nor on the left before the
-/// source test has run.
-pub const PLUG_MS: u64 = 1_000;
 /// A greeting starts no later than this after boot. One that a hold cut
 /// within `GREET_RETRY_MS` of its start is shown again from the beginning.
 pub const GREET_UNTIL_MS: u64 = 5_000;
@@ -166,16 +219,16 @@ pub const GREET_RETRY_MS: u64 = 300;
 pub const ARMED_MS: u64 = 2_000;
 pub const MAX_PROFILE: u8 = 8;
 const RAMP_MS: u64 = 16;
-/// Left in RAM that survives a reset while the enable is high.
+/// Left in RAM that survives a reset while the lamp is lit.
 pub const LIT_NOTE: [u32; 2] = [0x4c49_5431, !0x4c49_5431];
 
 /// What `supervisor::Port::lamp_off` found with both lamp pins low.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Dark {
-    /// Microseconds since the enable fell, or since reset drove both pins
+    /// Microseconds since the pump stopped, or since reset drove both pins
     /// low. Saturates.
     pub us: u32,
-    /// Enable rises since boot, wrapping.
+    /// Starts of the pump since boot, wrapping.
     pub rises: u32,
 }
 
@@ -237,7 +290,7 @@ fn blinks(i: usize, count: u8, on: u16, level: u16) -> Option<Seg> {
     })
 }
 /// Soft pulses separated by a dark pause, without a trailing pause. A fade
-/// never reaches zero, so the enable stays high through each pulse.
+/// never reaches zero, so the lamp stays lit through each pulse.
 fn pulses(i: usize, count: usize, up: u16, down: u16, level: u16) -> Option<Seg> {
     (i < 3 * count - 1)
         .then(|| [ramp(up, 0, level), ramp(down, level, 0), hold(PAUSE_MS, 0)][i % 3])
@@ -363,15 +416,13 @@ pub struct Boot {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Frame {
-    /// The cue wants the enable high.
-    pub power: bool,
+    /// Zero for dark, with the pump stopped.
     pub level: u16,
     /// Poll again after this many milliseconds, or at the next event.
     pub wake: Option<u64>,
 }
 impl Frame {
     pub const DARK: Self = Self {
-        power: false,
         level: 0,
         wake: None,
     };
@@ -379,7 +430,6 @@ impl Frame {
 
 pub struct Light {
     right: bool,
-    settle: u64,
     run: Option<(Cue, u64)>,
     rested: Option<u64>,
     greet: bool,
@@ -389,7 +439,6 @@ pub struct Light {
     armed: [Option<u64>; 2],
     sought: Option<u64>,
     usb: bool,
-    bus: bool,
     cell: Option<u16>,
     /// Match the answer to the exact cue, even if a previous
     /// conversion finished after the task last read its mailbox.
@@ -404,19 +453,17 @@ pub struct Light {
     held: bool,
     locked: bool,
     dead: bool,
-    quiet: bool,
 }
 impl Light {
-    pub fn new(right: bool, hw: &Hardware, boot: Boot) -> Self {
+    pub fn new(right: bool, boot: Boot) -> Self {
         // A supply reset with the lamp on means the lamp caused a brownout.
-        // Keep it dark on battery for this run. The next boot tries again.
+        // Keep it dark for this run. The next boot tries again.
         let locked = boot.reset == Reset::Supply && boot.lit;
         // A key wakes the right hand to use the optics, which go first.
         // The key may be up again before the matrix first looks at it.
         let greet = boot.reset != Reset::Fault && !locked && !(right && boot.reset == Reset::Key);
         Self {
             right,
-            settle: u64::from(hw.settle_ms),
             run: None,
             rested: None,
             greet,
@@ -426,7 +473,6 @@ impl Light {
             armed: [None; 2],
             sought: None,
             usb: boot.usb,
-            bus: false,
             cell: boot.mv,
             answer: None,
             asked: None,
@@ -438,21 +484,11 @@ impl Light {
             held: false,
             locked,
             dead: false,
-            quiet: false,
         }
     }
+    /// On USB nothing lights, and nothing asks for a reading.
     pub fn usb(&mut self, usb: bool) {
         self.usb = usb
-    }
-    /// See `Permit::quiet`. False until told: without it no cue starts on
-    /// battery, and none asks for a reading.
-    pub fn quiet(&mut self, quiet: bool) {
-        self.quiet = quiet
-    }
-    /// On USB, whether a cue may start: the plug-in checks are done and the
-    /// lamp's VBUS watch runs with D+ connected.
-    pub fn bus(&mut self, ready: bool) {
-        self.bus = ready
     }
     /// A new reading of the own cell, for the warning.
     pub fn battery(&mut self, mv: Option<u16>) {
@@ -460,14 +496,14 @@ impl Light {
         self.near = if near { self.near.saturating_add(1) } else { 0 };
         self.low[0] = self.near >= WARN_SAMPLES
     }
-    /// The reading that permits light on battery and the request it answers,
-    /// `None` once the power task has revoked it. A cue on battery starts
-    /// only on a TX reading taken after it was asked for.
+    /// The reading that permits light and the request it answers, `None`
+    /// once the power task has revoked it. A cue starts only on a reading
+    /// taken after it was asked for.
     pub fn cell(&mut self, mv: Option<u16>, answer: Option<u32>) {
         self.cell = mv;
         self.answer = answer
     }
-    /// A cue on battery waits for a new reading of the cell.
+    /// A cue waits for a new reading of the cell.
     pub fn wants_cell(&self) -> bool {
         self.want
     }
@@ -525,8 +561,7 @@ impl Light {
             self.finish(now)
         }
     }
-    /// The power task forbids light: optics busy, USB suspended or in its
-    /// source test, or shutdown requested.
+    /// The power task forbids light: optics busy or shutdown requested.
     pub fn hold(&mut self, held: bool) {
         self.held = held
     }
@@ -553,15 +588,11 @@ impl Light {
     /// Eligibility to request a measurement is independent of the last
     /// reading. In particular a weak or missing cell can be replaced.
     fn eligible(&self) -> bool {
-        if self.usb {
-            self.bus
-        } else {
-            self.quiet && !self.locked
-        }
+        !self.usb && !self.locked
     }
     /// May a running cue go on? Checked on every poll.
     fn keep(&self) -> bool {
-        self.usb || !self.locked && self.cell.is_some_and(|mv| mv >= FAINT_MV)
+        self.eligible() && self.cell.is_some_and(|mv| mv >= FAINT_MV)
     }
     fn due(last: Option<u64>, every: u64, now: u64) -> bool {
         last.is_none_or(|t| now.saturating_sub(t) >= every)
@@ -581,15 +612,11 @@ impl Light {
         {
             self.seek = false
         }
-        // On USB the own cell carries no load and needs no warning.
         let warn = [Cell::Own, Cell::Peer]
             .into_iter()
             .enumerate()
-            .find(|&(i, cell)| {
-                self.low[i]
-                    && !(self.usb && cell == Cell::Own)
-                    && self.eligible()
-                    && Self::due(self.warned[i], WARN_EVERY_MS, now)
+            .find(|&(i, _)| {
+                self.low[i] && self.eligible() && Self::due(self.warned[i], WARN_EVERY_MS, now)
             });
         let Some(cue) = (if self.greet {
             Some(Cue::Greeting)
@@ -603,15 +630,13 @@ impl Light {
             self.asked = None;
             return None;
         };
-        if !self.usb {
-            if self.asked != Some(cue) {
-                self.ticket = self.ticket.wrapping_add(1);
-                self.asked = Some(cue);
-            }
-            if self.answer != Some(self.ticket) {
-                self.want = true;
-                return None;
-            }
+        if self.asked != Some(cue) {
+            self.ticket = self.ticket.wrapping_add(1);
+            self.asked = Some(cue);
+        }
+        if self.answer != Some(self.ticket) {
+            self.want = true;
+            return None;
         }
         self.asked = None;
         if self.greet {
@@ -629,27 +654,16 @@ impl Light {
         } else {
             FAINT_MV
         };
-        (self.usb || self.cell.is_some_and(|mv| mv >= least)).then_some(cue)
+        self.cell.is_some_and(|mv| mv >= least).then_some(cue)
     }
-    fn frame(&self, cue: Cue, t: u64) -> Option<Frame> {
+    fn frame(cue: Cue, t: u64) -> Option<Frame> {
         if t >= CUE_MS {
             return None;
         }
-        // The enable rises one settling wait ahead of each flash. It falls
-        // for each dark pause and rises again at its end, never staying high
-        // in the dark except while it settles.
-        let (power, level, wake) = if t < self.settle {
-            (true, 0, self.settle - t)
-        } else {
-            match cue.sample(t - self.settle)? {
-                (0, left) if left > self.settle => (false, 0, left - self.settle),
-                (level, left) => (true, level, left),
-            }
-        };
+        let (level, left) = cue.sample(t)?;
         Some(Frame {
-            power,
             level,
-            wake: Some(wake.min(CUE_MS - t)),
+            wake: Some(left.min(CUE_MS - t)),
         })
     }
     pub fn poll(&mut self, now: u64) -> Frame {
@@ -669,7 +683,7 @@ impl Light {
         if let Some((cue, start)) = self.run {
             if (!self.showing_peer() || self.low[1])
                 && self.keep()
-                && let Some(frame) = self.frame(cue, now.saturating_sub(start))
+                && let Some(frame) = Self::frame(cue, now.saturating_sub(start))
             {
                 return frame;
             }
@@ -694,7 +708,7 @@ impl Light {
         }
         if let Some(cue) = self.next(now) {
             self.run = Some((cue, now));
-            if let Some(frame) = self.frame(cue, 0) {
+            if let Some(frame) = Self::frame(cue, 0) {
                 return frame;
             }
             self.finish(now)
@@ -722,25 +736,21 @@ impl Light {
     }
 }
 
-/// The normal lamp never accepts the boot or periodic battery estimate.
-/// Only the bench has no radio. A missed USB sample counts as low.
+/// What a battery reading is for. The lamp accepts only `Light`, never the
+/// boot reading or the periodic one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Measurement {
     Rest,
     Periodic,
-    Tx,
-    Bench,
-    Usb(Source),
+    Light,
 }
-
 impl Measurement {
-    /// Only normal battery telemetry needs to detect a missing cell on USB.
-    /// The bench seals a reading recorded earlier on the simulated cell.
-    pub fn allows_adc_en(self, supply: crate::power::Supply) -> bool {
+    /// Only the periodic reading is also taken on USB, to detect a missing
+    /// cell. The divider is always connected, so nothing is switched on.
+    pub fn allowed(self, supply: crate::power::Supply) -> bool {
         match self {
             Self::Periodic => supply.usable(),
-            Self::Rest | Self::Tx | Self::Bench => supply.on_battery(),
-            Self::Usb(_) => false,
+            Self::Rest | Self::Light => supply.on_battery(),
         }
     }
 }
@@ -762,233 +772,55 @@ impl Sample {
     }
 }
 
-/// The TXREADY-triggered burst, from TXREADY to the SAADC END, in whole
-/// microseconds of a 1 MHz timer. Eight 10 µs acquisitions take 80 µs,
-/// one tick less after quantisation. Eight conversions of under 2 µs each
-/// and the event latency stay within 100 µs. Anything outside is not the
-/// configured burst.
-pub const TX_BURST_US: (u32, u32) = (79, 100);
-/// How long a periodic M_load waits for a usable packet after the 1 ms
-/// settling, about two to three connection events.
-pub const TX_WAIT_US: u64 = 20_000;
-/// One passive capture of a BLE packet and the TXREADY-triggered ADC
-/// burst, in microseconds from the same timer. Missing captures are MAX.
-/// The whole burst must lie inside the packet: it ends before END. For a
-/// 96 µs burst that takes 8 bytes after the access address at 1M
-/// (40 + 8 × 8 = 104 µs) and 19 at 2M (24 + 4 × 19 = 100 µs). Shorter
-/// packets, such as an empty PDU, are refused, and the periodic M_load
-/// falls back, see `power::under_load`.
-pub fn tx_window(ready: u32, address: u32, end: u32, adc_end: u32) -> bool {
-    ready < address
-        // At 2M and 1M, preamble and access address take 24 and
-        // 40 us respectively. Reject delayed START or unrelated events.
-        && matches!(address-ready, 22..=26 | 38..=42)
-        && address < end
-        && ready < adc_end
-        && adc_end < end
-        && end != u32::MAX
-        && (TX_BURST_US.0..=TX_BURST_US.1).contains(&(adc_end - ready))
-}
-
-/// What the device knows each time it drives the pins.
+/// What the device knows each time it starts, dims or keeps the pump.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Permit {
     pub dead: bool,
     pub held: bool,
     pub usb: bool,
-    pub bus: bool,
-    pub calibrated: bool,
+    /// The power-fail comparator has warned.
+    pub low: bool,
     pub suspended: bool,
-    pub pf_high: bool,
     pub transition: bool,
     pub sample: Option<Sample>,
     pub supply_gen: u32,
-    /// On battery, no radio burst can come from the enable rising until the
-    /// lamp leaves its start limits, after the first full PWM period. The
-    /// normal images run MPSL and the SoftDevice Controller, which send on
-    /// their own schedule and cannot be held off for that long, so they
-    /// pass false and stay dark on battery. Only the bench images, which
-    /// have no radio, pass true. Not needed on USB.
-    pub quiet: bool,
-}
-/// Whether the enable may rise now, and whether a lit lamp may stay lit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Gate {
-    /// The latest supply sample meets the start conditions and nothing
-    /// excludes light.
-    pub start: bool,
-    pub keep: bool,
-    /// Acquisition start, never the time of the decision.
-    pub sampled: u64,
-    /// No radio burst can overlap the lamp's start, see `Permit::quiet`.
-    /// Without it the enable never rises, and a lamp still under its start
-    /// limits goes dark at once. Always true on USB.
-    pub quiet: bool,
-}
-impl Gate {
-    pub const OPEN: Self = Self {
-        start: true,
-        keep: true,
-        sampled: u64::MAX,
-        quiet: true,
-    };
-    pub const SHUT: Self = Self {
-        start: false,
-        keep: false,
-        sampled: 0,
-        quiet: false,
-    };
 }
 impl Permit {
-    pub fn gate(self, now: u64) -> Gate {
-        let Some(s) = self.sample.filter(|s| s.current(now, self.supply_gen)) else {
-            return Gate::SHUT;
-        };
-        if self.dead || self.held || self.suspended || self.transition {
-            return Gate::SHUT;
-        }
-        let start = match s.kind {
-            Measurement::Usb(source) if self.usb && self.calibrated && self.bus => {
-                let Some(limits) = usb_limits(source) else {
-                    return Gate::SHUT;
-                };
-                // BusWatch cuts on the required low count. One low on a
-                // bounded source can keep a running lamp but never start it.
-                s.mv.is_some_and(|v| v.within((limits.start, crate::power::VBUS_MAX_MV)))
-            }
-            Measurement::Tx | Measurement::Bench
-                if !self.usb && self.pf_high && s.mv.is_some_and(|v| v.at_least(FAINT_MV)) =>
-            {
-                self.quiet
-            }
-            _ => return Gate::SHUT,
-        };
-        Gate {
-            start,
-            keep: true,
-            sampled: s.sampled_start_us,
-            quiet: self.usb || self.quiet,
-        }
+    /// The lamp may start, and a lit lamp may stay lit: on battery, nothing
+    /// excludes light, and a reading taken for the lamp under the present
+    /// supply is high enough. Any supply edge and any turn-off drop the
+    /// reading.
+    pub fn allows(self, now: u64) -> bool {
+        !self.dead
+            && !self.held
+            && !self.usb
+            && !self.low
+            && !self.suspended
+            && !self.transition
+            && self.sample.is_some_and(|s| {
+                s.kind == Measurement::Light
+                    && s.current(now, self.supply_gen)
+                    && s.mv.is_some_and(|v| v.at_least(FAINT_MV))
+            })
     }
 }
-/// One full 32,768 Hz tick plus the configured 50 ppm fast-clock
-/// allowance. Timestamp differences can overstate elapsed time.
+/// One full 32,768 Hz tick plus the clock tolerance. Timestamp differences
+/// can overstate elapsed time.
 pub const fn guarded(us: u64) -> u64 {
-    us + 31 + us.div_ceil(20_000)
+    us + 31 + (us * CLOCK_ERROR_PPM).div_ceil(1_000_000)
 }
+const _: () = assert!(guarded(RESTART_AFTER_LIGHT_US) < PAUSE_MS as u64 * 1000);
 pub fn dark_elapsed(now: u64, fell: u64) -> u32 {
     let since = now.saturating_sub(fell);
     since
         .saturating_sub(guarded(RESTART_AFTER_LIGHT_US) - RESTART_AFTER_LIGHT_US)
         .min(u64::from(u32::MAX)) as u32
 }
-/// USB path: may a cue start? `plugged`: `PLUG_MS` have passed since USB
-/// came. `tested`: the connect burst read VBUS inside its static window,
-/// which it does only with a sealed calibration. `connected`: D+ is
-/// connected, so VBUS is read every 5 ms. Without all three the lamp stays
-/// dark on USB.
-pub fn bus_ready(plugged: bool, tested: bool, connected: bool) -> bool {
-    plugged && tested && connected
-}
 
-/// VBUS limits for the lamp while D+ is connected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UsbLimits {
-    /// Before the enable rises, while it settles and through the first PWM
-    /// period, until a later reading meets it again.
-    pub start: u16,
-    /// From then on.
-    pub keep: u16,
-    /// Readings in a row below the limit, a missed reading counting as
-    /// one, that turn the lamp off.
-    pub lows: u8,
-}
-/// Limits for a source the connect burst qualified, inclusive, on the
-/// exact calibrated value: the board's lamp limits, 4,670.8503 and
-/// 4,642.1503 mV, rounded up. Both stay above `power::VBUS_KEEP_MV`, so the
-/// lamp goes dark before D+ drops.
-pub const MEASURED: UsbLimits = UsbLimits {
-    start: 4_671,
-    keep: 4_643,
-    lows: 2,
-};
-const _: () = assert!(MEASURED.start > MEASURED.keep && MEASURED.keep > crate::power::VBUS_KEEP_MV);
-/// Limits for the source the connect burst found, `None` for no light. A
-/// qualified source always has a sealed calibration behind it.
-pub const fn usb_limits(source: Source) -> Option<UsbLimits> {
-    match source {
-        Source::Qualified => Some(MEASURED),
-        Source::Unknown | Source::Detached => None,
-    }
-}
-/// What one VBUS reading means for the lamp.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Verdict {
-    /// The reading meets the start limit.
-    pub start: bool,
-    /// Turn the lamp off now, before D+ acts on the same reading.
-    pub off: bool,
-}
-/// The lamp's own count of low VBUS readings. It runs beside the D+
-/// monitor, which keeps its own count.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BusWatch {
-    low: u8,
-}
-impl BusWatch {
-    pub const fn new() -> Self {
-        Self { low: 0 }
-    }
-    /// `lit`: the enable is high. `strict`: the start limit still applies,
-    /// see `Sequencer::strict`.
-    pub fn observe(
-        &mut self,
-        limits: Option<UsbLimits>,
-        mv: Option<Reading>,
-        lit: bool,
-        strict: bool,
-    ) -> Verdict {
-        let Some(l) = limits else {
-            self.low = 0;
-            return Verdict {
-                start: false,
-                off: lit,
-            };
-        };
-        let start = mv.is_some_and(|v| v.at_least(l.start));
-        if !lit {
-            self.low = 0;
-            return Verdict { start, off: false };
-        }
-        let limit = if strict { l.start } else { l.keep };
-        if mv.is_some_and(|v| v.at_least(limit)) {
-            self.low = 0
-        } else {
-            self.low = self.low.saturating_add(1)
-        }
-        Verdict {
-            start,
-            off: self.low >= l.lows,
-        }
-    }
-}
-
-/// Pin levels for the lamp.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Pins {
-    pub enable: bool,
-    /// PWM compare value. Zero stops the PWM with the pin low.
-    pub ticks: u16,
-}
-impl Pins {
-    pub const DARK: Self = Self {
-        enable: false,
-        ticks: 0,
-    };
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Step {
-    pub pins: Pins,
+    /// Lit cycles out of `CYCLES`. Zero stops the pump.
+    pub cycles: u16,
     /// Step again after this many microseconds, or at the next event.
     pub wake: Option<u64>,
     /// False when light was asked for and the lamp is dark, other than for
@@ -997,181 +829,91 @@ pub struct Step {
     /// `CAP_MS` ended the light in this step.
     pub capped: bool,
 }
+/// When the pump runs, shared by the normal image and the bench. It starts
+/// only when the permit allows light and no sooner than
+/// `RESTART_AFTER_LIGHT_US` after it last stopped. It stops when the permit
+/// ends, at zero brightness and after `CAP_MS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Phase {
+pub enum Sequencer {
     /// Both pins low since `fell`.
-    Dark {
-        fell: u64,
-    },
-    /// The enable high, the PWM low.
-    Settle {
-        rise: u64,
-    },
-    /// The PWM runs since `pulse`. The start limits still apply.
-    Start {
-        rise: u64,
-        pulse: u64,
-    },
-    Keep {
-        rise: u64,
-    },
-}
-/// Pin sequence shared by the normal image and the bench. The enable rises
-/// only when the gate allows a start, and no sooner than
-/// `RESTART_AFTER_LIGHT_US` after it last fell. The PWM stays stopped
-/// until the enable has been high for `settle_ms` and a supply sample taken
-/// since then meets the start conditions; the wanted compare value
-/// meanwhile waits. The start conditions apply until a sample taken after
-/// the first full PWM period meets them. Every turn-off, planned or not,
-/// lowers the PWM and the enable in the same step. A zero compare value
-/// after the settling wait is a turn-off.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Sequencer {
-    phase: Phase,
+    Dark { fell: u64 },
+    /// The pump runs since `rise`.
+    Lit { rise: u64 },
 }
 impl Sequencer {
     /// `fell`: when both pins were last driven low, as at reset.
     pub const fn new(fell: u64) -> Self {
-        Self {
-            phase: Phase::Dark { fell },
-        }
+        Self::Dark { fell }
     }
-    /// Both pins were driven low from elsewhere, at `now` at the latest.
+    /// The pump was stopped from elsewhere, at `now` at the latest.
     pub fn cut(&mut self, now: u64) {
         if self.lit() {
-            self.phase = Phase::Dark { fell: now }
+            *self = Self::new(now)
         }
     }
-    /// The enable is high.
     pub fn lit(&self) -> bool {
-        !matches!(self.phase, Phase::Dark { .. })
+        matches!(self, Self::Lit { .. })
     }
-    /// The start limits apply: the enable is high and no sample after the
-    /// first PWM period has met them yet.
-    pub fn strict(&self) -> bool {
-        matches!(self.phase, Phase::Settle { .. } | Phase::Start { .. })
-    }
-    /// Microseconds at which the enable rose, while it is high.
-    pub fn rise(&self) -> Option<u64> {
-        match self.phase {
-            Phase::Dark { .. } => None,
-            Phase::Settle { rise } | Phase::Start { rise, .. } | Phase::Keep { rise } => Some(rise),
-        }
-    }
-    /// Earliest acquisition start that can advance the current phase.
-    pub fn sample_due(&self, hw: &Hardware) -> Option<u64> {
-        match self.phase {
-            Phase::Settle { rise } => Some(rise + guarded(u64::from(hw.settle_ms) * 1000)),
-            Phase::Start { pulse, .. } => Some(pulse + guarded(hw.period_us())),
-            _ => None,
-        }
-    }
-
-    /// Decide and write under one lock. Commit phase changes only with
-    /// the time returned AFTER the physical write (SEQSTARTED for PWM).
-    /// A failed write must leave both pins low and return its finish time.
+    /// Decide and write under one lock. A new state takes the time returned
+    /// AFTER the physical write. A failed write must leave both pins low and
+    /// return its finish time.
     pub fn drive(
         &mut self,
-        hw: &Hardware,
         now: u64,
-        power: bool,
-        ticks: u16,
-        gate: Gate,
-        write: impl FnOnce(Pins) -> (bool, u64),
+        cycles: u16,
+        allowed: bool,
+        write: impl FnOnce(u16) -> (bool, u64),
     ) -> Step {
-        let previous = self.phase;
-        let mut step = self.plan(hw, now, power, ticks, gate);
-        let (ok, done) = write(step.pins);
+        let was = self.lit();
+        let mut step = self.plan(now, cycles.min(CYCLES), allowed);
+        let (ok, done) = write(step.cycles);
         if !ok {
             *self = Self::new(done);
-            step.pins = Pins::DARK;
+            step.cycles = 0;
             step.shown = false;
             step.wake = None;
-        } else if self.phase != previous {
-            match &mut self.phase {
-                Phase::Dark { fell } => *fell = done,
-                Phase::Settle { rise } => *rise = done,
-                Phase::Start { pulse, .. } => *pulse = done,
-                Phase::Keep { .. } => (),
-            }
+        } else if self.lit() != was {
+            *self = if was {
+                Self::new(done)
+            } else {
+                Self::Lit { rise: done }
+            };
         }
         step
     }
-    fn plan(&mut self, hw: &Hardware, now: u64, power: bool, ticks: u16, gate: Gate) -> Step {
-        let settle = guarded(u64::from(hw.settle_ms) * 1000);
-        let period = guarded(hw.period_us());
-        let cap = CAP_MS * 1000;
+    fn plan(&mut self, now: u64, cycles: u16, allowed: bool) -> Step {
+        const CAP: u64 = CAP_MS * 1000;
         let dark = |shown, capped| Step {
-            pins: Pins::DARK,
+            cycles: 0,
             wake: None,
             shown,
             capped,
         };
-        if let Phase::Dark { fell } = self.phase {
-            if !power {
-                return dark(true, false);
-            }
-            if !gate.start || !gate.quiet {
-                return dark(false, false);
-            }
-            let quiet = now.saturating_sub(fell);
-            if quiet < guarded(RESTART_AFTER_LIGHT_US) {
-                return Step {
-                    wake: Some(guarded(RESTART_AFTER_LIGHT_US) - quiet),
-                    ..dark(true, false)
-                };
-            }
-            self.phase = Phase::Settle { rise: now }
-        }
-        let rise = self.rise().unwrap_or(now);
-        let on = now.saturating_sub(rise);
-        let left = cap.saturating_sub(on);
-        let fresh = |since: u64| gate.start && gate.sampled >= since;
-        // The next phase with the compare value and the time to the next
-        // step, or a turn-off with `shown` and `capped`.
-        let next = match self.phase {
-            _ if !gate.keep => Err((!power, false)),
-            Phase::Settle { .. } | Phase::Start { .. } if !gate.quiet => Err((false, false)),
-            _ if on >= cap => Err((!power, true)),
-            Phase::Settle { .. } if !power => Err((true, false)),
-            Phase::Settle { .. } if on < settle => Ok((self.phase, 0, settle - on)),
-            Phase::Settle { .. } if ticks != 0 && fresh(rise + settle) => {
-                Ok((Phase::Start { rise, pulse: now }, ticks, period))
-            }
-            Phase::Settle { .. } if on >= settle + START_WAIT_US => Err((false, false)),
-            Phase::Settle { .. } => Ok((self.phase, 0, (settle + START_WAIT_US - on).min(1_000))),
-            _ if !power || ticks == 0 => Err((true, false)),
-            Phase::Start { pulse, .. } => {
-                let ran = now.saturating_sub(pulse);
-                if ran >= period && fresh(pulse + period) {
-                    Ok((Phase::Keep { rise }, ticks, left))
-                } else if ran >= period + START_WAIT_US {
-                    Err((false, false))
-                } else if ran < period {
-                    Ok((self.phase, ticks, period - ran))
-                } else {
-                    Ok((self.phase, ticks, (period + START_WAIT_US - ran).min(1_000)))
+        let on = match *self {
+            Self::Dark { .. } if cycles == 0 => return dark(true, false),
+            Self::Dark { .. } if !allowed => return dark(false, false),
+            Self::Dark { fell } => {
+                let since = now.saturating_sub(fell);
+                if since < guarded(RESTART_AFTER_LIGHT_US) {
+                    return Step {
+                        wake: Some(guarded(RESTART_AFTER_LIGHT_US) - since),
+                        ..dark(true, false)
+                    };
                 }
+                *self = Self::Lit { rise: now };
+                0
             }
-            _ => Ok((self.phase, ticks, left)),
+            Self::Lit { rise } => now.saturating_sub(rise),
         };
-        match next {
-            Ok((phase, ticks, wake)) => {
-                self.phase = phase;
-                Step {
-                    pins: Pins {
-                        enable: true,
-                        ticks: hw.pulse(ticks),
-                    },
-                    wake: Some(wake.min(left)),
-                    shown: true,
-                    capped: false,
-                }
-            }
-            Err((shown, capped)) => {
-                self.phase = Phase::Dark { fell: now };
-                dark(shown, capped)
-            }
+        if cycles == 0 || !allowed || on >= CAP {
+            *self = Self::new(now);
+            return dark(cycles == 0, allowed && on >= CAP);
+        }
+        Step {
+            cycles,
+            wake: Some(CAP - on),
+            shown: true,
+            capped: false,
         }
     }
 }
