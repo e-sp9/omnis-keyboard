@@ -99,8 +99,10 @@ def object_settings(part, values):
                              outer_wall_line_width="0.59", brim_type="outer_only", brim_width="5",
                              brim_object_gap="0.15", inner_wall_speed="300")
     if part in ("left_wheel", "left_encoder_retainer"):
-        return estimate.reinforcement(part) | ({"minimum_sparse_infill_area": "50"}
-                                               if part == "left_encoder_retainer" else {})
+        return estimate.reinforcement(part)
+    if part == "left_corner_washer":
+        # Support the first solid layer under the annular seat across its full width.
+        return values | dict(bottom_shell_layers="10")
     if part == "right_ball_bezel":
         return values | dict(wall_loops="12")
     return values | estimate.latch_settings(part)
@@ -847,6 +849,13 @@ def verify_plate(args):
     plate, = json.loads((sliced.parent / "result.json").read_text())["sliced_plates"]
     require(plate["warning_message"] == "", f"{name}: {plate['warning_message']}")
     summary["warning_message"] = plate["warning_message"]
+    if name.startswith("04"):
+        from omnis_case import layer_support
+        contact = layer_support.inspect(sliced)
+        require(len(contact) == len(items), f"Incomplete layer audit: {name}")
+        for item in contact.values():
+            require(not item["below_60"], f"Low support: {item}")
+        summary["minimum_contact"] = min(item["minimum"][0] for item in contact.values())
     summary["adhesion_layers"] = sum(r["adhesion_layers"] for _, r in results)
     summary["floating_islands"] = sum(r["floating_islands"] for _, r in results)
     for key in ("bridge_runs", "tied_later", "unanchored_ends", "wall_samples", "single_3layers_samples"):
@@ -1152,16 +1161,17 @@ def negative_controls(path, items, offsets, p, original, stl):
                     xy_contour_compensation="0", filter_out_gap_fill="0", support_type="tree(auto)",
                     enable_support="0", raft_first_layer_expansion="-1")
     if items[0][0] == SMALL:
-        # Only the retainer has horizontal insert bores. Revert its solid
-        # shells and small-pocket fill together, then inspect the printed bands.
+        # The bar of the retainer must be solid round its two inserts. Print it with
+        # a single wall and no shells, then inspect the printed bands.
         work = workdir.scratch("controls", path.stem, "retainer").resolve()
         work.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(path) as z:
             entries = {k: z.read(k) for k in z.namelist()}
         config = ET.fromstring(entries[CONFIG])
         obj, = [o for o in config.findall("object") if metadata(o)["name"] == "left_encoder_retainer.stl"]
-        for key in ("top_shell_layers", "minimum_sparse_infill_area"):
-            obj.remove(obj.find(f"metadata[@key='{key}']"))
+        for key, value in (("wall_loops", "1"), ("top_shell_layers", "0"), ("bottom_shell_layers", "0"),
+                           ("minimum_sparse_infill_area", "0")):
+            obj.find(f"metadata[@key='{key}']").set("value", value)
         entries[CONFIG] = xml(config)
         write_project(work / path.name, entries)
         with zipfile.ZipFile(slice_project(work / path.name, work)) as z:
@@ -1247,7 +1257,7 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {3.22: "8e5aac74571c", 3.24: "2defb4ad8680", 3.25: "c1d1d8b7c9c0"}
+    fingerprints = {3.22: "23201ba0b847", 3.24: "144821a4688c", 3.25: "7168a41d8a76"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:

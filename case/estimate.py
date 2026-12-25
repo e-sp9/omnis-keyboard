@@ -89,9 +89,11 @@ def reinforcement(name, pilot_d=DEFAULT.insert_hole_d):
     settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",
                 "wall_generator": "arachne" if name in ARACHNE else "classic"}
     if name == "left_wheel":
-        settings.update(outer_wall_speed="25", inner_wall_speed="30", initial_layer_speed="25",
+        settings.update(wall_loops="4", outer_wall_speed="25", inner_wall_speed="30", initial_layer_speed="25",
                         small_perimeter_speed="100%", resolution="0.001", enable_arc_fitting="0",
-                        minimum_sparse_infill_area="175", xy_hole_compensation="0.006")
+                        minimum_sparse_infill_area="1000", bottom_shell_layers="16", xy_hole_compensation="0.006")
+        # The edge break is a 45 degree overhang. Keep the speed of the tooth walls there too.
+        settings.update({f"overhang_{i}_4_speed": "25" for i in range(1, 5)})
     if name.endswith("_foot"):
         # Fill the entire 5.60 mm slab, including the four pilot lands.
         settings["bottom_shell_layers"] = "28"
@@ -104,8 +106,10 @@ def reinforcement(name, pilot_d=DEFAULT.insert_hole_d):
     # them, and let Arachne close the small gaps between the wall loops round them. The corner
     # module uses the same shell count around the posts.
     if name in CORNER:
+        if name == "left_encoder_retainer":
+            settings["minimum_sparse_infill_area"] = "1000"
         if name == "left_corner_module":
-            settings.update(minimum_sparse_infill_area="50", resolution="0.001", enable_arc_fitting="0")
+            settings.update(minimum_sparse_infill_area="150", resolution="0.001", enable_arc_fitting="0")
         settings["top_shell_layers"] = settings["bottom_shell_layers"] = "7"
     # Avoid the two disconnected dots beside the USB roof, while keeping
     # both outer skins of the sill within the 0.01 mm edge tolerance.
@@ -240,8 +244,7 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
 
 
 def failed_roads(lines, name):
-    # The retainer uses one-layer slit bridges under the two M2 x 12 heads.
-    limit = {"left_base": 10, "left_plate": 8, "left_foot": 8, "left_encoder_retainer": 4.5}.get(name, 0)
+    limit = {"left_base": 10, "left_plate": 8, "left_foot": 8}.get(name, 0)
     # Allow only the tested dimple chord.
     if lines.get("unsupported_wall_feature") == "Overhang wall":
         if name.endswith("_battery_cap") and lines.get("unsupported_wall_z") == 0.6:
@@ -280,7 +283,7 @@ def verify_readme(report, readme, files, mark):
         if name in manifest.BATTERY:
             setting = "壁ループ4"
         if name == "left_wheel":
-            setting = "壁ループ2"
+            setting = "壁ループ4"
         if name in ARACHNE:
             setting += " ＋ Arachne"
         if latch_settings(name):

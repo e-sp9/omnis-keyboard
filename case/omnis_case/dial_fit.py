@@ -73,12 +73,12 @@ def inspect(rep, p, body):
         rep.expect(all(profile(layer, p, delta, .001) for layer in layers)
                    and (g.rect(0, 0, 6.5, 6.5)-part.slice(BACK-.01)).area() < .001
                    and marked(part.slice(BACK-.39), n)
-                   and (g.rect(0, DOT_Y, 9.4, .08)-solid).area() < .001, f"ダイヤル試験片 {n} の穴と刻印")
+                   and (g.rect(0, DOT_Y, 9.4, .08)-solid).area() < .001, f"ドラム試験片 {n} の穴と刻印")
         y = p.dial_outer_flat_y+p.dial_flat_gap+delta
         narrowed = layers[-1] + g.rect(0, y, 1., .04)
         detects(rep, not profile(narrowed, p, delta, .001) and not marked(solid, n),
                 f"試験片 {n} のD面を0.02 mm変更、刻印を埋める")
-    rep.add("- ダイヤル試験片の5穴で、丸面とD面の内外寸法、掛かり長、識別用の点を確認。")
+    rep.add("- ドラム試験片の5穴で、丸面とD面の内外寸法、掛かり長、識別用の点を確認。")
     ribs(rep, p, body)
 
 
@@ -109,7 +109,7 @@ def ribs(rep, p, body):
         layers = [part.slice(z) for z in np.arange(start + p.layer/2, start + dial.PAD_LENGTH, p.layer)]
         rep.expect(all(rib_profile(layer, p, tip, .004) for layer in layers)
                    and marked(part.slice(BACK-.39).translate((0, 2*DOT_Y)), n),
-                   f"ダイヤル試験片の圧入パッド {n}（先端の円 Ø{tip:.2f}）")
+                   f"ドラム試験片の圧入パッド {n}（先端の円 Ø{tip:.2f}）")
         if n == 3:
             detects(rep, not rib_profile(layers[0], p, tip + .04, .004), "パッドの内接円を0.04 mm変える")
     rep.add(f"- 奥の列の5穴で、パッド3か所の内接円 Ø{RIB_TIPS[0]:.2f}〜{RIB_TIPS[-1]:.2f}、パッドの間の丸面と識別用の点を確認。")

@@ -224,12 +224,14 @@ impl Layout {
         if dir == 0 {
             return;
         }
+        // Each pair is [push away (-1), pull down (+1)].
         let keys = if self.down(NAV) {
-            [0xaa, 0xa9]
+            [0xa9, 0xaa]
         } else if self.down(SHIFT) {
             [0xdb, 0xdc]
         } else {
-            [0xda, 0xd9]
+            // Viewed from the shaft tip, pulling the exposed rim down is CW (+1).
+            [0xd9, 0xda]
         };
         self.tap(key(keys[usize::from(dir > 0)]), out)
     }

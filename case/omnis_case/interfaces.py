@@ -611,6 +611,20 @@ def inspect(rep, p, lay, h, jobs):
         rep.add(f"- レンズの基準面まで {working:.3f} mm。")
 
 
+def encoder_relief(rep, module, saddle):
+    """Check both printed parts in card coordinates with the same oversized gauge.
+
+    The real pins and joints (left_corner.solder_tails) stay in the assembly
+    for switch clearance. The gauge includes 0.3 mm beyond the copper edges.
+    """
+    solder = g.union_all(f.patch(x, 0, 3.2, 5.0, -2.2, 0.0) for x in (-5.77, 5.77))
+    solder += f.patch(0, -7.5, 7.6, 2.6, -2.2, 0.0)
+    for label, part in (("モジュール", module), ("押さえ", saddle)):
+        hit = abs((solder ^ part).volume())
+        rep.expect(hit < EPS, f"{label}のはんだ逃げ")
+        rep.add(f"- 高さ2.2 mmのはんだと{label}の干渉 {hit:.3f} mm³。")
+
+
 def corner(rep, p, lay, h):
     from . import left_corner
 
@@ -620,12 +634,9 @@ def corner(rep, p, lay, h):
     width = dimensions(card)[0]
     reach = -card.bounding_box()[1]
     saddle = local(local(h["saddle"], face), enc)
-    solder = g.union_all(f.patch(x, 0, 2.8, 2.5, -1.0, 0.0) for x in (-6.6, 6.6))
-    solder += f.patch(0, -7.5, 7.0, 2.0, -1.0, 0.0)
-    rep.expect(
-        width >= 16.4 and reach >= 8.6 and (solder ^ saddle).volume() < EPS,
-        "小基板の幅・端子側の奥行きとはんだ逃げ",
-    )
+    module = local(local(h["corner_module"], face), enc)
+    rep.expect(width >= 16.4 and reach >= 8.6, "小基板の幅と端子側の奥行き")
+    encoder_relief(rep, module, saddle)
     locks = corner_lock(p, lay, h)
     rep.expect(min(locks) > 0.1, "左モジュールの内外の拘束")
     rep.add(

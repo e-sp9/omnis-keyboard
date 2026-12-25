@@ -5,18 +5,11 @@ import unittest
 import numpy as np
 
 from check import Report
-from omnis_case import assembly, control_frame, dial_fit, encoder_tilt, geom, left_checks, left_corner
+from omnis_case import assembly, control_frame, dial_fit, encoder_tilt, geom, left_checks, left_corner, satellite_checks
 from omnis_case.params import DEFAULT
 
 
 class EncoderCalibration(unittest.TestCase):
-    def test_reference_is_independent_of_user_fit(self):
-        p = DEFAULT.with_(dial_radial_gap=.015, dial_flat_gap=.040, dial_key_gap=.075,
-                          dial_inner_flat_gap=.022, dial_rib_tip_d=5.95, dial_measured_d=6.05)
-        reference = encoder_tilt.old_parts(p)
-        self.assertEqual({name: encoder_tilt.stl_sha(part) for name, part in reference.items()},
-                         encoder_tilt.REFERENCE_SHA256)
-
     def test_measured_shaft_and_full_tolerance_have_different_lower_limits(self):
         for tip in (5.90, 5.95):
             p = DEFAULT.with_(dial_rib_tip_d=tip)
@@ -26,15 +19,14 @@ class EncoderCalibration(unittest.TestCase):
             with self.assertRaises(ValueError):
                 dial_fit.shaft_sizes(p.with_(dial_measured_d=6.00))
 
-    def test_singular_vector_can_exceed_every_axis(self):
-        v = np.array([1., 1., 1.]) / np.sqrt(3.)
+    def test_drum_bends_with_the_retainer(self):
+        """The limit applies to the sum. Either part alone may pass."""
         C = np.zeros((6, 6))
-        C[:3, :3] = .020 * np.outer(v, v)
-        travel, _, _, axis, _ = encoder_tilt.worst_load(DEFAULT, C, np.zeros(3))
-        self.assertGreater(travel, .10)
-        self.assertAlmostEqual(abs(axis @ v), 1.)
-        for u in np.eye(3):
-            self.assertLess(encoder_tilt.rim_response(C, np.zeros(3), np.zeros(3), u*5)[0], .095)
+        C[:3, :3] = .012 * np.eye(3)
+        D = .012 * np.eye(3)
+        for _, rim, drum, _ in encoder_tilt.load_case(DEFAULT, C, np.zeros(3), D)[:4]:
+            self.assertTrue(encoder_tilt.passes(0., rim, 0.) and encoder_tilt.passes(0., drum, 0.))
+            self.assertFalse(encoder_tilt.passes(0., rim + drum, 0.))
 
     def test_lands_disappear_when_toolpath_is_rounded_to_a_circle(self):
         p = DEFAULT
@@ -42,6 +34,34 @@ class EncoderCalibration(unittest.TestCase):
             dial = left_corner.dial(p, ribs=pads)
             layer = dial.slice(-1.)
             self.assertEqual(dial_fit.rib_profile(layer, p, 5.85, .004), pads)
+
+
+class EdgeClearance(unittest.TestCase):
+    def failures(self, p):
+        rep = Report()
+        satellite_checks.check_edges(rep, p)
+        return " ".join(rep.failures)
+
+    def test_production_edges(self):
+        self.assertEqual(self.failures(DEFAULT), "")
+        gaps = satellite_checks.board_margins(DEFAULT)
+        for name, value in (("tab", .90), ("slot", 1.35), ("socket", .875), ("switch", 1.175)):
+            self.assertAlmostEqual(gaps[name], value)
+
+    def test_card_front_clips_tab_margin(self):
+        self.assertIn("小基板のランド", self.failures(DEFAULT.with_(encoder_front=2.5)))
+
+    def test_socket_and_harness_land_edges(self):
+        board = list(DEFAULT.corner_board)
+        board[:2] = [(x, -16.4 + .35) for x, y in board[:2]]
+        self.assertIn("コーナー基板のランド", self.failures(DEFAULT.with_(corner_board=tuple(board))))
+        self.assertIn("コーナー基板のランド", self.failures(DEFAULT.with_(corner_lead_y=2.65)))
+        self.assertIn("小基板のランド", self.failures(DEFAULT.with_(encoder_lead_x=12.4)))
+
+    def test_drill_edges(self):
+        self.assertIn("小基板の穴", self.failures(DEFAULT.with_(encoder_ear_xy=(12., -13.4))))
+        self.assertIn("コーナー基板の穴", self.failures(DEFAULT.with_(corner_locators=((-22.8, 2.5), (22.8, 2.35)))))
+
 
 class DialAccess(unittest.TestCase):
     @classmethod
@@ -58,21 +78,95 @@ class DialAccess(unittest.TestCase):
     def test_production_window(self):
         self.assertEqual(self.inspect(self.wheel, self.frame), "")
 
-    def test_small_wheel_recessed(self):
-        small = encoder_tilt.reference_params(DEFAULT)
-        wheel = left_corner.dial_core(small, True, 192)
-        self.assertIn("出代不足", self.inspect(geom.move(wheel, *left_corner.dial_frame(small)), self.frame))
+    def test_router_stock_needs_relief_at_inside_corners(self):
+        p = DEFAULT
+        stock = satellite_checks.router_stock(p)
+        self.assertAlmostEqual((stock ^ self.module).volume(), 0.)
+        sharp = geom.grow(left_corner.board_outline(p), p.card_gap, True)
+        self.assertGreater((stock - geom.prism(sharp, 0, 50)).volume(), .5)
 
-    def test_wider_throat_exposes_shelf(self):
-        widened = self.frame - geom.box(-8.5, 13.5, 19., 21., -1.2, .1)
+    def test_wire_ends_cannot_lift_the_board(self):
+        self.assertTrue(satellite_checks.solder_relief(DEFAULT, self.module))
+        for x in (-5., 0., 5.):
+            bump = geom.box(x-.1, x+.1, 7., 8., 4.4, 5.0)
+            self.assertFalse(satellite_checks.solder_relief(DEFAULT, self.module + bump))
+
+    def test_solder_gauge_rejects_shallow_shelves_on_both_parts(self):
+        from omnis_case.interfaces import encoder_relief, local
+
+        frame = left_corner.encoder_transform(DEFAULT)
+        module = local(self.module, frame)
+        saddle = local(left_corner.encoder_saddle(DEFAULT), frame)
+        rep = Report()
+        encoder_relief(rep, module, saddle)
+        self.assertEqual(rep.failures, [])
+        for x in (5.77, -5.77):
+            for y in (0., -2.35, 2.35):
+                shelf = geom.box(x - .2, x + .2, y - .1, y + .1, -2.4, -.95)
+                rep = Report()
+                encoder_relief(rep, module + shelf, saddle + shelf)
+                self.assertEqual(rep.failures, ["モジュールのはんだ逃げ", "押さえのはんだ逃げ"])
+
+    def test_switch_limits_the_upper_fillet_but_not_the_lower_one(self):
+        from omnis_case import fixtures, shell
+        from omnis_case.interfaces import local
+
+        p = DEFAULT
+        lay = assembly.layout(p, "left")
+        switch = left_corner.corner_items(p, lay)["corner_switch"]
+        body = local(local(switch, shell.ball_cup_frame(p, lay)), left_corner.encoder_transform(p))
+        for x, height in ((-5.77, 1.60), (5.77, 2.20)):
+            fillet = fixtures.patch(x, 0, 3.2, 5., -height, 0.)
+            self.assertGreater(fillet.min_gap(body, 1), .20)
+        overfilled = fixtures.patch(-5.77, 0, 3.2, 5., -2.2, 0.)
+        self.assertGreater((overfilled ^ body).volume(), 1.)
+
+    def test_module_seats_before_retainer_even_with_print_allowance(self):
+        from omnis_case import shell
+        from omnis_case.interfaces import local
+
+        frame = shell.ball_cup_frame(DEFAULT, assembly.layout(DEFAULT, "left"))
+        foot = local(assembly.foot_world(DEFAULT, "left"), frame)
+        for back, passes in ((26., True), (26.2, False), (26.4, False)):
+            rep = Report()
+            saddle = left_corner.encoder_saddle(DEFAULT.with_(retainer_z=(16.6, back)))
+            play = left_checks.seating_order(rep, self.module, saddle, foot)
+            self.assertAlmostEqual(play, .14, places=3)
+            self.assertEqual(not rep.failures, passes)
+
+    def test_retainer_pressure_rejects_a_damaged_head_seat(self):
+        from omnis_case import parts
+
+        p = DEFAULT
+        saddle = left_corner.encoder_saddle(p)
+        z = parts.ball_cup_flange_top_z(p) + p.retainer_grip
+        for x, y in p.retainer_screws:
+            for width, passes in ((0., True), (2., False), (4., False)):
+                body = saddle
+                if width:
+                    body -= geom.box(x - 2, x - 2 + width, y - 2, y + 2, z - 1, z + 1)
+                rep = Report()
+                left_checks.bearing_pressure(rep, "押さえ", body, z, p.retainer_screws, 35., 50 / 3)
+                self.assertEqual(not rep.failures, passes)
+
+    def test_small_wheel_recessed(self):
+        small = DEFAULT.with_(dial_d=28.)
+        wheel = geom.move(left_corner.dial(small), *left_corner.dial_frame(small))
+        self.assertIn("出代不足", self.inspect(wheel, self.frame))
+
+    def test_wide_slot_exposes_shelf(self):
+        widened = self.frame - geom.box(-7.5, 7.5, -26., 4., -2., .1)
         self.assertIn("露出", self.inspect(self.wheel, widened))
+
+    def test_low_drum_is_level_with_the_clicks(self):
+        self.assertIn("段差", self.inspect(self.wheel.translate((0, 0, 1.)), self.frame))
 
     def test_load_uses_remaining_clearance(self):
         rep = Report()
-        left_checks.running_clearance(rep, DEFAULT, .75)
+        left_checks.running_clearance(rep, DEFAULT, .78)
         self.assertIn("回転すき間不足", " ".join(rep.failures))
 
-    def test_ear_driver_needs_wheel_removed(self):
+    def test_card_screws_can_be_driven_with_the_wheel_on(self):
         from omnis_case import fasteners, joint_checks, shell
 
         lay = assembly.layout(DEFAULT, "left")
@@ -85,9 +179,47 @@ class DialAccess(unittest.TestCase):
         ears = [j for j in fasteners.joints(DEFAULT, lay) if j.group == "エンコーダー基板"]
         self.assertEqual(len(ears), 2)
         for j in ears:
-            self.assertEqual(set(joint_checks.installed(j, h)), {"saddle", "encoder"})
+            self.assertEqual(set(joint_checks.installed(j, h)), {"saddle", "encoder", "wheel"})
             self.assertEqual(joint_checks.measure(DEFAULT, j, h)[0], [])
-            self.assertGreater((j.driver() ^ h["wheel"]).volume(), joint_checks.EPS)
+            self.assertLess((j.driver() ^ h["wheel"]).volume(), joint_checks.EPS)
+
+    def test_both_retainer_screws_accessible(self):
+        from omnis_case import fasteners, shell
+
+        lay = assembly.layout(DEFAULT, "left")
+        wheel = geom.move(self.wheel, *shell.ball_cup_frame(DEFAULT, lay))
+        bars = [j for j in fasteners.joints(DEFAULT, lay) if j.group == "押さえ"]
+        self.assertEqual([j.length for j in bars], [6, 6])
+        for j in bars:
+            self.assertGreater(j.driver().min_gap(wheel, 3), .5)
+
+    def test_backup_catches_one_missing_foot_and_partial_contact(self):
+        from omnis_case.interfaces import local
+
+        wall = local(self.module, left_corner.encoder_transform(DEFAULT)).translate((0, 0, -1.6))
+        self.assertTrue(satellite_checks.backup(wall))
+        for x in (-5., 5.):
+            for left, right in ((-.8, .8), (-.1, .1), (.40, .60)):
+                gap = geom.box(x + left, x + right, 5., 6.5, -1., 0.)
+                self.assertFalse(satellite_checks.backup(wall - gap))
+
+    def test_loose_screws_allow_rim_play(self):
+        from omnis_case import fasteners
+
+        p = DEFAULT
+        lay = assembly.layout(p, "left")
+        card = encoder_tilt.card_frame(p, lay)
+        h = left_corner.corner_items(p, lay)
+        stack = card(h["encoder"] + h["wheel"])
+        carrier = card(h["saddle"])
+        stops = carrier + card(h["corner_module"] + h["corner_pcb"] + h["corner_sockets"])
+        heads = geom.union_all(card(j.screw()) for j in fasteners.joints(p, lay) if j.group == "エンコーダー基板")
+        for lift in (0., .05):
+            screws = heads.translate((0., 0., lift))
+            contacts = encoder_tilt.bearing_vertices(stack, carrier, screws, p.pcb_t)
+            play = sum(encoder_tilt.rigid_play(stack, stops + screws, pt, d, contacts, p.pcb_t)[1]
+                       for _, pt, d, _ in encoder_tilt.pushes(p)[4:])
+            self.assertEqual(encoder_tilt.passes(play, 0., 0.), lift == 0.)
 
     def test_largest_pilot_preserves_left_post_wall(self):
         from omnis_case import fasteners, joint_checks, shell

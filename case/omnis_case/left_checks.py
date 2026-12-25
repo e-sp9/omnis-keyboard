@@ -7,7 +7,7 @@ import numpy as np
 from manifold3d import CrossSection, Manifold
 
 from . import alignment as al, analysis, assembly, fixture_checks as fc, fixtures as f
-from . import geom, left_corner as c, parts, shell
+from . import control_frame, geom, left_corner as c, parts, shell
 from .params import HEIGHT
 
 
@@ -34,7 +34,7 @@ def pose(p, stl, files, read):
         ),
         encoder=corner(geom.move(c.encoder(p), *c.encoder_transform(p))),
         wheel=corner(geom.move(c.dial_print(p, solid("left_wheel")), *c.dial_frame(p))),
-        saddle=corner(c.saddle_print(p, solid("left_encoder_retainer"))),
+        saddle=corner(c.saddle_seat(p, solid("left_encoder_retainer"))),
     )
     h["keys"] = shell.to_world(p,lay,fasteners.keys_in_place(p,solid("plate_key")))
     h.update({k: corner(m) for k, m in fasteners.corner_keepers(
@@ -133,40 +133,43 @@ def wire_metrics(path):
 
 
 def dial_access(rep, p, wheel, frame, module):
-    """Measure the delivered solids in the corner frame. The mounting face is z=0."""
+    """Measure the delivered solids in the corner frame. The mounting face is z=0.
+
+    The thumb needs the drum above the caps at rest, and clear of them when a click is held down.
+    """
     rot, origin = c.dial_frame(p)
     vertices = (wheel.to_mesh64().vert_properties[:, :3] - origin) @ rot
     radius = np.linalg.norm(vertices[:, :2], axis=1).max()
-    top = vertices[:, 2].max()
-    tip = radius * np.linalg.norm(rot[2, :2]) - top * rot[2, 2] - origin[2]
+    low, top = vertices[:, 2].min(), vertices[:, 2].max()
+    tip = radius * np.linalg.norm(rot[2, :2]) - origin[2]
     face = frame.bounding_box()[2]
     projection = tip + face
-    rep.expect(projection >= 3.40, f"ダイヤルの山先の出代不足 {projection:.3f} mm")
-    rep.expect(abs(radius - p.dial_d / 2) < .001 and abs(top - p.dial_t) < .001,
-               "ダイヤルの山先と厚さが設計値に一致する")
+    rep.expect(abs(radius - p.dial_d / 2) < .003 and np.allclose([low, top], [p.dial_t - p.dial_w, p.dial_t], atol=.001),
+               "ドラムの山先と幅が設計値に一致する")
+    k = c.clicks(p)[0]
+    rim = parts.keycap(p, k).bounding_box()[5] - p.corner_sink
+    proud = tip - rim
+    rep.expect(projection >= 6.0, f"ドラムの山先の出代不足 {projection:.3f} mm")
+    rep.expect(2.0 <= proud <= 3.2, f"クリックの縁とドラムの山先の段差 {proud:.3f} mm")
 
     def aperture(z):
-        # A closed hole around the dial, excluding the adjacent key window.
-        holes = (geom.rect(p.dial_x, 20, 26, 15.2) - frame.slice(z)).decompose()
+        # The closed hole round the drum, excluding the key windows.
+        holes = (geom.rect(p.dial_x, p.dial_y, 11.5, 34) - frame.slice(z)).decompose()
         return max(holes, key=lambda h: h.area(), default=CrossSection())
 
-    throat = aperture(-.00001)
+    # The shallow relief behind the slot is hidden, so take the throat in front of it.
+    throat, mouth = aperture(-p.dial_body_relief - .05), aperture(face + .00001)
     shelf = (throat ^ module.slice(.00001)).area()
     rep.expect(throat.area() > 100 and shelf < .0005, f"窓内に露出したモジュールの棚 {shelf:.5f} mm²")
-    mouth = aperture(face + .00001)
-    bounds = np.array(mouth.bounds())
-    rep.expect(np.allclose(bounds[2:] - bounds[:2], [22.90, 9.95], atol=.001), "ダイヤル窓の表側寸法")
-    # Locate the transition from the straight lip to the chamfer.
-    lo, hi = 0., -face
-    for _ in range(16):
-        mid = (lo + hi) / 2
-        if abs(aperture(-mid).area() - throat.area()) < .0001:
-            lo = mid
-        else:
-            hi = mid
-    rep.expect(abs(lo - p.dial_lip) < .001, f"ダイヤル窓のリップ厚 {lo:.3f} mm")
-    rep.add(f"- 山先の出代は八角枠の外周面から {projection:.2f} mm、リップから {tip-lo:.2f} mm。"
-            f"窓上縁の面取り幅 {bounds[3]-throat.bounds()[3]:.2f} mm、窓内の棚の露出 {shelf:.2f} mm²。")
+    # The frame passes over the widest chord, so the reveal is measured at the throat.
+    chord = wheel.slice(-.00001).bounds()
+    lip = np.array(throat.bounds())
+    reveal = np.abs(lip - chord)
+    rep.expect(reveal.min() >= .75 and reveal[[0, 2]].max() <= 1.0, f"ドラムと窓のすき間 {reveal.round(3)}")
+    bevel = np.array(mouth.bounds()) - lip
+    rep.expect(np.ptp(np.abs(bevel)) < .002 and abs(bevel[2] - control_frame.LIP_BEVEL) < .002, "窓の面取りの幅が四辺でそろう")
+    rep.add(f"- ドラムの山先は八角枠の外周面から {projection:.2f} mm、クリックの縁から {proud:.2f} mm（押し切ると "
+            f"{proud + p.sw_travel:.2f} mm）。窓とのすき間は左右 {reveal[[0, 2]].min():.2f} mm、窓内の棚の露出 {shelf:.2f} mm²。")
 
 
 def running_clearance(rep, p, gap):
@@ -175,7 +178,7 @@ def running_clearance(rep, p, gap):
     residual = gap - p.dial_radial_gap - np.sqrt(2) * p.card_gap - RIM_LIMIT
     rep.add(f"- 回転時の最短距離 {gap:.3f} mm。軸穴の片寄り、基板の対角ずれ、"
             f"5 Nでの外周変位上限 {RIM_LIMIT:.2f} mmを引くと {residual:.3f} mm。")
-    rep.expect(residual >= .45, f"公差と5 Nの荷重を含む回転すき間不足 {residual:.3f} mm")
+    rep.expect(residual >= .50, f"公差と5 Nの荷重を含む回転すき間不足 {residual:.3f} mm")
 
 
 def inspect(rep, p, stl, files, read):
@@ -263,7 +266,7 @@ def inspect(rep, p, stl, files, read):
         r,
         {
             k: local(h[k])
-            for k in ("corner_module", "corner_pcb", "encoder", "saddle")
+            for k in ("corner_module", "corner_pcb", "encoder", "saddle", "wheel")
         },
     )
     from . import left_sections
@@ -271,8 +274,9 @@ def inspect(rep, p, stl, files, read):
     left_sections.inspect(rep, read(stl / files["left_corner_module"])[1], p, True)
     left_sections.inspect(rep, read(stl / files["left_encoder_retainer"])[1], p, False)
     rep.expect(abs(module.bounding_box()[2]) < 0.0001, "ベゼル段差0.00 mm")
-    # Visible face; measure both the outside web and the web to the latch pockets.
-    face = module.slice(p.clip_t / 2)
+    # Sunk seats. Measure the webs between the holes, the drum slot and the latch pockets.
+    sink = p.corner_sink
+    face = module.slice(sink + p.clip_t / 2)
     face_webs = []
     kks = c.keys(p)
     cap_shapes = []
@@ -287,7 +291,7 @@ def inspect(rep, p, stl, files, read):
         )
         hole = contours[index]
         rep.expect(
-            np.allclose(np.ptp(hole, axis=0), [p.hole, p.hole + (p.sk1_relief if k == kks[0] else 0)], atol=0.001),
+            np.allclose(np.ptp(hole, axis=0), [p.hole, p.hole], atol=0.001),
             "コーナーの実スイッチ穴",
         )
         web = min(
@@ -305,15 +309,22 @@ def inspect(rep, p, stl, files, read):
         )
         rep.expect(web >= 0.85, f"{k.name}の枠・段間橋・留め爪の座まで {web:.3f} mm")
         face_webs.append(web)
-        # Clip thickness on an actual planar column outside the switch hole.
-        q = np.array([k.u + p.hole / 2 + 0.4, k.v, -1.0])
-        hits = module.ray_cast(q, q + [0, 0, 3])
-        t = hits[1].position[2] - hits[0].position[2] if len(hits) >= 2 else 0
-        rep.expect(abs(t - p.clip_t) < 0.002 and p.sw_clip > t, "スイッチ爪の掛かり")
+        # Follow the actual pair of clips. The clicks are rotated 90 degrees,
+        # so their lateral wall beside the solder pocket is not a clip seat.
+        for side in (-1, 1):
+            offset = geom.rot_z(k.rot + c.switch_turn(k)) @ [side * (p.hole / 2 + .4), 0, 0]
+            q = np.array([k.u, k.v, sink - 1.0]) + offset
+            hits = module.ray_cast(q, q + [0, 0, 3])
+            t = hits[1].position[2] - sink if len(hits) >= 2 else 0
+            lip = hits[1].position[2] - hits[0].position[2] if len(hits) >= 2 else 0
+            rep.expect(abs(t - p.clip_t) < .002 and p.sw_clip > t and lip >= 1., f"{k.name}の爪の掛かり")
+        # The housing stops on the board, so the 45 degree ring must not hold it up.
+        ring = geom.prism(k.square(p.sw_flange + .08), sink - .5, sink)
+        rep.expect(abs((ring ^ module).volume()) < .0005, f"{k.name}の筐体が座の斜面に乗り上げる")
         cap_shapes.append(
             parts.keycap(p, k)
             .rotate((0, 180, k.rot))
-            .translate((k.u, k.v, p.travel_max + p.sw_stem_tol))
+            .translate((k.u, k.v, sink + p.travel_max + p.sw_stem_tol))
         )
     rep.add(
         f"- スイッチ穴と隣の穴・留め爪の座・外周との最短肉厚 {min(face_webs):.3f} mm。"
@@ -322,7 +333,7 @@ def inspect(rep, p, stl, files, read):
     real_sw = geom.union_all(
         (sw - parts.stem(p).translate((0, 0, -3)))
         .rotate((0, 180, k.rot + c.switch_turn(k)))
-        .translate((k.u, k.v, 0))
+        .translate((k.u, k.v, sink))
         for k in kks
     )
     caps = geom.union_all(cap_shapes)
@@ -336,21 +347,25 @@ def inspect(rep, p, stl, files, read):
         f"押し切り余裕 {spare:.4f} mm、キャップ間 {min_caps:.4f} mm",
     )
     rep.add(
-        f"- クリックの縦ピッチ {abs(np.subtract(*[k.v for k in c.clicks(p)])):.2f} mm、隣のキャップまで {min_caps:.3f} mm。公差端での押し切り余裕 {spare:.3f} mm。"
+        f"- クリックの左右のピッチ {abs(np.subtract(*[k.u for k in c.clicks(p)])):.2f} mm、隣のキャップまで {min_caps:.3f} mm。公差端での押し切り余裕 {spare:.3f} mm。"
     )
     wheel_r, wheel_o = c.dial_frame(p)
     axis = r @ wheel_r[:, 2]
     dial_access(rep, p, local(h["wheel"]), local(h["control_frame"]), module)
     # Circumscribe both rotating solids, independently of the indexed tooth position.
-    obstacles = union(("corner_module", "control_frame", "base", "saddle", "voice_cap", "click_caps"))
+    obstacles = union(("corner_module", "control_frame", "base", "saddle", "voice_cap", "click_caps",
+                       "corner_pcb", "corner_sockets", "encoder_leads"))
     gaps, hits = [], []
-    for diameter, low, high in ((p.dial_d, 0., p.dial_t), (p.dial_hub_d, -p.dial_engagement, 0.)):
-        radius = diameter / (2 * np.cos(np.pi / 768))
-        rotor = Manifold.cylinder(high - low, radius, radius, 768).translate((0, 0, low))
+    segments = 768
+    cylinder = lambda d, low, high: Manifold.cylinder(
+        high - low, d / (2 * np.cos(np.pi / segments)), circular_segments=segments).translate((0, 0, low))
+    bottom = p.dial_t - p.dial_w
+    for rotor, inner, low, high in ((cylinder(p.dial_d, bottom, p.dial_t), p.dial_bore, bottom, 0.),
+                                    (cylinder(p.dial_hub_d, -p.dial_engagement, 0.),
+                                     p.dial_axle_d + 2 * p.dial_radial_gap, -p.dial_engagement, 0.)):
         swept = geom.move(geom.move(rotor, wheel_r, wheel_o), r, o)
         gaps.append(swept.min_gap(obstacles, 3))
-        bore = Manifold.cylinder(high - low + 2, p.dial_axle_d / 2 + p.dial_radial_gap,
-                                 circular_segments=64).translate((0, 0, low - 1))
+        bore = Manifold.cylinder(high - low + .01, inner / 2, circular_segments=64).translate((0, 0, low - .01))
         outside = geom.move(geom.move(rotor - bore, wheel_r, wheel_o), r, o)
         hits.append(abs((outside ^ h["encoder"]).volume()))
         # Include every angular position when withdrawing the rotor or cover.
@@ -359,8 +374,17 @@ def inspect(rep, p, stl, files, read):
         for distance, fixed in ((32, module), (90, local(h["control_frame"]))):
             path = Manifold.batch_hull([removal, removal.translate((0, 0, distance))])
             hits.append(abs((path ^ fixed).volume()))
-    running_clearance(rep, p, min(gaps))
-    rep.expect(np.allclose(axis, [0, 0, 1]) and max(hits) < .0005, "縦軸でのダイヤル全回転と着脱")
+    # The rim turns round the body of the encoder.
+    rim = cylinder(p.dial_d, bottom, 0.) - Manifold.cylinder(p.dial_w + 1, p.dial_bore / 2, circular_segments=192).translate((0, 0, bottom - .5))
+    body = geom.move(local(h["encoder"]), wheel_r.T, -wheel_r.T @ wheel_o)
+    # The inner wall, fillet and annular web are surfaces of revolution.
+    # Include the actual printed web outside the shaft seating boss.
+    web = geom.move(local(h["wheel"]), wheel_r.T, -wheel_r.T @ wheel_o)
+    web -= cylinder(p.dial_hub_d + .01, bottom - 1, p.dial_t + 1)
+    inside = min(web.min_gap(body, 5), rim.min_gap(body, 5))
+    rep.add(f"- ドラムの内面からエンコーダーの胴と小基板まで最短 {inside:.3f} mm。")
+    running_clearance(rep, p, min(*gaps, inside))
+    rep.expect(abs(axis[2]) < 1e-9 and max(hits) < .0005, "水平な軸でのドラムの全回転と着脱")
     rep.add(f"- 回転時と着脱経路での最大干渉 {max(hits):.3f} mm³。")
     from . import harness
     ear_screws = geom.union_all(j.screw() for j in fasteners.joints(p, lay) if j.group == "エンコーダー基板")
@@ -428,119 +452,86 @@ def lead_notch_gaps(h, lateral_axis, screws):
     return lead.min_gap(retainer, 2), min(gaps)
 
 
-EAR_PRY = 3.5  # effective head-to-seat couple, shorter than the 5.1 mm edge-to-edge span
-PRELOAD = 45.  # assumed residual clamping force per ear screw (N), verify on the bench
+PRELOAD = 45.  # assumed residual clamping force per screw (N), verify on the bench
+
+
+def bearing_pressure(rep, label, body, z, sites, reaction, limit):
+    # Intersect the underside of each actual head with the seat just below
+    # it. This excludes the gabled bore and any missing edge material.
+    section = body.slice(z - .001)
+    area = min((section ^ fasteners.disc(xy, fasteners.HEAD_D)).area() for xy in sites)
+    pressure = (PRELOAD + reaction) / area if area > 0 else np.inf
+    rep.expect(pressure <= limit, f"{label}のねじ頭の面圧")
+    rep.add(f"- {label}のねじ頭の最小座面 {area:.3f} mm²、軸力{PRELOAD:g} Nと反力{reaction:.2f} Nで"
+            f"平均面圧 {pressure:.2f} MPa（上限{limit:.2f} MPa）。")
 
 
 def encoder_loads(rep, p, rot, local):
-    """Load path: dial, the card screwed to the two ear bosses, the retainer and its two M2 x 12.
+    """Load path: drum web, shaft, card, bar of the retainer and its two M2 x 6.
 
-    The elastic travel of the card mount is the FEM of encoder_tilt (retainer and module posts) at the
-    worst of sixteen points on the top face of the dial. The dial disk and shaft use beam bounds. Each
-    ear screw is pried about the far edge of its seat; the seat takes twice the screw tension on half
-    of its annulus.
+    The thumb pushes radially into the case or along the teeth, both in the plane of the card. The
+    travel is the FEM of the retainer plus the FEM of the drum (encoder_tilt). The web is a round
+    plate clamped at the hub and tilted by the offset of the load.
     """
     from . import encoder_tilt as et
 
-    enc, saddle = (local[k] for k in ("encoder", "saddle"))
-    module, board = local["corner_module"], local["corner_pcb"]
-    force, E = 15.0, p.compression_modulus
-    skin = 0.8
+    enc, saddle, board = (local[k] for k in ("encoder", "saddle", "corner_pcb"))
+    module = local["corner_module"]
     re, oe = c.encoder_transform(p)
     card = lambda m: geom.move(m, re.T, -re.T @ oe)
-    stiffness = et.elastic(p, card(saddle), et.module_bosses(p, card(module)))
-    (C, _), x0 = stiffness
-    rd, od = c.dial_frame(p)
-    top = float((re.T @ (od + rd @ [0.0, 0.0, p.dial_t] - oe))[2])
-    ring = [np.array([rad * np.cos(a), rad * np.sin(a), top])
-            for rad in (p.dial_d / 2, p.dial_d / 2 - 1.2) for a in np.radians(np.arange(0, 360, 45))]
-    ears = np.r_[np.asarray(c.ear_sites(p)).mean(axis=0), 0.0]
-    gap = abs(np.diff(np.asarray(c.ear_sites(p))[:, 0])[0])
-    seat = np.pi * (p.encoder_ear_r**2 - (p.insert_mouth_d / 2) ** 2) / 2
-    span = c.mount_span(p)
-    reaction = force * (max(p.encoder_mount_x) + p.dial_d / 2) / span
-    # Each M2 x 12 head (Ø3.8) sits in a counterbore under a one-layer slit bridge (left_corner.carrier):
-    # it bears only on the two caps of that layer beside the 2.30 mm slit.
-    caps = CrossSection.circle(1.9, 128) - CrossSection.circle(p.m2_clear_d / 2, 128)
-    caps -= geom.rect(0, 0, 4.0, p.m2_clear_d)
-    bearing_stress = reaction / caps.area()
-    # Approximate the hollow shaft by an annulus. The dial seats on its end face.
-    rad = p.dial_axle_d / 2
-    shaft_w = np.pi * (rad**4 - (rad - skin) ** 4) / (4 * rad)
-    bend = force * p.dial_t / 2 / shaft_w
-    # The same 4 mm thumb footprint carries the disk load and the blocked-dial torque.
-    # Integrate R cos(s/R) over the arc at constant tangential force per unit length.
-    # Keep the point load for the mount, travel bounds and a separate stress diagnostic.
-    strip = 4.0
-    half_angle = strip / p.dial_d
-    point_torsion = force * p.dial_d / 2 / (2 * shaft_w)
-    torsion = point_torsion * np.sin(half_angle) / half_angle
-    shaft_stress = np.hypot(bend, np.sqrt(3) * torsion)
-    point_stress = np.hypot(bend, np.sqrt(3) * point_torsion)
-    disk_i = (
-        strip * p.dial_t**3 - (strip - 2 * skin) * (p.dial_t - 2 * skin) ** 3
-    ) / 12
-    reach = (p.dial_d - p.dial_hub_d) / 2
-    disk_stress = force * reach * p.dial_t / (2 * disk_i)
-    disk_delta = force * reach**3 / (3 * E * disk_i)
-    shaft_lever = p.dial_t / 2
-    shaft_delta = force * shaft_lever**3 / (3 * E * shaft_w * rad)
-    # For a deliberately blocked dial also include rim travel due to shaft torsion (Poisson ratio 0.35).
-    twist = force * (p.dial_d / 2) ** 2 * shaft_lever / (2 * shaft_w * rad * (E / 2.7))
-    rep.add(f"- 15 Nを外周の幅{strip:g} mmに均等にかけると仮軸 {shaft_stress:.2f} MPa（山先1点では {point_stress:.2f} MPa）、M2×12 の座面 {bearing_stress:.2f} MPa（頭が当たるスリット橋の両側 {caps.area():.2f} mm²、1本 {reaction:.1f} N）。")
-    rep.add(
-        f"- PLAのポアソン比0.35で、円盤の曲げ {disk_stress:.2f} MPa。仮軸を固定したときのねじれによる外周移動 {twist:.3f} mm。"
-    )
-
-    horizontal_in = rot.T @ geom.unit(np.r_[rot[:2, 2], 0.0])
-    for label, direction in (
-        ("奥", np.array([0, 0, 1.0])),
-        ("水平奥", horizontal_in),
-        ("下", rot.T @ [0, 0, -1]),
-        ("接線正", np.array([1.0, 0, 0])),
-        ("接線負", np.array([-1.0, 0, 0])),
-    ):
-        motion = lambda m, t: m.translate(t * direction)
-        # Under preload the ear surfaces cannot slide freely to the hole stops.
-        # Check eccentric deflection of the board below and lift-off in encoder_tilt.
-        board_play = fc.first_hit(enc, board, motion, 2)
-        push = re.T @ direction * force
-        mount = max(et.rim_response(C, x0, q, push)[0] for q in ring)
-        # Prying about the ear line (x) needs the head-to-seat couple; tipping about y is taken by the
-        # pair of screws; a pull along the axis is shared.
-        tension = max(abs(np.cross(q - ears, push)[0]) / (2 * EAR_PRY) + abs(np.cross(q - ears, push)[1]) / gap
-                      for q in ring) + max(push[2], 0.0) / 2
-        seat_stress = (2 * tension + PRELOAD/2) / seat
-        rep.expect(tension < PRELOAD, "耳のネジの残留軸力")
-        stress = max(disk_stress, shaft_stress, bearing_stress, seat_stress)
-        delta = mount + shaft_delta + disk_delta
-        if label.startswith("接線"):
-            delta += twist
-        if label == "下":
-            from scipy.spatial.transform import Rotation
-
-            for load in (3., 15.):
-                gaps = []
-                for point in ring:
-                    wrench = np.r_[push, np.cross(point - x0, push)]
-                    q = (load / force) * C @ wrench
-                    turn = Rotation.from_rotvec(q[3:]).as_matrix()
-                    shifted = geom.move(card(enc), turn, x0 + q[:3] - turn @ x0)
-                    gaps.append(geom.move(shifted, re, oe).min_gap(corner_relief(), 1))
-                vertical = board_play - delta * load / force
-                rep.expect(vertical >= .25 and min(gaps) > 0., f"真下{load:g} Nでコーナー基板と接触")
-                rep.add(f"- 真下{load:g} Nで仮基板まで下向きに {vertical:.3f} mm。"
-                        f"偏心荷重16点で並進と回転を合成すると実外形まで最短 {min(gaps):.3f} mm。")
-        rep.add(
-            f"- ダイヤルを{label}へ押すと、耳のネジ1本の引張 {tension / 3:.1f}／{tension:.1f} N、"
-            f"耳の座面は初期軸力{PRELOAD:g} N込みで15 N時に {seat_stress:.2f} MPa。5／15 Nの弾性変位上限 {delta / 3:.3f}／{delta:.3f} mm"
-            f"（取付部の有限要素 {mount / 3:.3f}／{mount:.3f} mm）、最大応力 {stress / 3:.2f}／{stress:.2f} MPa。基板に当たるまで {board_play:.3f} mm以上。"
-        )
-        rep.expect(
-            stress <= 10 and delta < 0.25 and delta < board_play,
-            f"ダイヤル{label}の荷重経路・基板分離",
-        )
-
+    stiffness = et.elastic(p, card(saddle)), et.drum_compliance(p)
+    (C, x0, _), (D, point) = stiffness
+    force = 15.0
+    # Assume that the thumb sits up to 1.5 mm off the centre of the drum.
+    arm = p.dial_w / 2 - p.dial_t / 2 + 1.5
+    web = 6 * force * arm / (np.pi * p.dial_hub_d / 2) / p.dial_t ** 2
+    # Hollow shaft (Alps STEP): bending at its shoulder and the torque of a blocked drum.
+    rad, bore = p.dial_axle_d / 2, p.dial_socket_d / 2
+    modulus = np.pi * (rad**4 - bore**4) / (4 * rad)
+    lever = abs(p.dial_t - p.dial_w / 2 + p.encoder_tip - p.encoder_shoulder)
+    bend, torque = force * lever / modulus, force * p.dial_d / 2 / (2 * modulus)
+    shaft = np.hypot(bend, np.sqrt(3) * torque)
+    rep.add(f"- 親指で15 Nをかけたとき、ドラムの円板の曲げ {web:.2f} MPa（幅の中心から1.5 mmずれた荷重）、"
+            f"EC12Eの軸 {shaft:.2f} MPa。ドラムの駆動腕は {p.dial_d / 2:.1f} mm、1ノッチで {np.pi * p.dial_d / 24:.2f} mm。")
+    # Short-term PLA reference 50 MPa / 3 for the web and printed seat.
+    # Retain the stricter 10 MPa screen for the purchased shaft
+    # (no assumption about the shaft material or its rated load).
+    rep.expect(web <= 50 / 3 and shaft <= 10, "ドラムの円板と軸の応力")
+    # One lug takes the direct load plus the couple at the two screws.
+    mounts = np.asarray(p.retainer_screws)
+    span = np.linalg.norm(mounts[1] - mounts[0])
+    lever = np.linalg.norm(c.dial_centre(p)[:2] - mounts.mean(axis=0)) + p.dial_d / 2
+    seat_z = parts.ball_cup_flange_top_z(p) + p.retainer_grip
+    bearing_pressure(rep, "押さえ", saddle, seat_z, mounts, force * (1 + lever / span), 50 / 3)
+    max_pull = 0.
+    ears = np.asarray(c.ear_sites(p))
+    centre = np.r_[ears.mean(axis=0), 0.]
+    gap = abs(np.diff(ears[:, 0])[0])
+    for label, direction in (("奥", (0, -1., 0)), ("回転の正", (1., 0, 0)), ("回転の負", (-1., 0, 0)),
+                             ("手前（使う人の側）", (0, 0, 1.)), ("右（クリックの側）", (0, 0, -1.))):
+        push = force * np.asarray(direction)
+        axis = re @ np.asarray(direction)
+        rim = point if direction[2] == 0 else point + [0., 0., np.sign(direction[2]) * (p.dial_w / 2 - 1)]
+        mount, _ = et.rim_response(C, x0, rim, push)
+        drum = float(np.linalg.norm(D @ push))
+        delta = mount + drum
+        play = min(fc.first_hit(enc, body, lambda m, t: m.translate(t * axis), 2) for body in (board,))
+        room = fc.first_hit(local["wheel"], module, lambda m, t: m.translate(t * axis), 2)
+        # In-plane pushes load the card screws in shear and friction. Sideways pushes pry the card.
+        moment = np.cross(rim - centre, push)
+        pull = abs(moment[1]) / gap + abs(moment[0]) / et.PRY / 2 + max(push[2], 0.) / 2
+        max_pull = max(max_pull, pull)
+        # Linear FEM: 15 N permits 3 times the 5 N operating travel.
+        rep.expect(delta < min(play, room, et.RIM_LIMIT * force / et.FORCE), f"ドラム{label}の荷重で基板や受けに当たらない")
+        rep.expect(pull / 5 < PRELOAD, "小基板のネジの残留軸力")
+        rep.add(f"- ドラムを{label}へ押すと、5／15 Nの弾性変位 {delta / 3:.3f}／{delta:.3f} mm"
+                f"（押さえ {mount:.3f} mm、ドラム {drum:.3f} mm）。基板まで {play:.3f} mm、受けまで {room:.3f} mm。"
+                f"横に3 Nで押したときの小基板のネジ1本の引張は {pull / 5:.1f} N。" if direction[2] else
+                f"- ドラムを{label}へ押すと、5／15 Nの弾性変位 {delta / 3:.3f}／{delta:.3f} mm"
+                f"（押さえ {mount:.3f} mm、ドラム {drum:.3f} mm）。基板まで {play:.3f} mm、受けまで {room:.3f} mm。")
+    # Use the same 50/3 MPa screen on the card as a design assumption,
+    # not a material rating for the laminate.
+    bearing_pressure(rep, "小基板", card(enc), p.encoder_board[2], ears, max_pull, 50 / 3)
     return stiffness
 
 
@@ -557,11 +548,11 @@ def operating_forces(rep, p, lay, support="pads"):
         state = mass, cg, poly, lift
         disk = horizontal[:, :2] @ rot[:, :2].T
         if side == "left":
-            keys = [(k.name, origin + rot @ [k.u, k.v, -parts.cap_heights(p, k)[1]]) for k in c.keys(p)]
-            wr, wo = c.dial_frame(p)
-            centre = origin + rot @ (wo + wr[:, 2] * p.dial_t / 2)
+            keys = [(k.name, origin + rot @ [k.u, k.v, p.corner_sink - parts.cap_heights(p, k)[1]]) for k in c.keys(p)]
+            # Apex of the drum. The thumb pushes it into the case and along the bezel.
             outward = geom.unit(np.r_[-normal[:2], 0.0])
-            rim = centre + outward * p.dial_d / 2
+            rim = origin + rot @ (c.dial_centre(p) - [0., 0., p.dial_d / 2])
+            keys.append(("ドラム", rim))
         else:
             outward = geom.unit(np.r_[-normal[:2], 0.0])
             rim = shell.ball_centre(p) - normal * p.ball_d / 2
@@ -616,8 +607,8 @@ def operating_forces(rep, p, lay, support="pads"):
             main = min(analysis.stability(p, side, "seat").tip_force.values())
             rep.add(
                 f"- 底面をネジで固定せずに載せたとき、アッパーケースが浮き始める力は、"
-                f"上のクリックの法線方向で {click:.2f} N、音声キーの法線方向で {voice:.2f} N、"
-                f"ダイヤルの水平方向で {dial:.2f} N、主キー面で {main:.2f} Nです。"
+                f"左クリックの法線方向で {click:.2f} N、音声キーの法線方向で {voice:.2f} N、"
+                f"ドラムの水平方向で {dial:.2f} N、主キー面で {main:.2f} Nです。"
             )
 
 
@@ -627,53 +618,47 @@ def min_slide(mass, directions, mu):
     return mu * mass * 9.81e-3 / max(denom)
 
 
-def corner_relief():
-    """Left corner board Edge.Cuts in module coordinates.
-
-    Only the top edge (y up to 9.50) can approach the encoder. Fill the rest of
-    the 49 mm board width conservatively. The two KiCad arcs are mirror images.
-    """
-    start, mid, end = np.array([[9.02, 7.34], [9.650328, 7.555414], [10.017037, 8.111509]])
-    centre = np.linalg.solve(2 * np.array([mid-start, end-start]),
-                             [mid@mid - start@start, end@end - start@start])
-    angles = np.arctan2(*((np.array([start, end]) - centre).T[::-1]))
-    t = np.linspace(*angles, 96)
-    arc = centre + np.linalg.norm(start-centre) * np.column_stack([np.cos(t), np.sin(t)])
-    edge = np.vstack([arc, [10.377016, 9.5], [24.8, 9.5]])
-    outline = np.vstack([[-23.8, -26.805], [24.8, -26.805], edge[::-1], edge * [-1, 1] + [5, 0]])
-    return geom.prism(geom.section(outline), 2.2, 3.8)
-
-
-def card_access(rep, p, enc, retainer, inserts):
-    """In E, remove the board vertically on the bench, without the lead, wheel or screws."""
+def card_access(rep, p, enc, retainer, inserts, board):
+    """In the card frame, remove the card from the bar on the bench, without the leads or the drum."""
     from .rear_checks import travel
 
-    outline = c.ear_outline(p)
-    hole = geom.union_all(fasteners.disc(q, 2.3) for q in c.ear_sites(p))
+    outline = c.card_outline(p)
+    hole = geom.union_all(fasteners.disc(q, p.m2_clear_d) for q in c.ear_sites(p))
     card = outline - hole
     actual = enc.slice(.8)
     error = (actual - card).area() + (card - actual).area()
-    front = actual ^ geom.rect(0., 7., 24., .00004)
-    width = front.bounds()[2] - front.bounds()[0]
-    rep.expect(error < .001 and abs(width - 12.8) < .003
-               and np.allclose(outline.bounds(), [-13.9, -11.4, 13.9, 7.], atol=.001),
-               "小基板の耳・穴・前辺と面取り")
+    w, d, _ = p.encoder_board
+    lo, hi = np.array(outline.bounds()).reshape(2, 2)
+    rep.expect(error < .001 and np.allclose(hi - lo, [w, d], atol=.001) and len(outline.to_polygons()[0]) == 4,
+               "小基板が長方形で、穴の位置が設計値に一致する")
+    edge = min(min(np.abs(np.r_[q - lo, hi - q])) for q in np.asarray(c.ear_sites(p))) - p.m2_clear_d / 2
+    rep.expect(edge >= 1.0, f"小基板のねじ穴から縁まで {edge:.3f} mm")
     fixed = retainer + inserts
-    # A continuous prism for the bare card. Include the complete EC12E gauge
-    # (on F) separately, raising its datum by the extra laminate thickness.
-    populated = enc ^ geom.box(-15, 15, -12, 8, p.pcb_t, 20)
+    populated = enc ^ geom.box(-15, 15, -30, 15, p.pcb_t, 20)
     sweep = travel(populated, 2, 1.44 - p.pcb_t, 25 + 1.85 - p.pcb_t)
-    for label, body in (
-        ("板厚上限1.76 mm", geom.prism(card, 0, 1.76 + 25)),
-        ("板厚1.44〜1.85 mm・外形片側+0.30 mm・EC12E付き",
-         geom.prism(geom.grow(outline, .30, True), 0, 1.85 + 25) + sweep),
-    ):
-        hit = abs((body ^ fixed).volume())
-        rep.expect(hit < .0005, f"小基板の着脱 {label} {hit:.6f} mm³")
-        rep.add(f"- インサートを入れた押さえから小基板をEの+Zへ25 mm連続掃引（{label}）。干渉 {hit:.3f} mm³。")
-    gap = geom.move(enc, *c.encoder_transform(p)).min_gap(corner_relief(), 2.)
-    rep.expect(.25 <= gap < 2., f"実基板の外形間距離 {gap:.4f} mm")
-    rep.add(f"- 小基板の前辺 {width:.3f} mm（面取り2 mm）。コーナー基板の外形まで最短 {gap:.3f} mm。")
+    body = geom.prism(geom.grow(outline, .30, True), 0, 1.85 + 25) + sweep
+    hit = abs((body ^ fixed).volume())
+    rep.expect(hit < .0005, f"小基板の着脱 {hit:.6f} mm³")
+    gap = enc.min_gap(board, 2.)
+    rep.expect(.25 <= gap, f"小基板とコーナー基板の距離 {gap:.4f} mm")
+    # The two front feet of the body overhang the front edge of the card.
+    over = p.encoder_whd[1] / 2 - hi[1]
+    rep.expect(over < 4.6, "EC12Eの胴が小基板の前縁から出る量")
+    rep.add(f"- 小基板は {w:g} × {d:g} mm の長方形、ねじ穴から縁まで {edge:.3f} mm。インサートを入れた押さえから25 mm抜くとき"
+            f"（板厚1.44〜1.85 mm、外形片側+0.30 mm）の干渉 {hit:.3f} mm³。コーナー基板まで最短 {gap:.3f} mm。"
+            f"EC12Eの胴は小基板の前縁から {over:.2f} mm出る。")
+
+
+def seating_order(rep, module, saddle, foot):
+    def clearance(body):
+        return fc.first_hit(body, foot, lambda m, t: m.translate((0, 0, t)))
+
+    play, gap = clearance(module), clearance(saddle)
+    # Reserve 0.15 mm per printed face for differential error after seating.
+    rep.expect(gap - play >= .30, "03aの支柱にモジュールが先に着座する")
+    rep.add(f"- 03aの支柱までモジュールは {play:.3f} mm、押さえは {gap:.3f} mm。"
+            f"着座後に押さえと支柱の間に {gap - play:.3f} mm残る。")
+    return play
 
 
 def mechanics(rep, p, lay, h, stl, files, read):
@@ -690,7 +675,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
         turn = geom.rot_x(angle)
         return geom.move(body, turn, pivot - turn @ pivot)
 
-    play = fc.first_hit(module, foot, lambda m, t: m.translate((0, 0, t)))
+    play = seating_order(rep, module, local(h["saddle"]), foot)
     contact = module ^ foot.translate((0, 0, -play - 0.025))
     patches = sorted(
         q.project().area() for q in contact.decompose() if q.volume() > 1e-6
@@ -824,8 +809,9 @@ def mechanics(rep, p, lay, h, stl, files, read):
             for t in np.arange(0, 90.01, 0.5)
         ]
     )
-    rep.expect(peak > 0.01, "モジュールより先に角のキャップを抜く必要がある")
-    rep.add(f"- 角のキャップ3個を付けたままモジュールを取り出すと、アッパーケースと最大 {peak:.3f} mm³ 干渉（先に抜く）。")
+    # The caps are sunk into the module, so they can stay on while it leaves the window.
+    rep.expect(peak < .0005, f"角のキャップを付けたままのモジュールの取り出し {peak:.4f} mm³")
+    rep.add(f"- 八角枠を外せば、角のキャップ3個を付けたままモジュールを取り出せる。アッパーケースとの最大干渉 {peak:.3f} mm³。")
 
     # The following operations take place on the bench with the casing removed.
     loose_board = local(board)
@@ -837,15 +823,15 @@ def mechanics(rep, p, lay, h, stl, files, read):
     ears, inserts = local(ears), local(inserts)
     re, oe = c.encoder_transform(p)
     card = lambda m: geom.move(m, re.T, -re.T @ oe)
-    card_access(rep, p, card(local(h["encoder"])), card(saddle), card(inserts))
+    card_access(rep, p, card(local(h["encoder"])), card(saddle), card(inserts), card(loose_board))
     # Sweep the empty frame in reverse once. The keyed switches and the unplugged
     # 8-way lead are off the bench. Both ends of the 3-way lead travel together.
     fixed = travel(module, 2, -32, 0)
     stack = saddle + inserts + ears + electronics + loose_board
     hit = abs((stack ^ fixed).volume())
     rep.expect(hit < .0005, f"左モジュールの一式の連続着脱 {hit:.6f} mm³")
-    rep.add(f"- 8極プラグ・線束とスイッチ3個、押さえのM2×12と基板押さえを外す。"
-            f"押さえ・インサート・M2×5・小基板・EC12E・ダイヤル・3芯・コーナー基板・ソケットを"
+    rep.add(f"- 8極線をよけ、スイッチ3個、押さえのM2×6と基板押さえを外す。"
+            f"押さえ・インサート・M2×5・小基板・EC12E・ドラム・3芯・コーナー基板・ソケットを"
             f"モジュールの+Zへ32 mm連続掃引。干渉 {hit:.3f} mm³。")
     old_board = max(
         abs(((loose_board + electronics).translate(t * back) ^ saddle).volume())

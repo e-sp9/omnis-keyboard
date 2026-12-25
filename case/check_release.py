@@ -13,14 +13,17 @@ from omnis_case import manifest
 from omnis_case.params import DEFAULT
 
 PROJECT_BASE = "4a501a414bd794181d41a711c1bb5b4a9b09480d"
+BEFORE_DRUM = "f98d81ae8f34bdce24118e57fc37a53fcb7b0924"
 BASE = "5683e62a17cd3dcb7e0ff4f87106f83f002fa33b"
 PILOTS = {
     "left_base.stl": "610496d9e0ac7d74e7aee721e2cbcf7609090a3eb9261beda0916b8be71dae1a",
     "left_battery_roof.stl": "4475427c738d5222288cd43d21c0a46adcb299822b07dd042232f78b7dc4a2dc",
-    "left_corner_module.stl": "8e527b2f9c432ac6edb935d4822619d917fb0a91ccab5e0e330bec3e4eaedc4e",
-    "left_encoder_retainer.stl": "5e5eda8c45b1871486ea9ae441ecfcfea1f934f985191936aa069a8f7a6bb1f5",
+    "left_control_frame.stl": "deb17fcab4a304a4a22baec2d321648563d3fe64699bac370fdc8f22f25c2626",
+    "left_corner_module.stl": "5433aa23506118bc550077e966a69f4e5b46ac8d8c6e216444d455f5f564e8b0",
+    "left_encoder_retainer.stl": "f4c305e05560ac1e30bcbc6bc130dfed3dce0ff5c5a79c6ad55a43c5b0f339d2",
     "left_foot.stl": "c85929cd496fbb12d153abd73bb4a3a9de8afd6888f741f2971f8908bd2b2b71",
     "left_plate.stl": "32d1620b8470c5915a70311c4375b0583a13d9e3c513f8706f91a524c99e75fa",
+    "left_wheel.stl": "e755e65d2eb643706f83a247df2fb045eec11eb81bc9820714c4582ca94def38",
     "right_base.stl": "c3643ca9d5916cb66c39e1e1672ae21e9d487bc8923c3c4ec120f0050b45dbd7",
     "right_battery_roof.stl": "b443807eaa0eec3b982079e0512b66d593e555bd1848d8c19865fdfb875cb874",
     "right_foot.stl": "dc44b3db267078dc4bb4532be365d291f2bbc3273abb42aa6fdf7a4f0d2041ba",
@@ -34,8 +37,9 @@ PROJECTS_CHANGED = {
     "03a_left_bottom.3mf": "7229bacbd02ac164d65b68f3b81abe26772f08cf023faa53193b630d23a908b6",
     "03b_right_bottom.3mf": "6c0414a3e317c8bfbd514d66e70de90b0143e39d6b7e9e9e5314ccb6abf58749",
     "03c_battery_parts.3mf": "9831d775b5bd285a3f46d83559e69aa1f4e8539d04536dbbc4aef8e99321aebb",
-    "04a_left_corner_module.3mf": "082699f6d2c3ba1ea0de21f90f0ff281903b578f4a59838d1933ccdebc1ae325",
-    "04c_small_parts.3mf": "11d49694201e7da526d80b094f26e5d503045108a8a206230fcc536436a9295f",
+    "04a_left_corner_module.3mf": "a272bdd4434eced456a69a0558be37218214596885a3c88bb69c58b2b734ba86",
+    "04b_left_corner_bezel.3mf": "cabdd75ffc4aee3067d2c48147be5de01c839263ebcf6501e18f94c5610e7d4a",
+    "04c_small_parts.3mf": "2e71475dc6b52c89f585c1debeb3cb8dc109df170afa77a5cc4b8f61360b5084",
 }
 HERE = Path(__file__).resolve().parent
 
@@ -114,6 +118,17 @@ def check_foot(old, new, side):
         raise ValueError(f"Change outside pilots: {side} +{extra} -{lost} mm³")
 
 
+def verify_drum_changes(folder, names, changed):
+    actual = set()
+    for name in names:
+        old = subprocess.check_output(["git", "show", f"{BEFORE_DRUM}:case/{folder.name}/{name}"], cwd=HERE.parent)
+        if manifest.digest(folder / name) != hashlib.sha256(old).hexdigest():
+            actual.add(name)
+    if actual != changed:
+        raise ValueError(f"Unexpected drum release delta: {sorted(actual ^ changed)}")
+    print(f"{len(names - changed)} {folder.name} identical to {BEFORE_DRUM}")
+
+
 def verify(folder, repeat):
     public_sources()
     if repeat.resolve() == folder.resolve():
@@ -122,6 +137,8 @@ def verify(folder, repeat):
     expected = set(files.values())
     if p != DEFAULT or len(expected) != 28:
         raise ValueError("既定値の28点が必要です")
+    verify_drum_changes(folder, expected, {"left_corner_module.stl", "left_control_frame.stl",
+                                           "left_wheel.stl", "left_encoder_retainer.stl"})
     for path in (folder, repeat):
         if {file.name for file in path.iterdir()} != expected | {manifest.NAME}:
             raise ValueError(f"{path} のファイル一覧が一致しません")
@@ -155,6 +172,8 @@ def verify_projects(repeat):
     if repeat.resolve() == PROJECTS.resolve():
         raise ValueError("Supply an independent 3MF build")
     expected = {f"{name}.3mf" for name in PLATES}
+    verify_drum_changes(PROJECTS, expected, {"04a_left_corner_module.3mf", "04b_left_corner_bezel.3mf",
+                                            "04c_small_parts.3mf"})
     if len(expected) != 12 or {part for items in PLATES.values() for part, _, _ in items} != set(manifest.PARTS):
         raise ValueError("Unexpected production set")
     for folder in (PROJECTS, repeat):

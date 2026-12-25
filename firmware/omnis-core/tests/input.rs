@@ -225,9 +225,44 @@ fn quadrature_reversals_bounce_and_modes() {
     map.dial(1, &mut emit);
     map.event(SHIFT, true, 1, &mut emit);
     map.dial(-1, &mut emit);
+    map.dial(1, &mut emit);
     map.event(NAV, true, 2, &mut emit);
     map.dial(1, &mut emit);
-    assert_eq!(codes, [217, 225, 219, 169]);
+    map.dial(-1, &mut emit);
+    assert_eq!(codes, [0xda, 0xe1, 0xdb, 0xdc, 0xaa, 0xa9]);
+}
+
+#[test]
+fn corner_drum_and_clicks_follow_the_bezel() {
+    // EC12E Output Wave. A closes first on a downward stroke (CW).
+    // Open contacts read high. Start and finish with A open.
+    for (samples, nav, expected) in [
+        ([3, 1, 0, 2, 3], false, 0xda),
+        ([3, 2, 0, 1, 3], false, 0xd9),
+        ([3, 1, 0, 2, 3], true, 0xaa),
+        ([3, 2, 0, 1, 3], true, 0xa9),
+    ] {
+        let mut dial = Dial::default();
+        let mut layout = Layout::default();
+        let mut edges = vec![];
+        if nav {
+            layout.event(NAV, true, 0, &mut |_| {});
+        }
+        for ab in samples {
+            layout.dial(dial.sample(ab & 2 != 0, ab & 1 != 0), &mut |e| {
+                edges.push((e.code, e.down))
+            });
+        }
+        assert_eq!(edges, [(expected, true), (expected, false)]);
+    }
+    for (column, button) in [(0, 0xd1), (1, 0xd2)] {
+        let key = position(false, 3, column).unwrap();
+        assert_eq!(
+            sequence(&[(key, true, 0), (key, false, 80)]),
+            [button, -button]
+        );
+    }
+    assert_eq!(position(false, 3, 2), Some(VOICE));
 }
 
 #[test]

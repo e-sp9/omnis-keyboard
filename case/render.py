@@ -452,18 +452,26 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
     im.paste(decks)
     for i, (side, label) in enumerate(
         (
-            ("left", "左コーナー　ダイヤル・1.75uのクリック2個・音声入力"),
+            ("left", "左コーナー　左右のクリック・ドラム・音声入力"),
             ("right", "右コーナー　55 mmトラックボール"),
         )
     ):
         h = assembly.half(p, side)
-        r, _ = shell.ball_cup_frame(p, assembly.layout(p, side))
+        r, origin = shell.ball_cup_frame(p, assembly.layout(p, side))
         names = (
             ("corner_module", "control_frame", "wheel", "voice_cap", "click_caps", "corner_switch", "encoder")
             if side == "left" else ("ball_cup", "ball_bezel", "ball")
         )
         closeup = [(k, GROUP_MATERIAL[k], h[k]) for k in names]
         centre = sum(_box(closeup)) / 2
+        if side == "left":
+            # ドラムのすき間から見える基板やケースも、八角枠の範囲内で描く。
+            view = geom.move(geom.prism(parts.ball_bezel_section(p), 0, 180), r, origin)
+            for k, body in h.items():
+                if k not in names:
+                    visible = body ^ view
+                    if not visible.is_empty():
+                        closeup.append((k, GROUP_MATERIAL[k], visible))
         image = shoot(closeup, centre - 300 * r[:, 2], centre, (524, 352), spp or 128,
                       ortho_width=126, up=r[:, 1])
         im.paste(image, (113 + i * 750, 740))
@@ -581,7 +589,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
         "foot": "ボトムベース",
         "ball_cup": "ボールカップ",
         "ball_bezel": "八角ベゼル",
-        "wheel": "ダイヤル",
+        "wheel": "スクロールドラム",
         "corner_module": "操作モジュール",
         "control_frame": "操作部の八角枠",
         "rear_switch_slider": "電源スライダー ×2",

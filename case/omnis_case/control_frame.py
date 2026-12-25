@@ -6,47 +6,30 @@ from . import geom as g
 from .params import BEVEL, HEIGHT, LAP, LIP_BEVEL
 
 
-def key_window(p):
-    """A single clipped aperture for the two clicks and the voice switch."""
-    from .left_corner import keys
+def key_windows(p):
+    """One mitred window per cap, with the same reveal on all four sides."""
+    from .left_corner import cap_window, keys
 
-    upper, lower, voice = keys(p)
-    margin = p.control_clearance
-    x = max(k.u + k.cap_w / 2 for k in (upper, lower)) + margin
-    left = voice.u - p.sw_flange / 2 - margin
-    top = upper.v + upper.cap_d / 2 + margin
-    bottom = lower.v - lower.cap_d / 2 - margin
-    knee = lower.u - lower.cap_w / 2 - margin
-    ledge = voice.v - p.sw_flange / 2 - margin
-    c = p.control_clip
-    # Increase the mitre next to the diagonal seam at the lower click.
-    clip = 2.65
-    window = g.section([(knee + c, bottom), (x - clip, bottom), (x, bottom + clip),
-                        (x, top - c), (x - c, top), (left + c, top),
-                        (left, top - c), (left, ledge + c), (left + c, ledge),
-                        (knee - 2 * c, ledge), (knee, ledge - 2 * c), (knee, bottom + c)])
-    return window
+    return [cap_window(p, k) for k in keys(p)]
 
 
 def dial_window(p):
-    """Blend a flat octagonal mouth into the module's rearward sweep."""
-    from .left_corner import dial_channel
+    """Straight slot over the drum. The frame passes over the widest chord, at the module face."""
+    gap, c = p.dial_slot_gap, p.dial_slot_clip
+    x = p.dial_w / 2 + gap
+    y = np.sqrt((p.dial_d / 2) ** 2 - p.dial_axis_z ** 2) + gap
+    slot = [(c - x, -y), (x - c, -y), (x, c - y), (x, y - c), (x - c, y), (c - x, y), (-x, y - c), (-x, c - y)]
+    return g.section(slot).translate((p.dial_x, p.dial_y))
 
-    # Inset by less than a micron to absorb rounding on export to float32.
-    throat = dial_channel(p).slice(0.).offset(-.00045).simplify(.00001)
-    left, right = p.dial_x - p.dial_window_w / 2, p.dial_x + p.dial_window_w / 2
-    bottom, top = p.dial_window_bottom, p.dial_window_top
-    lo, hi = 2.55, 2.35
-    mouth = g.section([(left + lo, bottom), (right - lo, bottom),
-                       (right, bottom + lo), (right, top - hi),
-                       (right - hi, top), (left + hi, top),
-                       (left, top - hi), (left, bottom + lo)])
-    if (throat - mouth).area() > 1e-7:
-        raise ValueError("Dial window does not cover the module opening")
-    stop = HEIGHT - p.dial_lip
-    head = g.prism(mouth, -.50, .16)
-    taper = g.Manifold.batch_hull([head, g.prism(throat, stop - .03, stop)])
-    return taper + g.prism(throat, stop - .02, HEIGHT + 1)
+
+def body_relief(p):
+    """Shallow pocket behind the web beside the slot, clear of the corner of the encoder."""
+    from .left_corner import encoder_transform, on_side
+
+    _, o = encoder_transform(p)
+    half = p.encoder_whd[0] / 2 + .4
+    return on_side(p, g.box(0, abs(o[0]) - p.encoder_board[2] + .35, p.dial_y - half, p.dial_y + half,
+                            HEIGHT - p.dial_body_relief, HEIGHT + 1))
 
 
 def control_frame(p):
@@ -59,24 +42,15 @@ def control_frame(p):
     ring = g.prism(face, 0, p.layer)
     ring += g.loft(face, p.layer, outline, p.layer + BEVEL / 0.65)
     ring += g.prism(outline, p.layer + BEVEL / 0.65, thickness)
-    # Bevel every edge independently. Lofting the whole L would fill its notch.
-    opening = key_window(p)
-    cut = g.prism(opening, -1, thickness + 1)
-    pts, = opening.to_polygons()
-    expanded, = g.grow(opening, LIP_BEVEL).to_polygons()
-    i = np.linalg.norm(expanded - pts[0], axis=1).argmin()
-    expanded = np.roll(expanded, -i, axis=0)
-    for i, a in enumerate(pts):
-        b = pts[i-1]
-        # Offset in the outward normal for the mitres at the concave corners.
-        normal = g.unit((a[1] - b[1], b[0] - a[0]))
-        rim = g.section([a, b, expanded[i-1], expanded[i]])
-        slope = g.Plane.through([*normal, 0.65], [*a, p.layer + LIP_BEVEL / 0.65])
-        cut += g.prism(rim, -0.1, thickness) ^ g.convex([slope])
+    # The same edge break round the slot and the three caps.
+    depth = p.layer + LIP_BEVEL / 0.65
+    cut = body_relief(p)
+    for opening in (*key_windows(p), dial_window(p)):
+        cut += g.prism(opening, -1, thickness + 1)
+        cut += g.loft(g.grow(opening, LIP_BEVEL), p.layer, opening, depth) + g.prism(g.grow(opening, LIP_BEVEL), -1, p.layer + .001)
     ring -= cut
     beam, _ = latch_sections(p)
-    blank = g.weld(ring + pair(p, beam).translate((0, 0, HEIGHT)))
-    return g.weld(blank - dial_window(p))
+    return g.weld(ring + pair(p, beam).translate((0, 0, HEIGHT)))
 
 
 def latch_sections(p):

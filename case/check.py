@@ -35,7 +35,7 @@ sys.path.insert(0, str(HERE))
 import build  # noqa: E402
 from omnis_case import keycaps, analysis, assembly, geom, manifest, parts, plate as plate_mod, shell, workdir  # noqa: E402
 from omnis_case.layout import Key  # noqa: E402
-from omnis_case.params import MODEL, Params  # noqa: E402
+from omnis_case.params import LIP_BEVEL, MODEL, Params  # noqa: E402
 
 PRINTED = manifest.PARTS
 JP = {"left": "左", "right": "右"}
@@ -1197,17 +1197,19 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
             mesh.update_faces(~assisted)
         if name == "left_control_frame":
             # The general 0.20 mm slope rule does not describe the variable
-            # layers at the dial mouth. Check actual mid-layer footprints.
-            x, y, z = mesh.triangles_center.T
-            taper = (abs(x - 2.5) < 11.46) & (y >= 15.04) & (y <= 25.01) & (z > .15) & (z < .61)
+            # layers at the drum mouth. Layer height changes across the whole
+            # plate, so the 0.34 mm check below covers every XY contour of
+            # each full section, including all edges outside the window.
+            z = mesh.triangles_center[:, 2]
+            taper = (z > .15) & (z < .2 + LIP_BEVEL / .65 + .01)
             solid = Manifold(Mesh(np.asarray(mesh.vertices, np.float32), np.asarray(mesh.faces, np.uint32)))
             previous = solid.slice(.10)
             for i in range(10):
                 section = solid.slice(.24 + .08 * i)
                 missing = (section - geom.grow(previous, .34, True)).area()
-                rep.expect(missing < .0005, f"ダイヤル窓の第{i+2}層が前層から0.34 mm以上張り出す")
+                rep.expect(missing < .0005, f"ドラム窓の第{i+2}層が前層から0.34 mm以上張り出す")
                 previous = section
-            rep.add("- ダイヤル窓の面取りは初層0.20 mm、次の10層は0.08 mm。各層の張り出しを0.34 mm以内に制限。")
+            rep.add("- ドラム窓の面取りは初層0.20 mm、次の10層は0.08 mm。各層の張り出しを0.34 mm以内に制限。")
             mesh = mesh.copy()
             mesh.update_faces(~taper)
         oh = analysis.overhang(mesh)
@@ -1422,7 +1424,7 @@ def main() -> None:
     ap.add_argument("--slope", type=float, help="この前後の傾きで出したアッパーケースを確かめる")
     ap.add_argument("--report", type=Path, help="表を書くファイル（既定は使い捨ての置き場）")
     ap.add_argument("--support-gcode", type=Path, nargs="+", help="スライス済み3MFのサポートと移動も検査する")
-    ap.add_argument("--rear-gcode", type=Path, help="背面5部品、ダイヤル、レンズ受け、両極の固定溝の造形線も検査する（estimate.py の --work で指定した場所）")
+    ap.add_argument("--rear-gcode", type=Path, help="背面5部品、ドラム、レンズ受け、両極の固定溝の造形線も検査する（estimate.py の --work で指定した場所）")
     ap.add_argument("--plate14", type=Path, help="干渉を追加で調べる 14.0 mm 角の右プレート STL（印刷向き）")
     args = ap.parse_args()
     stl = args.stl.expanduser().resolve()
