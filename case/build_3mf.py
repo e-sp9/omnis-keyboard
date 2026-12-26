@@ -73,6 +73,13 @@ RANGES = "Metadata/layer_config_ranges.xml"
 
 BEZEL = "left_control_frame"
 SMALL = "plate_key"
+VOICE_SEAT = ("voice", 77, 90)
+
+
+def voice_journal_items():
+    kind, x, y = VOICE_SEAT
+    return [(keycaps.FILES[kind], *(cap_plates.middle(kind) + [x, y])),
+            ("left_wheel_journal", 110, 90)]
 
 
 def layer_ranges(part):
@@ -98,7 +105,7 @@ def object_settings(part, values):
         return values | dict(xy_hole_compensation="0.035", elefant_foot_compensation="0.1",
                              outer_wall_line_width="0.59", brim_type="outer_only", brim_width="5",
                              brim_object_gap="0.15", inner_wall_speed="300")
-    if part in ("left_wheel", "left_encoder_retainer"):
+    if part in ("left_wheel", "left_encoder_retainer", "left_wheel_journal"):
         return estimate.reinforcement(part)
     if part == "left_corner_washer":
         # Support the first solid layer under the annular seat across its full width.
@@ -124,7 +131,7 @@ def profile(part):
 
 def walls(items, pilot_d=DEFAULT.insert_hole_d):
     if items[0][0] in keycaps.KINDS:
-        require(all(name in keycaps.KINDS for name, _, _ in items), "Mixed cap presets")
+        require(all(name in keycaps.KINDS for name, _, _ in items) or items == voice_journal_items(), "Mixed cap presets")
         return {k: v[0] if isinstance(v, list) else v for k, v in cap_plates.PROCESS.items()}
     settings = estimate.reinforcement(items[0][0], pilot_d)
     part = items[0][0]
@@ -299,6 +306,8 @@ def generate(work, target, name, items, stl, pilot_d):
     names = list(dict.fromkeys(part for part, _, _ in items))
     if names[0] in keycaps.KINDS:
         for part in names:
+            if part not in keycaps.KINDS:
+                continue
             kind = keycaps.KINDS[part]
             # The print solid includes the stand. Refuse a stale finished STL.
             require(keycaps.to_mesh(cap_stand.shape(kind)).export(file_type="stl") ==
@@ -1257,8 +1266,48 @@ def render_preview(folder, readme, output):
             image.save(output, optimize=True)
 
 
+def voice_journal(path, folder, stl, p, verify_only):
+    """Use a stable internal name so the destination does not affect UUIDs."""
+    from omnis_case import journal_roads as jr, rear_roads
+
+    path = path.expanduser().resolve()
+    require(path.suffix == ".3mf" and PROJECTS not in path.parents, "Choose a .3mf outside case/3mf")
+    items = voice_journal_items()
+    name = "voice_and_journal"
+    with tempfile.TemporaryDirectory(dir=workdir.scratch()) as tmp:
+        work = Path(tmp).resolve()
+        if not verify_only:
+            build(work, stl, p.insert_hole_d, {name: items})
+        project = path if verify_only else work / f"{name}.3mf"
+        offsets = check_project(project, items, p.insert_hole_d)
+        sliced = slice_project(project, work / name)
+        report = estimate.audit_caps(project, sliced, [VOICE_SEAT], companion=jr.PIN)
+        require(not report["moves_from_2mm"]["without_lift"], "Unlifted travel above 2 mm")
+        mixed = jr.read(sliced, items, offsets)
+        report["voice"] = rear_roads.adhesion(mixed["keycap_voice"], None)
+        reference = {}
+        for plate in ("04a_left_corner_module", "04c_small_parts"):
+            source = folder / (plate + ".3mf")
+            origins = check_project(source, PLATES[plate], p.insert_hole_d)
+            printed = slice_project(source, work / plate)
+            reference.update(jr.read(printed, PLATES[plate], origins))
+        slot = jr.slide(reference[jr.MODULE])
+        bores = jr.bore(reference[jr.WHEEL])
+        normal = jr.measure(reference[jr.PIN], slot, bores, .2, .2)
+        pair = jr.measure(mixed[jr.PIN], slot, bores, .12, .08)
+        report.update(journal=pair, normal=normal, bore_diameters_mm=[2*r for r in bores],
+                      delta_mm=jr.compare(normal, pair))
+        workdir.scratch("voice_journal.json").write_text(json.dumps(report, indent=2))
+        if not verify_only:
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_bytes(project.read_bytes())
+        print(path, estimate.clock(report["seconds"]), f"{report['grams']:.2f} g",
+              json.dumps(pair), report["delta_mm"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--voice-journal", type=Path, help="build and slice a separate Voice + journal plate")
     parser.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
     parser.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
     parser.add_argument("--strict-walls", action="store_true",
@@ -1268,7 +1317,7 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {3.22: "974c11b6ee8b", 3.24: "e86664d6276a", 3.25: "c8aac5595d4e"}
+    fingerprints = {3.22: "5f6dd6b78cf1", 3.24: "c1597729c17f", 3.25: "02bfd84ad5b3"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:
@@ -1277,6 +1326,10 @@ def main():
     workdir.scratch().mkdir(parents=True, exist_ok=True)
     if args.strict_walls and not args.verify:
         parser.error("--strict-walls requires --verify")
+    if args.voice_journal:
+        if args.render_preview or args.strict_walls:
+            parser.error("--voice-journal is separate from production preview and wall checks")
+        return voice_journal(args.voice_journal, args.dir.resolve(), stl, p, args.verify)
     if args.verify:
         verify(args.dir.resolve(), p, files, stl, strict=args.strict_walls)
     if args.render_preview:

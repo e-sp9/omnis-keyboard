@@ -28,6 +28,16 @@ class EncoderCalibration(unittest.TestCase):
             self.assertTrue(encoder_tilt.passes(0., rim, 0.) and encoder_tilt.passes(0., drum, 0.))
             self.assertFalse(encoder_tilt.passes(0., rim + drum, 0.))
 
+    def test_side_load_with_both_ears(self):
+        # As in check.py, take no credit for load sharing by the front pin.
+        p = DEFAULT
+        r, o = left_corner.encoder_transform(p)
+        bar = geom.move(left_corner.encoder_saddle(p), r.T, -r.T @ o)
+        C, x0, _ = encoder_tilt.elastic(p, bar)
+        D, _ = encoder_tilt.drum_compliance(p)
+        loads = encoder_tilt.load_case(p, C, x0, D, force_scale=15 / encoder_tilt.FORCE)
+        self.assertLess(max(rim + drum for _, rim, drum, _ in loads), .30)
+
     def test_lands_disappear_when_toolpath_is_rounded_to_a_circle(self):
         p = DEFAULT
         for pads in (False, True):
@@ -121,6 +131,21 @@ class DialAccess(unittest.TestCase):
         self.assertFalse(satellite_checks.journal_fit(self.wheel + plug, journal))
         self.assertFalse(satellite_checks.journal_fit(self.wheel, journal - plug))
 
+    def test_journal_rejects_press_fit_axial_preload_and_oversize_pin(self):
+        clean = left_corner.journal()
+
+        def failures(part):
+            rep = Report()
+            satellite_checks.check_journal(rep, self.wheel, part, self.module, .10)
+            return " ".join(rep.failures)
+
+        self.assertEqual(failures(clean), "")
+        self.assertIn("軸受の溝", failures(clean + geom.box(5.4, 6.7, -16, -15, 2, 5)))
+        self.assertIn("軸方向遊び", failures(clean + left_corner.axle(3.2, 4.25, 4.60)))
+        self.assertIn("軸方向遊び", failures(clean + left_corner.axle(1.8, 3.43, 3.8)))
+        self.assertIn("抜け止め", failures(clean - geom.box(5.7, 7, -14.5, -7.5, 4, 9)))
+        self.assertFalse(satellite_checks.journal_fit(self.wheel, clean + left_corner.axle(2.17, 3.8, 4.4)))
+
     def test_tilted_rim_rejects_larger_heads_and_recessed_thrust_face(self):
         from unittest.mock import patch
         from omnis_case import fasteners, shell
@@ -135,7 +160,7 @@ class DialAccess(unittest.TestCase):
         self.assertIn("標準頭M2と歯先", " ".join(rep.failures))
 
         rep = Report()
-        shim = left_corner.axle(6.3, 4.26, 4.32) - left_corner.axle(3.8, 4.25, 4.33)
+        shim = left_corner.axle(3.3, 4.55, 4.64) - left_corner.axle(2.3, 4.54, 4.65)
         h["journal"] -= geom.move(shim, *frame)
         satellite_checks.corner(rep, p, lay, h)
         self.assertIn("軸方向遊び", " ".join(rep.failures))

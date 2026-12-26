@@ -34,7 +34,7 @@ def pose(p, stl, files, read):
         ),
         encoder=corner(geom.move(c.encoder(p), *c.encoder_transform(p))),
         wheel=corner(geom.move(c.dial_print(p, solid("left_wheel")), *c.dial_frame(p))),
-        journal=corner(solid("left_wheel_journal").translate((0,0,-6.57)).rotate((0,-90,0))),
+        journal=corner(solid("left_wheel_journal").translate((0, 0, -c.JOURNAL_BED)).rotate((0,-90,0))),
         saddle=corner(c.saddle_seat(p, solid("left_encoder_retainer"))),
     )
     h["keys"] = shell.to_world(p,lay,fasteners.keys_in_place(p,solid("plate_key")))

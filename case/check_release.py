@@ -19,7 +19,7 @@ BASE = "5683e62a17cd3dcb7e0ff4f87106f83f002fa33b"
 ADDED = {"keycap_voice.stl", "left_wheel_journal.stl"}
 PILOTS = {
     "keycap_voice.stl": "66644baa17157dd66f8b18ecc0949a7145649c2204eeb8c508bd05afab9454e3",
-    "left_wheel_journal.stl": "e722b45d193b4b6caa2ebded8080e535cb354ba8f09373176143fd9d2cdfd26b",
+    "left_wheel_journal.stl": "cac4cf76b575087134599fbd54f184308b99d0652d987775184c837a04d2d3af",
     "left_base.stl": "bcb519bf5862f1c8755768ba404b6724a9b3b3d4527046e28d68d8446060e3ab",
     "left_battery_roof.stl": "4475427c738d5222288cd43d21c0a46adcb299822b07dd042232f78b7dc4a2dc",
     "left_control_frame.stl": "072fc48d8b8b497b7ed2a64342bff368f01d4d9454c2f27bc62471f359051dce",
@@ -43,7 +43,7 @@ PROJECTS_CHANGED = {
     "03c_battery_parts.3mf": "9831d775b5bd285a3f46d83559e69aa1f4e8539d04536dbbc4aef8e99321aebb",
     "04a_left_corner_module.3mf": "d782fb01fd92e2524d92f25b2d247c2c314f97363410bf9a1b6bd0d03182218d",
     "04b_left_corner_bezel.3mf": "d7d9fee4a8b6b1474575c877230b14d96c0a4338cadad1f46f5810a39e722514",
-    "04c_small_parts.3mf": "4c97fc13b3adf06bd3abdb6b46c4cd3f54ed67927041d8d3f9ecaf84287a12d5",
+    "04c_small_parts.3mf": "15c8c89982fe99a09de4d07d7d1ccd04cfca178d837b68291b77131d5e677bc8",
 }
 HERE = Path(__file__).resolve().parent
 
@@ -115,8 +115,8 @@ def check_foot(old, new, side):
         raise ValueError(f"Change outside bevel and lips: {side} +{extra} -{lost} mm³")
 
 
-def verify_corner_changes(folder, names, changed, *, added=frozenset(), removed=frozenset()):
-    tree = f"{BEFORE_CORNER}:case/{folder.name}"
+def verify_corner_changes(folder, names, changed, *, added=frozenset(), removed=frozenset(), base=BEFORE_CORNER):
+    tree = f"{base}:case/{folder.name}"
     old_names = subprocess.check_output(["git", "ls-tree", "--name-only", tree], cwd=HERE.parent, text=True)
     previous = {n for n in old_names.splitlines() if n.endswith("." + folder.name)}
     if names - previous != added or previous - names != removed:
@@ -128,7 +128,7 @@ def verify_corner_changes(folder, names, changed, *, added=frozenset(), removed=
             actual.add(name)
     if actual != changed:
         raise ValueError(f"Unexpected corner release delta: {sorted(actual ^ changed)}")
-    print(f"{len(names - added - changed)} {folder.name} identical to {BEFORE_CORNER}")
+    print(f"{len(names - added - changed)} {folder.name} identical to {base}")
 
 
 def verify(folder, repeat):
@@ -142,6 +142,7 @@ def verify(folder, repeat):
     verify_corner_changes(folder, expected, {"left_corner_module.stl", "left_control_frame.stl",
                                              "left_wheel.stl", "left_encoder_retainer.stl"},
                           added=ADDED, removed={"keycap_click.stl"})
+    verify_corner_changes(folder, expected, {"left_wheel_journal.stl"}, base="c889ed7c")
     # Recreate the exact former STLs before using their solids as the datum in check.py.
     import build
     from omnis_case import assembly, foam, geom, plate
@@ -196,6 +197,7 @@ def verify_projects(repeat):
     expected = {f"{name}.3mf" for name in PLATES}
     verify_corner_changes(PROJECTS, expected, {"04a_left_corner_module.3mf", "04b_left_corner_bezel.3mf",
                                               "04c_small_parts.3mf", "06_keycaps.3mf"})
+    verify_corner_changes(PROJECTS, expected, {"04c_small_parts.3mf"}, base="c889ed7c")
     if len(expected) != 12 or {part for items in PLATES.values() for part, _, _ in items} != set(manifest.PARTS):
         raise ValueError("Unexpected production set")
     for folder in (PROJECTS, repeat):
