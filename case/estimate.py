@@ -79,7 +79,7 @@ BEZELS = ("left_foot", "right_foot")
 UPPER_CASES = ("left_base", "right_base")
 CORNER = ("left_corner_module", "left_encoder_retainer")
 BAYONET = ("right_ball_cup", "right_ball_bezel")
-ARACHNE = ("left_wheel", "left_control_frame", *BAYONET, *manifest.BATTERY, *CORNER, *UPPER_CASES, "left_plate", "right_plate", *BEZELS)
+ARACHNE = ("left_wheel_journal", "left_wheel", "left_control_frame", *BAYONET, *manifest.BATTERY, *CORNER, *UPPER_CASES, "left_plate", "right_plate", *BEZELS)
 REINFORCED = ("left_control_frame", *BAYONET, "_base", "_plate", "_foot", "corner_module", "encoder_retainer")
 
 
@@ -88,6 +88,12 @@ def reinforcement(name, pilot_d=DEFAULT.insert_hole_d):
         raise ValueError(f"Unsupported insert diameter: {pilot_d}")
     settings = {"wall_loops": "5" if name.endswith(REINFORCED) else "2",
                 "wall_generator": "arachne" if name in ARACHNE else "classic"}
+    if name == "left_wheel_journal":
+        settings.update(wall_loops="4", outer_wall_speed="25", inner_wall_speed="30",
+                        outer_wall_line_width="0.42", inner_wall_line_width="0.45",
+                        initial_layer_line_width="0.5", initial_layer_speed="25",
+                        elefant_foot_compensation="0", seam_gap="0%", resolution="0.001",
+                        enable_arc_fitting="0", minimum_sparse_infill_area="1000")
     if name == "left_wheel":
         settings.update(wall_loops="4", outer_wall_speed="25", inner_wall_speed="30", initial_layer_speed="25",
                         small_perimeter_speed="100%", resolution="0.001", enable_arc_fitting="0",
@@ -288,7 +294,7 @@ def verify_readme(report, readme, files, mark):
         setting = "壁ループ5" if name.endswith(REINFORCED) else "標準（既定）"
         if name in manifest.BATTERY:
             setting = "壁ループ4"
-        if name == "left_wheel":
+        if name in ("left_wheel", "left_wheel_journal"):
             setting = "壁ループ4"
         if name in ARACHNE:
             setting += " ＋ Arachne"
@@ -382,12 +388,12 @@ def slice_cap(stl, work, settings):
     return report | dict(support="false", support_sections=0, support_interface_sections=0)
 
 
-def audit_caps(path, sliced, seats=None):
+def audit_caps(path, sliced, seats=None, *, companion=None):
     import cap_seams
     from omnis_case import cap_roads
     plate, = json.loads((sliced.parent / "result.json").read_text())["sliced_plates"]
-    report = cap_roads.verify(path, sliced, plate, seats)
-    cap_seams.audit(path, sliced, seats, report["objects"])
+    report = cap_roads.verify(path, sliced, plate, seats, companion=companion)
+    cap_seams.audit(path, sliced, seats, report["objects"], companion=companion)
     with zipfile.ZipFile(sliced) as archive:
         from xml.etree import ElementTree as ET
         support = verify_support(archive, allow_no_support=True)

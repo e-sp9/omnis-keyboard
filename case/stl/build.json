@@ -1,6 +1,6 @@
 {
  "format": 2,
- "code_digest": "98f895026245",
+ "code_digest": "5aa6849db40e",
  "sets": {
   "ed79ef0ec2": {
    "model": "REV.0",
@@ -907,7 +907,7 @@
   },
   "left_wheel_journal.stl": {
    "set": "ed79ef0ec2",
-   "sha256": "e722b45d193b4b6caa2ebded8080e535cb354ba8f09373176143fd9d2cdfd26b"
+   "sha256": "cac4cf76b575087134599fbd54f184308b99d0652d987775184c837a04d2d3af"
   },
   "plate_key.stl": {
    "set": "ed79ef0ec2",

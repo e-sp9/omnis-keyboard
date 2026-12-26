@@ -765,7 +765,7 @@ def match(groups, plate, seats=None):
         yield layers, left.pop(int(np.argmin(away)))
 
 
-def settings(path, header):
+def settings(path, header, companion=None):
     import build_3mf as bs
     wanted = plates.PROCESS | plates.FILAMENT | plates.MACHINE
     with ZipFile(path) as project:
@@ -777,7 +777,10 @@ def settings(path, header):
         own = bs.metadata(obj)
         part = own.pop("name").removesuffix(".stl")
         own.pop("extruder")
-        require(part in KINDS and not own, part, own)
+        if part == companion:
+            require(own == bs.object_settings(part, {}), part, own)
+        else:
+            require(part in KINDS and not own, part, own)
     wanted |= {
         "nozzle_diameter": "0.4",
         "printer_model": "Bambu Lab A1 mini",
@@ -798,12 +801,27 @@ def first_layer(groups):
     return ink, separation
 
 
-def verify(path, archive, result, seats=None):
+def cap_groups(groups, archive, companion):
+    """Limit key-specific checks to keys. Keep every object for bed and travel checks."""
+    if companion is None:
+        return groups
+    from xml.etree import ElementTree as ET
+
+    with ZipFile(archive) as z:
+        objects = ET.fromstring(z.read("Metadata/slice_info.config")).findall("plate/object")
+    label, = [int(o.get("identify_id")) for o in objects if o.get("name") == companion + ".stl"]
+    caps = groups.copy()
+    caps.pop(label)
+    return caps
+
+
+def verify(path, archive, result, seats=None, *, companion=None):
     """Check every copy on a sliced project, matching actual footprints to switch seats."""
     seats = plates.seats(path.stem) if seats is None else seats
     header, groups, travels, lifts = read(archive)
-    settings(path, header)
-    items = list(match(groups, path.stem, seats))
+    settings(path, header, companion)
+    caps = cap_groups(groups, archive, companion)
+    items = list(match(caps, path.stem, seats))
     require(len(items) == len(seats), "objects", len(items))
     first = [r for layers, _ in items for r in layers[min(layers)]]
     features = Counter(r[3] for layers, _ in items for roads in layers.values() for r in roads)
@@ -814,7 +832,7 @@ def verify(path, archive, result, seats=None):
         require(max(r[4] for group in layers.values() for r in group if "wall" in r[3].lower()) <= SLOW,
                 item, "fast wall")
         require(z[0] == 0.12 and np.allclose(np.diff(z), 0.08), item, "layers")
-    ink, separation = first_layer([layers[min(layers)] for layers, _ in items])
+    ink, separation = first_layer([layers[min(layers)] for layers in groups.values()])
     fastest = max(r[4] for r in first)
     require(fastest <= 25.0, "first layer", fastest)
     high = [t for t in travels if t[1] >= CLEAR_FROM]
@@ -835,7 +853,7 @@ def verify(path, archive, result, seats=None):
     for o in objects:
         sections = tuple((k, v["area_mm2"]) for k, v in o["ties"].items())
         o["mechanics"] = cap_mechanics.evaluate(o["item"][0], sections)
-    contact_area = ink.area / len(items)
+    contact_area = (ink.area if companion is None else roof_audit.ink(first).area) / len(items)
     require(contact_area >= 500, "bed contact", contact_area)
     return {
         "minutes": round(result["total_predication"] / 60, 1),

@@ -522,14 +522,30 @@ def axle(r, x1, x2, n=144):
     return Manifold.cylinder(x2 - x1, r, r, n).rotate((0, 90, 0)).translate((x1, -11, 6.8))
 
 
-def journal():
-    m = geom.box(5.10, 6.57, -17.56, -4.44, 0.40, 13.2)
-    m += axle(6.2, 4.27, 5.20) - axle(3.95, 4.2, 5.10)
-    m += axle(2.10, 3.60, 5.22)
-    # 04L tongue fits from the back of the bearing and holds it at its datum.
+# Both slicing grids end on 1.80 and 2.60 mm (0.20*n or 0.12 + 0.08*n).
+JOURNAL_BED = 6.36
 
-    m -= geom.box(5.80, 7.0, -14.30, -7.7, 5.36, 7.21)
-    return geom.weld(m)
+
+def journal():
+    """Print along -X. The board tongue locates the pin, the slide only guides it."""
+    # Work in the bed plane (module Z, Y). Clip the two leading corners and
+    # taper all four edges of the first 0.4 mm, including the insertion end.
+    outline = geom.section([(.90, -16.8), (1.50, -17.40), (13.2, -17.40),
+                            (13.2, -4.60), (1.50, -4.60), (.90, -5.2)])
+    plate = geom.loft(geom.grow(outline, -.4), 0, outline, .4)
+    plate += geom.prism(outline, .4, 1.40)
+    tongue = geom.rect(6.28, -11, 2.12, 6.6)
+    plate -= geom.loft(geom.grow(tongue, .24), -.04, tongue, .20)
+    plate -= geom.prism(tongue, .19, .56)
+    plate = plate.translate((0, 0, -JOURNAL_BED)).rotate((0, -90, 0))
+
+    # Relieve the bore mouth at the root. Keep a full diameter bearing
+    # land between the relief and the short entry taper on the pin.
+    profile = geom.section([(0, 3.76), (1.83, 3.76), (2.02, 3.88), (2.02, 4.36),
+                            (1.88, 4.46), (1.88, 4.60), (2.40, 4.60),
+                            (2.40, 4.56), (3.25, 4.56), (3.25, 5.04), (0, 5.04)])
+    hub = profile.revolve(144).rotate((0, 90, 0)).translate((0, -11, 6.8))
+    return geom.weld(plate + hub)
 
 
 def corner_items(p, lay, press=0, tall=0):

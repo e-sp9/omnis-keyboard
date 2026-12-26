@@ -218,7 +218,12 @@ def corner(rep, p, lay, parts):
 
     journal = local(parts["journal"], frame)
     # Check the delivered tooth edges before using the swept, tilted gauge.
+    # Backwards travel is still limited by the encoder. Extend only the
+    # front of the swept gauge: 0.36 to the stop, up to 0.12 board float,
+    # plus the previous allowance for tooth tilt and print error.
     rim = tilted_rim()
+    sweep = tilted_rim(front=.36 + .12 + .276)
+    travel_gaps = []
     rep.expect(rim_contains(dial), "歯先とエンコーダー側の面取り")
     rep.expect(journal_fit(dial, journal), "手前の固定軸とドラムの軸穴")
     bolts = [local(j.screw(), frame) for j in b.joints(p, lay) if j.group == "エンコーダー基板"]
@@ -228,7 +233,8 @@ def corner(rep, p, lay, parts):
         q = p.with_(encoder_board=(*p.encoder_board[:2], t))
         board = g.move(c.encoder(q), *c.encoder_transform(q)).translate((t - 1.6, 0, 0))
         fixed = [v.translate((t - 1.6, 0, 0)) for v in bolts]
-        heads.extend(rim.min_gap(v, 3) for v in fixed)
+        heads.extend(sweep.min_gap(v, 3) for v in fixed)
+        travel_gaps.append(sweep.min_gap(board, 3))
         gaps.append(rim.min_gap(board, 3))
         rep.expect(max(volume(board, v) for v in (module, card, journal)) < EPS, f"小基板厚 {t:.2f} mmの組み込み")
     for name in (
@@ -241,33 +247,60 @@ def corner(rep, p, lay, parts):
         "corner_switch",
         "corner_sockets",
     ):
-        gaps.append(rim.min_gap(local(parts[name], frame), 3))
+        target = local(parts[name], frame)
+        gaps.append(rim.min_gap(target, 3))
+        travel_gaps.append(sweep.min_gap(target, 3))
+        if name in ("corner_module", "control_frame"):
+            rep.expect(volume(sweep, target) < EPS, f"軸方向に動かした歯先と{name}")
     rep.expect(len(heads) == 18 and min(heads) >= 0.72, "標準頭M2と歯先のすき間")
+    rep.expect(min(travel_gaps) >= .30, "軸方向に動かしたドラムの歯先すき間")
     rep.expect(min(gaps) >= 0.72, f"両持ちドラムの傾き時の歯先すき間 {min(gaps):.4f} mm")
     rep.expect(volume(journal, dial) < EPS and volume(journal, card) < EPS, "手前の軸受と抜け止め")
-    side = journal.ray_cast((3.0, -11, 6.8), (6.0, -11, 6.8))[0].position[0]
-    thrust = journal.ray_cast((4.0, -6.0, 6.8), (6.0, -6.0, 6.8))[0].position[0]
     stop = hub.ray_cast((5.0, 0.0, 5.8), (5.0, 0.0, 7.0))[0].position[2]
-    play = thrust - dial.bounding_box()[3] + stop - p.encoder_whd[2]
-    rep.expect(
-        abs(side - 3.60) < 0.001 and abs(thrust - 4.27) < 0.001 and abs(play - 0.17) < 0.002,
-        f"軸受のかかりと軸方向遊び {play:.4f} mm",
-    )
-    detects(rep, volume(journal.translate((-0.2, 0, 0)), dial) > EPS, "手前の軸受を0.20 mm近づける")
+    check_journal(rep, dial, journal, module, stop - p.encoder_whd[2])
     rep.add(
-        f"- D面の回転遊び上限 {angle:.3f}°。スラストすき間 {play:.3f} mm。小基板厚1.54〜1.62 mmで傾いた歯先からネジ頭まで最小 {min(heads):.4f} mm、全体の最小値 {min(gaps + heads):.4f} mm。"
+        f"- D面の回転遊び上限 {angle:.3f}°。小基板厚1.54〜1.62 mmで傾いた歯先からネジ頭まで最小 {min(heads):.4f} mm、全体の最小値 {min(travel_gaps + heads):.4f} mm。"
     )
+
+
+def check_journal(rep, dial, journal, module, rear):
+    def face(m, r, start, end):
+        return m.ray_cast((start, -11 + r, 6.8), (end, -11 + r, 6.8))[0].position[0]
+
+    pin = face(journal, 0, 3, 6)
+    collar = face(journal, 2.8, 4, 6)
+    bottom = face(dial, 0, 5, 2)
+    front = dial.bounding_box()[3]
+    # Either the blind end or the collar can be the first axial stop.
+    free = min(pin - bottom, collar - front) + rear
+    # Assembly acceptance limits in mm, relative to the seated positions:
+    # 05L high side, encoder/retainer seating, printed web growth, slide.
+    residual = free - (.02 + .04 + .06 + .16)
+    # On the other extreme the 04L tongue stops the bearing moving away.
+    drift = 5.88 - face(journal, 0, 7, 5)
+    overlap = front - rear - .06 - .04 - pin - drift
+    rep.expect(.45 <= free <= .65 and residual >= .15 and overlap >= .15
+               and .05 < drift <= .12 and abs(collar - 4.56) < .001,
+               f"軸方向遊び {free:.3f} mm、最小 {residual:.3f} mm、軸の掛かり {overlap:.3f} mm")
+    thick = g.box(5.88, 7.8, -14, -8, 5.4, 7.16)
+    rep.expect(journal.min_gap(thick, 1) >= .05 and journal.min_gap(module, 1) >= .15
+               and journal.bounding_box()[2] >= .80, "手前軸受の溝と基板突起")
+    # The tongue must actually capture the bearing on both sides.
+    for sign in (-1, 1):
+        rep.expect(volume(thick.translate((0, 0, sign * .4)), journal) > .4, "基板突起の抜け止め")
+    detects(rep, volume(journal.translate((-.40, 0, 0)), dial) > EPS, "手前の軸受を0.40 mm近づける")
+    rep.add(f"- 軸方向遊び {free:.3f} mm、最悪条件で {residual:.3f} mm。固定軸の掛かりは最小 {overlap:.3f} mm。")
 
 
 def journal_fit(dial, journal):
-    # A section inside the 0.60 mm engagement spans both circular surfaces.
+    # A section on the cylindrical land, past the lead-in.
     section = dial.rotate((0, -90, 0)).slice(3.9)
     pin = journal.rotate((0, -90, 0)).slice(3.9)
     hole = g.rect(-6.8, -11, 6, 6) - section
     return all(
         np.allclose(s.bounds(), [-6.8 - r, -11 - r, -6.8 + r, -11 + r], atol=0.001)
         and abs(s.area() - np.pi * r * r) < 0.025
-        for s, r in ((hole, 2.15), (pin, 2.10))
+        for s, r in ((hole, 2.15), (pin, 2.02))
     )
 
 
@@ -276,13 +309,14 @@ def rim_contains(dial):
     return teeth.volume() > 1400 and abs((teeth - tilted_rim(0, 0)).volume()) < EPS
 
 
-def tilted_rim(dx=0.376, dr=0.215):
+def tilted_rim(dx=0.376, dr=0.215, *, front=None):
+    front = dx if front is None else front
     # Bound all tooth angles, including bevels. Allow the edge to shift both axially and radially.
     r = 1 / np.cos(np.pi / 360)
     xy = [
-        (12.19 - dr, 4.20 + dx),
-        ((14.60 + dr) * r, 4.2 + dx),
-        ((15.20 + dr) * r, 3.6 + dx),
+        (12.19 - dr, 4.20 + front),
+        ((14.60 + dr) * r, 4.2 + front),
+        ((15.20 + dr) * r, 3.6 + front),
         ((15.20 + dr) * r, -2.60 - dx),
         ((13.6 + dr) * r, -4.2 - dx),
         (12.19 - dr, -4.2 - dx),

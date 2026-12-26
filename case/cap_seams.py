@@ -113,9 +113,10 @@ def check_seams(layers, item):
     return seams
 
 
-def audit(path, sliced, seats, objects):
+def audit(path, sliced, seats, objects, *, companion=None):
     """Attach per-copy seam locations to the existing physical audit."""
     _, groups, _, _ = cap_roads.read(sliced)
+    groups = cap_roads.cap_groups(groups, sliced, companion)
     for (layers, item), obj in zip(cap_roads.match(groups, path.stem, seats), objects, strict=True):
         keycaps.require(tuple(obj["item"]) == item, "seam audit object mismatch")
         obj["seams"] = check_seams(layers, item)
