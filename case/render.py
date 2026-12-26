@@ -645,7 +645,7 @@ def foam_sheet(p, stl, spp):
                 objects = [("plate", "pla", body), ("pads", "foam", pads)]
                 items = [(name, mat, m.rotate((0, 180, 0)).translate((0, 0, 9))) for name, mat, m in objects]
                 centre, width = (-sign*32, 2, 6), 130
-                caption = "Plate underside    /    6 pads"
+                caption = f"Plate underside    /    {len(region.geoms)} pads"
             else:
                 pads = foam.installed(p, lay, kind, region)
                 weights = fixture_checks.stack_solid(p, side)
@@ -653,7 +653,7 @@ def foam_sheet(p, stl, spp):
                     pads, weights = pads.mirror((1, 0, 0)), weights.mirror((1, 0, 0))
                 items = [("foot", "pla", body), ("liner", "foam", pads), ("weights", "hardware", weights)]
                 centre, width = (sign*52, 0, 10), 143
-                caption = "Base interior    /    8 × 30 mm"
+                caption = f"Base interior    /    {region.area:.0f} mm² taped"
             v.words(page, (x+350, y+16), f"{side.upper()}     /     {caption}", 24, anchor="mm")
             camera = np.array(centre) + (0, -26, 300)
             page.paste(shoot(items, camera, centre, (714, 518), spp or 128,

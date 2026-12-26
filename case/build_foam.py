@@ -14,18 +14,19 @@ def main():
     if args.out and args.out.resolve().is_relative_to(Path(__file__).resolve().parent.parent):
         parser.error("Keep cutting blocks outside the repository")
     foam.FOLDER.mkdir(exist_ok=True)
-    blocks = set()
     for side in assembly.SIDES:
         for kind in foam.KINDS:
             path = foam.FOLDER / f"{side}_{kind}.svg"
             path.write_bytes(foam.sheet(side, kind))
-            for part in foam.read(side, kind).geoms:
+            for i, part in enumerate(foam.read(side, kind).geoms, 1):
+                if not args.out or (kind == "plate" and side == "right"):
+                    continue
                 x, y, u, v = part.bounds
-                blocks.add((round(u-x, 3), round(v-y, 3)))
-    if args.out:
-        for w, d in sorted(blocks):
-            block = geom.prism(geom.rect(0, 0, w, d), 0, 2)
-            build.write_stl(block, args.out / f"guide_{w:g}x{d:g}.stl")
+                name = f"{u-x:g}x{v-y:g}" if kind == "plate" else f"{side}_floor_{i}"
+                outline = foam.footprint(part)
+                if side == "right":
+                    outline = outline.mirror((1, 0))
+                build.write_stl(geom.prism(outline, 0, 2), args.out / f"guide_{name}.stl")
 
 
 if __name__ == "__main__":

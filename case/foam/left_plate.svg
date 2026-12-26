@@ -4,7 +4,7 @@
     <text x="27" y="32" font-size="3.5">OMNIS  /  REV.0</text>
     <text x="149" y="32" font-size="3.5">A4  /  1:1  /  mm</text>
     <text x="27" y="49" font-size="8">LEFT    /    PLATE</text>
-    <text x="27" y="60" font-size="3.5">SR-S-24P    0.8 / 0.9     ·     SS-24P    1.0</text>
+    <text x="27" y="60" font-size="3.5">Recommended: SR-S-24P 0.9 (11.1% compression) or SS-24P 1.0 (20%)</text>
     <text x="27" y="69" font-size="3.5">Top view, rear at top of page. Cut red outlines only.</text>
     <g fill="none" stroke="#a5b3bf" stroke-width="0.18">
       <polygon points="80.0000,134.4000 66.0000,134.4000 66.0000,148.4000 80.0000,148.4000" />
@@ -32,18 +32,18 @@
       <circle cx="62.65" cy="114.15" r="1.5" />
       <circle cx="120" cy="164.2" r="1.5" />
     </g>
-    <text x="27" y="198" font-size="3.5">5 × 8.0 × 2.6 mm     +     1 × 2.2 × 5.6 mm</text>
-    <text x="27" y="207" font-size="3.5">Centre each piece in its recess.</text>
+    <text x="27" y="77" font-size="3.5">SR-S-24P 0.8 fills the gap only (0%). Thinner pads may not touch the PCB.</text>
+    <text x="27" y="189" font-size="3.5">Turn the plate over with the rear still at the top. Left and right swap.</text>
+    <text x="27" y="198" font-size="3.5">12.8 × 8.8 mm   /   27.6 × 2.4 mm   /   6.8 × 6.4 mm   /   2.2 × 5.6 mm</text>
+    <text x="27" y="207" font-size="3.5">Centre each piece in its recess. No tape needed on the plate.</text>
     <text x="27" y="226" font-size="3.5">Print at 100%. Measure between the end marks before cutting.</text>
     <path d="M55 243H155 M55 240V246 M155 240V246" stroke="#193148" fill="none" stroke-width="0.25" />
     <text x="97" y="252" font-size="3.5">100.0 mm</text>
   </g>
   <g id="cut" fill="none" stroke="#ff0000" stroke-width="0.1">
-    <polygon points="84.5000,157.2000 76.5000,157.2000 76.5000,159.8000 84.5000,159.8000" />
-    <polygon points="84.5000,151.2000 76.5000,151.2000 76.5000,153.8000 84.5000,153.8000" />
-    <polygon points="119.0000,141.2000 111.0000,141.2000 111.0000,143.8000 119.0000,143.8000" />
-    <polygon points="130.5000,141.7000 122.5000,141.7000 122.5000,144.3000 130.5000,144.3000" />
-    <polygon points="141.5000,142.3000 133.5000,142.3000 133.5000,144.9000 141.5000,144.9000" />
+    <polygon points="88.0000,151.1000 75.2000,151.1000 75.2000,159.9000 88.0000,159.9000" />
+    <polygon points="137.0000,141.6000 109.4000,141.6000 109.4000,144.0000 137.0000,144.0000" />
+    <polygon points="81.6000,92.2000 74.8000,92.2000 74.8000,98.6000 81.6000,98.6000" />
     <polygon points="97.5000,88.6000 95.3000,88.6000 95.3000,94.2000 97.5000,94.2000" />
   </g>
 </svg>

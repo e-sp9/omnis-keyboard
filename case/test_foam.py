@@ -10,7 +10,7 @@ from shapely.affinity import translate
 
 import check
 import foam_fem
-from omnis_case import assembly, fasteners, foam, foam_checks as audit, geom, plate, plate_audit, shell
+from omnis_case import assembly, fasteners, fixtures, foam, foam_checks as audit, geom, plate, plate_audit, shell
 from omnis_case.params import DEFAULT as P
 
 STL = Path(__file__).parent / "stl"
@@ -21,11 +21,13 @@ def test_plate_and_sheets(side):
     lay = assembly.layout(P, side)
     _, mesh = check.load_manifold(STL / f"{side}_plate.stl")
     audit.check_plate(P, lay, mesh)
-    for kind, area, height in (("plate", 116.32, .8), ("floor", 240., 3.)):
+    floor_area = 730.45 if side == "left" else 1558.58
+    for kind, area, height in (("plate", 234.72, .8), ("floor", floor_area, 3.)):
         path = foam.FOLDER / f"{side}_{kind}.svg"
         assert path.read_bytes() == foam.sheet(side, kind)
         region = foam.read(side, kind)
         assert region.area == pytest.approx(area)
+        assert len(region.geoms) == (4 if kind == "plate" else (2 if side == "left" else 1))
         piece = foam.installed(P, lay, kind, region)
         assert piece.volume() == pytest.approx(height * area)
         assert audit.clearance(piece, {"RF": audit.antenna(P, lay), "motion": audit.battery_sweep()}) == 0
@@ -84,7 +86,7 @@ def test_reject_shifted_piece(name):
             moved = translate(region, -7.5, 17.1)
             obstacle = assembly.half(P, "left", knurl=False)[name]
         else:
-            moved = translate(region, -9.8, 3.)
+            moved = translate(region, -13.2, 2.5)
             obstacle = fasteners.shaft(2., -3., 0., P.plate_screws[0])
             obstacle = shell.to_world(P, lay, obstacle)
         piece = foam.installed(P, lay, "plate", moved)
@@ -96,6 +98,39 @@ def test_reject_zero_volume_vertex_contact():
     cube = geom.box(0, 1, 0, 1, 0, 1)
     with pytest.raises(ValueError, match="clearance"):
         audit.clearance(cube, {"corner": cube.translate((1, 1, 1))})
+
+
+@pytest.mark.parametrize("side", assembly.SIDES)
+def test_outer_pad_cannot_extend_over_antenna(side):
+    lay = assembly.layout(P, side)
+    antenna = audit.antenna(P, lay)
+    pads = foam.installed(P, lay, "plate", foam.read(side, "plate"))
+    assert pads.min_gap(antenna, 2.) == pytest.approx(1.6)
+    longer = sh.box(7.4, -37., 14.4, -21.)
+    with pytest.raises(ValueError, match="RF interference"):
+        audit.clearance(foam.installed(P, lay, "plate", longer), {"RF": antenna})
+
+
+@pytest.mark.parametrize("side", assembly.SIDES)
+def test_floor_margins_and_four_shifts(side):
+    lay = assembly.layout(P, side)
+    region = foam.read(side, "floor")
+    foot = assembly.foot_world(P, side)
+    limits = {"RF": audit.antenna(P, lay), "motion": audit.battery_sweep()}
+    audit.floor_margins(P, region, foot, limits)
+    for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        with pytest.raises(ValueError, match="Cut edge|rib"):
+            audit.floor_margins(P, translate(region, x, y), foot, limits)
+
+
+@pytest.mark.parametrize("name,margin", [("RF", 3), ("motion", 2), ("FFC", 2), ("fuse_in", 2)])
+def test_floor_keepouts_even_above_sheet(name, margin):
+    region = foam.read("left", "floor")
+    foot = assembly.foot_world(P, "left")
+    x = region.bounds[2] + margin - .01
+    high = geom.box(x, x+1, 0, 1, P.foot_h+8, P.foot_h+9)
+    with pytest.raises(ValueError, match=name + " clearance"):
+        audit.floor_margins(P, region, foot, {name: high})
 
 
 def test_reject_missing_roof_layer():
@@ -119,22 +154,39 @@ def test_pressure_and_supported_key_response():
     lay = assembly.layout(P, "left")
     deck = plate.plate(P, lay)
     model = foam_fem.Model(deck, .5, 3000., .35)
-    loads = [(pad, pad.area*.013) for pad in foam.read("left", "plate").geoms]
-    assert sum(force for _, force in loads) == pytest.approx(1.51216)
-    assert 0 < abs(model.load(loads)).max() < .001
+    pressure = foam_fem.PRESSURES["SR-S-24P (25%)"]
+    loads = [(pad, pad.area*pressure) for pad in foam.read("left", "plate").geoms]
+    assert sum(force for _, force in loads) == pytest.approx(1.87776)
+    assert 0 < abs(model.load(loads)).max() < .002
     supported = foam_fem.Model(deck, .5, 3000., .35, seat=True)
     for _, peak in foam_fem.key_deflection(supported, lay.keys, True).values():
         assert 0 < peak < P.sw_clip - P.clip_t
 
 
-def test_reject_missing_red_contour(tmp_path):
-    path = tmp_path / "right_plate.svg"
+@pytest.mark.parametrize("side", assembly.SIDES)
+def test_simplified_pcb_resolves_every_pad(side):
+    lay = assembly.layout(P, side)
+    board = audit.support_board(P, lay)
+    audit.fits(foam.read(side, "plate"), geom.planar_slice(board, -P.seat_t - .1), .30)
+    gauge = shell.to_world(P, lay, fixtures.main_board(P, lay))
+    with pytest.raises(ValueError, match="Missing rear PCB support"):
+        audit.support_board(P, lay, {"FR4": gauge})
+    model = foam_fem.Model(board, .5, 18000., .15, board_t=P.pcb_t)
+    pressure = foam_fem.PRESSURES["SS-24P (25%)"]
+    loads = [(pad, pad.area*pressure) for pad in foam.read(side, "plate").geoms]
+    displacement = model.load(loads)
+    assert 0 < abs(displacement).max() < P.pcb_relief
+
+
+@pytest.mark.parametrize("side,kind", [("right", "plate"), ("left", "floor"), ("right", "floor")])
+def test_reject_missing_red_contour(tmp_path, side, kind):
+    path = tmp_path / f"{side}_{kind}.svg"
     tree = ET.parse(foam.FOLDER / path.name)
     cut = tree.find("{*}g[@id='cut']")
     cut.remove(cut[0])
     tree.write(path)
     with pytest.raises(ValueError, match="Invalid cut"):
-        foam.read("right", "plate", tmp_path)
+        foam.read(side, kind, tmp_path)
 
 
 def test_ribbon_overlap_and_missing_end():

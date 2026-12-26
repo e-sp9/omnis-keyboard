@@ -15,13 +15,14 @@
       <circle cx="68.5" cy="94" r="1.5" />
     </g>
     <text x="27" y="184" font-size="3.5">Grey rectangles show weight bays. Circles show case screws.</text>
-    <text x="27" y="198" font-size="3.5">1 × 8.0 × 30.0 mm</text>
-    <text x="27" y="207" font-size="3.5">From inner rear screw to centre: 6.2 mm inward, 26 mm forward.</text>
+    <text x="27" y="193" font-size="3.5">Fasten to the floor with thin removable double-sided tape.</text>
+    <text x="27" y="202" font-size="3.5">With the battery out, invert the base. Check for movement or peeling.</text>
+    <text x="27" y="211" font-size="3.5">Omit any liner you cannot secure.</text>
     <text x="27" y="226" font-size="3.5">Print at 100%. Measure between the end marks before cutting.</text>
     <path d="M55 243H155 M55 240V246 M155 240V246" stroke="#193148" fill="none" stroke-width="0.25" />
     <text x="97" y="252" font-size="3.5">100.0 mm</text>
   </g>
   <g id="cut" fill="none" stroke="#ff0000" stroke-width="0.1">
-    <polygon points="58.3000,105.0000 66.3000,105.0000 66.3000,135.0000 58.3000,135.0000" />
+    <polygon points="71.5000,106.7000 71.5000,98.0000 67.2000,98.4000 61.2000,93.7000 58.3000,96.9000 56.5000,103.0000 56.5000,138.7000 57.5000,142.2000 74.2000,166.0000 98.8000,169.8000 104.3000,169.2000 98.3000,161.2000 95.7000,163.0000 86.5000,149.9000 90.5000,147.1000 90.5000,125.4000 87.6000,120.9000 78.9000,127.0000 83.9000,137.5000 79.9000,140.4000 70.9000,127.6000 72.7000,124.6000 67.1000,116.0000 67.0000,112.3000 68.5000,108.8000" />
   </g>
 </svg>

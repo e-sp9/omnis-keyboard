@@ -234,8 +234,9 @@ def uncut(p: Params, lay: Layout) -> Manifold:
 # Keep the complete grid and cut only the wider webs around its perimeter.
 # (u, v, pad width, pad depth) in the unmirrored deck frame.
 PADS = (
-    (7.5, -29.5, 8., 2.6), (7.5, -23.5, 8., 2.6),
-    (42., -13.5, 8., 2.6), (53.5, -14., 8., 2.6), (64.5, -14.6, 8., 2.6),
+    (8.6, -26.5, 12.8, 8.8),  # Stop at v=-30.9, ahead of the RF keep-out at -32.5.
+    (50.2, -13.8, 27.6, 2.4),
+    (5.2, 33.6, 6.8, 6.4),
     (23.4, 37.6, 2.2, 5.6),
 )
 PAD_GAP = .40

@@ -14,15 +14,20 @@ import shapely as sh
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import factorized
 
-from omnis_case import assembly, fixtures, foam, foam_checks, geom, plate, shell
+from omnis_case import assembly, foam, foam_checks, geom, plate, shell
 from omnis_case.params import DEFAULT as P
 
 CORNERS = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])
+# INOAC SlimFlex, 2026-04-01, compression load (MPa), PET support series:
+# https://www.slimflex.jp/wp-content/uploads/3efc33f8160066328558a83a9bd6685b.pdf
+# Footnote *2 (0.013 MPa at 10%) is for SR-S-70P. Keep this only as a
+# sensitivity case to compare with earlier calculations using that stress.
 PRESSURES = {
-    "SR-S-24P (10%)": .013,
+    "SR-S-24P (25%)": .008,
     "SS-24P (25%)": .011,
-    "SR-S-24P (0.9 mm, linear estimate)": .013 * (1 - foam.GAP/.9) / .10,
+    "SR-S-24P (0.9 mm, linear estimate)": .008 * (1 - foam.GAP/.9) / .25,
     "SS-24P (1.0 mm, linear estimate)": .011 * (1 - foam.GAP/1.) / .25,
+    "sensitivity (0.013 MPa at 10%, scaled to 11.1%)": .013 * (1 - foam.GAP/.9) / .10,
 }
 
 
@@ -52,7 +57,8 @@ class Model:
         ij = np.mgrid[np.floor(xmin/h):np.ceil(xmax/h), np.floor(ymin/h):np.ceil(ymax/h)].reshape(2, -1).T
         centres = (ij+.5)*h
         t = np.zeros(len(ij))
-        levels = [(zmin + zmax)/2] if board_t else np.arange(zmin+.05, zmax, .10)
+        # The simplified PCB includes projections far below the FR4.
+        levels = [zmax - P.pcb_t/2] if board_t else np.arange(zmin+.05, zmax, .10)
         for z in levels:
             section = geom.planar_slice(solid, z)
             t += (board_t or .10) * sh.contains_xy(section, *centres.T)
@@ -155,12 +161,8 @@ def experiment(h, steps=None):
     print("latch root MPa", 6*15*P.clip_d / (P.sw_clip_w*P.clip_t**2))
     for side in assembly.SIDES:
         layout = assembly.layout(P, side)
-        if steps:
-            solids = dict(foam_checks.step_main(steps / f"{side}_main.step", P, layout))
-            r, o = shell.frame(P, layout)
-            board = geom.move(solids["FR4"], r.T, -r.T @ o)
-        else:
-            board = fixtures.main_board(P, layout)
+        solids = dict(foam_checks.step_main(steps / f"{side}_main.step", P, layout)) if steps else None
+        board = foam_checks.support_board(P, layout, solids)
         for t in (1.44, 1.60, 1.76):
             fr4 = Model(board, h, 18000, .15, board_t=t)
             delta = fr4.load(loads)
