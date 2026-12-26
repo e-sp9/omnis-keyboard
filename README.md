@@ -37,7 +37,7 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 | --- | --- |
 | ケースの外寸（片側） | 幅110.5 × 奥行き99.5 × 高さ82.45 mm。アッパーケース、スイッチプレート、ボトムベースを組み合わせた寸法で、キーキャップとゴム足を除く |
 | 傾き | 左右50°、前後0°で固定 |
-| 推定質量 | 左412.73 g、右426.55 g。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足を除く |
+| 推定質量 | 左415.32 g、右429.12 g。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足、フォームを除く |
 | 熱圧入インサートとネジ | uxcellのM2 × 長さ3.0 mm × 外径3.5 mmを32個、M2×5を26本、M2×6を14本使います。ネジの有効なかかりは最短2.00 mm（5山）です。電池受けの8本だけはM2×5を樹脂に直接ねじ込みます。[ネジの本数と組み立て方](case/README.md#ネジと熱圧入インサート) |
 | キースイッチ | Kailh Choc V2を39個 |
 | ファームウェア | Rustと[RMK](https://github.com/rmk-rs/rmk)を使用。キー入力、接続先の切り替え、トラックボール、スクロール、電源監視などを実装。実機での動作は未確認 |
@@ -52,8 +52,8 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06
 | --- | --- | --- | ---: | ---: |
 | [01a_left_case.3mf](case/3mf/01a_left_case.3mf) | 左アッパーケース | 5・Arachne | 03:21:29 | 63.78 |
 | [01b_right_case.3mf](case/3mf/01b_right_case.3mf) | 右アッパーケース | 5・Arachne | 03:03:47 | 60.69 |
-| [02a_left_plate.3mf](case/3mf/02a_left_plate.3mf) | 左スイッチプレート | 5・Arachne | 00:51:50 | 19.89 |
-| [02b_right_plate.3mf](case/3mf/02b_right_plate.3mf) | 右スイッチプレート | 5・Arachne | 00:52:15 | 19.90 |
+| [02a_left_plate.3mf](case/3mf/02a_left_plate.3mf) | 左スイッチプレート | 5・Arachne | 01:03:49 | 22.48 |
+| [02b_right_plate.3mf](case/3mf/02b_right_plate.3mf) | 右スイッチプレート | 5・Arachne | 01:04:03 | 22.47 |
 | [03a_left_bottom.3mf](case/3mf/03a_left_bottom.3mf) | 左ボトムベース | 5・Arachne | 02:02:21 | 63.76 |
 | [03b_right_bottom.3mf](case/3mf/03b_right_bottom.3mf) | 右ボトムベース | 5・Arachne | 02:16:47 | 69.18 |
 | [03c_battery_parts.3mf](case/3mf/03c_battery_parts.3mf) | 左右の電池蓋・受け・板ばね | 4・Arachne | 01:07:07 | 21.59 |
@@ -62,7 +62,9 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06
 | [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ドラム・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:47:26 | 11.87 |
 | [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 00:57:23 | 16.42 |
 | [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ5種類39個（音声入力用を含む） | 24・Arachne | 15:30:02 | 61.98 |
-| **合計** | **12枚** | | **32:17:54** | **434.83** |
+| **合計** | **12枚** | | **32:41:41** | **439.99** |
+
+02a・02bはジグザグで90%充填します。裏面には深さ0.80 mmのくぼみがあり、SlimFlex（旧PORON）の薄いフォームを入れても、入れずに組んでも基板の取付高さは同じです。[材料の選び方と原寸型紙](case/README.md#吸音フォームを使う場合)を参照してください。
 
 **旧配列から切り替える場合は、01a・01b、02a・02b、03a・03bの6枚を印刷し直し、新配列に合う左右のメイン基板を使ってください。** 配列だけを変更する場合は、03cから06までの部品を引き続き使えます。
 
@@ -73,7 +75,7 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06
 <details>
 <summary>STL全27種類の必要数と1個あたりの見積もり</summary>
 
-[部品一覧](case/preview/parts.jpg)の一式の指紋は `56634ec799e6` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
+[部品一覧](case/preview/parts.jpg)の一式の指紋は `9fc091256c93` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
 
 | STL | 必要数 | 設定 | 1個の時間（時:分:秒） | 1個の重さ（g） |
 | --- | ---: | --- | ---: | ---: |
@@ -81,8 +83,8 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06
 | [`right_base.stl`](case/stl/right_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:29:27 | 42.32 |
 | [`left_foot.stl`](case/stl/left_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:02:21 | 63.76 |
 | [`right_foot.stl`](case/stl/right_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:16:49 | 69.18 |
-| [`left_plate.stl`](case/stl/left_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:51:50 | 19.89 |
-| [`right_plate.stl`](case/stl/right_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:52:12 | 19.90 |
+| [`left_plate.stl`](case/stl/left_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:59:17 | 22.48 |
+| [`right_plate.stl`](case/stl/right_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:59:40 | 22.47 |
 | [`plate_key.stl`](case/stl/plate_key.stl) | 4 | 標準（既定） | 00:06:43 | 0.08 |
 | [`rear_switch_slider.stl`](case/stl/rear_switch_slider.stl) | 2 | 標準（既定） | 00:07:41 | 0.16 |
 | [`left_corner_module.stl`](case/stl/left_corner_module.stl) | 1 | 壁ループ5 ＋ Arachne | 01:03:14 | 22.17 |

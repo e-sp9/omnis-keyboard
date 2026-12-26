@@ -1479,6 +1479,7 @@ def main() -> None:
     ap.add_argument("--tilt", type=float, help="この左右の傾きで出したアッパーケース（left_base_tilt20_slope0.stl など）を確かめる")
     ap.add_argument("--slope", type=float, help="この前後の傾きで出したアッパーケースを確かめる")
     ap.add_argument("--report", type=Path, help="表を書くファイル（既定は使い捨ての置き場）")
+    ap.add_argument("--foam-step-dir", type=Path, help="also check populated left_main.step and right_main.step")
     ap.add_argument("--support-gcode", type=Path, nargs="+", help="スライス済み3MFのサポートと移動も検査する")
     ap.add_argument("--rear-gcode", type=Path, help="背面5部品、ドラム、レンズ受け、両極の固定溝の造形線も検査する（estimate.py の --work で指定した場所）")
     ap.add_argument("--plate14", type=Path, help="干渉を追加で調べる 14.0 mm 角の右プレート STL（印刷向き）")
@@ -1518,13 +1519,18 @@ def main() -> None:
     fixture_checks.inspect(rep, p, stl, files, read, args.plate14)
     from omnis_case import left_checks
     stiffness = left_checks.inspect(rep, p, stl, files, read)
-    from omnis_case import dial_fit, joint_checks, pad_checks, rear_checks, satellite_checks
+    from omnis_case import dial_fit, foam_checks, joint_checks, pad_checks, rear_checks, satellite_checks
     from omnis_case import seam_checks
     halves = []
     for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, read)
         halves.append((lay, h))
+        steps = None
+        if args.foam_step_dir:
+            steps = dict(foam_checks.step_main(args.foam_step_dir / f"{side}_main.step", p, lay))
+            rep.add(f"- {side} STEP {len(steps)} solids")
+        foam_checks.inspect(rep, p, lay, read(stl / files[side + "_plate"])[1], h, steps)
         locator_clearance(rep, p, lay)
         main_pcb_clearance(rep, p, lay, h["base"], h["main_pcb"])
         seam_checks.inspect(rep, p, side, h["base"], h["foot"])

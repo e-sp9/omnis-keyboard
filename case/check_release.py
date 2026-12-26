@@ -12,6 +12,7 @@ from pathlib import Path
 from omnis_case import manifest
 from omnis_case.params import DEFAULT
 
+BEFORE_FOAM = "7e101d8607d8c33565f2f40975913d64efae575d"
 BEFORE_STAGGER = "d5f379f6411e5ca4c4ae03d49da5befc0ad27873"
 BEFORE_VOICE = "7ff7931814b5b04ac14653a14b4430e1ec1ff042"
 BASE = "5683e62a17cd3dcb7e0ff4f87106f83f002fa33b"
@@ -22,18 +23,18 @@ PILOTS = {
     "left_corner_module.stl": "0ef6013777b8ce4929c6daae1b74d703cdd040dc3ed63e6d9b1b83be69296b0a",
     "left_encoder_retainer.stl": "f4c305e05560ac1e30bcbc6bc130dfed3dce0ff5c5a79c6ad55a43c5b0f339d2",
     "left_foot.stl": "d15b1aaa24a41a77bcf321ccbb5b12759d8c95de5365f3e3a32414e8c3f8a633",
-    "left_plate.stl": "f1552c9b83e4a7480808ba9ee8c41f92285e01b8c539658f7491dfe1e1c8d875",
+    "left_plate.stl": "4734a42c7a4823b22b73bf54bdc0b3343b9bea01a696e58b5846c27a33926e32",
     "left_wheel.stl": "e755e65d2eb643706f83a247df2fb045eec11eb81bc9820714c4582ca94def38",
     "right_base.stl": "27111c1353f1f01ad4b7f69a7a41cfcd596ebf8961110b01d8ce8ec6e6e7d510",
     "right_battery_roof.stl": "b443807eaa0eec3b982079e0512b66d593e555bd1848d8c19865fdfb875cb874",
     "right_foot.stl": "329c7653372653bdcdb1b7c631241b842463d928cd7025ecfc4e3c61ca9c68b9",
-    "right_plate.stl": "8847f7ac0a554dc080b6fa21158c2f1da7ab0f372acbc2f6fa885328f22e0bcb",
+    "right_plate.stl": "55af7b5f314b0157e878003821e079229b2aae185803b091dce7ba96dc1dd3ec",
 }
 PROJECTS_CHANGED = {
     "01a_left_case.3mf": "e5c328ce4297de5924fb6eb91a3799421cf8477bf0533bb64a98a7e8d94fb159",
     "01b_right_case.3mf": "091f8e342a16a12c8456ab7cba1e28e132b702ad5a2f69b3fb8e8ad480d0a213",
-    "02a_left_plate.3mf": "af59ca7c1b47703decdf424ae0e3ac06faaf0f8b48365b7a5093156849f5af3c",
-    "02b_right_plate.3mf": "be73d8cbaee54b6a14488e29ada477a8928448ad7a5b61c122a1c3ebdc0cca09",
+    "02a_left_plate.3mf": "4df13a5a2c9e16843d69cd1e6e8a01ff64cdfcb24addf130fe03efe7fbecd09a",
+    "02b_right_plate.3mf": "87431e45edbad878fdaed35a2ace90d8e7b06ad83913fcb263dca23d47ddc1df",
     "03a_left_bottom.3mf": "deda2a05b2fc8a1887242dfc4c823bdb9864bede98d5e7b60b2fe7344da441fb",
     "03b_right_bottom.3mf": "d506fc24254e237a280599e5bebdaee64cdd0eadcc9e44da5ceaddc325965d80",
     "03c_battery_parts.3mf": "9831d775b5bd285a3f46d83559e69aa1f4e8539d04536dbbc4aef8e99321aebb",
@@ -111,15 +112,15 @@ def check_foot(old, new, side):
         raise ValueError(f"Change outside bevel and lips: {side} +{extra} -{lost} mm³")
 
 
-def verify_voice_changes(folder, names, changed):
+def verify_changes(folder, names, changed, baseline):
     actual = set()
     for name in names:
-        old = subprocess.check_output(["git", "show", f"{BEFORE_VOICE}:case/{folder.name}/{name}"], cwd=HERE.parent)
+        old = subprocess.check_output(["git", "show", f"{baseline}:case/{folder.name}/{name}"], cwd=HERE.parent)
         if manifest.digest(folder / name) != hashlib.sha256(old).hexdigest():
             actual.add(name)
     if actual != changed:
-        raise ValueError(f"Unexpected voice release delta: {sorted(actual ^ changed)}")
-    print(f"{len(names - changed)} {folder.name} identical to {BEFORE_VOICE}")
+        raise ValueError(f"Unexpected change from {baseline}: {sorted(actual ^ changed)}")
+    print(f"{len(names - changed)} {folder.name} identical to {baseline}")
 
 
 def verify(folder, repeat):
@@ -130,7 +131,22 @@ def verify(folder, repeat):
     expected = set(files.values())
     if p != DEFAULT or len(expected) != 27:
         raise ValueError("既定値の27点が必要です")
-    verify_voice_changes(folder, expected, {"left_corner_module.stl", "left_control_frame.stl"})
+    plates = {"left_plate.stl", "right_plate.stl"}
+    verify_changes(folder, expected, plates, BEFORE_FOAM)
+    verify_changes(folder, expected, plates | {"left_corner_module.stl", "left_control_frame.stl"}, BEFORE_VOICE)
+    # Recreate the exact former STLs before using their solids as the datum in check.py.
+    import build
+    from omnis_case import assembly, foam, geom, plate
+    for side in assembly.SIDES:
+        raw = plate.uncut(p, assembly.layout(p, side)).translate((0, 0, p.seat_t))
+        raw = geom.weld(raw if side == "left" else raw.mirror((1, 0, 0)))
+        old = subprocess.check_output(["git", "show", f"{BEFORE_FOAM}:case/stl/{side}_plate.stl"], cwd=HERE)
+        if build.to_trimesh(raw).export(file_type="stl") != old:
+            raise ValueError(f"Changed {side} reference plate")
+        for kind in foam.KINDS:
+            path = foam.FOLDER / f"{side}_{kind}.svg"
+            if path.read_bytes() != foam.sheet(side, kind):
+                raise ValueError(f"Stale foam template: {path}")
     for path in (folder, repeat):
         if {file.name for file in path.iterdir()} != expected | {manifest.NAME}:
             raise ValueError(f"{path} のファイル一覧が一致しません")
@@ -166,8 +182,10 @@ def verify_projects(repeat):
     if repeat.resolve() == PROJECTS.resolve():
         raise ValueError("Supply an independent 3MF build")
     expected = {f"{name}.3mf" for name in PLATES}
-    verify_voice_changes(PROJECTS, expected, {"04a_left_corner_module.3mf", "04b_left_corner_bezel.3mf",
-                                             "06_keycaps.3mf"})
+    plates = {"02a_left_plate.3mf", "02b_right_plate.3mf"}
+    verify_changes(PROJECTS, expected, plates, BEFORE_FOAM)
+    voice = {"04a_left_corner_module.3mf", "04b_left_corner_bezel.3mf", "06_keycaps.3mf"}
+    verify_changes(PROJECTS, expected, plates | voice, BEFORE_VOICE)
     if len(expected) != 12 or {part for items in PLATES.values() for part, _, _ in items} != set(manifest.PARTS):
         raise ValueError("Unexpected production set")
     for folder in (PROJECTS, repeat):

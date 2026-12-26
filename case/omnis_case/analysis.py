@@ -18,11 +18,11 @@ PLA = 1.24e-3        # g/mm³
 SWITCH_G = 1.8       # Choc V2 1個のおおよその重さ
 BALL_DENSITY = 1.35e-3
 # 印刷物は中が粗く埋まるので、体積から出した重さより軽い。BambuStudio の見積もり
-# （0.20mm Standard、圧入部品と左エンコーダー押さえは壁5本、充填15%）と体積の比から決めた。
+# （0.20mm Standard、プレートの充填90%）と体積の比から決めた。
 FILL = {"plate": 0.67, "base": 0.83, "foot": 0.83}
 # Normalize the printed parts to solid PLA. The loose keys are counted separately.
 RIGHT_FILL = {
-    "plate": 19.90 / (PLA * 18747.42834),
+    "plate": 22.47 / (PLA * 18612.58375),
     "base": 42.32 / (PLA * 39303.61686),
     "foot": 69.18 / (PLA * 60562.02249),
     "ball_cup": 12.12 / (PLA * 10378.86960),
@@ -33,7 +33,7 @@ RIGHT_FILL = {
     "sensor_chip": 0.9326461
 }
 
-# [grams, volume in mm³] from the standard 0.20 mm / 15% individual-part slices.
+# [grams, volume in mm³] from the individual-part slices.
 LEFT_PRINT_MASSES = json.loads(Path(__file__).with_name("left_print_masses.json").read_text())
 
 

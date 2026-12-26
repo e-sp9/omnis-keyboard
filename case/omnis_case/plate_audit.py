@@ -135,3 +135,27 @@ def audit(results, files, layer):
             f"{side} 舌片の掛かりは最小 {min(d for d, _ in samples):.3f} mm、"
             f"浮きは {min(z for _, z in samples):.4f}〜{max(z for _, z in samples):.4f} mm。"
         )
+
+
+def roofs(layers, name, p):
+    """Measure deposited coverage inside every pad, from the bed through two skins."""
+    import shapely as sh
+    from . import plate, roof_audit
+
+    count = round((p.seat_t - p.clip_t) / p.layer)
+    levels = [round(i * p.layer, 3) for i in range(1, count + 3)]
+    if sorted(layers)[:len(levels)] != levels:
+        raise ValueError("Missing pocket layer")
+    sign = -1 if name.startswith("right") else 1
+    pads = [sh.box(sign * u - w/2, v - d/2, sign * u + w/2, v + d/2) for u, v, w, d in plate.PADS]
+    for i, z in enumerate(levels):
+        roads = layers[z]
+        lines, radii = roof_audit.geometry(roads)
+        tree = sh.STRtree(lines)
+        for pad in pads:
+            candidates = tree.query(pad, predicate="dwithin", distance=radii.max())
+            ink = sh.union_all(sh.buffer(lines[candidates], radii[candidates], quad_segs=6))
+            fraction = (pad & ink).area / pad.area
+            if (i < count and fraction > 0) or (i >= count and fraction < .99):
+                raise ValueError(f"{name} pocket {pad.bounds} Z={z}: coverage {fraction:.5f}")
+    return len(pads)
