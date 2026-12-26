@@ -1,6 +1,6 @@
 {
  "format": 2,
- "code_digest": "89c81bd4fc72",
+ "code_digest": "2b925570959a",
  "sets": {
   "055368ed9d": {
    "model": "REV.0",
@@ -881,7 +881,7 @@
   },
   "left_plate.stl": {
    "set": "055368ed9d",
-   "sha256": "f1552c9b83e4a7480808ba9ee8c41f92285e01b8c539658f7491dfe1e1c8d875"
+   "sha256": "c73763e8261a03c0a5e71a12ec4fb63c34472f1363f4aff7b5e70c335f91b179"
   },
   "left_wheel.stl": {
    "set": "055368ed9d",
@@ -925,7 +925,7 @@
   },
   "right_plate.stl": {
    "set": "055368ed9d",
-   "sha256": "8847f7ac0a554dc080b6fa21158c2f1da7ab0f372acbc2f6fa885328f22e0bcb"
+   "sha256": "093ad6c322916734db050b411adcf43b19533dbbde57163fddd138bce83f2410"
   }
  }
 }

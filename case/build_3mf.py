@@ -194,7 +194,7 @@ def machine_settings(part):
     if part == SMALL:
         return {"slow_down_min_speed": "25"}
     # Lift vertically between the four isolated bezel hooks as well.
-    settings = {"z_hop": "0.6"} if part in (*VARIABLE, *CUPS, BEZEL) else {}
+    settings = {"z_hop": "0.6"} if part in (*VARIABLE, *CUPS, BEZEL) or part.endswith("_plate") else {}
     if settings:
         settings.update(z_hop_types="Normal Lift", retraction_minimum_travel="0")
     return settings
@@ -745,6 +745,14 @@ def inspect_plate(z, items, offsets, p, stl):
     if host in CUPS:
         from omnis_case import bezel_roads
         audit["bayonet"] = bezel_roads.audit(objects, supports, brim, gcode)
+    if host.endswith("_plate"):
+        from omnis_case import layer_support, plate_audit
+        contact = layer_support.contact(layers)
+        require(not contact["below_60"], f"Low contact: {contact}")
+        require(not any(roof_audit.crossings(group) for group in layers.values()), "Infill crossing")
+        audit.update(roof_audit.tree_travel(gcode, offsets[0], layers))
+        audit.update(minimum_contact=contact["minimum"][0],
+                     pocket_roofs=plate_audit.roofs(layers, host, p))
     audit["brim_segments"] = len(brim)
     from omnis_case import satellite_roads
     boxes, results = [], []
@@ -1260,7 +1268,7 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {3.22: "56634ec799e6", 3.24: "395dcfd09120", 3.25: "ac1c5ee9a87b"}
+    fingerprints = {3.22: "a47672db8dd2", 3.24: "1849a7997883", 3.25: "1faab5ca5ac4"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:

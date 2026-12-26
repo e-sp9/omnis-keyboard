@@ -208,7 +208,7 @@ def lip(p: Params, lay: Layout) -> Manifold:
 
 # ---- 全体 ----------------------------------------------------------------------
 
-def plate(p: Params, lay: Layout) -> Manifold:
+def uncut(p: Params, lay: Layout) -> Manifold:
     through = well_cut(p, lay)
     plug = shell.plug_solid(p, lay)
     for key in lay.keys:
@@ -228,6 +228,27 @@ def plate(p: Params, lay: Layout) -> Manifold:
         m -= wheel_axle_cut(p, lay)
     from . import fasteners
     return fasteners.plate_back(p, m, lay.key("c4r1"))
+
+
+# The stagger leaves just 1.2 mm between some opposing latch reliefs.
+# Keep the complete grid and cut only the wider webs around its perimeter.
+# (u, v, pad width, pad depth) in the unmirrored deck frame.
+PADS = (
+    (8.6, -26.5, 12.8, 8.8),  # Stop at v=-30.9, ahead of the RF keep-out at -32.5.
+    (50.2, -13.8, 27.6, 2.4),
+    (5.2, 33.6, 6.8, 6.4),
+    (23.4, 37.6, 2.2, 5.6),
+)
+PAD_GAP = .40
+
+
+def pockets() -> CrossSection:
+    return geom.union_all(geom.grow(geom.rect(u, v, w, d), PAD_GAP, round_=True)
+                          for u, v, w, d in PADS)
+
+
+def plate(p: Params, lay: Layout) -> Manifold:
+    return uncut(p, lay) - geom.prism(pockets(), -p.seat_t - EPS, -p.clip_t)
 
 
 def printable(p: Params, lay: Layout) -> Manifold:

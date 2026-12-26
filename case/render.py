@@ -12,6 +12,7 @@
     side     内側の真横（平行投影）
     feet     左はボトムベースの底面、右はゴム足と底ネジを取り付けた状態
     layout   プレートを平らに置いて真上から
+    foam     左右のプレート裏とボトムベースに置いたフォーム
     bezel    八角ベゼルの取付・断面・清掃
     parts    造形部品27種類の一覧。キャップは支えを外した状態
     sections 内部、配線、断面と電池交換
@@ -97,6 +98,7 @@ MATERIALS = {
     "pcb": plastic([0.04, 0.085, 0.076], 0.6),
     "hardware": plastic([0.34, 0.36, 0.38], 0.34) | {"metallic": 0.8},
     "pad": plastic([0.20, 0.23, 0.26], 0.5),
+    "foam": plastic([0.01, 0.58, 0.42], 0.93),
     "desk": {"type": "diffuse", "reflectance": {"type": "rgb", "value": [0.84, 0.85, 0.87]}},
 }
 
@@ -623,7 +625,43 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
     return img
 
 
-VIEWS = ("hero", "hero_off_white", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "parts", "sections", "trim", "battery", "bezel", "ears")
+def foam_sheet(p, stl, spp):
+    from check import load_manifold
+    from omnis_case import fixture_checks, foam, section_views as v
+
+    page = Image.new("RGB", (1500, 1184), v.BG)
+    for column, side in enumerate(assembly.SIDES):
+        lay = assembly.layout(p, side)
+        sign = 1 if side == "left" else -1
+        for row, (kind, part) in enumerate((("plate", "plate"), ("floor", "foot"))):
+            x, y = 24 + column * 738, 18 + row * 584
+            body = load_manifold(stl / f"{side}_{part}.stl")[1]
+            region = foam.read(side, kind)
+            if kind == "plate":
+                # Turn the printed plate over, keeping the thumb row at the front.
+                pads = geom.prism(foam.footprint(region), 0, foam.GAP)
+                if sign < 0:
+                    pads = pads.mirror((1, 0, 0))
+                objects = [("plate", "pla", body), ("pads", "foam", pads)]
+                items = [(name, mat, m.rotate((0, 180, 0)).translate((0, 0, 9))) for name, mat, m in objects]
+                centre, width = (-sign*32, 2, 6), 130
+                caption = f"Plate underside    /    {len(region.geoms)} pads"
+            else:
+                pads = foam.installed(p, lay, kind, region)
+                weights = fixture_checks.stack_solid(p, side)
+                if sign < 0:
+                    pads, weights = pads.mirror((1, 0, 0)), weights.mirror((1, 0, 0))
+                items = [("foot", "pla", body), ("liner", "foam", pads), ("weights", "hardware", weights)]
+                centre, width = (sign*52, 0, 10), 143
+                caption = f"Base interior    /    {region.area:.0f} mm² taped"
+            v.words(page, (x+350, y+16), f"{side.upper()}     /     {caption}", 24, anchor="mm")
+            camera = np.array(centre) + (0, -26, 300)
+            page.paste(shoot(items, camera, centre, (714, 518), spp or 128,
+                             ortho_width=width, up=(0, 1, 0)), (x, y+44))
+    return page
+
+
+VIEWS = ("hero", "hero_off_white", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "foam", "parts", "sections", "trim", "battery", "bezel", "ears")
 
 
 def main() -> None:
@@ -690,6 +728,8 @@ def main() -> None:
             save(trim_view.render(), "rear_trim.png")
         elif name == "parts":
             save(parts_sheet(p, args.spp), "parts.jpg")
+        elif name == "foam":
+            save(foam_sheet(p, stl, args.spp), "foam.jpg")
         elif name == "ears":
             from check import load_manifold
             from omnis_case import encoder_views
