@@ -3,7 +3,9 @@
 import numpy as np
 
 from . import geom as g
-from .params import BEVEL, HEIGHT, LAP, LIP_BEVEL
+from .params import BEVEL, HEIGHT, LAP
+
+LIP_BEVEL = .04
 
 
 def key_windows(p, grow=0.):

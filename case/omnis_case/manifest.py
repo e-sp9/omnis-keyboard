@@ -29,7 +29,7 @@ BASES = ("left_base", "right_base", "left_foot", "right_foot")
 
 
 PARTS = (*BASES, "left_plate", "right_plate", "plate_key", "rear_switch_slider",
-         "left_corner_module", "left_control_frame", "left_wheel", "left_encoder_retainer",
+         "left_corner_module", "left_control_frame", "left_wheel", "left_wheel_journal", "left_encoder_retainer",
          "left_corner_clamp", "left_corner_washer", "right_ball_cup", "right_ball_bezel",
          *BATTERY, *CAPS.values())
 

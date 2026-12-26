@@ -615,10 +615,10 @@ def encoder_relief(rep, module, saddle):
     """Check both printed parts in card coordinates with the same oversized gauge.
 
     The real pins and joints (left_corner.solder_tails) stay in the assembly
-    for switch clearance. The gauge includes 0.3 mm beyond the copper edges.
+    for switch clearance. Use the full copper land at the maximum fillet height.
     """
-    solder = g.union_all(f.patch(x, 0, 3.2, 5.0, -2.2, 0.0) for x in (-5.77, 5.77))
-    solder += f.patch(0, -7.5, 7.6, 2.6, -2.2, 0.0)
+    solder = g.union_all(f.patch(x, 0, 2.6, 4.4, -2.2, 0.0) for x in (-5.77, 5.77))
+    solder += g.union_all(b.shaft(1.95, -2.2, 0., (x,-7.5)) for x in (-2.5,0.,2.5))
     for label, part in (("モジュール", module), ("押さえ", saddle)):
         hit = abs((solder ^ part).volume())
         rep.expect(hit < EPS, f"{label}のはんだ逃げ")

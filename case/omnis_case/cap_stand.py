@@ -12,7 +12,7 @@ import numpy as np
 import shapely as sh
 from manifold3d import CrossSection, JoinType, Manifold
 
-from .keycaps import POST, ROOF, TAPER, WIDTH, depth, fit, g, height, hem, nominal
+from .keycaps import POST, roof, TAPER, WIDTH, depth, fit, g, height, hem, nominal
 
 LAYER, FIRST = 0.08, 0.12
 PLY = 5  # layers of the pad above the first
@@ -67,7 +67,7 @@ def to_cap(solid, name):
 
 def at(name, q, z):
     """Point of the middle plane of the print, q out of the underside of the top and z above the bed."""
-    r, up = pose(name), ROOF - np.asarray(q, float)
+    r, up = pose(name), roof(name) - np.asarray(q, float)
     y = (np.asarray(z, float) - offset(name)[2] - r[2, 2] * up) / r[2, 1]
     return np.stack([r[1, 1] * y + r[1, 2] * up, np.broadcast_to(z, np.shape(y))], -1)
 
@@ -82,11 +82,12 @@ def slab(outline, x, thick):
 
 def sides(name):
     """Positions of the two ribs along x."""
-    return WIDTH[name] / 2 - 2.25
+    return 5.35 if name == "voice" else WIDTH[name] / 2 - 2.25
 
 
 def levels(name):
-    return TIES
+    # Place the upper pair under the thicker centre of the sloping voice roof.
+    return {**TIES, "high": 8.04} if name == "voice" else TIES
 
 
 def ties(name):
@@ -187,7 +188,7 @@ def stand(name):
     """Pad, two ribs with their ties, the prop below the post and the handle that joins them."""
     x = sides(name)
     back = rear(name) + HANDLE[0]
-    skirt = ROOF - hem(name)
+    skirt = roof(name) - hem(name)
     top = levels(name)["high"] + 0.7
     low = 1.05 if skirt else 0.0
     one, more = pad(name)
@@ -217,10 +218,10 @@ REACH = 1.15  # half width of the prop
 def prop(name, inner, climb, back):
     """A wall under the post, two empty layers below it and a little smaller than its outline."""
     high = offset(name)[2]
-    profile = [*inner, at(name, APART, climb), at(name, APART, high), at(name, ROOF - POST + 0.10, high), (back + RIB, 0.6 * high), (back + RIB, 0)]
+    profile = [*inner, at(name, APART, climb), at(name, APART, high), at(name, roof(name) - POST + 0.10, high), (back + RIB, 0.6 * high), (back + RIB, 0)]
     wall = slab(profile, 0.0, 2 * REACH)
     r = fit(name, "round")
-    post = Manifold.cylinder(ROOF - POST + 6, r, r, 96).translate((0, 0, POST - 5))
+    post = Manifold.cylinder(roof(name) - POST + 6, r, r, 96).translate((0, 0, POST - 5))
     post = to_print(post.trim_by_plane((0, -1, 0), -fit(name, "flat")), name)
     around = [(SHY * np.cos(t), SHY * np.sin(t), -SAG) for t in np.arange(8) * np.pi / 4]
     clear = Manifold.batch_hull([post.translate(v) for v in [*around, (0, 0, 8)]])

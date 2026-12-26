@@ -45,7 +45,7 @@ class EdgeClearance(unittest.TestCase):
     def test_production_edges(self):
         self.assertEqual(self.failures(DEFAULT), "")
         gaps = satellite_checks.board_margins(DEFAULT)
-        for name, value in (("tab", .90), ("slot", 1.35), ("socket", .875), ("switch", 1.175)):
+        for name, value in (("tab", .90), ("slot", 1.35), ("socket", 1.43639233), ("switch", 1.035)):
             self.assertAlmostEqual(gaps[name], value)
 
     def test_card_front_clips_tab_margin(self):
@@ -53,14 +53,14 @@ class EdgeClearance(unittest.TestCase):
 
     def test_socket_and_harness_land_edges(self):
         board = list(DEFAULT.corner_board)
-        board[:2] = [(x, -16.4 + .35) for x, y in board[:2]]
+        board = [(x, min(y, 28.)) for x, y in board]
         self.assertIn("コーナー基板のランド", self.failures(DEFAULT.with_(corner_board=tuple(board))))
-        self.assertIn("コーナー基板のランド", self.failures(DEFAULT.with_(corner_lead_y=2.65)))
+        self.assertIn("コーナー基板のランド", self.failures(DEFAULT.with_(corner_lead_y=5.3)))
         self.assertIn("小基板のランド", self.failures(DEFAULT.with_(encoder_lead_x=12.4)))
 
     def test_drill_edges(self):
         self.assertIn("小基板の穴", self.failures(DEFAULT.with_(encoder_ear_xy=(12., -13.4))))
-        self.assertIn("コーナー基板の穴", self.failures(DEFAULT.with_(corner_locators=((-22.8, 2.5), (22.8, 2.35)))))
+        self.assertIn("コーナー基板の穴", self.failures(DEFAULT.with_(corner_locators=((-22.8, 2.35), (23.1, -5.01)))))
 
 
 class DialAccess(unittest.TestCase):
@@ -77,6 +77,49 @@ class DialAccess(unittest.TestCase):
 
     def test_production_window(self):
         self.assertEqual(self.inspect(self.wheel, self.frame), "")
+
+    def test_encoder_side_requires_bevel_for_standard_bolt_heads(self):
+        self.assertTrue(satellite_checks.rim_contains(self.wheel))
+        uncut = self.wheel + left_corner.axle(15.2, -4.2, -4.)
+        self.assertFalse(satellite_checks.rim_contains(uncut))
+
+    def test_journal_requires_both_bore_and_pin(self):
+        journal = left_corner.journal()
+        plug = left_corner.axle(2.3, 3.75, 4.1)
+        self.assertTrue(satellite_checks.journal_fit(self.wheel, journal))
+        self.assertFalse(satellite_checks.journal_fit(self.wheel + plug, journal))
+        self.assertFalse(satellite_checks.journal_fit(self.wheel, journal - plug))
+
+    def test_tilted_rim_rejects_larger_heads_and_recessed_thrust_face(self):
+        from unittest.mock import patch
+        from omnis_case import fasteners, shell
+
+        p = DEFAULT
+        lay = assembly.layout(p, "left")
+        frame = shell.ball_cup_frame(p, lay)
+        h = left_corner.corner_items(p, lay)
+        rep = Report()
+        with patch.object(fasteners, "HEAD_D", 4.4):
+            satellite_checks.corner(rep, p, lay, h)
+        self.assertIn("標準頭M2と歯先", " ".join(rep.failures))
+
+        rep = Report()
+        shim = left_corner.axle(6.3, 4.26, 4.32) - left_corner.axle(3.8, 4.25, 4.33)
+        h["journal"] -= geom.move(shim, *frame)
+        satellite_checks.corner(rep, p, lay, h)
+        self.assertIn("軸方向遊び", " ".join(rep.failures))
+
+    def test_obstruction_reached_only_when_rocked_at_full_stroke(self):
+        key = left_corner.keys(DEFAULT)[-1]
+        bar = geom.box(-14, 14, key.v - 2, key.v + 2, -1, 0)
+        for side in (-1, 1):
+            rep = Report()
+            stop = geom.box(13, 14, key.v - 1, key.v + 1, 4.24, 4.4)
+            if side < 0:
+                stop = stop.mirror((1, 0, 0))
+            self.assertAlmostEqual((bar.translate((0, 0, 3.6)) ^ stop).volume(), 0.)
+            left_checks.edge_press(rep, bar, key, [stop])
+            self.assertIn("音声キー端押し", " ".join(rep.failures))
 
     def test_router_stock_needs_relief_at_inside_corners(self):
         p = DEFAULT
@@ -101,13 +144,13 @@ class DialAccess(unittest.TestCase):
         encoder_relief(rep, module, saddle)
         self.assertEqual(rep.failures, [])
         for x in (5.77, -5.77):
-            for y in (0., -2.35, 2.35):
+            for y in (0., -2.05, 2.05):
                 shelf = geom.box(x - .2, x + .2, y - .1, y + .1, -2.4, -.95)
                 rep = Report()
                 encoder_relief(rep, module + shelf, saddle + shelf)
                 self.assertEqual(rep.failures, ["モジュールのはんだ逃げ", "押さえのはんだ逃げ"])
 
-    def test_switch_limits_the_upper_fillet_but_not_the_lower_one(self):
+    def test_both_encoder_fillets_clear_switches(self):
         from omnis_case import fixtures, shell
         from omnis_case.interfaces import local
 
@@ -115,11 +158,9 @@ class DialAccess(unittest.TestCase):
         lay = assembly.layout(p, "left")
         switch = left_corner.corner_items(p, lay)["corner_switch"]
         body = local(local(switch, shell.ball_cup_frame(p, lay)), left_corner.encoder_transform(p))
-        for x, height in ((-5.77, 1.60), (5.77, 2.20)):
-            fillet = fixtures.patch(x, 0, 3.2, 5., -height, 0.)
+        for x in (-5.77, 5.77):
+            fillet = fixtures.patch(x, 0, 2.6, 4.4, -2.2, 0.)
             self.assertGreater(fillet.min_gap(body, 1), .20)
-        overfilled = fixtures.patch(-5.77, 0, 3.2, 5., -2.2, 0.)
-        self.assertGreater((overfilled ^ body).volume(), 1.)
 
     def test_module_seats_before_retainer_even_with_print_allowance(self):
         from omnis_case import shell

@@ -14,17 +14,20 @@ from omnis_case.params import DEFAULT
 
 BEFORE_FOAM = "7e101d8607d8c33565f2f40975913d64efae575d"
 BEFORE_STAGGER = "d5f379f6411e5ca4c4ae03d49da5befc0ad27873"
-BEFORE_VOICE = "7ff7931814b5b04ac14653a14b4430e1ec1ff042"
+BEFORE_CORNER = "fa40d95c8480f2b9a71eaff93a63805e074cb31c"
 BASE = "5683e62a17cd3dcb7e0ff4f87106f83f002fa33b"
+ADDED = {"keycap_voice.stl", "left_wheel_journal.stl"}
 PILOTS = {
+    "keycap_voice.stl": "66644baa17157dd66f8b18ecc0949a7145649c2204eeb8c508bd05afab9454e3",
+    "left_wheel_journal.stl": "e722b45d193b4b6caa2ebded8080e535cb354ba8f09373176143fd9d2cdfd26b",
     "left_base.stl": "bcb519bf5862f1c8755768ba404b6724a9b3b3d4527046e28d68d8446060e3ab",
     "left_battery_roof.stl": "4475427c738d5222288cd43d21c0a46adcb299822b07dd042232f78b7dc4a2dc",
-    "left_control_frame.stl": "b5b5a8fc88d474bf9c52f8f0447f969b98f7a907fdae5d8eb026071d839cb923",
-    "left_corner_module.stl": "0ef6013777b8ce4929c6daae1b74d703cdd040dc3ed63e6d9b1b83be69296b0a",
-    "left_encoder_retainer.stl": "f4c305e05560ac1e30bcbc6bc130dfed3dce0ff5c5a79c6ad55a43c5b0f339d2",
+    "left_control_frame.stl": "072fc48d8b8b497b7ed2a64342bff368f01d4d9454c2f27bc62471f359051dce",
+    "left_corner_module.stl": "782f68334c04295a562292905079c4b8990b060eedd5e2daf146e5910e9a7110",
+    "left_encoder_retainer.stl": "a01ab485d80647a5d3b5dfe929c95c77046ed340ee2afb487febed0d8a25a6c2",
     "left_foot.stl": "d15b1aaa24a41a77bcf321ccbb5b12759d8c95de5365f3e3a32414e8c3f8a633",
     "left_plate.stl": "c73763e8261a03c0a5e71a12ec4fb63c34472f1363f4aff7b5e70c335f91b179",
-    "left_wheel.stl": "e755e65d2eb643706f83a247df2fb045eec11eb81bc9820714c4582ca94def38",
+    "left_wheel.stl": "2246f3d4b3935b625e727dff4a929528555daf69f2a6ff5ae08b50c8510feb42",
     "right_base.stl": "27111c1353f1f01ad4b7f69a7a41cfcd596ebf8961110b01d8ce8ec6e6e7d510",
     "right_battery_roof.stl": "b443807eaa0eec3b982079e0512b66d593e555bd1848d8c19865fdfb875cb874",
     "right_foot.stl": "329c7653372653bdcdb1b7c631241b842463d928cd7025ecfc4e3c61ca9c68b9",
@@ -38,9 +41,9 @@ PROJECTS_CHANGED = {
     "03a_left_bottom.3mf": "deda2a05b2fc8a1887242dfc4c823bdb9864bede98d5e7b60b2fe7344da441fb",
     "03b_right_bottom.3mf": "d506fc24254e237a280599e5bebdaee64cdd0eadcc9e44da5ceaddc325965d80",
     "03c_battery_parts.3mf": "9831d775b5bd285a3f46d83559e69aa1f4e8539d04536dbbc4aef8e99321aebb",
-    "04a_left_corner_module.3mf": "7bd20dc85c2eeda3fc3433d8af13b5f360d5ef4ede953c1f48e43713431b332c",
-    "04b_left_corner_bezel.3mf": "4bbd64030d2bc02f627b5172dc5c4e4051741f2caeaeb58a723edc0f3d0124ef",
-    "04c_small_parts.3mf": "2e71475dc6b52c89f585c1debeb3cb8dc109df170afa77a5cc4b8f61360b5084",
+    "04a_left_corner_module.3mf": "c29a37fbaa8c36fe78e5d00c634d870364f61df47d65a345b777165a55f41997",
+    "04b_left_corner_bezel.3mf": "d7d9fee4a8b6b1474575c877230b14d96c0a4338cadad1f46f5810a39e722514",
+    "04c_small_parts.3mf": "340d32fd9198ec46c1b484fa21eb941a4ab70d080699cd6a8990333dc1b14f44",
 }
 HERE = Path(__file__).resolve().parent
 
@@ -112,15 +115,20 @@ def check_foot(old, new, side):
         raise ValueError(f"Change outside bevel and lips: {side} +{extra} -{lost} mm³")
 
 
-def verify_changes(folder, names, changed, baseline):
+def verify_corner_changes(folder, names, changed, *, added=frozenset(), removed=frozenset()):
+    tree = f"{BEFORE_CORNER}:case/{folder.name}"
+    old_names = subprocess.check_output(["git", "ls-tree", "--name-only", tree], cwd=HERE.parent, text=True)
+    previous = {n for n in old_names.splitlines() if n.endswith("." + folder.name)}
+    if names - previous != added or previous - names != removed:
+        raise ValueError(f"Unexpected changes in file names: {sorted(names ^ previous)}")
     actual = set()
-    for name in names:
-        old = subprocess.check_output(["git", "show", f"{baseline}:case/{folder.name}/{name}"], cwd=HERE.parent)
+    for name in names & previous:
+        old = subprocess.check_output(["git", "show", f"{tree}/{name}"], cwd=HERE.parent)
         if manifest.digest(folder / name) != hashlib.sha256(old).hexdigest():
             actual.add(name)
     if actual != changed:
-        raise ValueError(f"Unexpected change from {baseline}: {sorted(actual ^ changed)}")
-    print(f"{len(names - changed)} {folder.name} identical to {baseline}")
+        raise ValueError(f"Unexpected corner release delta: {sorted(actual ^ changed)}")
+    print(f"{len(names - added - changed)} {folder.name} identical to {BEFORE_CORNER}")
 
 
 def verify(folder, repeat):
@@ -129,11 +137,11 @@ def verify(folder, repeat):
         raise ValueError("別の出力先でビルドし直してください")
     _, p, files = manifest.load_intact_set(folder, None, None)
     expected = set(files.values())
-    if p != DEFAULT or len(expected) != 27:
-        raise ValueError("既定値の27点が必要です")
-    plates = {"left_plate.stl", "right_plate.stl"}
-    verify_changes(folder, expected, plates, BEFORE_FOAM)
-    verify_changes(folder, expected, plates | {"left_corner_module.stl", "left_control_frame.stl"}, BEFORE_VOICE)
+    if p != DEFAULT or len(expected) != 28:
+        raise ValueError("既定値の28点が必要です")
+    verify_corner_changes(folder, expected, {"left_corner_module.stl", "left_control_frame.stl",
+                                             "left_wheel.stl", "left_encoder_retainer.stl"},
+                          added=ADDED, removed={"keycap_click.stl"})
     # Recreate the exact former STLs before using their solids as the datum in check.py.
     import build
     from omnis_case import assembly, foam, geom, plate
@@ -159,6 +167,10 @@ def verify(folder, repeat):
     if json.loads((folder / manifest.NAME).read_text()).get("code_digest") != manifest.code_digest():
         raise ValueError("Stale geometry code digest")
     for name in sorted(expected):
+        if name in ADDED:
+            if manifest.digest(folder / name) != PILOTS[name]:
+                raise ValueError(f"Unexpected new mesh: {name}")
+            continue
         original = subprocess.check_output(["git", "show", f"{BASE}:case/stl/{name}"], cwd=HERE.parent)
         digest = hashlib.sha256(original).hexdigest()
         data = (folder / name).read_bytes()
@@ -182,10 +194,8 @@ def verify_projects(repeat):
     if repeat.resolve() == PROJECTS.resolve():
         raise ValueError("Supply an independent 3MF build")
     expected = {f"{name}.3mf" for name in PLATES}
-    plates = {"02a_left_plate.3mf", "02b_right_plate.3mf"}
-    verify_changes(PROJECTS, expected, plates, BEFORE_FOAM)
-    voice = {"04a_left_corner_module.3mf", "04b_left_corner_bezel.3mf", "06_keycaps.3mf"}
-    verify_changes(PROJECTS, expected, plates | voice, BEFORE_VOICE)
+    verify_corner_changes(PROJECTS, expected, {"04a_left_corner_module.3mf", "04b_left_corner_bezel.3mf",
+                                              "04c_small_parts.3mf", "06_keycaps.3mf"})
     if len(expected) != 12 or {part for items in PLATES.values() for part, _, _ in items} != set(manifest.PARTS):
         raise ValueError("Unexpected production set")
     for folder in (PROJECTS, repeat):
@@ -196,22 +206,24 @@ def verify_projects(repeat):
         check_project(path, items)
         if manifest.digest(path) != manifest.digest(repeat / path.name):
             raise ValueError(f"3MF build differs: {path.name}")
-        baseline = BEFORE_VOICE if name == "06_keycaps" else BASE
+        baseline = BEFORE_CORNER if name == "06_keycaps" else BASE
         original = subprocess.check_output(["git", "show", f"{baseline}:case/3mf/{path.name}"], cwd=HERE.parent)
         if name != "06_keycaps":
             if manifest.digest(path) != PROJECTS_CHANGED.get(path.name, hashlib.sha256(original).hexdigest()):
                 raise ValueError(f"Unexpected project change: {path.name}")
             continue
-        # Each retained key, including its support and seam paint, is unchanged.
-        # The sixth object is gone and the last row now has four identical keys.
+        # The two thumb meshes move up one object ID when the wide click key is retired.
+        import xml.etree.ElementTree as ET
+
+        def meshes(project):
+            return [ET.tostring(ET.fromstring(project.read(m)).find(".//{*}mesh"))
+                    for m in sorted(project.namelist()) if m.startswith("3D/Objects/")]
+
         with zipfile.ZipFile(io.BytesIO(original)) as old, zipfile.ZipFile(path) as new:
-            meshes = [m for m in new.namelist() if m.startswith("3D/Objects/")]
-            if len(meshes) != len(manifest.CAPS):
-                raise ValueError("Unexpected number of keycap meshes")
-            for member in meshes:
-                if new.read(member) != old.read(member):
-                    raise ValueError(f"Keycap mesh or seam paint changed: {member}")
-    print(f"{len(expected)} unsliced projects reproducible, keycap meshes checked against {BEFORE_VOICE}")
+            before, after = meshes(old), meshes(new)
+            if len(after) != len(manifest.CAPS) or after[:-1] != before[:2] + before[3:]:
+                raise ValueError("Retained keycap mesh or seam paint changed")
+    print(f"{len(expected)} unsliced projects reproducible, keycap meshes checked against {BEFORE_CORNER}")
 
 
 if __name__ == "__main__":

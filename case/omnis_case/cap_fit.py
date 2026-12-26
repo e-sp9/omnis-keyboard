@@ -13,7 +13,7 @@ from manifold3d import CrossSection, Error, Manifold, Mesh64
 from omnis_case import assembly, battery, cap_checks, fasteners, fixture_checks, left_checks, left_corner, parts, shell
 
 from . import cap_stand as stand, cap_plates
-from .keycaps import (FILES as CAPS, LIP, POST, ROOF, ROOT, THUMB, TIP, WIDTH, P, g, height, load_stl,
+from .keycaps import (FILES as CAPS, roof, LIP, POST, ROOF, ROOT, THUMB, TIP, WIDTH, P, g, height, load_stl,
                       span, kind, fit as own, require, DOWN, CROSSES, ARM, RING, GAP)
 
 UP = P.sw_stem_tol
@@ -61,9 +61,9 @@ def exported(name, stl):
 @cache
 def stubs(name, length=stand.STUB):
     """What a tie could leave on the key at worst: its full section over the length of a stub."""
-    low = ROOF + stand.POCKET - length
+    low = roof(name) + stand.POCKET - length
     return {
-        key: stand.to_cap(stand.tie(name, x, z), name).trim_by_plane((0, 0, 1), low).trim_by_plane((0, 0, -1), -(ROOF + stand.POCKET + 0.03))
+        key: stand.to_cap(stand.tie(name, x, z), name).trim_by_plane((0, 0, 1), low).trim_by_plane((0, 0, -1), -(roof(name) + stand.POCKET + 0.03))
         for key, x, z in stand.ties(name)
     }
 
@@ -93,13 +93,13 @@ def project(name):
 def cut_off(name, stl=ROOT / "stl", length=stand.STUB):
     """What stays on the key when the saved stand is cut a stub length away from every tie."""
     rest = stand.to_cap(project(name), name) - exported(name, stl)[1]
-    low = ROOF + stand.POCKET - length
+    low = roof(name) + stand.POCKET - length
     out = {}
     for key, x, z in stand.ties(name):
         middle = stand.to_cap(stand.tie(name, x, z), name).bounding_box()
         u, v = (middle[0] + middle[3]) / 2, (middle[1] + middle[4]) / 2
         # Coordinates of the project are rounded, which leaves films on the bottom of the pocket.
-        room = g.box(u - 1.0, u + 1.0, v - 0.7, v + 0.7, low, ROOF + stand.POCKET - 0.004)
+        room = g.box(u - 1.0, u + 1.0, v - 0.7, v + 0.7, low, roof(name) + stand.POCKET - 0.004)
         pieces = [q for q in (rest ^ room).decompose() if q.volume() > 1e-4]
         require(len(pieces) == 1, name, key, "pieces", [q.volume() for q in pieces])
         out[key] = pieces[0]
@@ -119,7 +119,7 @@ def scars(name, stubs=None):
         x0, y0, z0, x1, y1, _ = stub.bounding_box()
         near = min(abs(x0), abs(x1)) if x0 * x1 > 0 else 0.0
         result[key] = {
-            "cover_mm": round(float(z0 - ROOF), 3),
+            "cover_mm": round(float(z0 - roof(name)), 3),
             "from_post_mm": round(float(near - P.stem_post / 2), 3),
             "size_mm": [round(float(x1 - x0), 3), round(float(y1 - y0), 3)],
         }
@@ -187,7 +187,7 @@ def spacing(a, b):
 
 
 def click_play(p):
-    return cap_checks.stem_play((p.stem_slot[0], sum(own("click", "arms")[1:])), (3.95, CROSSES[0]))
+    return cap_checks.stem_play((p.stem_slot[0], sum(own("c1", "arms")[1:])), (3.95, CROSSES[0]))
 
 
 def half(side, p, stl, files):
@@ -196,13 +196,15 @@ def half(side, p, stl, files):
     An envelope holds every height, so a pair of them covers one key pressed alone, both together
     and all heights in between.
     """
-    from .rear_checks import travel
-
-    # The click wells have islands inside the skirts. A convex hull would
-    # fill those cavities, falsely reporting contact at the sunk seat.
-    solids = {k: envelope(scarred(k, stl)) for k in WIDTH if k != "click"}
+    from . import keycaps
+    solids = {k: envelope(scarred(k, stl)) for k in WIDTH if k != "voice"}
     if side == "left":
-        solids["click"] = travel(scarred("click", stl), 2, -DOWN, UP)
+        # The skirt narrows towards the roof. Its cavity at full depression
+        # stays clear of both bosses throughout the stroke. Keep the post.
+        cap = scarred("voice", stl)
+        cavity = keycaps.cavity("voice").translate((0, 0, -DOWN))
+        column = Manifold.cylinder(roof("voice") - POST + DOWN + UP, 2.61, 2.61, 96)
+        solids["voice"] = (envelope(cap) - cavity) + column.translate((0, 0, POST - DOWN))
     housing = Manifold.hull_points(np.vstack([np.asarray(m.to_mesh64().vert_properties)[:, :3] for m in parts.switch(p, p.sw_height_tol)[:1]]))
     obstacles, used = pose(side, p, stl, files)
     counts, worst, least, places = Counter(), Counter(), {}, {}
@@ -255,7 +257,7 @@ def half(side, p, stl, files):
 def surface(name, stl):
     """Dish against its formula, along both axes and the diagonal."""
     cap = exported(name, stl)[1]
-    a, b = span(name)
+    a, b = (6., 6.75) if name == "voice" else span(name)
 
     def top(x, y):
         return cap.ray_cast((x, y, 14), (x, y, 0))[0].position[2]
@@ -269,7 +271,7 @@ def surface(name, stl):
     low = rows["x"][0]
     report = {"centre_mm": round(float(low), 3)}
     report["rise_mm"] = {k: round(float(v[-1] - low), 3) for k, v in rows.items()}
-    if name in THUMB:
+    if name in THUMB or name == "voice":
         run = np.r_[rows["front"][::-1], rows["back"][1:]]
         require(np.all(np.diff(run) > 0), name, "slope")
     elif name != "home":
@@ -304,7 +306,7 @@ def switches(name, stl):
         require((down ^ housing).volume() < 1e-7 and (down ^ ring).volume() < 1e-7, name, label, "housing")
         require(gap >= GAP, name, label, gap)
         data[label + "_gap_mm"] = round(gap, 4)
-        if name == "click" and label == "limit":
+        if name == "c1" and label == "limit":
             # The housing widens towards the PCB, so full travel is the limiting height.
             play = click_play(P)
             data["play_deg"] = round(play, 4)

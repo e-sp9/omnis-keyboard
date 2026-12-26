@@ -26,7 +26,8 @@ def rib_stations():
 
 def seat(p, size, ribs):
     wheel = dial.dial_print(size, dial.dial(size, ribs))
-    return wheel ^ g.box(-4.7, 4.7, -4.7, 4.7, p.dial_t-.1, p.dial_t+p.dial_engagement+.1)
+    # Stop at the end of the D socket. The thrust ring projects another 0.05 mm.
+    return wheel ^ g.box(-4.7, 4.7, -4.7, 4.7, p.dial_t-.1, p.dial_t+p.dial_engagement)
 
 
 def coupon(p):

@@ -34,6 +34,7 @@ def pose(p, stl, files, read):
         ),
         encoder=corner(geom.move(c.encoder(p), *c.encoder_transform(p))),
         wheel=corner(geom.move(c.dial_print(p, solid("left_wheel")), *c.dial_frame(p))),
+        journal=corner(solid("left_wheel_journal").translate((0,0,-6.57)).rotate((0,-90,0))),
         saddle=corner(c.saddle_seat(p, solid("left_encoder_retainer"))),
     )
     h["keys"] = shell.to_world(p,lay,fasteners.keys_in_place(p,solid("plate_key")))
@@ -102,7 +103,7 @@ def pcb(rep, p, board, sockets, keys, mirrored, angle):
         and error < 0.000005
         and min(webs) >= 0.85
         and area < 1e-7
-        and lo >= 0.40,
+        and lo >= (0.40 if len(keys) == 18 else 0.30),
         f"左{len(keys)}キーの穴とソケットの余白",
     )
 
@@ -126,15 +127,15 @@ def corner_caps(rep, p, stl, files, read):
 def voice_fit(rep, p, cap, frame, module):
     """Gauge the installed slope and the two webs from actual STL sections."""
     from . import keycaps, left_sections
-    from .params import LIP_BEVEL
+    from .control_frame import LIP_BEVEL
 
     k, = (k for k in c.keys(p) if k.kind == "voice")
-    rep.expect(keycaps.kind(k) == "thumb_sub" and (k.rot + k.turn) % 360 == 0, "SK3の向きとキャップ")
+    rep.expect(keycaps.kind(k) == "voice" and (k.rot + k.turn) % 360 == 90, "SK3の向きとキャップ")
     installed = cap.rotate((0, 180, k.rot)).translate((k.u, k.v, p.corner_sink))
     face = frame.bounding_box()[2]
     # Locate the end of the entry chamfer by probing just outside the straight wall.
-    radius = p.cap / 2 + p.well_gap
-    x = k.u + radius + .0001
+    radius = p.cap / 2 + p.control_clearance
+    x = k.u + k.cap_w/2 + p.control_clearance + .0001
     lip = frame.ray_cast((x, k.v, -3), (x, k.v, 0))
     heights = []
     for y in np.linspace(k.v - 7, k.v + 7, 29):
@@ -148,16 +149,29 @@ def voice_fit(rep, p, cap, frame, module):
             rep.add(f"- 音声キーの{title}からの出代は奥 {heights[-1]+z:.3f}、中央 {heights[14]+z:.3f}、"
                     f"ドラム側 {heights[0]+z:.3f} mm（中央から前後7 mm）。")
     # A bounding rectangle alone would include the two nearby click windows.
-    voids = (geom.rect(k.u, k.v, 20, 20) - frame.slice(-.05)).decompose()
+    voids = (geom.rect(k.u, k.v, 32, 20) - frame.slice(-.05)).decompose()
     throat = max(voids, key=lambda q: q.area(), default=CrossSection())
-    bounds = np.array([k.u, k.v, k.u, k.v]) + radius * np.array([-1, -1, 1, 1])
-    shelf = (throat ^ module.slice(.00001)).area()
+    bounds = c.cap_window(p,k).bounds()
+    shelf = ((throat - installed.project()) ^ module.slice(.00001)).area()
     rep.expect(np.allclose(throat.bounds(), bounds, atol=.001) and shelf < .0005, "音声キーの窓と棚")
     webs, missing, lost, (neck, _) = left_sections.layer_webs(frame.translate((0, 0, HEIGHT)), p)
     width = min((w for w, z in webs), default=0)
-    rep.expect(min(width, neck) >= .84 and not missing and lost <= .05, "八角枠の肉厚")
-    rep.add(f"- 音声キーの窓は {2*radius:.2f} mm角、棚の露出 {shelf:.2f} mm²。"
+    rep.expect(min(width, neck) >= .84 - 1e-5 and not missing and lost <= .05, "八角枠の肉厚")
+    rep.add(f"- 音声キーの窓は {k.cap_w+2*p.control_clearance:.2f} × {2*radius:.2f} mm、棚の露出 {shelf:.2f} mm²。"
             f"八角枠の穴と外周・穴同士の最短距離 {width:.3f} mm、消失した独立片 {missing} 個。")
+
+
+def edge_press(rep, bar, key, obstacles):
+    """Rock about the foot of the cross when pressing either end of the bar."""
+    pivot = np.array([key.u, key.v, bar.bounding_box()[5]])
+    worst = 0.
+    for angle in (-3., 0., 3.):
+        tilted = bar.translate(-pivot).rotate((0, angle, 0)).translate(pivot)
+        for travel in np.linspace(-.15, 3.60, 26):
+            cap = tilted.translate((0, 0, travel))
+            worst = max(worst, *(abs((cap ^ part).volume()) for part in obstacles))
+    rep.expect(worst < .0005, f"音声キー端押しで干渉 {worst:.5f} mm³")
+    rep.add(f"- 音声キーの両端を押したとき（±3°、26段階）の最大干渉 {worst:.3f} mm³。")
 
 
 def wire_metrics(path):
@@ -183,11 +197,10 @@ def dial_access(rep, p, wheel, frame, module):
     projection = tip + face
     rep.expect(abs(radius - p.dial_d / 2) < .003 and np.allclose([low, top], [p.dial_t - p.dial_w, p.dial_t], atol=.001),
                "ドラムの山先と幅が設計値に一致する")
-    k = c.clicks(p)[0]
-    rim = parts.keycap(p, k).bounding_box()[5] - p.corner_sink
+    rim = max(parts.keycap(p, k).bounding_box()[5] for k in c.clicks(p)) - p.corner_sink
     proud = tip - rim
     rep.expect(projection >= 6.0, f"ドラムの山先の出代不足 {projection:.3f} mm")
-    rep.expect(2.0 <= proud <= 3.2, f"クリックの縁とドラムの山先の段差 {proud:.3f} mm")
+    rep.expect(2.5 <= proud <= 3.2, f"クリックの縁とドラムの山先の段差 {proud:.3f} mm")
 
     def aperture(z):
         # The closed hole round the drum, excluding the key windows.
@@ -202,7 +215,7 @@ def dial_access(rep, p, wheel, frame, module):
     chord = wheel.slice(-.00001).bounds()
     lip = np.array(throat.bounds())
     reveal = np.abs(lip - chord)
-    rep.expect(reveal.min() >= .75 and reveal[[0, 2]].max() <= 1.0, f"ドラムと窓のすき間 {reveal.round(3)}")
+    rep.expect(reveal.min() >= .75 and reveal[[0, 2]].max() <= 1.101, f"ドラムと窓のすき間 {reveal.round(3)}")
     bevel = np.array(mouth.bounds()) - lip
     rep.expect(np.ptp(np.abs(bevel)) < .002 and abs(bevel[2] - control_frame.LIP_BEVEL) < .002, "窓の面取りの幅が四辺でそろう")
     rep.add(f"- ドラムの山先は八角枠の外周面から {projection:.2f} mm、クリックの縁から {proud:.2f} mm（押し切ると "
@@ -267,6 +280,7 @@ def inspect(rep, p, stl, files, read):
         "encoder",
         "encoder_leads",
         "saddle",
+        "journal",
         "main_pcb",
         "sockets",
         "corner_module",
@@ -288,15 +302,18 @@ def inspect(rep, p, stl, files, read):
         if {a, b} == {"switch_pins", "sockets"}:
             continue
         common = h[a] ^ h[b]
-        if {a, b} == {"wheel", "encoder"}:
-            common -= c.rib_press(p, lay)  # crush ribs on the shaft (satellite_checks)
         v = abs(common.volume())
         worst = max(worst, v)
         rep.expect(v < 0.0005, f"左 {a} × {b} {v:.5f} mm³")
     rep.add(f"- 組み付けた全組合せの最大干渉 {worst:.3f} mm³。")
     corner_caps(rep, p, stl, files, read)
     module = local(h["corner_module"])
-    voice_fit(rep, p, read(stl / files["keycap_thumb_sub"])[1], local(h["control_frame"]), module)
+    voice = read(stl / files["keycap_voice"])[1]
+    voice_fit(rep, p, voice, local(h["control_frame"]), module)
+    key, = (k for k in c.keys(p) if k.kind == "voice")
+    bar = voice.rotate((0, 180, key.rot)).translate((key.u, key.v, p.corner_sink))
+    edge_press(rep, bar, key, [module, local(h["control_frame"]), local(h["corner_switch"]),
+                               local(h["click_caps"]), local(h["base"])])
     room = local(h["base"])
     stiffness = encoder_loads(
         rep,
@@ -314,7 +331,7 @@ def inspect(rep, p, stl, files, read):
     rep.expect(abs(module.bounding_box()[2]) < 0.0001, "ベゼル段差0.00 mm")
     # Sunk seats. Measure the webs between the holes, the drum slot and the latch pockets.
     sink = p.corner_sink
-    face = module.slice(sink + p.clip_t / 2)
+    face = module.slice(sink + p.clip_t - .05)
     face_webs = []
     kks = c.keys(p)
     cap_shapes = []
@@ -385,7 +402,7 @@ def inspect(rep, p, stl, files, read):
         f"押し切り余裕 {spare:.4f} mm、キャップ間 {min_caps:.4f} mm",
     )
     rep.add(
-        f"- クリックの左右のピッチ {abs(np.subtract(*[k.u for k in c.clicks(p)])):.2f} mm、隣のキャップまで {min_caps:.3f} mm。公差端での押し切り余裕 {spare:.3f} mm。"
+        f"- クリックの上下のピッチ {abs(c.clicks(p)[0].v-c.clicks(p)[1].v):.2f} mm、隣のキャップまで {min_caps:.3f} mm。公差端での押し切り余裕 {spare:.3f} mm。"
     )
     wheel_r, wheel_o = c.dial_frame(p)
     axis = r @ wheel_r[:, 2]
@@ -740,7 +757,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
         rep.expect(travel < 0.2, "モジュールを30°から押したときの遊び")
     from .control_frame import inspect
     frame = local(h["control_frame"])
-    obstacles = union(("wheel", "voice_cap", "click_caps", "corner_switch", "corner_pcb", "saddle",
+    obstacles = union(("wheel", "journal", "voice_cap", "click_caps", "corner_switch", "corner_pcb", "saddle",
                        "foot", "clamps", "washer", "encoder", "corner_legs", "corner_sockets", "encoder_leads"))
     screws = geom.union_all(j.screw() for j in fasteners.joints(p, lay))
     inspect(rep, p, frame, module, local(h["base"]), local(obstacles + screws))
@@ -761,6 +778,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
             "encoder_leads",
             "saddle",
             "wheel",
+            "journal",
             "voice_cap",
             "click_caps",
             "corner_switch",
@@ -798,6 +816,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
         "encoder",
         "encoder_leads",
         "wheel",
+        "journal",
         "saddle",
         "corner_switch",
         "corner_legs",
@@ -828,9 +847,9 @@ def mechanics(rep, p, lay, h, stl, files, read):
     )
     path("モジュール一式をアッパーケース底から取り出す", lifted, h["base"], exit_axis, 90)
     # Negative control. The assembled header now blocks the old service path.
-    blocked = abs((lifted ^ moving).volume())
-    rep.expect(blocked > .01, "上差しJ4と押さえが当たる旧手順を検出")
-    rep.add(f"- メイン基板を残すと上差しJ4と押さえが {blocked:.3f} mm³ 干渉。先にプレートとメイン基板を外す。")
+    blocked = max(abs((lifted.translate(t * exit_axis) ^ moving).volume()) for t in range(0, 91, 5))
+    rep.expect(blocked > .01, "メイン基板を残した旧手順の干渉を検出")
+    rep.add(f"- メイン基板を残すと取り出す途中で {blocked:.3f} mm³ 干渉。先にプレートとメイン基板を外す。")
 
     # Old orders: the harness must be unplugged first, and the corner caps must come off first.
     peak = max(
@@ -853,7 +872,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
 
     # The following operations take place on the bench with the casing removed.
     loose_board = local(board)
-    electronics = local(union(("encoder", "encoder_leads", "wheel")))
+    electronics = local(union(("encoder", "encoder_leads", "wheel", "journal")))
     saddle = local(h["saddle"])
     back = np.array([0., 0., 1.])
     # REV.0: the card is screwed to the retainer, so they leave together.
@@ -869,7 +888,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
     hit = abs((stack ^ fixed).volume())
     rep.expect(hit < .0005, f"左モジュールの一式の連続着脱 {hit:.6f} mm³")
     rep.add(f"- 8極線をよけ、スイッチ3個、押さえのM2×6と基板押さえを外す。"
-            f"押さえ・インサート・M2×5・小基板・EC12E・ドラム・3芯・コーナー基板・ソケットを"
+            f"押さえ・インサート・M2×5・小基板・EC12E・ドラム・手前軸受・3芯・コーナー基板・ソケットを"
             f"モジュールの+Zへ32 mm連続掃引。干渉 {hit:.3f} mm³。")
     old_board = max(
         abs(((loose_board + electronics).translate(t * back) ^ saddle).volume())

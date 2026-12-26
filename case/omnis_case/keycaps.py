@@ -15,7 +15,7 @@ WIDTH = {
     "home": 16.5,
     "thumb_main": 20.66,  # 1.25u less 0.09, so that its corners meet the layers like those of a 1u key
     "thumb_sub": 16.5,
-    "click": 29.25,
+    "voice": 29.25,
 }
 THUMB = ("thumb_main", "thumb_sub")
 
@@ -24,12 +24,10 @@ KINDS = {v: k for k, v in FILES.items()}
 
 
 def kind(key):
-    if key.name in ("click", "click1", "click2"):
-        return "click"
     if key.kind == "alpha":
         return "home" if key.name == "c3r1" else "c1"
     if key.kind == "voice":
-        return "thumb_sub"
+        return "voice"
     if key.kind == "thumb":
         return "thumb_main" if key.name in ("space", "enter") else "thumb_sub"
     raise ValueError(key)
@@ -40,6 +38,7 @@ ROOF = 7.10  # underside of the top
 TIP = P.sw_stem  # the switch cross ends here
 POST = TIP - P.stem_depth
 TAPER = 0.34
+VOICE_TAPER = 0.303
 CORNER = 1.75
 SOFT = 0.20  # 45-degree break on the outside of the hem
 FLOOR = 8.22  # lowest point of the letter dishes
@@ -63,10 +62,17 @@ FIT = {
 OWN = {
     "c1": {"round": 2.600, "edge": 0.85, "flat": 2.49},
     "home": {"round": 2.600, "edge": 0.85, "flat": 2.49},
-    "click": {"cheek": 2.587},  # a road there is wider than the wall
     "thumb_main": {"visor": 0.14, "edge": 0.814, "lift": 0.012, "flat": 2.54, "mouth": (0, 0.1), "arms": (1.325, 0.710, 0.670)},
     "thumb_sub": {"edge": 0.815, "lift": 0.014, "flat": 2.54, "mouth": (0, 0.1), "arms": (1.325, 0.710, 0.670)},
 }
+
+
+OWN["voice"] = {**OWN["thumb_main"]}
+VOICE_RISE = .48
+
+
+def roof(name):
+    return ROOF + (VOICE_RISE if name == "voice" else 0.)
 
 
 def fit(name, key):
@@ -84,7 +90,7 @@ def span(name):
 
 
 # Dish depth at the middle of a side, and how much of the slope is moved from the rim to the finger.
-BOWL = {"c1": 0.76, "home": 0.76, "click": 0.76}
+BOWL = {"c1": 0.76, "home": 0.76}
 EASE = 0.50
 SQUIRCLE = 0.80
 HOME_BAR = dict(y=-4.10, half=1.35, r=0.62, h=0.34)
@@ -96,6 +102,16 @@ def eased(w, k):
 
 
 def height(name, x, y):
+    if name == "voice":
+        u = -x / (WIDTH[name] / 2)
+        t = (7.25 - y) / 14.5
+        return (
+            9.645
+            + VOICE_RISE
+            - 0.34 * t
+            - 1.14 * t * t
+            - (0.37 * u + 0.245 * u * u) * np.clip((8.0 - y) / 6.0, 0.0, 1.0)
+        )
     a, b = span(name)
     u2, v2 = (x / a) ** 2, (y / b) ** 2
     if name in THUMB:
@@ -109,8 +125,40 @@ def height(name, x, y):
     return z
 
 
+def voice_outline(inset):
+    # Coordinates relative to the switch. The front edge follows the octagonal bezel.
+    a, b = -WIDTH["voice"] / 2 + inset, WIDTH["voice"] / 2 - inset
+    d = 8.25 - inset
+    lim = 15.37 - np.sqrt(2) * inset
+    return np.array([[a, -d], [b, -d], [b, lim - b], [lim - d, d], [d - lim, d], [a, lim + a]])
+
+
+def corners(vertices, r, seg=12, steps=26):
+    pts = []
+    for i, v in enumerate(vertices):
+        pre = vertices[i - 1] - v
+        post = vertices[(i + 1) % len(vertices)] - v
+        pre /= np.linalg.norm(pre)
+        post /= np.linalg.norm(post)
+        n = pre + post
+        n /= np.linalg.norm(n)
+        o = v + r * n / np.sqrt(1 - (n @ pre) ** 2)
+        u = np.arctan2(pre[0], -pre[1])
+        w = np.arctan2(-post[0], post[1])
+        phi = np.linspace(u, u + (w - u) % (np.pi * 2), seg + 1)
+        pts.append(o + r * np.c_[np.cos(phi), np.sin(phi)])
+    return np.vstack(
+        [
+            np.vstack([a, np.linspace(a[-1], b[0], steps + 1, endpoint=False)[1:]])
+            for a, b in zip(pts, pts[1:] + pts[:1])
+        ]
+    )
+
+
 def contour(name, inset, straight=26, arc=12):
     """Rounded rectangle, the same vertex count at every inset."""
+    if name == "voice":
+        return corners(voice_outline(inset), 1.75-.64*inset, arc, straight)[::-1] * [-1, 1]
     r = CORNER - 0.64 * inset
     x, y = WIDTH[name] / 2 - inset - r, depth(name) / 2 - inset - r
     t = np.linspace(0, np.pi / 2, arc + 1)
@@ -135,7 +183,7 @@ def tidy(solid, tolerance=1e-5):
 
 
 def hem(name):
-    return LIP
+    return LIP + (VOICE_RISE if name == "voice" else 0.)
 
 
 def external(name, rings=56):
@@ -146,7 +194,7 @@ def external(name, rings=56):
             base[:, 1] *= np.where(base[:, 1] < 0, 1 - visor / base[:, 1].min(), 1)
         levels.append(np.c_[base, np.full(len(base), hem(name) + rise)])
     for t in np.linspace(0, np.pi / 2, 15):
-        xy = contour(name, TAPER + edge * (1 - np.cos(t)))
+        xy = contour(name, (VOICE_TAPER if name == "voice" else TAPER) + edge * (1 - np.cos(t)))
         levels.append(np.c_[xy, height(name, *xy.T) - edge * (1 - np.sin(t))])
     if name == "home":
         # Extra rings would not follow the bar, so refine the whole top instead.
@@ -172,6 +220,16 @@ FRONT = 0.775, 1.88  # the same at the front, the last wall of the print: it ris
 
 
 def cavity(name):
+    if name == "voice":
+
+        def level(inset, front, z):
+            vs = voice_outline(inset)
+            vs[:2, 1] = -8.25 + front
+            pts = corners(vs, 0.45, 6, 1) * [-1, 1]
+            return np.c_[pts, np.full(len(pts), z + VOICE_RISE)]
+
+        return Manifold.hull_points(np.vstack([level(0.76, 0.74, 4.91), level(0.935, 1.83, 7.10)]))
+
     w, d = WIDTH[name] / 2, depth(name) / 2
 
     def inside(side, front, z, r=0.60):
@@ -244,8 +302,9 @@ def slot(name):
 def nominal(name):
     """The cap before the pockets of the ties are cut."""
     body = external(name) - cavity(name)
-    body -= marks(name)
-    result = tidy((stem(name, ROOF + 0.12) + body) - slot(name), 1e-6)
+    if name != "voice":
+        body -= marks(name)
+    result = tidy((stem(name, roof(name) + 0.12) + body) - slot(name), 1e-6)
     if len(result.decompose()) != 1:
         raise ValueError(name, result.status())
     return result

@@ -60,7 +60,8 @@ class PublishedGuides(unittest.TestCase):
 
     def test_keycap_reslice_range(self):
         for seconds in (55797, 55807):
-            estimate.verify_plate_estimate("06_keycaps", dict(seconds=seconds, grams=61.98), self.case)
+            row = "| [06_keycaps.3mf](3mf/06_keycaps.3mf) | 39 | 24 | 15:30:02 | 61.98 |"
+            estimate.verify_plate_estimate("06_keycaps", dict(seconds=seconds, grams=61.98), row)
 
     def test_module_insert_pockets(self):
         import build_3mf
@@ -70,7 +71,7 @@ class PublishedGuides(unittest.TestCase):
             profile = build_3mf.walls(items, d)
             for name, _, _ in items:
                 self.assertEqual(profile, estimate.reinforcement(name, d))
-            self.assertEqual(profile.get("minimum_sparse_infill_area"), "150")
+            self.assertEqual(profile.get("minimum_sparse_infill_area"), "1800")
             self.assertEqual((profile["top_shell_layers"], profile["bottom_shell_layers"]), ("7", "7"))
 
     def test_mixed_plate_keeps_retainer_shells_and_wheel_fit(self):

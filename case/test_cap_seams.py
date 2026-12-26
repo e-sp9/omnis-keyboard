@@ -17,14 +17,15 @@ PROJECT = bs.PROJECTS / f"{NAME}.3mf"
 def test_release_paint():
     bs.check_project(PROJECT, bs.PLATES[NAME])
     assert sum(cap_seams.FRONT_LIMIT.get(keycaps.KINDS[part], 0)
-               for part, _, _ in bs.PLATES[NAME]) == 9
+               for part, _, _ in bs.PLATES[NAME]) == 8
 
 
 @pytest.mark.parametrize("defect", ["missing", "reversed", "one_on_top", "on_stand"])
-def test_bad_paint(tmp_path, defect):
+@pytest.mark.parametrize("index", [0, -1], ids=["1u", "voice"])
+def test_bad_paint(tmp_path, defect, index):
     with ZipFile(PROJECT) as archive:
         entries = {path: archive.read(path) for path in archive.namelist()}
-    component = ET.fromstring(entries[bs.MODEL]).find(".//{*}component")
+    component = ET.fromstring(entries[bs.MODEL]).findall(".//{*}component")[index]
     path = component.get(bs.P_PATH).lstrip("/")
     model = ET.fromstring(entries[path])
     triangles = model.find(".//{*}triangles")
@@ -37,7 +38,7 @@ def test_bad_paint(tmp_path, defect):
                 t.set("paint_seam", {"4": "8", "8": "4"}[value])
     else:
         # Independent landmarks: a patch of the dish and the underside of the pad.
-        kind = keycaps.KINDS[bs.PLATES[NAME][0][0]]
+        kind = keycaps.KINDS[bs.PLATES[NAME][index][0]]
         points = np.array([[float(v.get(k)) for k in "xyz"] for v in model.find(".//{*}vertices")])
         points += np.fromstring(component.get("transform"), sep=" ")[9:]
         centres = points[[[int(t.get(k)) for k in ("v1", "v2", "v3")] for t in triangles]].mean(1)

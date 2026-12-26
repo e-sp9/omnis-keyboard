@@ -74,8 +74,8 @@ class ControlFrameTest(unittest.TestCase):
         from check import Report
         from omnis_case import cap_stand, left_checks, left_corner
 
-        cap = cap_stand.shape("thumb_sub")
-        shelf = geom.box(-1, 1, 9, 10, 0, 1)
+        cap = cap_stand.shape("voice")
+        shelf = geom.box(-1, 1, 13.90, 14.15, 0, 1)
         key = left_corner.clicks(p)[0]
         wider = geom.prism(geom.grow(left_corner.cap_window(p, key), .25), -2, 0)
         for shape, frame, module, error in (
@@ -94,8 +94,8 @@ class ControlFrameTest(unittest.TestCase):
     def test_voice_divider_needs_two_roads_on_each_side(self):
         from omnis_case.satellite_roads import voice_webs
 
-        roads = [(np.array([sign * x, 8.]), np.array([sign * (x+2), 10.]), .45, "Outer wall")
-                 for sign in (-1, 1) for x in (6.6, 7.2)]
+        roads = [(np.array([x-1, y+d]), np.array([x+1, y+d]), .45, "Outer wall")
+                 for x,y in ((16.06,-5.),(9,13.17)) for d in (-.3,.3)]
         for bezel, depth in ((True, 1.6), (False, 2.)):
             self.assertEqual(voice_webs({.2: roads, depth: roads}, p, bezel), 2)
             for damaged in (roads[1:], roads[:-1]):

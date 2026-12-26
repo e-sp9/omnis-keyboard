@@ -156,7 +156,6 @@ class Params:
     enter_rot: float = -11.0    # 主親指キー（右 Enter・左 Space）
     thumb2_rot: float = -5.5
     thumb3_rot: float = 0.0
-    click_w: float = 1.75       # 左手の角のクリック（奥も手前も1.75u）
     enter_w: float = 1.25
 
     # ---- 配置 ------------------------------------------------------------------
@@ -180,27 +179,23 @@ class Params:
     lip_w: float = 2.0
     # Facet coordinates: x towards the front, y up the bezel, z into the case.
     # 左手のコーナーのキー。(名前, 種類, x, y, キャップの向き, スイッチ本体の回し)。
-    #   click  1.75u のクリックを縦に使い、ホイールの左右に置く。click1 が手前（正面から見て左）
-    #          スイッチ本体は2個とも同じ向き（合わせて -90°）で、右の脚と端子がエンコーダーの小基板を避ける
-    #   voice  副親指キーと共通の音声入力キー（Choc V2）。クリックの上の段
+    # 手前に上下のクリック、上段に1.75uの音声入力キー。
     latch_y: tuple = (-13.0, -1.0)
     latch_w: float = 5.4
     latch_t: float = 1.4
     latch_land: float = 25.95
     latch_clearance: float = 0.20
     latch_engagement: float = 0.46
-    control_clearance: float = 0.75
+    control_clearance: float = .35
     control_clip: float = 1.60
     corner_keys: tuple = (
-        ("click1", "click", 16.1, -5.65, 90.0, 180.0),
-        ("click2", "click", -16.1, -5.65, 90.0, 0.0),
-        ("voice", "voice", 0.0, 18.0, 0.0, 0.0),
+        ("click1", "alpha", 16.06, 4.08, 0., 90.),
+        ("click2", "alpha", 16.06, -14.08, 0., 270.),
+        ("voice", "voice", 0., 22.26, 0., 90.),
     )
-    corner_sink: float = 3.20    # 3キーの座面を沈める量。ホイールの山先がキャップの縁より高くなる
-    corner_datum: float = 5.40   # コーナー基板の F 面
-    # クリックの凹み。キャップの裾が通る溝の直壁の深さと、溝の内側に残す島の半幅・先端（キーの中心から）
-    click_well: tuple = (1.51, 6.00, 12.40)
-    # 縦に回すドラム。軸はモジュールの x 方向で、クリック2個の中間にある
+    corner_sink: float = 3.20
+    corner_datum: float = 5.40
+    # ドラムの軸はモジュールの x 方向
     dial_x: float = 0.0
     dial_y: float = -11.0
     dial_axis_z: float = 6.80
@@ -210,7 +205,7 @@ class Params:
     dial_web: float = 1.80       # ハブの外からリムまでの増し厚
     dial_bore: float = 24.40     # エンコーダーの胴を納める内径
     dial_edge: float = 0.60
-    dial_slot_gap: float = 0.95  # 八角枠の窓と、窓の面でのドラムの断面のすき間
+    dial_slot_gap: float = 1.10
     dial_slot_clip: float = 0.50  # 窓の四隅の面取り。ドラムの角の面取りと平行にする
     dial_body_relief: float = 0.50  # 八角枠の裏で、エンコーダーの胴の角を逃がす深さ
     dial_tip_width: float = 0.42
@@ -219,7 +214,7 @@ class Params:
     dial_axle_d: float = 6.05
     dial_measured_d: float = 0.0  # 0 は軸径公差全域。実測軸だけに合わせるときは dial_axle_d と同じ実測値を入れる
     dial_radial_gap: float = 0.035
-    dial_gap: float = 1.00
+    dial_gap: float = 1.115
     dial_outer_flat_y: float = 2.20
     dial_flat_gap: float = 0.060
     dial_inner_flat_gap: float = 0.042
@@ -227,8 +222,8 @@ class Params:
     dial_socket_d: float = 3.10
     dial_flat_y: float = 0.55
     dial_key_gap: float = 0.095
-    dial_engagement: float = 2.40
-    dial_hub_d: float = 10.80
+    dial_engagement: float = 2.55
+    dial_hub_d: float = 11.80
     dial_rib_tip_d: float = 5.85           # ハブの圧入パッド3か所の先端を通る円の径（軸は 6.05）
     encoder_side: int = -1       # 小基板が立つ側。閉じた円板（+x 側）が使う人を向く
     encoder_whd: tuple = (12.4, 13.2, 5.80)
@@ -238,24 +233,27 @@ class Params:
     encoder_board: tuple = (28.0, 19.5, 1.6)
     encoder_front: float = 3.1
     encoder_ear_xy: tuple = (11.5, -13.4)  # M2×5 の穴の中心（±x）。ドラムの外側を通る
-    encoder_boss_wall: float = 4.85
+    encoder_boss_wall: float = 8.85
     encoder_seat_gap: float = 0.10
     encoder_lead_x: float = 11.9
     encoder_lead_y: tuple = (-1.70, -4.24, -6.78)
     corner_lead_x: tuple = (12.40, 14.94, 17.48)
     corner_lead_y: float = 2.10
     # 押さえは小基板の裏に沿う梁。M2×6 の2本でモジュールの背面に留める。
-    retainer_screws: tuple = ((-22.0, -19.7), (-21.2, 7.6))
+    retainer_screws: tuple = ((-25.40, -19.45), (-21.30, 13.20))
     retainer_grip: float = 3.00
-    retainer_cheek: float = 2.25
+    retainer_cheek: float = 5.25
     retainer_z: tuple = (16.60, 26.00)
     retainer_y: tuple = (-26.0, 4.0)
     retainer_window: tuple = (-13.4, 3.3)
-    # コーナー基板の外形。直線だけで囲む
+    # R1 の内隅加工前の輪郭。+x 側の突起で軸受を保持する。
     corner_board: tuple = (
-        (-24.85, -16.4), (-13.5, -16.4), (-13.5, -14.3), (-8.9, -14.3), (-8.9, -7.5), (-9.7, -7.5),
-        (-9.7, -3.4), (-8.9, -3.4), (-8.9, 5.15), (7.6, 5.15), (7.6, -13.6), (24.85, -13.6), (24.85, 5.15),
-        (17.7, 5.15), (17.7, 19.5), (10.15, 26.9), (-10.15, 26.9), (-17.7, 19.5), (-17.7, 4.3), (-24.85, 4.3))
+        (-24.85, -14.3), (-10.5, -14.3), (-8.9, -14.3), (-8.9, -7.5),
+        (-10.5, -7.5), (-10.5, -3.4), (-8.9, -3.4), (-8.9, 5.15),
+        (7.45, 5.15), (7.45, 0), (7.8, -1), (7.8, -8), (5.88, -8),
+        (5.88, -14), (7.8, -14), (7.8, -22.2), (23.5, -22.2),
+        (24.85, -19), (24.85, 10.4), (6, 30.5), (-6, 30.5),
+        (-18, 18.8), (-18, 6.8), (-24.85, 6.8))
     corner_board_inner: float = 9.7
     corner_bridge_y: float = 5.15
     left_wire_guide_xy: tuple = (58.50, 22.30)
@@ -263,7 +261,7 @@ class Params:
     left_board_toe: tuple = (53.0, -34.8, 3.6, 4.0)
     # Space はキーと同じ 349°。向きを反転するのは以下の 6 キー。
     left_flip_keys: tuple = ("c0r2", "c3r0", "c3r2", "c4r0", "c4r1", "c4r2")
-    corner_lower_land: tuple = (17.0, -23.6, 4.0, 3.2)
+    corner_lower_land: tuple = (16.05, -24.05, 2.50, 3.0)
     lower_post_margin: float = 1.4
     corner_pull: float = 8.5
     corner_roll: float = -4.1
@@ -339,7 +337,7 @@ class Params:
     deck_screws: tuple = ((-5.0, -32.5), (-3.5, 33.45))
     base_screws: tuple = ((24.0, -36.6), (28.5, 38.5), (88.5, 35.0))
     corner_screws: tuple = ((-13.0, 15.5), (13.0, 15.5))
-    corner_locators: tuple = ((-22.8, 2.35), (22.8, 2.35))
+    corner_locators: tuple = ((-22.80, 2.35), (23.00, -5.01))
     clamp_screws: tuple = ((-10.5, -35.2), (10.5, -35.2))
     optical_screws: tuple = ((-10.6, -3.2), (14.2, -3.2))
     optical_locators: tuple = ((-9.5, 2.6), (12.95, 2.6))

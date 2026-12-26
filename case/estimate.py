@@ -6,7 +6,7 @@
     .venv/bin/python estimate.py --stl ~/omnis-hole142  # 別の場所に出した一式
 
 スライスするのは、STL と同じ場所の build.json（build.py が書く記録）に登録された一式の部品
-（27 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
+（28 点）だけ。check.py と同じ決まりで一式を選ぶ。一式の部品のどれかに記録がない、別の寸法や
 別の版で作ってある、build.py が書いたあとで中身が変わっている、のどれかなら、そう知らせて
 止まる。同じフォルダーにそれ以外の STL があっても、読まない（止まりもしない）。
 出力の「一式の指紋」が check.py のものと同じなら、検査した一式と同じものを見積もっている。
@@ -115,7 +115,7 @@ def reinforcement(name, pilot_d=DEFAULT.insert_hole_d):
         if name == "left_encoder_retainer":
             settings["minimum_sparse_infill_area"] = "1000"
         if name == "left_corner_module":
-            settings.update(minimum_sparse_infill_area="150", resolution="0.001", enable_arc_fitting="0")
+            settings.update(minimum_sparse_infill_area="1800", resolution="0.001", enable_arc_fitting="0")
         settings["top_shell_layers"] = settings["bottom_shell_layers"] = "7"
     # Avoid the two disconnected dots beside the USB roof, while keeping
     # both outer skins of the sill within the 0.01 mm edge tolerance.
@@ -173,8 +173,8 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
            "--load-filaments", str(settings["filament"]),
            "--orient", "0", "--arrange", "1", "--slice", "0",
            "--outputdir", str(work), "--export-3mf", out.name, str(stl)]
-    if support_audit and stl.stem.endswith("_foot"):
-        # The road audit reads STL coordinates. With supports on, the default arrangement turned
+    if stl.stem == "left_wheel" or (support_audit and stl.stem.endswith("_foot")):
+        # Preserve D-flat orientation and section alignment with 04c. With supports on, the default arrangement turned
         # left_foot by 90°. A turned foot still fails the audit.
         cmd.insert(-1, "--allow-rotations=0")
     # CLI は実行した場所に result.json を書くので、作業用のフォルダで動かす。STL と作業用の

@@ -83,6 +83,7 @@ def all_parts(p: Params) -> dict:
     out.update(battery.print_set())
     out.update(bezel.printable())
     left = assembly.layout(p, "left")
+    out["left_wheel_journal"] = left_corner.journal().rotate((0,90,0)).translate((0,0,6.57))
     out["left_wheel"] = left_corner.dial_print(p, left_corner.dial(p))
     out["left_encoder_retainer"] = left_corner.saddle_print(p, left_corner.encoder_saddle(p))
     out["left_control_frame"] = control_frame.control_frame(p)

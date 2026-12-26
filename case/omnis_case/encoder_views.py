@@ -8,7 +8,7 @@ from .left_views import PALETTE
 
 SECTION = {
     "corner_module": PALETTE["corner_module"], "saddle": PALETTE["saddle"], "corner_pcb": PALETTE["corner_pcb"],
-    "encoder": ("#a16a45", "エンコーダー小基板（模型）"), "wheel": PALETTE["wheel"],
+    "journal": ("#4c9394", "手前の軸受"), "encoder": ("#a16a45", "エンコーダー小基板（模型）"), "wheel": PALETTE["wheel"],
     "ear_inserts": ("#c9a227", "インサート（M2）"), "ear_screws": ("#6f7c88", "M2×5（耳）"),
 }
 
@@ -41,14 +41,14 @@ def render(p, stl, files, read):
     into = r[:, 2]
     palette = SECTION | {"corner_sockets": PALETTE["sockets"], "encoder_leads": ("#d69512", "3芯リード")}
     stack = [(k, h[k]) for k in ("saddle", "ear_inserts", "encoder", "ear_screws", "wheel",
-                                  "encoder_leads", "corner_pcb", "corner_sockets")]
+                                  "journal", "encoder_leads", "corner_pcb", "corner_sockets")]
     scenes = (
         stack[:1] + [("ear_inserts", j.brass(p).translate(zs * 6)) for j in ears],
         stack[:2] + [("encoder", h["encoder"].translate(zs * 25))],
         stack[:4] + [("wheel", h["wheel"].translate(zs * 9))],
         [("corner_module", h["corner_module"])] + [(k, m.translate(into * 32)) for k, m in stack],
     )
-    titles = ("1  インサートを圧入", "2  小基板を軸に沿って載せる", "3  ドラムを圧入", "4  基板2枚と押さえを入れる")
+    titles = ("1  インサートを圧入", "2  小基板を軸に沿って載せる", "3  ドラムを軸に通す", "4  基板2枚と押さえを入れる")
     notes = ("座面から出さない", "25 mm下ろしてM2×5で固定", "押さえを下から支える", "3芯をつないだまま32 mm移動")
     for col, (scene, title, note) in enumerate(zip(scenes, titles, notes)):
         eye = card_r @ np.array([-0.18, 0.80, 0.58] if col < 3 else [0.30, -0.75, 0.55])
@@ -62,7 +62,7 @@ def render(p, stl, files, read):
         if col == 3:
             for j in bars:
                 v.dash(im, *px([j.origin, j.origin + into * 32]), "#b46b1b")
-    v.words(im, (52, 753), "3の後に両基板を3芯でつなぎます。4で着座したら、基板押さえにM2×5を2本、エンコーダー押さえにM2×6を2本締めます。", 19)
+    v.words(im, (52, 753), "3の後に軸受を差し、両基板を3芯でつなぎます。4で着座したら、基板押さえにM2×5を2本、エンコーダー押さえにM2×6を2本締めます。", 19)
     v.legend(im, palette, 800)
     out["left_encoder_ears_assembly.png"] = im
     return out

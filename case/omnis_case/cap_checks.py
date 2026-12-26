@@ -34,8 +34,7 @@ def check_cap_sizes(p: Params, stl, files, read) -> int:
 
     # The corner has three separate openings. Derive the nominal size from the role,
     # independently of both the assigned STL and the placement rectangle.
-    click = p.cap + (p.click_w - 1) * p.pitch
-    expected = {"click": (click, p.cap), "voice": (p.cap, p.cap)}
+    expected = {"alpha": (p.cap, p.cap), "voice": (29.25, p.cap)}
     for key, spec in zip(c.keys(p), p.corner_keys, strict=True):
         positions.append(("left", key, expected[spec[1]]))
 
@@ -244,7 +243,7 @@ def wide_thumbs(rep, p: Params, stl, files: dict, read) -> None:
                f"片側 {NARROW:.2f} mm 狭く刷れたとき（計算）"], rows)
 
 
-# ---- 左手の角の 1.75u クリック ---------------------------------------------------------
+# ---- 左手の角の 1u クリック ---------------------------------------------------------
 
 def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
     lay = assembly.layout(p, "left")
@@ -269,18 +268,17 @@ def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
 
     clicks = [k.name for k in c.clicks(p)]
     a, b = clicks
-    pitch = abs(keys[a].u - keys[b].u)
+    pitch = abs(keys[a].v - keys[b].v)
     gap = cap(a).min_gap(cap(b), 20.0)
     edge = p.travel_max + p.sw_stem_tol
-    rep.add("左手の角のクリック2個（どちらも1.75u）。間にドラムをはさむ左右のクリックのすき間と、回って当たる"
+    rep.add("左手の角の1uキー。上下のクリックのすき間と、回って当たる"
             "角度を、ファセットの上で測った。相手はもう一方のクリックのキャップ、コーナーモジュール、アッパーケース、ドラム、"
             "音声入力キーのキャップ、自分のスイッチ。「片方だけ」はもう一方を止めたまま回したとき、「逆向き」は 2 個が"
             "同じ角度だけ互いに近づく向きへ回ったとき（どちらの組み合わせでも、小さいほう）。")
     rep.add()
     rows = []
     for name in clicks:
-        other = b if name == a else a
-        obstacle = module + base + wheel + cap("voice") + cap(other) + switch(name)
+        obstacle = module + base + wheel + geom.union_all(cap(other) for other in keys if other != name) + switch(name)
         single = [worst(onset(lambda t, s=s, q=press: cap(name, s * t, q), obstacle) for s in (1.0, -1.0))
                   for press in (0.0, edge)]
         rows.append([name, f"({keys[name].u:g}, {keys[name].v:g})", deg(single[0]), deg(single[1])])
@@ -291,7 +289,7 @@ def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
                           for s in (1.0, -1.0)))
     rep.table(["クリック", "位置（ファセットの座標）", "片方だけ回って当たる角度：押していないとき",
                f"同：公差の端 {edge:.2f} mm まで押したとき"], rows)
-    rep.add(f"クリックの左右のピッチ {pitch:.2f} mm、キャップの間のすき間 {gap:.3f} mm（各キャップのSTL を、"
+    rep.add(f"クリックの上下のピッチ {pitch:.2f} mm、キャップの間のすき間 {gap:.3f} mm（各キャップのSTL を、"
             "params.py の corner_keys の位置に置いて測った値。コーナーモジュールの STL の穴の位置は、「各 STL の形と外寸」の"
             f"検査で記録の寸法と照らしている）。2 個が逆向きに回ると、押していないときはそれぞれ {deg(both[0])}、2 個とも公差の端"
             f"まで押したときは {deg(both[1])} で触れる。")
@@ -336,7 +334,7 @@ def inspect(rep, p, stl, files):
     for k, v in report["caps"].items():
         rep.add(f"- {keycaps.FILES[k]} 公差端のハウジングとのすき間 {v['limit_gap_mm']:.4f} mm、"
                 f"軸筒とリングのすき間 {v['post_in_ring_mm']:.3f} mm。")
-    click = report["caps"]["click"]
+    click = report["caps"]["c1"]
     gaps = report["case"]["left"]["clearance_mm"]
     rep.add(f"- クリックを逆向きに各 {click['play_deg']}° 回したときの最小すき間（mm）は、"
             f"相互 {gaps['turned_pair']}、八角枠 {gaps['turned_control_frame']}、"
