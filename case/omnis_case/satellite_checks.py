@@ -163,10 +163,9 @@ def corner(rep, p, lay, parts):
         rep.add(f"- EC12Eの前側の足2か所は小基板の前縁より外にある。裏の壁まで {-max(rear):.3f} mmで、傾いたときの止めになる。")
     detects(rep, volume(wall, foot.translate((0, 0, -.5))) > EPS, "前側の足が0.5 mm沈むと壁に当たる")
 
-    retainer = local(local(parts["saddle"], frame), transform).translate((0, 0, -p.encoder_board[2]))
     seat = hub.ray_cast([2., 0., 5.8], [2., 0., 15.])[0].position[2]
     sleeve = hub ^ b.shaft(p.dial_hub_d + .2, 5.9, 30)
-    bottom = sleeve.bounding_box()[2]
+    bottom = hub.ray_cast([3.45,0.,5.8],[3.45,0.,8.5])[0].position[2]
     key = hub ^ g.box(-1.6, 1.6, -1.6, 1.6, 5.8, seat-.01)
     peg = key.bounding_box()[2]
     top = hub.bounding_box()[5]
@@ -175,11 +174,11 @@ def corner(rep, p, lay, parts):
     def off_grid(z):
         return abs(z - round(z/p.layer)*p.layer) > .0001
 
-    grid = not any(off_grid(h) for h in (top-seat, top-peg, top-bottom))
+    grid = not off_grid(top-seat+.05) and not off_grid(top-sleeve.bounding_box()[2])
     contact = (hub.slice(seat+.002) ^ shaft.slice(8.498)).area()
-    rep.expect(grid and abs(seat-8.50) < .0001 and contact > 16 and
-               abs(peg-bottom) < .001 and 2 <= depth and bottom >= 6.05, "軸先端の着座と積層高さ")
-    detects(rep, off_grid(top-seat+.10), "穴天井を積層半ピッチずらす")
+    rep.expect(grid and abs(seat-8.55) < .0001 and contact > 16 and
+               abs(peg-bottom) < .001 and depth >= 2 and bottom >= 5.949, "軸先端の着座と積層高さ")
+    detects(rep, off_grid(top-seat+.15), "穴天井を積層半ピッチずらす")
 
     # The opposing D faces limit backlash even with a displaced axis. If the
     # outer D rotates against its stop, the reverse corner of the inner D
@@ -200,22 +199,6 @@ def corner(rep, p, lay, parts):
         offset = flat-outer_flat + inner_flat-inner + .001  # allow for polygon chords
         return np.degrees(np.arcsin((rise+offset)/np.hypot(run, rise)) - np.arctan2(rise, run))
 
-    from . import dial_fit
-
-    # Read each land independently from the STL. Mask only the intentional pad/shaft contact.
-    pads = [hub.slice(seat - c.PAD_START - t) for t in np.arange(p.layer/2, c.PAD_LENGTH, p.layer)]
-    tips = [dial_fit.diameters(layer)[0] for layer in pads]
-    sizes = dial_fit.shaft_sizes(p)
-    force = [dial_fit.insertion_force(pads, d, p.layer) for d in sizes]
-    mask = c.crush_ribs(p, p.dial_rib_tip_d, 8.5 - p.dial_engagement, 8.5)
-    bite = volume(hub ^ mask, shaft)
-    hub -= mask
-    rep.expect(bite > EPS and np.allclose(tips, p.dial_rib_tip_d, atol=.002)
-               and np.max(tips) < min(sizes), "ハブの圧入パッド3か所と締め代")
-    rep.expect(0 < min(force) and max(force) < ALPS_PUSH / 2, "ドラムの押し込み力の見積もり")
-    rep.add(f"- 圧入パッドの内接円 Ø{np.mean(tips):.3f} mm。軸径、片側の締め代、推定圧入力は "
-            + "、".join(f"Ø{d:.2f} mmで {(d - np.mean(tips))/2:.3f} mm・{load:.1f} N"
-                        for d, load in zip(sizes, force)) + "。")
     outer_y = hub.ray_cast([0., 1., 7.], [0., 4., 7.])[0].position[1]
     outer_r = hub.ray_cast([2., 0., 7.], [5., 0., 7.])[0].position[0]
     key_r, inner_y = key.bounding_box()[3:5]
@@ -233,56 +216,78 @@ def corner(rep, p, lay, parts):
             f"外周D面を{widened-outer_y:.3f} mm広げる")
     detects(rep, not valid_key(0) and valid_key(p.dial_key_gap), "中空軸の丸面のすき間をゼロにする")
 
-    # Bound tilt over the common straight contact length. Each end can
-    # translate toward one edge. Only one end can use the truncated sector.
-    tilt = np.arctan2(eccentric + radial + .001, depth-.15)
-    sine = np.sin(tilt)
-    rep.expect(p.dial_axle_d*sine < seat-bottom-(depth-.15), "傾き計算に使う軸の有効長")
-
-    def envelope(t, offset):
-        # Circumscribed solids cover every azimuth, both shaft-tip heights, lateral offset and
-        # rocking about the edge of the shaft. The drum folds back over the body of the encoder.
-        rim, skirt, bore = p.dial_d/2, p.dial_hub_d/2, p.dial_bore/2
-        def sweep(radius, lo, hi):
-            return b.shaft(2*radius / np.cos(np.pi/64), lo, hi)
-        low = top - p.dial_w
-        # Both edges of the drum carry a 45 degree break.
-        r, lo, hi, e = rim+offset+p.dial_w*t, low-.05-rim*t, top+(rim+axle)*t, p.dial_edge
-        wheel = g.Manifold.batch_hull([sweep(r, lo+e, hi-e), sweep(r-e, lo, hi)])
-        wheel -= b.shaft(2*(bore-offset-p.dial_w*t), low-5, seat-p.dial_web-.05-rim*t)
-        return wheel + sweep(skirt+offset+(seat-bottom)*t, bottom-.05-skirt*t, seat+(skirt+axle)*t)
-
-    fixed, tilted = envelope(0, 0), envelope(sine, eccentric)
-    rim = local(local(parts["control_frame"], frame), transform).translate((0, 0, -p.encoder_board[2]))
-    clearance = tilted.min_gap(rim, 3)
-    rep.expect(clearance > .10 and volume(tilted, rim) < EPS, "傾いたドラムと八角枠のすき間")
-    rep.add(f"- ドラムを全方位に傾けたときの八角枠までの最小距離 {clearance:.3f} mm。")
-    can = shaft ^ g.box(-15, 15, -20, 15, -3, 5.8)
-    around = (tilted - b.shaft(p.dial_bore - 3, -20, seat - .5)).min_gap(can, 3)
-    rubbing = tilted.min_gap(can, 3)
-    rep.expect(around > .30 and rubbing > .001, f"傾いたドラムの内面とエンコーダーの胴 {around:.3f} mm、ハブ {rubbing:.3f} mm")
-    rep.add(f"- 圧入パッドがないと仮定した最大の傾きで、ドラムの内面からエンコーダーの胴と小基板まで最小 {around:.3f} mm、"
-            f"ハブの端から胴まで {rubbing:.3f} mm。")
-    near = [fixed.min_gap(q, 3) for q in (retainer, wall)]
-    limits = [tilted.min_gap(q, 3) for q in (retainer, wall)]
-    collisions = max(volume(tilted, retainer), volume(tilted, wall), volume(hub, shaft),
-                     volume(hub.translate((0,0,-.05)), b.shaft(6.70, 5, 5.85)))
-    rep.expect(min(near) >= .30 and min(limits) > .10 and collisions < EPS, "着座と最大傾きでの押さえ、窓と肩")
-    for name, gauge, minimum in (("着座", fixed, .30), ("傾き", tilted, .10)):
-        lift = gauge.bounding_box()[5] + minimum - .10
-        lip = g.box(-1, 1, 5., 6., lift, lift + 1)
-        detects(rep, gauge.min_gap(wall+lip, 2) < minimum, name+"時のすき間を下限から0.10 mm減らす")
-    detects(rep, volume(hub.translate((0, 0, -.30)), b.shaft(6.70,5,5.85)) > EPS and depth-.20 < 2,
-            "ハブを0.30 mm延ばすと肩に当たり、0.20 mm短くすると掛かり不足")
-    rep.add(f"- ハブ下端 h={bottom:.3f} mm、"
-            f"掛かりは公称 {seat-bottom:.3f} mm、面取りを除き {depth:.3f} mm。"
-            f"軸肩まで最小 {bottom-.05-5.85:.3f} mm。内外のD面による片側の回転遊び上限 {angle:.3f}°。")
-    rep.add(f"- 軸先端に着座したときの押さえ／モジュールまでの距離 {near[0]:.3f}／{near[1]:.3f} mm。"
-            f"傾き上限 {np.degrees(tilt):.3f}° の全方位包絡では {limits[0]:.3f}／{limits[1]:.3f} mm、"
-            f"最大干渉 {collisions:.3f} mm³。")
+    journal = local(parts["journal"], frame)
+    # Check the delivered tooth edges before using the swept, tilted gauge.
+    rim = tilted_rim()
+    rep.expect(rim_contains(dial), "歯先とエンコーダー側の面取り")
+    rep.expect(journal_fit(dial, journal), "手前の固定軸とドラムの軸穴")
+    bolts = [local(j.screw(), frame) for j in b.joints(p, lay) if j.group == "エンコーダー基板"]
+    gaps, heads = [], []
+    for hundredths in range(154, 163):
+        t = hundredths / 100
+        q = p.with_(encoder_board=(*p.encoder_board[:2], t))
+        board = g.move(c.encoder(q), *c.encoder_transform(q)).translate((t - 1.6, 0, 0))
+        fixed = [v.translate((t - 1.6, 0, 0)) for v in bolts]
+        heads.extend(rim.min_gap(v, 3) for v in fixed)
+        gaps.append(rim.min_gap(board, 3))
+        rep.expect(max(volume(board, v) for v in (module, card, journal)) < EPS, f"小基板厚 {t:.2f} mmの組み込み")
+    for name in (
+        "corner_module",
+        "control_frame",
+        "saddle",
+        "corner_pcb",
+        "journal",
+        "click_caps",
+        "corner_switch",
+        "corner_sockets",
+    ):
+        gaps.append(rim.min_gap(local(parts[name], frame), 3))
+    rep.expect(len(heads) == 18 and min(heads) >= 0.72, "標準頭M2と歯先のすき間")
+    rep.expect(min(gaps) >= 0.72, f"両持ちドラムの傾き時の歯先すき間 {min(gaps):.4f} mm")
+    rep.expect(volume(journal, dial) < EPS and volume(journal, card) < EPS, "手前の軸受と抜け止め")
+    side = journal.ray_cast((3.0, -11, 6.8), (6.0, -11, 6.8))[0].position[0]
+    thrust = journal.ray_cast((4.0, -6.0, 6.8), (6.0, -6.0, 6.8))[0].position[0]
+    stop = hub.ray_cast((5.0, 0.0, 5.8), (5.0, 0.0, 7.0))[0].position[2]
+    play = thrust - dial.bounding_box()[3] + stop - p.encoder_whd[2]
+    rep.expect(
+        abs(side - 3.60) < 0.001 and abs(thrust - 4.27) < 0.001 and abs(play - 0.17) < 0.002,
+        f"軸受のかかりと軸方向遊び {play:.4f} mm",
+    )
+    detects(rep, volume(journal.translate((-0.2, 0, 0)), dial) > EPS, "手前の軸受を0.20 mm近づける")
+    rep.add(
+        f"- D面の回転遊び上限 {angle:.3f}°。スラストすき間 {play:.3f} mm。小基板厚1.54〜1.62 mmで傾いた歯先からネジ頭まで最小 {min(heads):.4f} mm、全体の最小値 {min(gaps + heads):.4f} mm。"
+    )
 
 
-ALPS_PUSH = 80.0  # N, push-pull strength of EC12E (Alps catalogue)
+def journal_fit(dial, journal):
+    # A section inside the 0.60 mm engagement spans both circular surfaces.
+    section = dial.rotate((0, -90, 0)).slice(3.9)
+    pin = journal.rotate((0, -90, 0)).slice(3.9)
+    hole = g.rect(-6.8, -11, 6, 6) - section
+    return all(
+        np.allclose(s.bounds(), [-6.8 - r, -11 - r, -6.8 + r, -11 + r], atol=0.001)
+        and abs(s.area() - np.pi * r * r) < 0.025
+        for s, r in ((hole, 2.15), (pin, 2.10))
+    )
+
+
+def rim_contains(dial):
+    teeth = dial - c.axle(12.20, -5, 5)
+    return teeth.volume() > 1400 and abs((teeth - tilted_rim(0, 0)).volume()) < EPS
+
+
+def tilted_rim(dx=0.376, dr=0.215):
+    # Bound all tooth angles, including bevels. Allow the edge to shift both axially and radially.
+    r = 1 / np.cos(np.pi / 360)
+    xy = [
+        (12.19 - dr, 4.20 + dx),
+        ((14.60 + dr) * r, 4.2 + dx),
+        ((15.20 + dr) * r, 3.6 + dx),
+        ((15.20 + dr) * r, -2.60 - dx),
+        ((13.6 + dr) * r, -4.2 - dx),
+        (12.19 - dr, -4.2 - dx),
+    ]
+    return g.section(xy[::-1]).revolve(360).rotate((0, 90, 0)).translate((0, -11, 6.8))
 
 
 def valid_key(gap):

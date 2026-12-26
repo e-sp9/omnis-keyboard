@@ -14,7 +14,7 @@
     layout   プレートを平らに置いて真上から
     foam     左右のプレート裏とボトムベースに置いたフォーム
     bezel    八角ベゼルの取付・断面・清掃
-    parts    造形部品27種類の一覧。キャップは支えを外した状態
+    parts    造形部品28種類の一覧。キャップは支えを外した状態
     sections 内部、配線、断面と電池交換
     battery  電池の交換手順と電池室の断面
     ears     左エンコーダーの組み立て順と断面
@@ -104,7 +104,7 @@ MATERIALS = {
 
 GROUP_MATERIAL = {
     **dict.fromkeys(("plate", "base", "foot", "ball_cup", "ball_bezel", "caps", "voice_cap", "wheel",
-                     "slider", "control_frame", "corner_module", "saddle", "clamps", "washer", "click_caps"), "pla"),
+                     "slider", "control_frame", "corner_module", "saddle", "journal", "clamps", "washer", "click_caps"), "pla"),
     **dict.fromkeys(("switch_upper", "switch_lower", "switch_pins", "switch_leg", "stems", "sockets",
                      "sensor_chip", "encoder", "encoder_leads", "corner_sockets", "corner_switch", "corner_legs"), "switch"),
     **dict.fromkeys(("main_pcb", "ball_pcb", "rear_pcb", "corner_pcb"), "pcb"),
@@ -454,14 +454,14 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
     im.paste(decks)
     for i, (side, label) in enumerate(
         (
-            ("left", "左コーナー　左右のクリック・ドラム・音声入力"),
+            ("left", "左コーナー　上が左クリック、下が右クリック　ドラムと音声入力"),
             ("right", "右コーナー　55 mmトラックボール"),
         )
     ):
         h = assembly.half(p, side)
         r, origin = shell.ball_cup_frame(p, assembly.layout(p, side))
         names = (
-            ("corner_module", "control_frame", "wheel", "voice_cap", "click_caps", "corner_switch", "encoder")
+            ("corner_module", "control_frame", "wheel", "journal", "voice_cap", "click_caps", "corner_switch", "encoder")
             if side == "left" else ("ball_cup", "ball_bezel", "ball")
         )
         closeup = [(k, GROUP_MATERIAL[k], h[k]) for k in names]
@@ -592,6 +592,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
         "ball_cup": "ボールカップ",
         "ball_bezel": "八角ベゼル",
         "wheel": "スクロールドラム",
+        "wheel_journal": "ドラム手前の軸受",
         "corner_module": "操作モジュール",
         "control_frame": "操作部の八角枠",
         "rear_switch_slider": "電源スライダー ×2",
@@ -601,11 +602,11 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
         "battery_cap": "電池蓋",
         "battery_leaf": "板ばね",
         "battery_roof": "電池受け",
-        "keycap_1u": "4方向深皿 ×28",
+        "keycap_1u": "4方向深皿 ×30",
         "keycap_home": "F・J ×2",
-        "keycap_click": "1.75uクリック ×2",
+        "keycap_voice": "音声入力 ×1",
         "keycap_thumb_main": "右Enter・左Space ×2",
-        "keycap_thumb_sub": "副親指キー ×4・音声入力 ×1",
+        "keycap_thumb_sub": "副親指キー ×4",
     }
     for i, name in enumerate(ORDER):
         row, col = divmod(i, 4)

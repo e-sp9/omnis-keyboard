@@ -57,7 +57,7 @@ PLATES = {
     "04c_small_parts": (
         row("plate_key", 6, 56, 15) + row("rear_switch_slider", 4, 74, 21)
         + row("left_corner_clamp", 2, 96, 21, 69) + row("left_corner_washer", 2, 96, 21, 111)
-        + row("left_wheel", x=61, y=124) + row("left_encoder_retainer", x=107, y=124)
+        + row("left_wheel", x=61, y=124) + row("left_encoder_retainer", x=107, y=127) + row("left_wheel_journal", x=141, y=124)
     ),
     # Rear socket changes the bounding box. Keep the old bayonet centre in bed coordinates.
     "05_right_trackball": row("right_ball_cup", y=129.43916) + row("right_ball_bezel", y=48),
@@ -134,7 +134,7 @@ def walls(items, pilot_d=DEFAULT.insert_hole_d):
         return settings | dict(resolution="0.001", enable_arc_fitting="0", initial_layer_speed="25")
     require(all(estimate.reinforcement(name, pilot_d) == settings for name, _, _ in items), "Mixed presets")
     if part == BEZEL:
-        settings.update(seam_gap="0%", outer_wall_line_width="0.52", resolution="0.001",
+        settings.update(bottom_shell_layers="10", seam_gap="0%", outer_wall_line_width="0.52", resolution="0.001",
                         enable_arc_fitting="0", overhang_1_4_speed="40", overhang_2_4_speed="30",
                         overhang_3_4_speed="25", overhang_4_4_speed="20")
     if part in VARIABLE:
@@ -777,7 +777,7 @@ def inspect_plate(z, items, offsets, p, stl):
             audit["window_walls"] = satellite_roads.window_walls(layers, p)
         if part == "left_wheel":
             audit["tooth_layers"] = satellite_roads.tooth_walls(layers, feeds, p)
-            audit["bore"] = {k: lines[k] for k in ("dial_flats_mm", "hub_layers", "pads")}
+            audit["bore"] = {k: lines[k] for k in ("dial_flats_mm", "hub_layers")}
         require(not lines["floating_islands"] and not estimate.failed_roads(lines, part), f"Road audit: {part} {lines}")
         if part.endswith("_foot"):
             lines["pad_bridge_ends"] = pad_checks.bridge_ends(layers, part, p)
@@ -1268,7 +1268,7 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {3.22: "a47672db8dd2", 3.24: "1849a7997883", 3.25: "1faab5ca5ac4"}
+    fingerprints = {3.22: "974c11b6ee8b", 3.24: "e86664d6276a", 3.25: "c8aac5595d4e"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:

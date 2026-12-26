@@ -142,6 +142,7 @@ def render(p, stl, files, out, read):
                     "encoder": 32,
                     "encoder_leads": 32,
                     "wheel": 32,
+                    "journal": 32,
                     "saddle": 32,
                     "washer": 46,
                     "clamps": 46,
@@ -188,7 +189,7 @@ def render(p, stl, files, out, read):
             "rear_pcb", "slider",
         ]
         front = (
-            ["control_frame", "corner_module", "corner_pcb", "encoder", "saddle", "wheel", "washer", "clamps"]
+            ["control_frame", "corner_module", "corner_pcb", "encoder", "saddle", "wheel", "journal", "washer", "clamps"]
             if left
             else ["ball", "ball_bezel", "ball_cup", "ball_pcb", "sensor_chip"]
         )

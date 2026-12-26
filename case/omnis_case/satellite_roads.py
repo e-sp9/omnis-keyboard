@@ -44,15 +44,19 @@ def voice_webs(layers, p, bezel):
     depth = HEIGHT if bezel else 2.
     levels = [z for z in layers if z <= depth]
     require(levels and max(levels) == depth, "音声キーの仕切りの層")
+    from . import left_corner
+    keys = {k.name:k for k in left_corner.keys(p)}
     counts = []
     for z in levels:
-        for sign in (-1, 1):
-            for offset in (-.5, -.25, 0, .25, .5):
-                a = (sign * (7.1 + offset), 10.2 + offset)
-                b = (sign * (9.1 + offset), 8.2 + offset)
-                n = _walls(layers[z], a, b, end_radius=.08)
-                require(n >= 2, f"音声キーの仕切り z={z:g} mm、造形線 {n} 本")
-                counts.append(n)
+        for name in ("click1",):
+            k = keys[name]
+            for x, y in ((k.u, (k.v+keys[name[:-1]+"2"].v)/2),
+                         (np.sign(k.u)*9., (k.v+keys["voice"].v)/2)):
+                for offset in (-.5, -.25, 0, .25, .5):
+                    a, b = (x+offset, y-1.6), (x+offset, y+1.6)
+                    n = _walls(layers[z], a, b, end_radius=.08)
+                    require(n >= 2, f"キー間の仕切り x={x} y={y} z={z:g} mm、造形線 {n} 本")
+                    counts.append(n)
     return min(counts)
 
 
@@ -76,7 +80,7 @@ def window_walls(layers, p):
         k = left_corner.clicks(p)[0]
         far = abs(k.u) - k.cap_d / 2 - p.control_clearance
         for sign in (-1, 1):
-            for y in (-18., k.v, 0.):
+            for y in (-18., 2., 0.):
                 n = _walls(layers[z], (sign * (edge - .1), y), (sign * (far + .1), y), end_radius=.08)
                 require(n >= 2, label + f" クリックとの間の造形線 {n} 本")
                 counts.append(n)
@@ -95,7 +99,7 @@ def tooth_walls(layers, feeds, p):
     for i in range(1, count + 1):
         z = round(i * p.layer, 3)
         middle = z - p.layer / 2
-        inset = max(0., p.dial_edge - middle, p.dial_edge - (p.dial_w - middle))
+        inset = max(0., p.dial_edge - middle, 1.60 - (p.dial_w - middle))
         loops = wall_loops(layers[z], (0., 0.), .065)
         outer = [poly for poly, width, kinds in loops if "Outer wall" in kinds and width > .065]
         # Above the web the bore, the hub and the inside of the rim are outer walls too.
@@ -104,7 +108,7 @@ def tooth_walls(layers, feeds, p):
         indices = np.rint(np.arctan2(xy[:, 1], xy[:, 0]) / pitch).astype(int) % p.dial_teeth
         peaks = np.zeros(p.dial_teeth)
         np.maximum.at(peaks, indices, np.linalg.norm(xy, axis=1))
-        require(peaks.min() > p.dial_d / 2 - inset - .30, f"ドラムの山先 z={z:g} mm")
+        require((peaks.min() if inset < p.dial_knurl else np.linalg.norm(xy,axis=1).min()) > p.dial_d / 2 - inset - .30, f"ドラムの山先 z={z:g} mm")
     for feature, upper in (("Outer wall", 25.), ("Inner wall", 30.)):
         speeds = [v for z, roads in layers.items() for road, v in zip(roads, feeds[z], strict=True)
                   if road[3] == feature]
@@ -114,7 +118,9 @@ def tooth_walls(layers, feeds, p):
 
 def hub(lines, p, ceiling):
     roads = ink(lines, np.zeros(2), (-4,-5,4,5))
-    slit = g.rect(0, 0, .04, 9)
+    # Stay inside the annular thrust face (7.50 mm ID). Its infill can have
+    # a separate fourth trace beyond the D socket. Gauge the full ceiling.
+    slit = g.rect(0, 0, .04, 9 if ceiling else 7.30)
     if ceiling:
         require((slit - roads).area() < .002, "ドラム穴の天井")
         return
@@ -124,47 +130,6 @@ def hub(lines, p, ceiling):
     require(abs(flats[0] - (p.dial_flat_y-p.dial_inner_flat_gap)) < .02
             and abs(flats[1] - (p.dial_outer_flat_y+p.dial_flat_gap)) < .02, "ドラム内外のD面")
     return flats
-
-
-def press_fit(layers, name, p, rep):
-    """Measure both contact layers, all three pads and the intervening circular wall."""
-    from . import dial_fit as fit, left_corner as c
-
-    x, y, base = 0., 0., p.dial_t
-    target = p.dial_rib_tip_d
-    wall = p.dial_axle_d + 2 * p.dial_radial_gap
-    pad_layers, values, diameters = [], [], []
-    for index in range(1, round(p.dial_engagement / p.layer) + 1):
-        z = round(base + index * p.layer, 3)
-        lines = layers[z]
-        material = ink(lines, np.array([x, y]), (x-5, y-5, x+5, y+5))
-        tips, walls = fit.diameters(material)
-        diameters.extend(walls)
-        label = f"{name} 軸穴 z={z:g} mm"
-        require(np.max(abs(walls - wall)) < .020, label + " 丸面")
-        if not c.PAD_START < z - base - p.layer/2 < c.PAD_START + c.PAD_LENGTH:
-            require(np.max(abs(tips - wall)) < .025, label + " 接触帯の外")
-            continue
-        require(np.max(abs(tips - target)) < .015 and walls.min() - tips.max() > .07,
-                f"{label} 圧入パッド Ø{target:.2f} {tips}")
-        for a in np.radians(c.RIB_ANGLES):
-            u = np.array([np.cos(a), np.sin(a)])
-            centre = np.array([x, y])
-            require(_walls(lines, centre+2.65*u, centre+4.7*u) >= 2, label + " 外周2本")
-        pad_layers.append(material)
-        values.extend(tips)
-    require(len(pad_layers) == 2, f"{name} 圧入帯の層数")
-    low, high = min(values), max(values)
-    forces = [fit.insertion_force(pad_layers, d, p.layer) for d in fit.shaft_sizes(p)]
-    require(high < min(fit.shaft_sizes(p)) and 0 < min(forces) and max(forces) < 40.,
-            f"{name} 締め代または推定圧入力 {forces}")
-    result = dict(bore_mm=np.round([min(diameters), max(diameters)], 5).tolist(),
-                  target=target, min_mm=round(float(low), 4), max_mm=round(float(high), 4),
-                  force_N=[round(float(load), 2) for load in forces])
-    if rep is not None:
-        rep.add(f"- {name} 圧入パッド3か所×2層。設計 Ø{target:.2f}、造形線 Ø{low:.4f}〜{high:.4f} mm。"
-                f"推定圧入力 {result['force_N']} N。")
-    return [result]
 
 
 def lens(lines, p):
@@ -193,23 +158,15 @@ def inspect(layers, name, p, rep=None):
         else:
             rep.expect(False, "造形線の改変を見逃し " + label)
 
-    if rep is not None and name == "left_wheel":
-        from . import left_corner as c
-        base = p.dial_t
-        first = round(base + c.PAD_START + p.layer, 3)
-        erased = layers | {first: layers[round(first - p.layer, 3)]}
-        boundary("圧入パッドの1層を丸面に置換", lambda q: press_fit(q, name, p, None), erased)
-
     if name == "left_wheel":
-        last = round(p.dial_t + p.dial_engagement, 3)
+        last = round(p.dial_t + round(p.dial_engagement/p.layer)*p.layer, 3)
         hub(layers[p.dial_t], p, True)
         flats = [hub(layers[round(z, 3)], p, False)
                  for z in np.arange(p.dial_t+p.layer, last+p.layer/2, p.layer)]
         require(max(layers) == round(p.dial_w, 3), "ドラムの幅")
         boundary("先端の空洞を天井層で埋める", lambda q: hub(q, p, False), layers[p.dial_t])
         boundary("天井を開口する", lambda q: hub(q, p, True), layers[last])
-        return {"dial_flats_mm": np.round(flats[-1], 3).tolist(), "hub_layers": len(flats),
-                "pads": press_fit(layers, name, p, rep)}
+        return {"dial_flats_mm": np.round(flats[-1], 3).tolist(), "hub_layers": len(flats)}
     if name not in ("left_foot", "right_foot"):
         return {}
     left = name.startswith("left")

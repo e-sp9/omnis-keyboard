@@ -17,7 +17,7 @@ def installed(j, h):
         '光学': ('foot', 'ball_pcb', 'sensor_chip'),
         '背面': ('foot', 'ball_pcb', 'sensor_chip', 'rear_pcb'),
         'コーナー基板': ('corner_module', 'corner_pcb', 'corner_sockets', 'washer',
-                     'encoder', 'encoder_leads', 'wheel'),
+                     'encoder', 'encoder_leads', 'wheel', 'journal'),
     }
     groups['押さえ'] = groups['コーナー基板'] + ('saddle',)
     # Also check retightening with the drum already pressed onto the shaft.
@@ -172,7 +172,7 @@ def measure(p, j, h):
         errors.append("残肉")
     if depth < p.insert_length + .8 - 1e-4 or abs(depth-j.depth) > .04:
         errors.append("下穴深さ")
-    if wall < 1.25 - .001:
+    if wall < (1.26 if j.host in ('saddle', 'corner_module') else 1.25) - .001:
         errors.append("ボス壁")
     if clash >= EPS:
         errors.append("工具")
@@ -270,9 +270,6 @@ def inspect(rep, p, lay, h):
         common = objects[x] ^ objects[y]
         if {x, y} == {'switch_pins','sockets'}:
             common -= contacts
-        if {x, y} == {'wheel', 'encoder'}:
-            from .left_corner import rib_press
-            common -= rib_press(p, lay)  # crush ribs on the shaft (satellite_checks)
         v = abs(common.volume())
         maximum = max(maximum, v)
         count += 1

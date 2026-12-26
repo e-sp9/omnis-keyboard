@@ -120,7 +120,7 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                           ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY),
                           ("main_pcb", PLA), ("ball_pcb", PLA), ("rear_pcb", PLA),
                           ("control_frame", PLA), ("corner_module", PLA), ("click_caps", PLA), ("corner_pcb", PLA), ("clamps", PLA),
-                          ("encoder", PLA), ("saddle", PLA), ("washer", PLA), ("sensor_chip", PLA)):
+                          ("encoder", PLA), ("journal", PLA), ("saddle", PLA), ("washer", PLA), ("sensor_chip", PLA)):
         # The caps have solid walls and their detachable stands are removed before assembly.
         if name in half and not (loose and name in ("foot", "ball_pcb", "rear_pcb", "battery", "sensor_chip")):
             c, vol = centroid(half[name])
@@ -178,7 +178,7 @@ class WeightColumn:
 
 HEADROOM_PARTS = (("ball_bezel", "ベゼル"), ("ball_cup", "カップ"), ("ball", "球"), ("base", "アッパーケース"), ("plate", "プレート"),
                   ("switch_lower", "スイッチ"), ("switch_pins", "スイッチの端子"), ("switch_leg", "スイッチの脚"),
-                  ("wheel", "ホイール"), ("foot", "ボトムベース"), ("main_pcb", "仮メイン基板"),
+                  ("wheel", "ホイール"), ("journal", "手前軸受"), ("foot", "ボトムベース"), ("main_pcb", "仮メイン基板"),
                   ("ball_pcb", "仮トラボ基板"), ("sockets", "ソケット"), ("battery", "単三ゲージ"),
                   ("corner_module", "モジュール"), ("encoder", "エンコーダー"), ("corner_sockets", "コーナーソケット"),
                   ("corner_pcb", "コーナー基板"), ("rear_pcb", "背面基板"), ("clamps", "窓枠押さえ"), ("sensor_chip", "センサー外形"))

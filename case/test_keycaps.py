@@ -68,7 +68,7 @@ class Rests(unittest.TestCase):
             parts = [p for p in joint.decompose() if p.volume() > 1e-6]  # the pad leaves films of no thickness
             self.assertEqual(len(parts), len(list(stand.ties(name))), name)
             for part in parts:
-                self.assertLess(stand.to_cap(part, name).bounding_box()[5], ROOF + stand.POCKET + 0.11, name)
+                self.assertLess(stand.to_cap(part, name).bounding_box()[5], keycaps.roof(name) + stand.POCKET + 0.11, name)
 
     def test_nothing_in_the_socket(self):
         for name in WIDTH:
@@ -270,12 +270,12 @@ class Paths(unittest.TestCase):
             self.assertAlmostEqual(deep, reach, delta=0.006)
 
     def test_post_that_nearly_fills_the_ring(self):
-        """The road of the former Click that left 0.0965 mm: its round end, just above the edge of the bore."""
-        item = ("click", 0.0, 0.0)
+        """A road that leaves 0.0969 mm on the 1u post: its round end, just above the edge of the bore."""
+        item = ("c1", 0.0, 0.0)
         a, b, width = (-2.352, -6.793), (-2.370, -7.040), 0.599781
         layers = {7.80: [], 7.88: [road(a, b, width, "Outer wall", 30.0)]}
         least, where = audit.ring(layers, item)
-        self.assertAlmostEqual(least, 0.096503, delta=2e-6)
+        self.assertAlmostEqual(least, 0.096901, delta=2e-6)
         self.assertGreater(where[2], audit.RING_TOP)
         with self.assertRaisesRegex(ValueError, "switch"):
             audit.housing(layers, item)
@@ -351,7 +351,7 @@ class Fit(unittest.TestCase):
     def test_all_keys(self):
         self.assertEqual(set(plates.ROWS), {"06_keycaps"})
         have = Counter(n for n, _, _ in plates.seats("06_keycaps"))
-        self.assertEqual(have, Counter(c1=28, home=2, click=2, thumb_main=2, thumb_sub=5))
+        self.assertEqual(have, Counter(c1=30, home=2, voice=1, thumb_main=2, thumb_sub=4))
         solids = {n: Manifold.cube() for n in WIDTH}
         want = Counter(fit.kind(k) for side in assembly.SIDES for k, _ in fit.on_keys(side, solids))
         self.assertEqual(have, want)
@@ -361,9 +361,9 @@ class Fit(unittest.TestCase):
         from omnis_case import left_corner, shell
 
         key, = (k for k in left_corner.keys(P) if k.name == "voice")
-        self.assertEqual((key.u, key.v, key.rot, key.turn), (0, 18, 0, 0))
-        self.assertEqual(fit.kind(key), "thumb_sub")
-        cap = fit.exported("thumb_sub", ROOT / "stl")[1]
+        self.assertEqual((key.u, key.v, key.rot, key.turn), (0., 22.26, 0, 90))
+        self.assertEqual(fit.kind(key), "voice")
+        cap = fit.exported("voice", ROOT / "stl")[1]
         solids = dict.fromkeys(WIDTH, cap)
         rot, org = shell.ball_cup_frame(P, assembly.layout(P, "left"))
         placed = g.move(dict(fit.on_keys("left", solids))[key], rot.T, -rot.T @ org)
@@ -374,15 +374,15 @@ class Fit(unittest.TestCase):
         seat = cap.ray_cast((0, 0, 2), (0, 0, 10))[0].position[2]
         self.assertAlmostEqual(seat - keycaps.POST, 3.84, places=5)
 
-    def test_well_sizes_reject_a_square_click(self):
+    def test_well_sizes_reject_a_wide_click(self):
         stl = ROOT / "stl"
         _, p, files = manifest.load_set(stl, None, None)
         self.assertEqual(cap_checks.check_cap_sizes(p, stl, files, keycaps.load_stl), 39)
         original = keycaps.kind
         for position in ("click1", "click2"):
             with self.subTest(position), mock.patch.object(
-                keycaps, "kind", side_effect=lambda k: "c1" if k.name == position else original(k)
-            ), self.assertRaisesRegex(ValueError, rf"{position}: keycap_1u.*16\.50.*29\.25"):
+                keycaps, "kind", side_effect=lambda k: "voice" if k.name == position else original(k)
+            ), self.assertRaisesRegex(ValueError, rf"{position}: keycap_voice.*29\.25.*16\.50"):
                 cap_checks.check_cap_sizes(p, stl, files, keycaps.load_stl)
 
     def test_well_sizes_check_the_short_axis_of_the_export(self):
@@ -405,7 +405,7 @@ class Fit(unittest.TestCase):
 
     def test_dishes(self):
         a, b = span("c1")
-        for name in ("c1", "home", "click"):
+        for name in ("c1", "home"):
             a, b = span(name)
             self.assertAlmostEqual(height(name, 0, 0), FLOOR)
             self.assertAlmostEqual(height(name, a, 0) - FLOOR, BOWL[name])
