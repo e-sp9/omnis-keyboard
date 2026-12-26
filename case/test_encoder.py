@@ -45,7 +45,7 @@ class EdgeClearance(unittest.TestCase):
     def test_production_edges(self):
         self.assertEqual(self.failures(DEFAULT), "")
         gaps = satellite_checks.board_margins(DEFAULT)
-        for name, value in (("tab", .90), ("slot", 1.35), ("socket", 1.43639233), ("switch", 1.035)):
+        for name, value in (("tab", .90), ("slot", 1.35), ("socket", .92984542), ("switch", 1.165), ("locator", 1.03)):
             self.assertAlmostEqual(gaps[name], value)
 
     def test_card_front_clips_tab_margin(self):
@@ -60,7 +60,15 @@ class EdgeClearance(unittest.TestCase):
 
     def test_drill_edges(self):
         self.assertIn("小基板の穴", self.failures(DEFAULT.with_(encoder_ear_xy=(12., -13.4))))
-        self.assertIn("コーナー基板の穴", self.failures(DEFAULT.with_(corner_locators=((-22.8, 2.35), (23.1, -5.01)))))
+        self.assertIn("コーナー基板の穴", self.failures(DEFAULT.with_(corner_locators=((-22.8, 2.35), (23.0, -5.01)))))
+
+    def test_socket_margin_rejects_previous_outline(self):
+        board = tuple((7.45 if x == 7.32 else x, y) for x, y in DEFAULT.corner_board)
+        p = DEFAULT.with_(corner_board=board)
+        rep = Report()
+        left_checks.pcb(rep, p, left_corner.board_print(p), left_corner.sockets(p).project(),
+                        left_corner.keys(p), -1, left_corner.switch_turn)
+        self.assertEqual(rep.failures, ["左3キーの穴とソケットの余白"])
 
 
 class DialAccess(unittest.TestCase):
@@ -74,6 +82,29 @@ class DialAccess(unittest.TestCase):
         rep = Report()
         left_checks.dial_access(rep, DEFAULT, wheel, frame, self.module)
         return " ".join(rep.failures)
+
+    def test_voice_shoulder_defects(self):
+        def failures(body):
+            rep = Report()
+            left_checks.voice_support(rep, DEFAULT, body)
+            return " ".join(rep.failures)
+
+        self.assertEqual(failures(self.module), "")
+        for label, defect, expected in (
+            ("central", geom.box(-1, 1, 30.9, 32.1, 8, 9), "中央"),
+            ("one side", geom.box(6, 12, 28, 28.5, 5.4, 14), "連結断面積"),
+            ("thin necks", geom.box(-12, 12, 28, 28.5, 0, 4.4)
+             + geom.box(-12, 12, 28, 28.5, 5.4, 14), "連結断面積"),
+            ("between sections", geom.box(7, 13, 26, 26.2, 6, 7), "補強壁"),
+            ("open mid-plane", geom.box(-1, 1, 28, 35, 3.85, 4.0), "連続した枠"),
+        ):
+            with self.subTest(label):
+                self.assertIn(expected, failures(self.module - defect))
+
+    def test_detached_material_stops_generation(self):
+        chip = geom.box(40, 40.1, 0, .1, 0, .1)
+        with self.assertRaises(ValueError):
+            left_corner.connected(self.module + chip)
 
     def test_production_window(self):
         self.assertEqual(self.inspect(self.wheel, self.frame), "")
@@ -144,11 +175,16 @@ class DialAccess(unittest.TestCase):
         encoder_relief(rep, module, saddle)
         self.assertEqual(rep.failures, [])
         for x in (5.77, -5.77):
-            for y in (0., -2.05, 2.05):
+            for y in (0., -2.35, 2.35):
                 shelf = geom.box(x - .2, x + .2, y - .1, y + .1, -2.4, -.95)
                 rep = Report()
                 encoder_relief(rep, module + shelf, saddle + shelf)
                 self.assertEqual(rep.failures, ["モジュールのはんだ逃げ", "押さえのはんだ逃げ"])
+        # A ridge between terminals passes three circular gauges.
+        ridge = geom.box(1.15, 1.35, -7.6, -7.4, -2., -1.)
+        rep = Report()
+        encoder_relief(rep, module, saddle + ridge)
+        self.assertEqual(rep.failures, ["押さえのはんだ逃げ"])
 
     def test_both_encoder_fillets_clear_switches(self):
         from omnis_case import fixtures, shell

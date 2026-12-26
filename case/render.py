@@ -454,7 +454,7 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
     im.paste(decks)
     for i, (side, label) in enumerate(
         (
-            ("left", "左コーナー　左右のクリック・ドラム・音声入力"),
+            ("left", "左コーナー　上が左クリック、下が右クリック　ドラムと音声入力"),
             ("right", "右コーナー　55 mmトラックボール"),
         )
     ):

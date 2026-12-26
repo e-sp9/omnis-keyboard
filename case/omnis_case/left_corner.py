@@ -266,6 +266,13 @@ def board_print(p):
 
 # ---- Retainer ------------------------------------------------------------------------------------
 
+def connected(body):
+    solids = body.decompose()
+    if len(solids) != 1:
+        raise ValueError(f"Expected a single solid, got volumes {[v.volume() for v in solids]}")
+    return body
+
+
 def encoder_saddle(p):
     """Bar behind the card with two upright lugs. It prints on the face that carries the card.
 
@@ -303,7 +310,9 @@ def encoder_saddle(p):
     floor = -21.78
     for x, y in screws:
         w = half + p.retainer_cheek
-        lug = geom.box(seat, x + 2.6, max(y - w, floor), min(y + w, 15.84), low, z1)
+        # Carry the upper cheek past the screw slot to resist sideways
+        # thumb loads. The lower one must still clear the foot.
+        lug = geom.box(seat, x + (3.5 if y > 0 else 2.6), max(y - w, floor), min(y + w, 19.1), low, z1)
         # Open the slot over the screw head to the back and to the outside.
         if y > 0:
             # 04L washer screw and driver clearance. Limit the free edge to 45 degrees.
@@ -313,7 +322,7 @@ def encoder_saddle(p):
             x - half - 0.25,
             x + 9,
             y - half - (0.55 if y < 0 else 0.10),
-            y + half + (0.10 if y < 0 else 1.0),
+            y + half + 0.10,
             low + p.retainer_grip,
             z1 + 1,
         )
@@ -329,11 +338,13 @@ def encoder_saddle(p):
     # Deeper top flange, relieved around the three tails.
     body += geom.box(7.30, 22, -14.75, 6.20, 15.95, 17.30)
     body += geom.box(7.30, 23.3, 3.35, 11.1, 13.3, 25.8)
+    # Leave 0.30 beyond the terminal solder gauge, including its ends.
+    body -= geom.box(seat - .1, seat + 2.5, -15.1, -6.9, 12.7, 15.9)
     body = on_side(p, body)
     pilot = fasteners.pilot(p, p.encoder_depth)
     body -= geom.move(geom.union_all(pilot.translate((x, y, 0)) for x, y in ear_sites(p)), r, o)
     body -= geom.box(-32, -25.16, -16.1, -11.0, 13.0, 16.4)
-    return geom.weld(max(body.decompose(), key=lambda v: v.volume()).simplify(1e-5))
+    return geom.weld(connected(body).simplify(1e-5))
 
 
 def saddle_print(p, shape):
@@ -375,8 +386,14 @@ def wells(p):
 
 
 def voice_seat(k, opening):
-    seat = geom.loft(k.square(15.20), 3.17, k.square(14), 3.93) + geom.prism(k.square(15.20), -1, 3.17)
-    core = geom.loft(k.square(17.20), 2.00, k.square(14.0), 3.85) + geom.prism(k.square(17.20), -1, 2.0)
+    # Leave a closed seat below the 15 mm flange. Taper over three layers
+    # so the first 14 mm perimeter has support all the way round.
+    seat = geom.prism(k.square(15.12), -1, 3.20)
+    seat += geom.loft(k.square(15.12), 3.20, k.square(14.0), 3.80)
+    core = geom.loft(k.square(17.20), 2.00, k.square(15.12), 3.20) + geom.prism(k.square(17.20), -1, 2.0)
+    # At the two shoulders the skirt runs diagonally. Keep the inner
+    # corners of that channel as the roots of the rear ribs.
+    core -= geom.box(-11, 11, 24, 29.8, -2, 3.21) - geom.prism(k.square(15.2), -2, 4)
     cut = (core ^ geom.prism(opening, -1, 4.1)) + seat
     for s in (-1, 1):
         maxx = k.u * s + k.cap_w / 2 + 0.35
@@ -389,23 +406,18 @@ def voice_seat(k, opening):
 
         channel += geom.loft(lip(k.v - 8.6), 1.91, lip(15.30), 4.38) + geom.box(a, b, 15.30, 36.0, 4.37, 5.48)
 
-        def rect(x1, x2, y1, y2):
-            return geom.rect(s * (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1)
-
         def apron(x0, x1, y0, lim, lo):
             verts = [(x0, y0), (x1, y0), (x1, lim - x1), (lim - lo, lo), (x0, lo)]
             return geom.section([(s * x, y) for x, y in (verts if s > 0 else verts[::-1])])
 
-        shelf = apron(8.68, maxx - 1.50, 16.05, 35.0, 25.35)
-        top = apron(6.1, maxx + 0.76, 13.72, 36.04, 26.48)
-        arch = geom.loft(shelf, 1.80, top, 3.97) + geom.prism(shelf, -2.0, 1.81) + geom.prism(top, 3.96, 16.0)
-        channel += geom.box(a, b, 20.0, 36.0, 5.44, 15.0)
-        # Keep both sides of the upper clip joined to the angled shoulder.
-        tie = geom.loft(rect(8.68, 9.58, 24.0, 25.35), 1.69, rect(6.50, 8.68, 24.0, 28.37), 4.48)
-        tie += geom.loft(rect(6.50, 6.90, 30.86, 34.0), 1.65, rect(6.50, 8.72, 29.92, 34.0), 3.18)
-        tie += geom.loft(rect(6.50, 8.72, 29.92, 34.0), 3.18, rect(6.50, 8.72, 28.34, 34.0), 4.48)
-        tie += geom.box(*sorted((s * 6.5, s * 8.68)), 24.0, 34.0, 4.47, 5.4)
-        cut += channel - arch - tie
+        shelf = apron(7.65, maxx - 1.50, 16.02, 36.12, 27.52)
+        top = apron(5.16, maxx + 1.20, 13.27, 39.40, 31.95)
+        arch = geom.loft(shelf, 1.80, top, 4.35) + geom.prism(shelf, -2.0, 1.81) + geom.prism(top, 4.34, 16.0)
+        # Both ramps meet at the seat. The board pocket alone sets the
+        # width of the rear walls above the clip relief.
+        upper = geom.loft(geom.rect(0, 33.43, 13.8, 5.14), 1.65, geom.rect(0, 32.93, 17.08, 6.14), 3.20)
+        upper += geom.box(-8.54, 8.54, 29.16, 36, 3.20, 5.5)
+        cut += channel - arch - upper
     return cut
 
 
@@ -503,7 +515,7 @@ def module(p, lay):
     m -= geom.prism(large, -1, 1.40) + geom.loft(large, 1.38, small, 4.26)
     m -= geom.box(-13.54, -10.20, -20.32, -18.8, 5.4, 14.0)
     m -= geom.box(-10.6, -7.29, -21.0, 5.1, 5.40, 40)
-    return geom.weld(max(m.decompose(), key=lambda v: v.volume()))
+    return geom.weld(connected(m))
 
 
 def axle(r, x1, x2, n=144):

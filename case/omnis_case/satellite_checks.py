@@ -79,12 +79,9 @@ def board_margins(p):
 
 def check_edges(rep, p):
     gaps = board_margins(p)
-    # The +x locating hole has 0.97 mm to the edge. Keep the 1 mm
-    # clearance on switch, harness and mounting holes independently.
-    rep.expect(gaps["locator"] >= .97 - 1e-6, f"コーナー基板の穴（位置決め）から外形まで最小 {gaps['locator']:.3f} mm")
     for name, lands, holes in (
         ("コーナー基板", ("socket", "corner_lead", "harness"),
-         ("switch", "clamp", "harness_drill")),
+         ("switch", "clamp", "locator", "harness_drill")),
         ("小基板", ("tab", "terminal", "card_lead"), ("slot", "terminal_drill", "screw")),
     ):
         for label, groups, limit in (("ランド", lands, .80), ("穴", holes, 1.00)):
@@ -258,7 +255,7 @@ def corner(rep, p, lay, parts):
     )
     detects(rep, volume(journal.translate((-0.2, 0, 0)), dial) > EPS, "手前の軸受を0.20 mm近づける")
     rep.add(
-        f"- D面の回転遊び上限 {angle:.3f}°。軸方向遊び {play:.3f} mm。小基板厚1.54〜1.62 mmで傾いた歯先からネジ頭まで最小 {min(heads):.4f} mm、全体の最小値 {min(gaps + heads):.4f} mm。"
+        f"- D面の回転遊び上限 {angle:.3f}°。スラストすき間 {play:.3f} mm。小基板厚1.54〜1.62 mmで傾いた歯先からネジ頭まで最小 {min(heads):.4f} mm、全体の最小値 {min(gaps + heads):.4f} mm。"
     )
 
 

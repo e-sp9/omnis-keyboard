@@ -1268,7 +1268,7 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {3.22: "f963a6ee1c7f", 3.24: "6443e23daa5a", 3.25: "ecae423bc532"}
+    fingerprints = {3.22: "974c11b6ee8b", 3.24: "e86664d6276a", 3.25: "c8aac5595d4e"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:

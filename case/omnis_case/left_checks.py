@@ -103,7 +103,7 @@ def pcb(rep, p, board, sockets, keys, mirrored, angle):
         and error < 0.000005
         and min(webs) >= 0.85
         and area < 1e-7
-        and lo >= (0.40 if len(keys) == 18 else 0.30),
+        and lo >= 0.40,
         f"左{len(keys)}キーの穴とソケットの余白",
     )
 
@@ -159,6 +159,59 @@ def voice_fit(rep, p, cap, frame, module):
     rep.expect(min(width, neck) >= .84 - 1e-5 and not missing and lost <= .05, "八角枠の肉厚")
     rep.add(f"- 音声キーの窓は {k.cap_w+2*p.control_clearance:.2f} × {2*radius:.2f} mm、棚の露出 {shelf:.2f} mm²。"
             f"八角枠の穴と外周・穴同士の最短距離 {width:.3f} mm、消失した独立片 {missing} 個。")
+
+
+def voice_support(rep, p, module):
+    """Check the STL in module coordinates, including both shoulders behind the PCB."""
+    import shapely as sh
+
+    key, = (k for k in c.keys(p) if k.kind == "voice")
+    centre = sh.Point(key.u, key.v)
+    # The entrance clears the 15 mm flange, then narrows over three print layers.
+    # Require a closed ring even on the taper, and the full square at both clip gauges.
+    depths = (.01, *np.arange(.1, p.clip_t, .1), p.clip_t / 2, p.clip_t - .05, p.clip_t - .01)
+    for depth in np.unique(np.round(depths, 4)):
+        z = p.corner_sink + depth
+        section = geom.planar_slice(module, z)
+        holes = [sh.Polygon(r) for part in sh.get_parts(section) for r in part.interiors]
+        hole = next((h for h in holes if h.contains(centre)), None)
+        half = p.hole / 2 + .56 * max(0, 1 - depth / .6)
+        square = sh.box(key.u - half, key.v - half, key.u + half, key.v + half)
+        rep.expect(hole is not None and hole.boundary.hausdorff_distance(square.boundary) < .001
+                   and section.covers(square.buffer(.85).difference(square.buffer(.001))),
+                   f"音声キーの穴と連続した枠 z={z:.2f} mm")
+
+    # Follow the two sloping walls across the PCB pocket. Requiring the complete
+    # volume prevents a slit between sampled planes from passing the width checks.
+    rib = geom.section([(10.8, 25.6), (12.8, 25.6), (7.4, 31), (5.4, 31)])
+    wall = geom.prism(rib, 3.9, 13.)
+    for side in (-1, 1):
+        target = wall if side > 0 else wall.mirror((1, 0, 0))
+        rep.expect(abs((target - module).volume()) < .001, f"音声キーの斜めの補強壁 x側 {side:+d}")
+
+    # At the front the cap skirt passes between the seat and each shoulder.
+    # Behind it the centre and both sides must all carry material.
+    y = key.v + 5.99
+    widths = []
+    for z in (1.7, 2.5, 3.21, 3.9, 4.55, 5.3, 5.5, 8.5, 12.9):
+        section = geom.planar_slice(module, z)
+        rep.expect(section.covers(sh.box(-6, 31, 6, 32)), f"音声キー上側の中央 z={z:g} mm")
+        front = z < p.corner_sink
+        station = 26. if front else y
+        for side in (-1, 1):
+            line = sh.LineString([(side * 5, station), (side * 13, station)])
+            width = max((q.length for q in sh.get_parts(section.intersection(line))), default=0.)
+            rep.expect(width >= (1.2 if front else 2.), f"音声キーの肩 z={z:g} mm、幅 {width:.3f} mm")
+            if not front:
+                widths.append(width)
+    cross = geom.planar_slice(module.rotate((90, 0, 0)), y)
+    areas = []
+    for side in (-1, 1):
+        cut = cross.intersection(sh.box(0, -13.3, side * 12, 0))
+        areas.append(max((part.area for part in sh.get_parts(cut)), default=0.))
+    rep.expect(min(areas) >= 28., "音声キー上側の左右の連結断面積")
+    rep.add(f"- 音声キー上側の連結断面（y={y:.2f} mm）は左右各 {areas[0]:.2f}／{areas[1]:.2f} mm²、"
+            f"合計 {sum(areas):.2f} mm²。座面から背面までの測定点で最小幅 {min(widths):.2f} mm。")
 
 
 def edge_press(rep, bar, key, obstacles):
@@ -331,6 +384,9 @@ def inspect(rep, p, stl, files, read):
     rep.expect(abs(module.bounding_box()[2]) < 0.0001, "ベゼル段差0.00 mm")
     # Sunk seats. Measure the webs between the holes, the drum slot and the latch pockets.
     sink = p.corner_sink
+    voice_support(rep, p, module)
+    # The lower click has an open corner relief up to z=4.26. Measure
+    # all three webs above it as well as the full voice seat checked above.
     face = module.slice(sink + p.clip_t - .05)
     face_webs = []
     kks = c.keys(p)

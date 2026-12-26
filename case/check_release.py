@@ -23,8 +23,8 @@ PILOTS = {
     "left_base.stl": "bcb519bf5862f1c8755768ba404b6724a9b3b3d4527046e28d68d8446060e3ab",
     "left_battery_roof.stl": "4475427c738d5222288cd43d21c0a46adcb299822b07dd042232f78b7dc4a2dc",
     "left_control_frame.stl": "072fc48d8b8b497b7ed2a64342bff368f01d4d9454c2f27bc62471f359051dce",
-    "left_corner_module.stl": "782f68334c04295a562292905079c4b8990b060eedd5e2daf146e5910e9a7110",
-    "left_encoder_retainer.stl": "a01ab485d80647a5d3b5dfe929c95c77046ed340ee2afb487febed0d8a25a6c2",
+    "left_corner_module.stl": "74019a8bfb9d2602fc533816188c2527877ace2a9d7be627aeaf57f7efa492de",
+    "left_encoder_retainer.stl": "f4ebaa8c4310580859eb4f74378f0f3a4cbd0bcabf05f08766216de464022551",
     "left_foot.stl": "d15b1aaa24a41a77bcf321ccbb5b12759d8c95de5365f3e3a32414e8c3f8a633",
     "left_plate.stl": "c73763e8261a03c0a5e71a12ec4fb63c34472f1363f4aff7b5e70c335f91b179",
     "left_wheel.stl": "2246f3d4b3935b625e727dff4a929528555daf69f2a6ff5ae08b50c8510feb42",
@@ -41,9 +41,9 @@ PROJECTS_CHANGED = {
     "03a_left_bottom.3mf": "deda2a05b2fc8a1887242dfc4c823bdb9864bede98d5e7b60b2fe7344da441fb",
     "03b_right_bottom.3mf": "d506fc24254e237a280599e5bebdaee64cdd0eadcc9e44da5ceaddc325965d80",
     "03c_battery_parts.3mf": "9831d775b5bd285a3f46d83559e69aa1f4e8539d04536dbbc4aef8e99321aebb",
-    "04a_left_corner_module.3mf": "c29a37fbaa8c36fe78e5d00c634d870364f61df47d65a345b777165a55f41997",
+    "04a_left_corner_module.3mf": "d782fb01fd92e2524d92f25b2d247c2c314f97363410bf9a1b6bd0d03182218d",
     "04b_left_corner_bezel.3mf": "d7d9fee4a8b6b1474575c877230b14d96c0a4338cadad1f46f5810a39e722514",
-    "04c_small_parts.3mf": "340d32fd9198ec46c1b484fa21eb941a4ab70d080699cd6a8990333dc1b14f44",
+    "04c_small_parts.3mf": "4c97fc13b3adf06bd3abdb6b46c4cd3f54ed67927041d8d3f9ecaf84287a12d5",
 }
 HERE = Path(__file__).resolve().parent
 
