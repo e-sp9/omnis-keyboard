@@ -95,6 +95,13 @@ impl Layout {
     pub(crate) fn still(&mut self) {
         self.mouse_since = None
     }
+    /// A key that time or its release would still decide types nothing any
+    /// more. Held on, Space and Enter still choose the layer.
+    pub(crate) fn spend(&mut self, k: u8) {
+        if let Some(p @ Press::Pending(_)) = self.state.get_mut(usize::from(k)) {
+            *p = Press::Used
+        }
+    }
     pub(crate) fn down(&self, k: u8) -> bool {
         !matches!(self.state[k as usize], Press::Up)
     }

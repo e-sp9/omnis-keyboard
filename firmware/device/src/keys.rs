@@ -1,17 +1,27 @@
 use crate::{board::*, light::Note};
-use core::sync::atomic::Ordering;
+use core::{
+    cell::RefCell,
+    future::poll_fn,
+    pin::Pin,
+    sync::atomic::Ordering,
+    task::{Context, Poll},
+};
 use embassy_futures::{
     poll_once,
-    select::{Either3, select3},
+    select::{Either4, select4},
     yield_now,
 };
-use embassy_sync::{blocking_mutex::raw::ThreadModeRawMutex, channel::Channel, pubsub::WaitResult};
+use embassy_sync::{
+    blocking_mutex::{Mutex, raw::ThreadModeRawMutex},
+    channel::Channel,
+    pubsub::WaitResult,
+};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use omnis_core::{
     input::{Dial, Edge, PROFILE, SERVICE, SHUTDOWN, ServiceKeys, TRANSPORT},
     light::Key,
     pins::*,
-    scroll::{Controls, Report},
+    scroll::{Controls, Input, Outputs, Report},
 };
 use rmk::{
     KeymapData,
@@ -45,57 +55,75 @@ pub fn actions() -> KeymapData<20, 16, 1, 0> {
     }
     KeymapData::new([map])
 }
-enum Input {
-    Key(u8, bool),
-    /// A notch and the time it was read, since its speed counts.
-    Dial(i8, u32),
-    Ball(i16, i16),
-    Disconnected,
-}
-static INPUT: Channel<ThreadModeRawMutex, Input, 64> = Channel::new();
+/// Each input with the number of the output at the time it was read.
+static INPUT: Channel<ThreadModeRawMutex, (Input, u32), 64> = Channel::new();
+/// The device id of an event that only tells RMK to advertise again. The ball
+/// has 0, and 255 stands for all devices.
+const CALL: u8 = 254;
 fn millis() -> u32 {
     Instant::now().as_millis() as u32
 }
-/// The output RMK sends to. RMK publishes a change in the same step that makes
-/// it, so whatever is read here before an input was already true for it.
-struct Output {
-    events: <ConnectionStatusChangeEvent as SubscribableEvent>::Subscriber,
-    active: Option<ConnectionType>,
-}
-impl Output {
-    /// Whether it has changed since the last call, also there and back again:
-    /// another host may be at the end of the same kind of link.
-    fn changed(&mut self) -> bool {
-        let mut changed = false;
-        while let Some(event) = self.events.try_next_message() {
-            match event {
-                WaitResult::Message(e) => {
-                    let active = e.0.decide_active();
-                    changed |= core::mem::replace(&mut self.active, active) != active
-                }
-                // What it was in between is lost, so take it for a change.
-                WaitResult::Lagged(_) => changed = true,
+type Statuses = <ConnectionStatusChangeEvent as SubscribableEvent>::Subscriber;
+type Tracked = Option<(Statuses, Outputs<ConnectionType>)>;
+static OUTPUT: Mutex<ThreadModeRawMutex, RefCell<Tracked>> = Mutex::new(RefCell::new(None));
+/// The output RMK sends to, and its number. RMK publishes a change in the same
+/// step that makes it, and whoever asks reads what is published first. So the
+/// answer is true at this instant, whichever task has run since the change.
+/// All of them share one subscriber: RMK 0.9.0 has three, and `power::bridge`
+/// and the split link hold the others.
+fn output(mut waiting: Option<&mut Context>) -> (Option<ConnectionType>, u32) {
+    OUTPUT.lock(|tracked| {
+        let mut tracked = tracked.borrow_mut();
+        let (statuses, outputs) = tracked.get_or_insert_with(|| {
+            let statuses = ConnectionStatusChangeEvent::subscriber();
+            (statuses, Outputs::default())
+        });
+        loop {
+            let next = match &mut waiting {
+                Some(cx) => Pin::new(&mut statuses.next_message()).poll(cx),
+                None => statuses
+                    .try_next_message()
+                    .map_or(Poll::Pending, Poll::Ready),
+            };
+            match next {
+                Poll::Ready(WaitResult::Message(e)) => outputs.see(e.0.decide_active()),
+                Poll::Ready(WaitResult::Lagged(_)) => outputs.missed(),
+                Poll::Pending => return outputs.current(),
             }
         }
-        changed
-    }
+    })
+}
+/// The number of the output, once it is another than this.
+async fn output_after(number: u32) -> u32 {
+    poll_fn(|cx| match output(Some(cx)).1 {
+        n if n == number => Poll::Pending,
+        n => Poll::Ready(n),
+    })
+    .await
 }
 
 async fn incoming() {
     let mut keys = KeyboardEvent::subscriber();
     let mut points = PointingEvent::subscriber();
     let mut link = PeripheralConnectedEvent::subscriber();
+    // RMK's events do not say when they were made. This is the output from when
+    // none was left, so one that shares its moment with a change is old.
+    let mut from = output(None).1;
     loop {
-        match select3(keys.next_event(), points.next_event(), link.next_event()).await {
-            Either3::First(e) => {
+        let (key, point, peer) = (keys.next_event(), points.next_event(), link.next_event());
+        // The change comes last: only with all events read is `from` out of date.
+        match select4(key, point, peer, output_after(from)).await {
+            Either4::First(e) => {
                 if let KeyboardEventPos::Key(p) = e.pos
                     && let Some(k) = position(true, p.row, p.col)
                 {
                     LAST_INPUT.store(now(), Ordering::Release);
-                    INPUT.send(Input::Key(k, e.pressed)).await
+                    INPUT.send((Input::Key(k, e.pressed), from)).await
                 }
             }
-            Either3::Second(e) => {
+            // From `resolve`, for RMK alone.
+            Either4::Second(e) if e.device_id == CALL => (),
+            Either4::Second(e) => {
                 LAST_INPUT.store(now(), Ordering::Release);
                 let (mut x, mut y) = (0, 0);
                 for a in e.axes {
@@ -105,21 +133,33 @@ async fn incoming() {
                         _ => (),
                     }
                 }
-                INPUT.send(Input::Ball(x, y)).await
+                INPUT.send((Input::Ball(x, y), from)).await
             }
-            Either3::Third(e) => {
+            Either4::Third(e) => {
                 // The right hand's battery warning shows only while linked.
                 crate::light::peer_linked(e.connected);
                 if !e.connected {
-                    INPUT.send(Input::Disconnected).await
+                    INPUT.send((Input::Disconnected, from)).await
                 }
             }
+            Either4::Fourth(number) => from = number,
         }
     }
 }
+fn motion(device_id: u8, x: i16, y: i16) -> PointingEvent {
+    let axis = |axis, value| AxisEvent {
+        typ: AxisValType::Rel,
+        axis,
+        value,
+    };
+    PointingEvent {
+        device_id,
+        axes: [axis(Axis::X, x), axis(Axis::Y, y), axis(Axis::Z, 0)],
+    }
+}
 /// Hand a report to RMK, which adds the mouse buttons as they were last sent
-/// and routes it. Called with room in the queue, so one poll completes it.
-/// Should the output have changed just now, the report is lost, not late.
+/// and routes it. Called with the queue empty, so one poll completes it, and
+/// it is the only report in there.
 fn send(mouse: &mut PointingProcessor, report: Report) {
     const STEPS: PointingMode = PointingMode::Scroll(ScrollConfig {
         multiplier_x: 1,
@@ -130,30 +170,15 @@ fn send(mouse: &mut PointingProcessor, report: Report) {
         // RMK sends -y without it.
         invert_y: true,
     });
-    for (mode, x, y) in [
-        (PointingMode::default(), report.x, report.y),
-        (STEPS, report.pan, report.wheel),
-    ] {
-        if (x, y) != (0, 0) {
-            let axis = |axis, value| AxisEvent {
-                typ: AxisValType::Rel,
-                axis,
-                value: i16::from(value),
-            };
-            mouse.set_pointing_mode(mode);
-            let _ = poll_once(mouse.process(Pointing::Pointing(PointingEvent {
-                device_id: 0,
-                axes: [axis(Axis::X, x), axis(Axis::Y, y), axis(Axis::Z, 0)],
-            })));
-        }
-    }
+    let (mode, x, y) = match (report.x, report.y) {
+        (0, 0) => (STEPS, report.pan, report.wheel),
+        (x, y) => (PointingMode::default(), x, y),
+    };
+    mouse.set_pointing_mode(mode);
+    let _ = poll_once(mouse.process(Pointing::Pointing(motion(0, x.into(), y.into()))));
 }
 async fn resolve(mut mouse: PointingProcessor<'_>) {
     let mut controls = Controls::default();
-    let mut output = Output {
-        events: ConnectionStatusChangeEvent::subscriber(),
-        active: None,
-    };
     loop {
         // Without a deadline no timer runs, so rest costs no wake-ups here.
         let event = match controls.wait(millis()) {
@@ -162,19 +187,19 @@ async fn resolve(mut mouse: PointingProcessor<'_>) {
                 .ok(),
             None => Some(INPUT.receive().await),
         };
-        // Before the event is handled: what it does is for the new host.
-        if output.changed() {
-            controls.discard()
-        }
+        // Before the event is handled: it may be older than the output.
+        let (active, number) = output(None);
+        controls.output(number);
         let now = millis();
         let mut edges = rmk::heapless::Vec::<Edge, 64>::new();
         let mut emit = |e| edges.push(e).unwrap();
-        match event {
-            Some(Input::Key(k, down)) => controls.key(k, down, now, &mut emit),
-            Some(Input::Ball(x, y)) => controls.ball(x, y, now),
-            Some(Input::Dial(turn, at)) => controls.dial(turn, at, &mut emit),
-            Some(Input::Disconnected) => controls.release_right(now, &mut emit),
-            None => (),
+        if let Some((input, from)) = event {
+            if input.calls_host(active.is_some()) {
+                // Once RMK has given up advertising, it waits for any such
+                // event and drops it. Else only `incoming` sees this one.
+                publish_event(motion(CALL, 0, 0))
+            }
+            controls.input(input, from, now, &mut emit)
         }
         if scanning_paused() {
             // A coast must not wake the PC that has just gone to sleep.
@@ -195,15 +220,14 @@ async fn resolve(mut mouse: PointingProcessor<'_>) {
             // A click or modifier goes out before the motion after it.
             yield_now().await
         }
-        if output.changed() {
-            // While the keys went out, so the event was for the old host.
-            controls.discard()
-        }
+        // If it changed while the keys went out, the event was for the old host.
+        let (active, number) = output(None);
+        controls.output(number);
         // Reports wait in `controls` until RMK has passed on the last one.
         // A brake then has nothing to catch up with, and a slow link gets
         // fewer, larger reports instead of a queue of old ones. As long as
         // some wait, `wait` brings the loop back here without an input.
-        let empty = match output.active {
+        let empty = match active {
             Some(ConnectionType::Usb) => USB_REPORT_CHANNEL.is_empty(),
             Some(ConnectionType::Ble) => BLE_REPORT_CHANNEL.is_empty(),
             None => {
@@ -215,7 +239,7 @@ async fn resolve(mut mouse: PointingProcessor<'_>) {
             if let Some(report) = controls.take() {
                 send(&mut mouse, report)
             }
-        } else if output.active == Some(ConnectionType::Usb) && scanning_paused() {
+        } else if active == Some(ConnectionType::Usb) && scanning_paused() {
             // The queued report wakes the PC, or it stays asleep. Waiting
             // for that takes no timer.
             controls.discard()
@@ -259,7 +283,9 @@ async fn encoder() {
                 change = now();
                 if step != 0 {
                     LAST_INPUT.store(now(), Ordering::Release);
-                    INPUT.send(Input::Dial(step, millis())).await
+                    INPUT
+                        .send((Input::Dial(step, millis()), output(None).1))
+                        .await
                 }
             }
         }
@@ -334,7 +360,7 @@ pub async fn matrix(right: bool) {
                             ACTIVITY.store(true, Ordering::Release)
                         }
                     } else {
-                        INPUT.send(Input::Key(k, pressed)).await
+                        INPUT.send((Input::Key(k, pressed), output(None).1)).await
                     }
                 }
             }

@@ -3,7 +3,7 @@
 //! while Nav is held. Pointer output waits here rather than in RMK's queue,
 //! so a brake can still take back what the host has not been sent.
 //! Times are wrapping milliseconds.
-use crate::input::{Emit, Layout, NAV, SHIFT};
+use crate::input::{ALT, Edge, Emit, Layout, NAV, PRIMARY, PROFILE, SHIFT, TRANSPORT};
 
 /// Period at which the flywheel makes steps, a little longer than the 15 ms
 /// connection interval that RMK asks Apple hosts for. Steps that had to wait
@@ -54,7 +54,9 @@ const WAITING: i32 = 1 << 15;
 const REPORT: i32 = 127;
 
 /// Motion for the host, signed as HID defines it: right, down, wheel away
-/// from the user (up) and pan right are positive.
+/// from the user (up) and pan right are positive. It holds either motion of
+/// the cursor or a scroll, never both: RMK 0.9.0 makes a report of its own
+/// of each, and only one may go into its queue at a time.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Report {
     pub x: i8,
@@ -77,6 +79,60 @@ fn scroll(code: u8) -> Option<(usize, i32)> {
 }
 const WHEEL: usize = 0;
 const PAN: usize = 1;
+
+/// What the hands did, in the order it came in.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Input {
+    Key(u8, bool),
+    /// A notch and the time it was read, since its speed counts.
+    Dial(i8, u32),
+    Ball(i16, i16),
+    /// The right hand is gone.
+    Disconnected,
+}
+impl Input {
+    /// Whether RMK has to be told of this one, so that it looks for a host
+    /// again. After 300 s without one it stops advertising until a key or
+    /// pointer event. Keys and the ball are such events already, but a notch
+    /// that scrolls is none, as it goes no further than `Controls`. The coast
+    /// is no input, so it never counts.
+    pub fn calls_host(self, connected: bool) -> bool {
+        !connected && matches!(self, Self::Dial(turn, _) if turn != 0)
+    }
+}
+
+/// Numbers the outputs one after the other. An input keeps the number from
+/// when it was read, which tells later whom it was meant for, no matter which
+/// task runs first after a change.
+pub struct Outputs<T> {
+    active: Option<T>,
+    number: u32,
+}
+impl<T> Default for Outputs<T> {
+    fn default() -> Self {
+        Self {
+            active: None,
+            number: 0,
+        }
+    }
+}
+impl<T: Copy + PartialEq> Outputs<T> {
+    /// The next state of the connections. Away and back again counts twice:
+    /// another host may be at the end of the same kind of link.
+    pub fn see(&mut self, active: Option<T>) {
+        if self.active != active {
+            self.active = active;
+            self.missed()
+        }
+    }
+    /// Some states were lost, so take it for a change.
+    pub fn missed(&mut self) {
+        self.number = self.number.wrapping_add(1)
+    }
+    pub fn current(&self) -> (Option<T>, u32) {
+        (self.active, self.number)
+    }
+}
 
 #[derive(Default)]
 struct Flywheel {
@@ -150,12 +206,10 @@ impl Flywheel {
     }
 }
 
-fn wait(v: &mut i32, more: i32) {
-    *v = v.saturating_add(more).clamp(-WAITING, WAITING)
-}
-
 #[derive(Default)]
 pub struct Controls {
+    /// Number of the output that everything below is meant for.
+    output: u32,
     layout: Layout,
     wheel: Flywheel,
     /// The last notch of the drum, whatever it did.
@@ -171,8 +225,55 @@ pub struct Controls {
     /// Steps of the turning flywheel and of the notches that push it on.
     /// They wait as well, but a brake stops them.
     coasted: [i32; 2],
+    /// The last report was a scroll, so the cursor is next.
+    scrolled: bool,
 }
 impl Controls {
+    /// RMK sends to the output of this number now. If it is a new one, what
+    /// has been done so far was for the old one.
+    pub fn output(&mut self, number: u32) {
+        if core::mem::replace(&mut self.output, number) != number {
+            self.discard();
+            (0..39).for_each(|k| self.layout.spend(k))
+        }
+    }
+    /// One input, and the number of the output at the time it was read. `now`
+    /// is the time it is handled.
+    pub fn input(&mut self, input: Input, from: u32, now: u32, out: Emit) {
+        let old = from != self.output;
+        match input {
+            Input::Key(k, down) if old => {
+                // Which keys are down is true for any host. What they type is
+                // not, but for modifiers, held on for what comes next, and
+                // the keys that are for the keyboard itself.
+                let held = matches!(k, SHIFT | PRIMARY | ALT);
+                self.key(k, down, now, &mut |e: Edge| {
+                    let on = held && (0xe0..=0xe7).contains(&e.code);
+                    if !e.down || on || matches!(e.code, PROFILE | TRANSPORT) {
+                        out(e)
+                    }
+                });
+                self.layout.spend(k)
+            }
+            Input::Key(k, down) => self.key(k, down, now, out),
+            Input::Dial(turn, at) if old => {
+                // The contacts may still bounce.
+                self.notch(turn, at);
+            }
+            Input::Dial(turn, at) => self.dial(turn, at, out),
+            Input::Ball(..) if old => (),
+            Input::Ball(x, y) => self.ball(x, y, now),
+            Input::Disconnected => self.release_right(now, out),
+        }
+    }
+    /// Steps join those that wait for the host. Both kinds together stay
+    /// within the limit, and those of the hand come first.
+    fn wait_steps(&mut self, axis: usize, hand: i32, coast: i32) {
+        let steps = (self.steps[axis] + hand).clamp(-WAITING, WAITING);
+        let room = (-WAITING - steps).max(-WAITING)..=(WAITING - steps).min(WAITING);
+        self.steps[axis] = steps;
+        self.coasted[axis] = (self.coasted[axis] + coast).clamp(*room.start(), *room.end())
+    }
     fn coasting(&self) -> bool {
         self.wheel.speed != 0 || self.coasted != [0; 2]
     }
@@ -181,9 +282,9 @@ impl Controls {
         self.wheel.stop();
         self.coasted = [0; 2]
     }
-    /// The output has changed: nothing meant for the old host may follow, not
-    /// even a fraction of a step. What the hands are doing stays: keys held,
-    /// and the times of the last notch and of the release of Nav.
+    /// No host is there for the motion so far, not even for a fraction of a
+    /// step. What the hands are doing stays: keys held, and the times of the
+    /// last notch and of the release of Nav.
     pub fn discard(&mut self) {
         self.brake();
         self.rest = [0; 2];
@@ -210,17 +311,24 @@ impl Controls {
     pub fn release_right(&mut self, now: u32, out: Emit) {
         self.change(now, |l| l.release_right(out))
     }
-    /// One notch from the decoder. The layout says what it means.
-    pub fn dial(&mut self, turn: i8, now: u32, out: Emit) {
+    /// Take note of a notch, and whether it goes back. None: it is not one.
+    fn notch(&mut self, turn: i8, now: u32) -> Option<bool> {
         let back = self
             .turned
             .filter(|&(t, _)| t == -turn)
             .map(|(_, at)| now.wrapping_sub(at));
         if turn == 0 || back.is_some_and(|gap| gap < BOUNCE) {
-            return;
+            return None;
         }
         self.turned = Some((turn, now));
-        if back.is_some() && self.coasting() {
+        Some(back.is_some())
+    }
+    /// One notch from the decoder. The layout says what it means.
+    pub fn dial(&mut self, turn: i8, now: u32, out: Emit) {
+        let Some(back) = self.notch(turn, now) else {
+            return;
+        };
+        if back && self.coasting() {
             // The notch that stops a coast does nothing else.
             return self.brake();
         }
@@ -236,12 +344,11 @@ impl Controls {
             self.brake()
         }
         if self.wheel.notch(way, now) {
-            let steps = if self.wheel.speed == 0 {
-                &mut self.steps
-            } else {
-                &mut self.coasted
+            let (hand, coast) = match self.wheel.speed {
+                0 => (way.1, 0),
+                _ => (0, way.1),
             };
-            wait(&mut steps[way.0], way.1)
+            self.wait_steps(way.0, hand, coast)
         }
     }
     /// Relative counts of the ball, right and down positive.
@@ -253,7 +360,7 @@ impl Controls {
             self.released = None;
             self.layout.motion(now);
             for (v, d) in self.cursor.iter_mut().zip([x, y]) {
-                wait(v, d.into())
+                *v = (*v + i32::from(d)).clamp(-WAITING, WAITING)
             }
             return;
         }
@@ -263,14 +370,14 @@ impl Controls {
         for (axis, d) in [(WHEEL, -i32::from(y)), (PAN, i32::from(x))] {
             let sum = self.rest[axis] + d;
             self.rest[axis] = sum % BALL_STEP;
-            wait(&mut self.steps[axis], sum / BALL_STEP)
+            self.wait_steps(axis, sum / BALL_STEP, 0)
         }
     }
     pub fn tick(&mut self, now: u32, out: Emit) {
         self.layout.tick(now, out);
         let axis = self.wheel.way.0;
         let steps = self.wheel.tick(now);
-        wait(&mut self.coasted[axis], steps)
+        self.wait_steps(axis, 0, steps)
     }
     /// Milliseconds until `tick` or `take` has something to do. None: only
     /// an input can change anything, so no timer has to run.
@@ -284,27 +391,31 @@ impl Controls {
             .flatten()
             .min()
     }
-    /// The motion to send now, if any. What one report cannot hold stays for
-    /// the next, and `wait` asks for that.
+    /// The one report to send now, if any. What it cannot hold stays for the
+    /// next, and `wait` asks for that. Cursor and scroll take turns, so on a
+    /// slow link neither waits for the other to end.
     pub fn take(&mut self) -> Option<Report> {
+        self.turn().or_else(|| self.turn())
+    }
+    fn turn(&mut self) -> Option<Report> {
         fn part(v: &mut i32) -> i32 {
             let part = (*v).clamp(-REPORT, REPORT);
             *v -= part;
             part
         }
-        let [x, y] = self.cursor.each_mut().map(|v| part(v) as i8);
-        let mut scroll = |axis: usize| {
-            // The hand's own steps go first. A brake may take back the rest.
-            let sum = part(&mut (self.steps[axis] + self.coasted[axis]));
-            self.coasted[axis] -= sum - part(&mut self.steps[axis]);
-            sum as i8
-        };
-        let report = Report {
-            x,
-            y,
-            wheel: scroll(WHEEL),
-            pan: scroll(PAN),
-        };
+        self.scrolled = !self.scrolled;
+        let mut report = Report::default();
+        if self.scrolled {
+            let mut scroll = |axis: usize| {
+                // The hand's own steps go first. A brake may take back the rest.
+                let sum = part(&mut (self.steps[axis] + self.coasted[axis]));
+                self.coasted[axis] -= sum - part(&mut self.steps[axis]);
+                sum as i8
+            };
+            (report.wheel, report.pan) = (scroll(WHEEL), scroll(PAN))
+        } else {
+            [report.x, report.y] = self.cursor.each_mut().map(|v| part(v) as i8)
+        }
         (report != Report::default()).then_some(report)
     }
     /// Speed of the flywheel in 1/65,536 steps per tick, and its fraction

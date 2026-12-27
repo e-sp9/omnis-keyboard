@@ -19,8 +19,8 @@ struct Rig {
     timers: u32,
     /// RMK's queue still holds the last report.
     busy: bool,
-    /// RMK sends to another host than before.
-    moved: bool,
+    /// Number of the output RMK sends to.
+    output: u32,
 }
 impl Rig {
     fn new(start: u32) -> Self {
@@ -33,9 +33,7 @@ impl Rig {
         let now = self.start.wrapping_add(self.at);
         let keys = &mut self.keys;
         let mut emit = |e: Edge| keys.push((e.code, e.down));
-        if core::mem::take(&mut self.moved) {
-            self.c.discard()
-        }
+        self.c.output(self.output);
         f(&mut self.c, now, &mut emit);
         self.c.tick(now, &mut emit);
         if !self.busy
@@ -60,14 +58,21 @@ impl Rig {
     fn pass(&mut self, ms: u32) {
         self.until(self.at + ms)
     }
+    fn input(&mut self, input: Input) {
+        self.late(input, self.output)
+    }
+    /// An input read while RMK sent to output number `from`.
+    fn late(&mut self, input: Input, from: u32) {
+        self.act(|c, now, out| c.input(input, from, now, out))
+    }
     fn key(&mut self, k: u8, down: bool) {
-        self.act(|c, now, out| c.key(k, down, now, out))
+        self.input(Input::Key(k, down))
     }
     fn notch(&mut self, turn: i8) {
-        self.act(|c, now, out| c.dial(turn, now, out))
+        self.input(Input::Dial(turn, self.start.wrapping_add(self.at)))
     }
     fn ball(&mut self, x: i16, y: i16) {
-        self.act(|c, now, _| c.ball(x, y, now))
+        self.input(Input::Ball(x, y))
     }
     /// Notches `gap` apart, the first one now.
     fn turn(&mut self, turn: i8, notches: u32, gap: u32) {
@@ -498,7 +503,7 @@ fn a_new_output_starts_from_nothing() {
     let mut r = Rig::new(0);
     r.key(NAV, true);
     r.ball(63, -63);
-    r.moved = true;
+    r.output += 1;
     r.ball(1, -1);
     assert_eq!(r.c.ball_rest(), [1, 1]);
     r.ball(62, -62);
@@ -519,7 +524,7 @@ fn the_first_input_after_a_new_output_counts() {
                     r.pass(20);
                     r.busy = false;
                     let sent = r.sent.len();
-                    r.moved = true;
+                    r.output += 1;
                     r.notch(turn);
                     r.settle();
                     let new: Vec<_> = r.sent[sent..].iter().map(|s| s.1).collect();
@@ -532,16 +537,288 @@ fn the_first_input_after_a_new_output_counts() {
             }
         }
     }
-    // The device crate has to look for a new output before it handles the
-    // input. The second time is for a change while the keys went out.
+}
+#[test]
+fn outputs_are_numbered_one_after_the_other() {
+    let mut o = Outputs::default();
+    assert_eq!(o.current(), (None, 0));
+    // Only a change of the output itself counts.
+    for (active, number) in [
+        (None, 0),
+        (Some('u'), 1),
+        (Some('u'), 1),
+        (Some('b'), 2),
+        (None, 3),
+        // The same kind of link, but maybe another host.
+        (Some('b'), 4),
+    ] {
+        o.see(active);
+        assert_eq!(o.current(), (active, number));
+    }
+    o.missed();
+    assert_eq!(o.current(), (Some('b'), 5));
+}
+/// The tasks of the device around `Controls`: whoever reads an input asks for
+/// the number of the output first, and `resolve` does so before each input.
+#[derive(Default)]
+struct Device {
+    r: Rig,
+    outputs: Outputs<char>,
+    queue: std::collections::VecDeque<(Input, u32)>,
+}
+impl Device {
+    fn read(&mut self, input: Input) {
+        self.queue.push_back((input, self.outputs.current().1))
+    }
+    fn resolve(&mut self) {
+        self.r.output = self.outputs.current().1;
+        if let Some((input, from)) = self.queue.pop_front() {
+            self.r.late(input, from)
+        }
+    }
+}
+#[test]
+fn what_was_read_before_a_change_stays_and_what_was_read_after_it_goes_out() {
+    let far = BALL_STEP as i16;
+    // Up to three inputs before the change and the first ones after it. The
+    // change comes after any number of them has been handled, and before or
+    // after the new ones are read, `resolve` runs or does not.
+    let notches = |turn, n: usize| vec![Input::Dial(turn, 0); n];
+    for (nav, before, after, expected) in [
+        (false, notches(PUSH, 1), notches(PUSH, 1), UP),
+        (false, notches(PUSH, 3), notches(PULL, 1), DOWN),
+        (false, notches(PULL, 3), notches(PULL, 1), DOWN),
+        (false, notches(PULL, 3), vec![], (0, 0)),
+        // 63 counts and one are no step, and a step of its own is one.
+        (
+            true,
+            vec![Input::Ball(63, -63)],
+            vec![Input::Ball(1, -1)],
+            (0, 0),
+        ),
+        (
+            true,
+            vec![Input::Ball(63, -63)],
+            vec![Input::Ball(far, -far)],
+            (1, 1),
+        ),
+        (
+            true,
+            vec![Input::Ball(900, 900); 3],
+            vec![Input::Ball(0, -far)],
+            UP,
+        ),
+    ] {
+        for handled in 0..=before.len() {
+            for asleep in [false, true] {
+                for path in ["b", "-b"] {
+                    let mut d = Device::default();
+                    d.outputs.see(Some('u'));
+                    d.resolve();
+                    if nav {
+                        d.read(Input::Key(NAV, true));
+                        d.resolve()
+                    }
+                    d.r.pass(100);
+                    for i in &before {
+                        d.read(*i)
+                    }
+                    (0..handled).for_each(|_| d.resolve());
+                    let sent = d.r.sent.len();
+                    for active in path.chars() {
+                        d.outputs.see(Some(active).filter(|&a| a != '-'));
+                        if !asleep {
+                            d.resolve()
+                        }
+                    }
+                    for i in &after {
+                        // Long after the last notch, so none is contact bounce.
+                        d.read(match *i {
+                            Input::Dial(turn, _) => Input::Dial(turn, 50),
+                            i => i,
+                        })
+                    }
+                    while !d.queue.is_empty() {
+                        d.resolve()
+                    }
+                    d.r.settle();
+                    d.r.sent.drain(..sent);
+                    let case = (&before, handled, asleep, path);
+                    assert_eq!(d.r.all_steps(), expected, "{case:?}");
+                    assert_eq!(d.r.cursor(), (0, 0), "{case:?}");
+                }
+            }
+        }
+    }
+    // The cursor likewise.
+    let mut d = Device::default();
+    d.read(Input::Ball(100, 100));
+    d.outputs.see(Some('u'));
+    d.read(Input::Ball(1, 2));
+    d.resolve();
+    d.resolve();
+    d.r.settle();
+    assert_eq!(d.r.cursor(), (1, 2));
+}
+#[test]
+fn a_notch_from_before_a_change_still_shows_contact_bounce() {
+    for (gap, steps) in [(4, 0), (5, 1)] {
+        let mut r = Rig::new(0);
+        r.output = 1;
+        r.late(Input::Dial(PULL, 0), 0);
+        r.pass(gap);
+        r.notch(PUSH);
+        assert_eq!(r.all_steps(), (steps, 0));
+    }
+}
+#[test]
+fn a_key_from_before_a_change_is_down_but_types_nothing() {
+    // Whether it was handled before the change or not, whatever it does.
+    // Those that only time or their release decide are among them.
+    let pressed = |k: u8, handled: bool| {
+        let mut r = Rig::new(0);
+        r.output = u32::from(!handled);
+        r.late(Input::Key(k, true), 0);
+        r.output = 1;
+        r
+    };
+    for k in 0..39 {
+        for handled in [false, true] {
+            for hold in [10, 1_000] {
+                let mut r = pressed(k, handled);
+                let before = r.keys.len();
+                r.pass(1);
+                r.act(|_, _, _| ());
+                r.pass(hold);
+                r.key(k, false);
+                r.settle();
+                let typed: Vec<_> = r.keys[before..].iter().filter(|e| e.1).collect();
+                assert!(typed.is_empty(), "{k} {handled} {hold} {typed:?}");
+                if !handled {
+                    // Only modifiers are held on for the new host.
+                    let modifiers = [SHIFT, PRIMARY, ALT].contains(&k);
+                    let down = r.keys.iter().any(|e| e.1);
+                    assert_eq!(down, modifiers, "{k}");
+                }
+                // The next press is for the new host. J and K click, or not.
+                r.keys.clear();
+                r.key(k, true);
+                r.pass(1_000);
+                r.key(k, false);
+                let silent = [NAV, SPACE, ENTER].contains(&k);
+                assert_eq!(r.keys.is_empty(), silent, "{k}");
+            }
+        }
+    }
+    // Nav and Shift held across the change mean the same as ever.
+    for handled in [false, true] {
+        let mut r = pressed(NAV, handled);
+        r.ball(0, BALL_STEP as i16);
+        assert_eq!((r.all_steps(), r.cursor()), (DOWN, (0, 0)));
+        r.notch(PUSH);
+        assert_eq!(r.keys, [(0xa9, true), (0xa9, false)]);
+        let mut r = pressed(SHIFT, handled);
+        r.notch(PULL);
+        assert_eq!(r.all_steps(), (0, 1));
+        let mut r = pressed(SPACE, handled);
+        r.key(0, true);
+        assert_eq!(r.keys, [(30, true)]);
+    }
+    // Nor is there a modifier that only belongs to a character: Enter and Q
+    // are !, F and J together Ctrl+Space, and Space makes Shift a 0.
+    for (first, second) in [(ENTER, 0), (13, 16), (SPACE, SHIFT)] {
+        let mut r = Rig::new(0);
+        r.output = 1;
+        for (k, down) in [(first, true), (second, true), (second, false)] {
+            r.late(Input::Key(k, down), 0)
+        }
+        assert!(r.keys.iter().all(|e| !e.1), "{first} {second}");
+    }
+    // The keys that choose the output are for the keyboard itself. A release
+    // from before the change lets go of what is still down.
+    let mut r = Rig::new(0);
+    r.key(NAV, true);
+    r.output = 1;
+    for k in [24, 25] {
+        r.late(Input::Key(k, true), 0);
+        r.late(Input::Key(k, false), 0);
+    }
+    assert_eq!(
+        r.keys,
+        [PROFILE, TRANSPORT]
+            .map(|c| [(c, true), (c, false)])
+            .concat()
+    );
+    let mut r = Rig::new(0);
+    r.key(0, true);
+    r.output = 1;
+    r.late(Input::Key(0, false), 0);
+    assert_eq!(r.keys, [(20, true), (20, false)]);
+}
+#[test]
+fn only_a_notch_without_a_host_calls_for_one() {
+    for connected in [false, true] {
+        for (input, calls) in [
+            (Input::Dial(PUSH, 7), !connected),
+            (Input::Dial(PULL, 7), !connected),
+            (Input::Dial(0, 7), false),
+            // RMK sees the events of these by itself.
+            (Input::Key(0, true), false),
+            (Input::Key(NAV, false), false),
+            (Input::Ball(1, 1), false),
+            (Input::Disconnected, false),
+        ] {
+            assert_eq!(input.calls_host(connected), calls, "{input:?} {connected}");
+        }
+    }
+}
+/// The parts of the device crate that the host cannot build have to use the
+/// above in the right order.
+#[test]
+fn the_device_numbers_every_input_when_it_is_read() {
     let source = include_str!("../../device/src/keys.rs");
-    let resolve = source.split("async fn resolve(").nth(1).unwrap();
+    let body = |name: &str| {
+        let from = source.split(&format!("async fn {name}(")).nth(1).unwrap();
+        &from[..from.find("\n}\n").unwrap()]
+    };
+    let all: String = source.split_whitespace().collect();
+    // What the left hand reads takes its number on the spot.
+    assert!(all.contains("send((Input::Dial(step,millis()),output(None).1))"));
+    assert!(all.contains("send((Input::Key(k,pressed),output(None).1))"));
+    assert_eq!(all.matches("INPUT.send(").count(), 5);
+    // RMK's events are all read before their number moves on.
+    let incoming = body("incoming");
+    assert_eq!(incoming.matches(", from)).await").count(), 3);
+    assert!(incoming.contains("select4(key, point, peer, output_after(from))"));
+    // `resolve` asks before it handles an input, and again after the keys
+    // went out and before the report does.
+    let resolve = body("resolve");
     let at = |s: &str| resolve.find(s).unwrap();
-    let check = "if output.changed() {";
-    assert!(at("INPUT.receive()") < at(check) && at(check) < at("match event {"));
+    let check = "controls.output(number);";
     assert_eq!(resolve.matches(check).count(), 2);
+    assert_eq!(resolve.matches("output(None);").count(), 2);
+    assert!(at("INPUT.receive()") < at(check) && at(check) < at("controls.input("));
     assert!(at("publish_event_async(") < resolve.rfind(check).unwrap());
     assert!(resolve.rfind(check).unwrap() < at("controls.take()"));
+    // One report for each look at the queue.
+    assert_eq!(resolve.matches("send(&mut mouse").count(), 1);
+    assert_eq!(all.matches("mouse.process(").count(), 1);
+    // RMK 0.9.0 has three subscribers of the connections, and the split link
+    // and the bridge of the power module have one each.
+    assert_eq!(
+        source
+            .matches("ConnectionStatusChangeEvent::subscriber")
+            .count(),
+        1
+    );
+    // RMK is called only by an input, and `incoming` drops that event before
+    // it counts as motion.
+    let call = "if input.calls_host(active.is_some()) {";
+    assert!(at("if let Some((input, from)) = event {") < at(call));
+    assert!(at(call) < at("publish_event(motion(CALL, 0, 0))"));
+    assert_eq!(source.matches("motion(CALL").count(), 1);
+    let drop = incoming.find("Either4::Second(e) if e.device_id == CALL => ()");
+    assert!(drop.unwrap() < incoming.find("Either4::Second(e) => {").unwrap());
 }
 
 /// Everything that depends on time, as a list of what came out when.
@@ -830,6 +1107,108 @@ fn an_extreme_report_is_split_and_the_backlog_is_bounded() {
     }
 }
 #[test]
+fn the_steps_of_ball_and_drum_share_one_limit() {
+    const LIMIT: i32 = 32_768;
+    // Everything that waits in this instant.
+    let waiting = |mut r: Rig| {
+        while let Some(report) = r.c.take() {
+            r.sent.push((r.at, report))
+        }
+        r.all_steps()
+    };
+    for (turn, way) in [(PULL, -1), (PUSH, 1)] {
+        for shift in [false, true] {
+            // The ball leaves so much room for the flick.
+            for room in [0, 1, 2, 20] {
+                let backlog = || {
+                    let mut r = Rig::new(0);
+                    r.busy = true;
+                    r.key(NAV, true);
+                    let mut left = LIMIT - room;
+                    while left > 0 {
+                        let n = left.min(511);
+                        left -= n;
+                        let d = (n * BALL_STEP * -way) as i16;
+                        if shift { r.ball(d, 0) } else { r.ball(0, d) }
+                    }
+                    r.key(NAV, false);
+                    if shift {
+                        r.key(SHIFT, true)
+                    }
+                    r.turn(turn, 5, 10);
+                    r
+                };
+                let case = format!("{turn} {shift} {room}");
+                let one = if shift { (0, -way) } else { (way, 0) };
+                let steps = |n: i32| (one.0 * n, one.1 * n);
+                // While the wheel turns, and once it has stopped.
+                for ms in [400, 1_400] {
+                    let mut r = backlog();
+                    r.pass(ms);
+                    assert_eq!(waiting(r), steps(LIMIT), "{case}");
+                }
+                // The hand comes first: three notches before the flick took
+                // hold and one after it. A brake takes back only the rest.
+                let mut r = backlog();
+                r.pass(1_400);
+                r.notch(turn);
+                r.key(0, true);
+                let hand = (LIMIT - room + 4).min(LIMIT);
+                assert_eq!(waiting(r), steps(hand), "{case}");
+                // One notch back takes back a coast, if any found room, and is
+                // then no step. The next one is, also from a full backlog.
+                let mut r = backlog();
+                r.pass(1_400);
+                r.notch(-turn);
+                r.pass(100);
+                r.notch(-turn);
+                let back = if room > 3 { 1 } else { 2 };
+                let hand = (LIMIT - room + 3).min(LIMIT) - back;
+                assert_eq!(waiting(r), steps(hand), "{case}");
+            }
+        }
+    }
+}
+#[test]
+fn each_report_is_either_cursor_or_scroll_and_both_get_their_turn() {
+    let kinds = |r: &Rig| {
+        let kind = |s: &(u32, Report)| ((s.1.x, s.1.y) != (0, 0), (s.1.wheel, s.1.pan) != (0, 0));
+        r.sent.iter().map(kind).collect::<Vec<_>>()
+    };
+    // A coast, with the ball moving the cursor all the while, over a link
+    // that takes one report every 15 ms.
+    let mut r = Rig::new(0);
+    r.turn(PULL, 8, 10);
+    for ms in 0..600 {
+        r.busy = ms % 15 != 0;
+        if ms % 8 == 0 {
+            r.ball(5, -5)
+        }
+        r.act(|_, _, _| ());
+        r.pass(1);
+    }
+    let sent = kinds(&r);
+    assert!(sent.iter().all(|&(cursor, scroll)| cursor != scroll));
+    let late = &sent[10..];
+    let scrolls = late.iter().filter(|s| s.1).count();
+    assert!(scrolls * 3 > late.len() && scrolls * 3 < late.len() * 2);
+    r.busy = false;
+    r.settle();
+    assert_eq!(r.cursor(), (375, -375));
+    // Both waiting: two reports, one for each time the queue is empty.
+    let mut r = Rig::new(0);
+    r.busy = true;
+    r.notch(PULL);
+    r.ball(3, 4);
+    r.busy = false;
+    r.act(|_, _, _| ());
+    assert_eq!(r.sent.len(), 1);
+    r.pass(2);
+    assert_eq!(r.sent.len(), 2);
+    assert!(r.at_rest());
+    assert_eq!((r.cursor(), r.all_steps()), ((3, 4), DOWN));
+}
+#[test]
 fn what_waits_is_sent_in_full_without_another_input() {
     // Two reports of 100 counts while the queue is full.
     for (x, y) in [(100, 0), (-100, 0), (0, 100), (0, -100), (100, -100)] {
@@ -931,7 +1310,7 @@ fn letting_go_of_nav_drops_the_fraction_and_sends_the_steps() {
     r.busy = true;
     r.key(NAV, true);
     r.ball(far, far);
-    r.act(|c, now, out| c.release_right(now, out));
+    r.input(Input::Disconnected);
     r.key(0, true);
     r.busy = false;
     r.pass(10);
@@ -1097,6 +1476,7 @@ fn only_real_input_puts_off_the_shutdown() {
     // `incoming` would take for the ball, and sleeps when told to.
     let resolve = body("resolve");
     assert!(!resolve.contains("LAST_INPUT") && !source.contains("publish_event(Pointing"));
+    assert_eq!(source.matches("publish_event(").count(), 1);
     assert!(resolve.contains("None => Some(INPUT.receive().await)"));
     assert!(!resolve.contains("Timer::"));
 }
