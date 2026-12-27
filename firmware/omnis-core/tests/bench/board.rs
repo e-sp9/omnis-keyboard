@@ -36,6 +36,14 @@ pub struct Dip {
     /// Written over SWD at the same moment, unless 0.
     pub command: u32,
 }
+/// A fault of the supply and a command at an edge of the optics: the rise
+/// of this rail, or with `None` right before both fall.
+#[derive(Clone, Copy)]
+pub struct Snap {
+    pub rail: Option<Rail>,
+    pub fault: fn(&Bench),
+    pub command: u32,
+}
 /// A fault of the supply and a command during a test of the optics.
 #[derive(Clone, Copy)]
 pub struct Trip {
@@ -45,8 +53,7 @@ pub struct Trip {
     /// `None` once it has come.
     pub fault: Option<fn(&Bench)>,
     /// Written over SWD at the same moment, or if `late` at the first
-    /// reading with the optics down again, while the fault is still latched.
-    /// If the loop has already dealt with the fault it is not written.
+    /// reading with the optics down again.
     pub command: u32,
     pub late: bool,
 }
@@ -88,6 +95,7 @@ pub struct Bench {
     pub send: Cell<Option<(u32, u32)>>,
     pub answer: Cell<Option<u32>>,
     pub trip: Cell<Option<Trip>>,
+    pub snap: Cell<Option<Snap>>,
 }
 thread_local! {
     pub static BENCH: Bench = const {
@@ -115,6 +123,7 @@ thread_local! {
             send: Cell::new(None),
             answer: Cell::new(None),
             trip: Cell::new(None),
+            snap: Cell::new(None),
         }
     };
 }
@@ -148,6 +157,13 @@ impl Bench {
     pub fn powered(&self) -> bool {
         self.optics.get() != [false; 2]
     }
+    fn at_edge(&self, rail: Option<Rail>) {
+        if let Some(snap) = self.snap.get().filter(|s| s.rail == rail) {
+            self.snap.set(None);
+            (snap.fault)(self);
+            OMNIS_BENCH[0].store(snap.command, Ordering::Release)
+        }
+    }
     fn at_reading(&self) {
         if let Some(mut trip) = self.trip.get() {
             let pulsed = !self.powered() && self.acts.borrow().contains(&Act::Optics);
@@ -164,9 +180,7 @@ impl Bench {
             }
             self.trip.set(Some(trip));
             if trip.fault.is_none() && (!trip.late || pulsed) {
-                if !trip.late || !supply().usable() {
-                    OMNIS_BENCH[0].store(trip.command, Ordering::Release)
-                }
+                OMNIS_BENCH[0].store(trip.command, Ordering::Release);
                 self.trip.set(None)
             }
         }
@@ -421,11 +435,17 @@ impl Port for Board {
             let mut optics = b.optics.get();
             optics[rail as usize] = true;
             b.optics.set(optics);
-            b.acts.borrow_mut().push(Act::Optics)
+            b.acts.borrow_mut().push(Act::Optics);
+            b.at_edge(Some(rail))
         })
     }
     fn off(&mut self) {
-        BENCH.with(|b| b.optics.set([false; 2]))
+        BENCH.with(|b| {
+            if b.powered() {
+                b.at_edge(None)
+            }
+            b.optics.set([false; 2])
+        })
     }
     fn mask_motion(&mut self) {}
     fn connect_motion(&mut self) {}

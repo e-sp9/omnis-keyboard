@@ -24,7 +24,7 @@ pub mod wdt {
 }
 
 use bench::OMNIS_BENCH;
-use board::{Act, BENCH, Bench, Dip, Trip};
+use board::{Act, BENCH, Bench, Dip, Snap, Trip};
 use core::{
     pin::pin,
     sync::atomic::Ordering,
@@ -32,7 +32,7 @@ use core::{
 };
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, MockDriver, Timer};
-use omnis_core::pins::position;
+use omnis_core::{pins::position, supervisor::Rail};
 use std::sync::{Mutex, PoisonError};
 
 const KEYS: u32 = 0x4b45_5953;
@@ -553,6 +553,20 @@ const FAULTS: [fn(&Bench); 4] = [
         b.plug()
     },
 ];
+/// One wrong reading of the system voltage, the next one or this very one.
+/// USB is steady and no latch tells of it.
+const DIPS: [fn(&Bench); 2] = [|b| dip(b, Some(2859)), |b| dip(b, None)];
+fn dip(b: &Bench, reads: Option<u16>) {
+    b.dip.set(Some(Dip {
+        periodic: false,
+        reads,
+        command: 0,
+    }))
+}
+const COMMANDS: [u32; 8] = [0, KEYS, TEST, MEASURE, SERVICE, LIGHT, LIGHT | 1, 1];
+/// Both tests of the optics, with the number of readings in the whole pulse
+/// and the result. The last two are the system and the sensor supply.
+const PULSES: [(u32, u32, u32); 2] = [(TEST, 373, 1), (MEASURE, 100_538, 5)];
 /// The result of a command that a fault of the supply has dropped.
 fn refused(v: u32) -> u32 {
     match v {
@@ -703,10 +717,14 @@ async fn ready() {
 /// Run a test with this fault, and look at the result for a while.
 async fn trip(test: u32, trip: Trip, result: u32) {
     with(|b| b.trip.set(Some(trip)));
+    let what = (test, trip.command, trip.at, trip.late);
+    pulse(test, result, &what).await;
+    assert!(with(|b| b.trip.get().is_none()), "{what:x?}")
+}
+/// Run a test that ends with this result and leaves the lock closed.
+async fn pulse(test: u32, result: u32, what: &impl core::fmt::Debug) {
     OMNIS_BENCH[0].store(test, Ordering::Release);
     pass(100).await;
-    let what = (trip.command, trip.at, trip.late);
-    assert!(with(|b| b.trip.get().is_none()), "{what:x?}");
     for _ in 0..200 {
         let state = [word(0), word(1), word(9)];
         assert_eq!(state, [0, 2, result], "{what:x?}");
@@ -727,7 +745,7 @@ fn a_fault_during_a_test_gives_result_2_whatever_the_command() {
     for test in [TEST, MEASURE] {
         for late in [false, true] {
             for fault in FAULTS {
-                for command in [0, KEYS, TEST, MEASURE, SERVICE, LIGHT, LIGHT | 1, 1] {
+                for command in COMMANDS {
                     run(true, async move || {
                         for at in [0, 1, 5].into_iter().chain(28..42) {
                             ready().await;
@@ -747,23 +765,172 @@ fn a_fault_during_a_test_gives_result_2_whatever_the_command() {
     }
 }
 
+/// The readings of the last pass are part of the test too. The supervisor
+/// has looked at the latches before them.
+#[test]
+fn a_fault_at_the_last_readings_gives_result_2() {
+    for (test, readings, good) in PULSES {
+        // There are exactly that many readings with the optics up.
+        run(true, async move || {
+            ready().await;
+            with(|b| {
+                b.trip.set(Some(Trip {
+                    at: Some(readings),
+                    fault: Some(|_| ()),
+                    command: 0,
+                    late: false,
+                }))
+            });
+            pulse(test, good, &test).await;
+            assert_eq!(with(|b| b.trip.take()).unwrap().at, Some(0))
+        });
+        for fault in FAULTS {
+            for command in COMMANDS {
+                run(true, async move || {
+                    // The whole measurement takes 3 s of the clock.
+                    let lates = if test == TEST { 2 } else { 1 };
+                    for at in [readings - 2, readings - 1] {
+                        for late in [false, true].into_iter().take(lates) {
+                            ready().await;
+                            let (at, fault) = (Some(at), Some(fault));
+                            let what = Trip {
+                                at,
+                                fault,
+                                command,
+                                late,
+                            };
+                            trip(test, what, 2).await
+                        }
+                    }
+                })
+            }
+        }
+    }
+}
+
+/// A fault at an edge of the optics is one of the test: at the rise of
+/// either rail, and up to the moment when both fall.
+#[test]
+fn a_fault_at_an_edge_of_the_optics_gives_result_2() {
+    for (test, ..) in PULSES {
+        for fault in FAULTS {
+            for command in COMMANDS {
+                run(true, async move || {
+                    for rail in [Some(Rail::Logic), Some(Rail::Sensor), None] {
+                        ready().await;
+                        with(|b| {
+                            b.snap.set(Some(Snap {
+                                rail,
+                                fault,
+                                command,
+                            }))
+                        });
+                        pulse(test, 2, &(test, rail, command)).await;
+                        assert!(with(|b| b.snap.get().is_none()))
+                    }
+                })
+            }
+        }
+    }
+}
+
+/// One wrong reading ends a test without any latch. A command that comes
+/// with it, or before the loop has gone round, neither lifts the lock nor
+/// starts. Written again after the result, it is like any other.
+#[test]
+fn a_wrong_reading_during_a_test_keeps_the_lock_whatever_the_command() {
+    for (test, ats) in [
+        (TEST, [5, 40, 371].as_slice()),
+        (MEASURE, &[5, 500, 100_536]),
+    ] {
+        for fault in DIPS {
+            for command in COMMANDS {
+                run(true, async move || {
+                    for &at in ats {
+                        for late in [false, true] {
+                            ready().await;
+                            let (at, fault) = (Some(at), Some(fault));
+                            let what = Trip {
+                                at,
+                                fault,
+                                command,
+                                late,
+                            };
+                            trip(test, what, 2).await;
+                            assert!(with(|b| b.dip.get().is_none()));
+                            // The lock is still closed for a test and the
+                            // lamp, and the check of the keys leaves it.
+                            assert_eq!(self::command(test).await, 11);
+                            assert_eq!(self::command(LIGHT | 1).await, 19);
+                            assert_eq!(self::command(KEYS).await, 22);
+                            assert_eq!(word(1), 2);
+                            assert_eq!(self::command(LIGHT).await, 8)
+                        }
+                    }
+                })
+            }
+        }
+    }
+}
+
+/// The same with the command at the very reading that is wrong.
+#[test]
+fn a_command_at_the_wrong_reading_is_dropped() {
+    fn arm<const COMMAND: u32, const READS: u16>(b: &Bench) {
+        b.dip.set(Some(Dip {
+            periodic: false,
+            reads: (READS != 0).then_some(READS),
+            command: COMMAND,
+        }))
+    }
+    let faults: [fn(&Bench); 10] = [
+        arm::<KEYS, 2859>,
+        arm::<KEYS, 0>,
+        arm::<SERVICE, 2859>,
+        arm::<SERVICE, 0>,
+        arm::<LIGHT, 2859>,
+        arm::<LIGHT, 0>,
+        arm::<TEST, 2859>,
+        arm::<TEST, 0>,
+        arm::<MEASURE, 2859>,
+        arm::<MEASURE, 0>,
+    ];
+    for (test, at) in [(TEST, 5), (MEASURE, 5), (MEASURE, 500)] {
+        for fault in faults {
+            run(true, async move || {
+                ready().await;
+                let what = Trip {
+                    at: Some(at),
+                    fault: Some(fault),
+                    command: 0,
+                    late: false,
+                };
+                trip(test, what, 2).await;
+                assert!(with(|b| b.dip.get().is_none()))
+            })
+        }
+    }
+}
+
 /// Once a test has passed, a fault is like any other: a command written
 /// with it is refused, and without one the result of the test stays.
 #[test]
 fn a_fault_right_after_a_test_does_not_make_it_fail() {
-    for fault in FAULTS {
-        for command in [0, KEYS, TEST, MEASURE, SERVICE, LIGHT, LIGHT | 1, 1] {
-            run(true, async move || {
-                ready().await;
-                let what = Trip {
-                    at: None,
-                    fault: Some(fault),
-                    command,
-                    late: false,
-                };
-                let result = if command == 0 { 1 } else { refused(command) };
-                trip(TEST, what, result).await
-            })
+    for (test, _, good) in PULSES {
+        for fault in FAULTS {
+            for command in COMMANDS {
+                run(true, async move || {
+                    ready().await;
+                    let what = Trip {
+                        at: None,
+                        fault: Some(fault),
+                        command,
+                        late: false,
+                    };
+                    let result = if command == 0 { good } else { refused(command) };
+                    trip(test, what, result).await
+                })
+            }
         }
     }
 }

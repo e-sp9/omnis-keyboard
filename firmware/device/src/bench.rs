@@ -119,7 +119,13 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
             } else {
                 s.start(true)
             };
-            if started { 0 } else { 15 }
+            // With a fault the start got as far as its record, and the
+            // supply changed around the first edge.
+            match s.fault {
+                _ if started => 0,
+                Some(_) => 2,
+                None => 15,
+            }
         }
         TEST | MEASURE | 0x5345_5256 => 11,
         _ => 16,
@@ -225,9 +231,9 @@ pub async fn run(
     let mut last = now().wrapping_sub(100_000);
     let mut warned = false;
     let mut usb = s.supply().usb;
-    // The last pass of the loop ended a test with result 2.
-    let mut failed = false;
     loop {
+        // This pass has ended a test with result 2.
+        let mut failed = false;
         let mut command = OMNIS_BENCH[0].swap(0, AcqRel);
         let running = keys.on();
         if command != 0 {
@@ -255,7 +261,6 @@ pub async fn run(
         if changed && put_out(&mut lamp, &mut want) {
             out(9, 20)
         }
-        let ended = core::mem::take(&mut failed);
         if changed || !supply.usb {
             keys.stop(&mut Matrix);
             s.stop();
@@ -263,25 +268,25 @@ pub async fn run(
             if supply.low {
                 pof_clear()
             }
-            // Only now, so that a command written before the latches were
-            // clear is dropped too.
-            if changed || running {
-                cancel(&mut keys, running, core::mem::take(&mut command))
-            }
-            // A test that this change ends, here or in the last `tick`,
-            // keeps its result, whatever command was dropped.
-            if active || ended {
-                out(9, 2)
-            }
             if active {
-                discharge = Some(now())
+                // The change ends a test. That result says more than one
+                // of a command, and the end of this pass drops what is in
+                // the mailbox.
+                command = 0;
+                failed = true;
+                discharge = Some(now());
+                out(9, 2)
+            } else if changed || running {
+                // Only now, so that a command written before the latches
+                // were clear is dropped too.
+                cancel(&mut keys, running, core::mem::take(&mut command))
             }
         }
         if command >> 16 == LIGHT {
             let (code, next) = lamp_command(&mut s, right, &lamp, command as u16);
             want = next;
             out(9, code)
-        } else if command != 0 && !(active && s.state() == State::Locked) {
+        } else if command != 0 {
             // Every other command runs with the lamp dark for 350 ms, as the
             // optics need. Until then it stays in the mailbox, and the loop
             // goes on feeding the watchdog.
@@ -302,6 +307,7 @@ pub async fn run(
                 if command == KEYS && code == 22 {
                     publish(keys.start(&mut Matrix))
                 }
+                failed = code == 2;
                 out(9, code)
             }
         }
@@ -314,7 +320,7 @@ pub async fn run(
         );
         if energized {
             let before = now();
-            s.tick(false);
+            s.tick_bench();
             let mv = u32::from(s.last_sensor.map_or(u16::MAX, Reading::floor));
             peak = peak.max(mv);
             out(6, peak);
@@ -426,6 +432,13 @@ pub async fn run(
                 Some(found) => publish(found),
                 None => cancel(&mut keys, true, 0),
             }
+        }
+        if failed {
+            // Whatever ended the test, with or without a latch: no command
+            // written up to now may lift the lock or start anything. The
+            // tester writes it again after seeing the result.
+            out(9, 2);
+            OMNIS_BENCH[0].store(0, Release)
         }
         light::guard(want.is_some());
         light::optics(s.powered());
