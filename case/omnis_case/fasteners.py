@@ -459,7 +459,7 @@ def foot(p, lay, m):
             pad = g.move(g.box(x - 3.8, x + 3.8, y - 3.85, y + 4.82, 0, 13.25), *shell.ball_cup_frame(p, lay))
             m -= g.prism(pad.project(), p.foot_h, p.foot_h + 3.0)
         # Lower only the hidden part of the lip beneath the strap.
-        seats = corner_keepers(p, washer(p), clamp(p))["clamps"]
+        seats = corner_keepers(p, washer(p), clamp_blank(p))["clamps"]
         recess = g.move(seats, *shell.ball_cup_frame(p, lay)).project()
         m -= g.prism(g.grow(recess, 0.5, True), p.foot_h - 0.52, p.foot_h + 3.0)
     m -= bottom_holes(p)
@@ -471,9 +471,20 @@ def washer(p):
     return shaft(9.6, 0, 4.6) - shaft(6.8, 1.92, 5) - shaft(p.m2_clear_d, -0.1, 5)
 
 
-def clamp(p):
-    # The bolt pulls the toe against the module. The heel clears the boss.
+def clamp_blank(p):
+    # Keep the original rectangular datum for the recess in the foot.
     return g.box(-3.0, 3.0, -2.9, 9.85, 0, 3.0) - shaft(p.m2_clear_d, -0.1, 4)
+
+
+def clamp(p):
+    # In print coordinates the top bears on the flange. Relieve 0.70 × 1.40
+    # at the drum end. Both screws use this part, so widen the opposite
+    # edge by 0.60 to preserve the contact area on the second land.
+    # Taper the extra width back 0.30 at the harness side.
+    toe = g.prism(g.section([(-3.60, 4.8), (-3, 4.8), (-3, 9.85), (-3.60, 9.55)]), 0, 3)
+    tip = g.box(-.95, 4, 9, 11, 0, 4)
+    bevel = tip.trim_by_plane((0, 2, 1), (2 * 9.15 + 3) / np.sqrt(5))
+    return g.weld(clamp_blank(p) + toe - bevel)
 
 
 def corner_keepers(p, cap, strap):

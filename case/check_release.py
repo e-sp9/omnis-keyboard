@@ -14,8 +14,10 @@ from omnis_case.params import DEFAULT
 BEFORE_FOAM = "7e101d8607d8c33565f2f40975913d64efae575d"
 BEFORE_STAGGER = "d5f379f6411e5ca4c4ae03d49da5befc0ad27873"
 BASE = "05f357488899b48a23857ff6785f91261a46df5a"
+BEFORE_CLAMP = "a4824cc11e3cc2287dc44213d9c691585c4da6ae"
 ADDED = {"keycap_click.stl"}
 PILOTS = {
+    "left_corner_clamp.stl": "b8fe86b48e478d36d89429130c4eb33b6faf7ef5c4345b029c71bf4d8a71d5f9",
     "keycap_click.stl": "1740f5840aa2ec9306831ef1264aa8027df178c788ef9955a102642fd23145be",
     "keycap_thumb_main.stl": "182d01cb533c07b33dfab3a43ab5531f15051747534cfdb78457e44b61d736ae",
     "keycap_voice.stl": "3cc8925debf298f8fec7b92ea152fc0c24d57c5ca6e6775cb8be573256c489ff",
@@ -28,7 +30,7 @@ PROJECTS_CHANGED = {
     "01a_left_case.3mf": "f438b38f0cc2b47795fceb35888f10c2683f0dfc1ccd923937465f133386a325",
     "04a_left_corner_module.3mf": "5509c85d9052ccfa732badc2310b6bd5ce00a6cdfa6fb911252dfe60e91facc3",
     "04b_left_corner_bezel.3mf": "2eb651d3fb7172d2424e74502acb2892525b9f11b03e507f5a160a67a7dc5dc1",
-    "04c_small_parts.3mf": "d048391fc93ea9c122c83832c3fe56804e7c0f8688c9923e445f15ff72a93472",
+    "04c_small_parts.3mf": "3b57245809e2237f4a98e92741eb5257c67e1a4dd8e51cae3992069e88307a04",
     "06_keycaps.3mf": "bda938fad735f2ffe1fd89514aae4485feda58df83f663f48f393d60077316b6",
 }
 HERE = Path(__file__).resolve().parent
@@ -135,6 +137,7 @@ def verify(folder, repeat):
     if p != DEFAULT or len(expected) != 29:
         raise ValueError("既定値の29点が必要です")
     verify_corner_changes(folder, expected, PILOTS.keys() - ADDED, added=ADDED)
+    verify_corner_changes(folder, expected, {"left_corner_clamp.stl"}, base=BEFORE_CLAMP)
     # Recreate the exact former STLs before using their solids as the datum in check.py.
     import build
     from omnis_case import assembly, foam, geom, plate
@@ -188,6 +191,7 @@ def verify_projects(repeat):
         raise ValueError("Supply an independent 3MF build")
     expected = {f"{name}.3mf" for name in PLATES}
     verify_corner_changes(PROJECTS, expected, PROJECTS_CHANGED.keys())
+    verify_corner_changes(PROJECTS, expected, {"04c_small_parts.3mf"}, base=BEFORE_CLAMP)
     if len(expected) != 12 or {part for items in PLATES.values() for part, _, _ in items} != set(manifest.PARTS):
         raise ValueError("Unexpected production set")
     for folder in (PROJECTS, repeat):

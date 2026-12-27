@@ -276,13 +276,27 @@ def dial_access(rep, p, wheel, frame, module):
             f"{proud + p.sw_travel:.2f} mm）。窓とのすき間は左右 {reveal[[0, 2]].min():.2f} mm、窓内の棚の露出 {shelf:.2f} mm²。")
 
 
-def running_clearance(rep, p, gap):
+def running_clearance(rep, p, gap, *, label="ドラム", minimum=.50):
     from .encoder_tilt import RIM_LIMIT
 
     residual = gap - p.dial_radial_gap - np.sqrt(2) * p.card_gap - RIM_LIMIT
-    rep.add(f"- 回転時の最短距離 {gap:.3f} mm。軸穴の片寄り、基板の対角ずれ、"
+    rep.add(f"- {label}の回転時の最短距離 {gap:.3f} mm。軸穴の片寄り、基板の対角ずれ、"
             f"5 Nでの外周変位上限 {RIM_LIMIT:.2f} mmを引くと {residual:.3f} mm。")
-    rep.expect(residual >= .50, f"公差と5 Nの荷重を含む回転すき間不足 {residual:.3f} mm")
+    rep.expect(residual >= minimum, f"{label}の公差と5 Nの荷重を含む回転すき間不足 {residual:.3f} mm")
+
+
+def swept_cylinder(diameter, low, high):
+    segments = 768
+    radius = diameter / (2 * np.cos(np.pi / segments))
+    return Manifold.cylinder(high - low, radius, circular_segments=segments).translate((0, 0, low))
+
+
+def drum_clearance(rep, p, swept, clamps, fixed):
+    # Use the full cylinder, including the corners relieved on the teeth.
+    gap = swept.min_gap(fixed, 3)
+    rep.expect(gap >= .72, f"ドラム全周と周辺部品のすき間 {gap:.3f} mm")
+    running_clearance(rep, p, swept.min_gap(clamps, 3), label="窓枠押さえとドラム", minimum=.75)
+    return gap
 
 
 def inspect(rep, p, stl, files, read):
@@ -466,17 +480,18 @@ def inspect(rep, p, stl, files, read):
     dial_access(rep, p, local(h["wheel"]), local(h["control_frame"]), module)
     # Circumscribe both rotating solids, independently of the indexed tooth position.
     obstacles = union(("corner_module", "control_frame", "base", "saddle", "voice_cap", "click_caps",
-                       "corner_pcb", "corner_sockets", "encoder_leads"))
+                       "corner_pcb", "corner_sockets", "encoder_leads", "washer"))
     gaps, hits = [], []
-    segments = 768
-    cylinder = lambda d, low, high: Manifold.cylinder(
-        high - low, d / (2 * np.cos(np.pi / segments)), circular_segments=segments).translate((0, 0, low))
     bottom = p.dial_t - p.dial_w
-    for rotor, inner, low, high in ((cylinder(p.dial_d, bottom, p.dial_t), p.dial_bore, bottom, 0.),
-                                    (cylinder(p.dial_hub_d, -p.dial_engagement, 0.),
-                                     p.dial_axle_d + 2 * p.dial_radial_gap, -p.dial_engagement, 0.)):
+    drum = swept_cylinder(p.dial_d, bottom, p.dial_t)
+    hub = swept_cylinder(p.dial_hub_d, -p.dial_engagement, 0.)
+    for rotor, inner, low, high in ((drum, p.dial_bore, bottom, 0.),
+                                    (hub, p.dial_axle_d + 2 * p.dial_radial_gap, -p.dial_engagement, 0.)):
         swept = geom.move(geom.move(rotor, wheel_r, wheel_o), r, o)
-        gaps.append(swept.min_gap(obstacles, 3))
+        if rotor is drum:
+            gaps.append(drum_clearance(rep, p, swept, h["clamps"], obstacles))
+        else:
+            gaps.append(swept.min_gap(obstacles, 3))
         bore = Manifold.cylinder(high - low + .01, inner / 2, circular_segments=64).translate((0, 0, low - .01))
         outside = geom.move(geom.move(rotor - bore, wheel_r, wheel_o), r, o)
         hits.append(abs((outside ^ h["encoder"]).volume()))
@@ -487,12 +502,12 @@ def inspect(rep, p, stl, files, read):
             path = Manifold.batch_hull([removal, removal.translate((0, 0, distance))])
             hits.append(abs((path ^ fixed).volume()))
     # The rim turns round the body of the encoder.
-    rim = cylinder(p.dial_d, bottom, 0.) - Manifold.cylinder(p.dial_w + 1, p.dial_bore / 2, circular_segments=192).translate((0, 0, bottom - .5))
+    rim = swept_cylinder(p.dial_d, bottom, 0.) - Manifold.cylinder(p.dial_w + 1, p.dial_bore / 2, circular_segments=192).translate((0, 0, bottom - .5))
     body = geom.move(local(h["encoder"]), wheel_r.T, -wheel_r.T @ wheel_o)
     # The inner wall, fillet and annular web are surfaces of revolution.
     # Include the actual printed web outside the shaft seating boss.
     web = geom.move(local(h["wheel"]), wheel_r.T, -wheel_r.T @ wheel_o)
-    web -= cylinder(p.dial_hub_d + .01, bottom - 1, p.dial_t + 1)
+    web -= swept_cylinder(p.dial_hub_d + .01, bottom - 1, p.dial_t + 1)
     inside = min(web.min_gap(body, 5), rim.min_gap(body, 5))
     rep.add(f"- ドラムの内面からエンコーダーの胴と小基板まで最短 {inside:.3f} mm。")
     running_clearance(rep, p, min(*gaps, inside))
@@ -521,6 +536,7 @@ def inspect(rep, p, stl, files, read):
             "corner_pcb",
             "corner_sockets",
             "washer",
+            "clamps",
             "saddle",
             "encoder_leads",
             "wheel",
@@ -825,7 +841,13 @@ def mechanics(rep, p, lay, h, stl, files, read):
     # Under clamp load the ring bears on the outside of the window and
     # the panel bears directly on the two M2 keeper lands.
     contacts = [frame.min_gap(local(h["base"]), 1), frame.min_gap(module, 1)]
-    contacts += [module.min_gap(clamp, 1) for clamp in local(h["clamps"]).decompose()]
+    clamps = sorted(local(h["clamps"]).decompose(), key=lambda m: m.bounding_box()[0])
+    contacts += [module.min_gap(clamp, 1) for clamp in clamps]
+    flange = parts.ball_cup_flange_top_z(p)
+    for clamp, minimum in zip(clamps, (21.48, 29.10)):
+        area = (module.slice(flange - .001) ^ clamp.slice(flange + .001)).area()
+        rep.expect(area >= minimum - .001, f"窓枠押さえの座面不足 {area:.3f} mm²")
+        rep.add(f"- 窓枠押さえとモジュールの接触面積 {area:.3f} mm²。")
     rep.expect(len(contacts) == 4 and max(contacts) < .001, "八角枠から左右の窓枠押さえまでの着座")
     rep.add(f"- 締結後の八角枠、モジュール、窓枠押さえ2個の座面間隔は最大 {max(contacts):.3f} mm。")
     above = union(
