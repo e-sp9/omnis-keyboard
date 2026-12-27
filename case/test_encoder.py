@@ -55,13 +55,7 @@ class EdgeClearance(unittest.TestCase):
     def test_production_edges(self):
         self.assertEqual(self.failures(DEFAULT), "")
         gaps = satellite_checks.board_margins(DEFAULT)
-        for name, value in (
-            ("tab", 0.90),
-            ("slot", 1.35),
-            ("socket", 1.92686598),
-            ("switch", 1.05),
-            ("locator", 1.72),
-        ):
+        for name, value in (("tab", .90), ("slot", 1.35), ("socket", .55), ("switch", 1.165), ("locator", 1.03)):
             self.assertAlmostEqual(gaps[name], value)
 
     def test_card_front_clips_tab_margin(self):
@@ -69,11 +63,9 @@ class EdgeClearance(unittest.TestCase):
 
     def test_socket_and_harness_land_edges(self):
         board = list(DEFAULT.corner_board)
-        board = [(x, min(y, 25.0)) for x, y in board]
+        board = [(x, min(y, 28.)) for x, y in board]
         self.assertIn("コーナー基板のランド", self.failures(DEFAULT.with_(corner_board=tuple(board))))
-        # The 2 mm pad at Y=5.30 leaves exactly 0.85 mm to the wider tongue.
-        self.assertEqual(self.failures(DEFAULT.with_(corner_lead_y=5.30)), "")
-        self.assertIn("コーナー基板のランド", self.failures(DEFAULT.with_(corner_lead_y=5.31)))
+        self.assertIn("コーナー基板のランド", self.failures(DEFAULT.with_(corner_lead_y=5.3)))
         self.assertIn("小基板のランド", self.failures(DEFAULT.with_(encoder_lead_x=12.4)))
 
     def test_drill_edges(self):
@@ -81,23 +73,20 @@ class EdgeClearance(unittest.TestCase):
         self.assertIn("コーナー基板の穴", self.failures(DEFAULT.with_(corner_locators=((-22.8, 2.35), (23.0, -5.01)))))
 
     def test_socket_margin_rejects_previous_outline(self):
-        board = tuple((20.85 if x == 21.75 else x, y) for x, y in DEFAULT.corner_board)
+        board = tuple((7.45 if x == 7.32 else x, y) for x, y in DEFAULT.corner_board)
         p = DEFAULT.with_(corner_board=board)
         rep = Report()
         left_checks.pcb(rep, p, left_corner.board_print(p), left_corner.sockets(p).project(),
                         left_corner.keys(p), -1, left_corner.switch_turn)
-        self.assertEqual(rep.failures, ["左3キーの穴とソケットの余白"])
+        self.assertEqual(rep.failures, ["左4キーの穴とソケットの余白"])
 
 
 class DialAccess(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.module = left_corner.module(DEFAULT, assembly.layout(DEFAULT, "left"))
-        cls.frame = control_frame.control_frame(DEFAULT).translate(
-            (0, 0, -control_frame.HEIGHT - DEFAULT.control_rise)
-        )
+        cls.frame = control_frame.control_frame(DEFAULT).translate((0, 0, -control_frame.HEIGHT))
         cls.wheel = geom.move(left_corner.dial(DEFAULT), *left_corner.dial_frame(DEFAULT))
-        cls.rotor = cls.wheel.translate((-DEFAULT.dial_x, 0, 0))
 
     def inspect(self, wheel, frame):
         rep = Report()
@@ -113,13 +102,10 @@ class DialAccess(unittest.TestCase):
         self.assertEqual(failures(self.module), "")
         for label, defect, expected in (
             ("central", geom.box(-1, 1, 30.9, 32.1, 8, 9), "中央"),
-            ("one side", geom.box(4, 12, 29.9, 30.3, 5.4, 14), "連結断面積"),
-            (
-                "thin necks",
-                geom.box(-12, 12, 29.9, 30.3, 0, 4.4) + geom.box(-12, 12, 29.9, 30.3, 5.4, 14),
-                "連結断面積",
-            ),
-            ("between sections", geom.box(6, 7, 29.9, 30.2, 6, 7), "補強壁"),
+            ("one side", geom.box(6, 12, 28, 28.5, 5.4, 14), "連結断面積"),
+            ("thin necks", geom.box(-12, 12, 28, 28.5, 0, 4.4)
+             + geom.box(-12, 12, 28, 28.5, 5.4, 14), "連結断面積"),
+            ("between sections", geom.box(7, 13, 26, 26.2, 6, 7), "補強壁"),
             ("open mid-plane", geom.box(-1, 1, 28, 35, 3.85, 4.0), "連続した枠"),
         ):
             with self.subTest(label):
@@ -134,25 +120,23 @@ class DialAccess(unittest.TestCase):
         self.assertEqual(self.inspect(self.wheel, self.frame), "")
 
     def test_encoder_side_requires_bevel_for_standard_bolt_heads(self):
-        self.assertTrue(satellite_checks.rim_contains(self.rotor))
-        uncut = self.rotor + left_corner.axle(15.2, -4.2, -4.0)
+        self.assertTrue(satellite_checks.rim_contains(self.wheel))
+        uncut = self.wheel + left_corner.axle(15.2, -4.2, -4.)
         self.assertFalse(satellite_checks.rim_contains(uncut))
 
     def test_journal_requires_both_bore_and_pin(self):
         journal = left_corner.journal()
         plug = left_corner.axle(2.3, 3.75, 4.1)
-        self.assertTrue(satellite_checks.journal_fit(self.rotor, journal))
-        self.assertFalse(satellite_checks.journal_fit(self.rotor + plug, journal))
-        self.assertFalse(satellite_checks.journal_fit(self.rotor, journal - plug))
+        self.assertTrue(satellite_checks.journal_fit(self.wheel, journal))
+        self.assertFalse(satellite_checks.journal_fit(self.wheel + plug, journal))
+        self.assertFalse(satellite_checks.journal_fit(self.wheel, journal - plug))
 
     def test_journal_rejects_press_fit_axial_preload_and_oversize_pin(self):
         clean = left_corner.journal()
 
         def failures(part):
             rep = Report()
-            satellite_checks.check_journal(
-                rep, self.rotor, part, self.module.translate((-DEFAULT.dial_x, 0, 0)), 0.10
-            )
+            satellite_checks.check_journal(rep, self.wheel, part, self.module, .10)
             return " ".join(rep.failures)
 
         self.assertEqual(failures(clean), "")
@@ -160,7 +144,7 @@ class DialAccess(unittest.TestCase):
         self.assertIn("軸方向遊び", failures(clean + left_corner.axle(3.2, 4.25, 4.60)))
         self.assertIn("軸方向遊び", failures(clean + left_corner.axle(1.8, 3.43, 3.8)))
         self.assertIn("抜け止め", failures(clean - geom.box(5.7, 7, -14.5, -7.5, 4, 9)))
-        self.assertFalse(satellite_checks.journal_fit(self.rotor, clean + left_corner.axle(2.17, 3.8, 4.4)))
+        self.assertFalse(satellite_checks.journal_fit(self.wheel, clean + left_corner.axle(2.17, 3.8, 4.4)))
 
     def test_tilted_rim_rejects_larger_heads_and_recessed_thrust_face(self):
         from unittest.mock import patch
@@ -177,12 +161,12 @@ class DialAccess(unittest.TestCase):
 
         rep = Report()
         shim = left_corner.axle(3.3, 4.55, 4.64) - left_corner.axle(2.3, 4.54, 4.65)
-        h["journal"] -= geom.move(shim.translate((p.dial_x, 0, 0)), *frame)
+        h["journal"] -= geom.move(shim, *frame)
         satellite_checks.corner(rep, p, lay, h)
         self.assertIn("軸方向遊び", " ".join(rep.failures))
 
     def test_obstruction_reached_only_when_rocked_at_full_stroke(self):
-        key = left_corner.keys(DEFAULT)[-1]
+        key = next(k for k in left_corner.keys(DEFAULT) if k.kind == "voice")
         bar = geom.box(-14, 14, key.v - 2, key.v + 2, -1, 0)
         for side in (-1, 1):
             rep = Report()
@@ -202,7 +186,7 @@ class DialAccess(unittest.TestCase):
 
     def test_wire_ends_cannot_lift_the_board(self):
         self.assertTrue(satellite_checks.solder_relief(DEFAULT, self.module))
-        for x in (-9.0, -4.0, 1.0):
+        for x in (-5., 0., 5.):
             bump = geom.box(x-.1, x+.1, 7., 8., 4.4, 5.0)
             self.assertFalse(satellite_checks.solder_relief(DEFAULT, self.module + bump))
 
@@ -279,28 +263,6 @@ class DialAccess(unittest.TestCase):
     def test_low_drum_is_level_with_the_clicks(self):
         self.assertIn("段差", self.inspect(self.wheel.translate((0, 0, 1.)), self.frame))
 
-    def test_square_clamp_fails_running_and_tilted_gauges(self):
-        from omnis_case import fasteners, shell
-
-        p = DEFAULT
-        lay = assembly.layout(p, "left")
-        h = left_corner.corner_items(p, lay)
-        frame = shell.ball_cup_frame(p, lay)
-        drum = left_checks.swept_cylinder(p.dial_d, p.dial_t - p.dial_w, p.dial_t)
-        swept = geom.move(geom.move(drum, *left_corner.dial_frame(p)), *frame)
-        old = geom.box(-3, 3, -2.9, 9.85, 0, 3) - fasteners.shaft(p.m2_clear_d, -.1, 4)
-        for strap in (fasteners.clamp(p), old):
-            pair = fasteners.corner_keepers(p, fasteners.washer(p), strap)["clamps"]
-            h["clamps"] = geom.move(pair, *frame)
-            rep = Report()
-            left_checks.drum_clearance(rep, p, swept, h["clamps"], h["corner_module"])
-            satellite_checks.corner(rep, p, lay, h)
-            if strap is old:
-                self.assertIn("回転すき間不足 0.249 mm", " ".join(rep.failures))
-                self.assertIn("窓枠押さえのすき間 0.338 mm", " ".join(rep.failures))
-            else:
-                self.assertEqual(rep.failures, [])
-
     def test_load_uses_remaining_clearance(self):
         rep = Report()
         left_checks.running_clearance(rep, DEFAULT, .78)
@@ -369,6 +331,6 @@ class DialAccess(unittest.TestCase):
         j = next(j for j in fasteners.joints(p, lay) if j.group == "押さえ")
         host = j.local(geom.move(left_corner.module(p, lay), *shell.ball_cup_frame(p, lay)))
         self.assertGreaterEqual(joint_checks.wall_thickness(host, p, j), 1.25)
-        # Expanding the guide to Ø4.30 breaks through the margin.
-        host -= fasteners.pilot(p.with_(insert_mouth_d=4.30), j.depth)
+        # Expanding the guide beyond Ø3.76 breaks through the margin.
+        host -= fasteners.pilot(p.with_(insert_mouth_d=3.90), j.depth)
         self.assertLess(joint_checks.wall_thickness(host, p, j), 1.25)

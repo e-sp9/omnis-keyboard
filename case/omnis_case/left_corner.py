@@ -16,15 +16,12 @@ from .params import HEIGHT
 
 
 def keys(p):
-    from .keycaps import WIDTH
-
-    return tuple(
-        Key(name, kind, x, y, rot, cap_w=WIDTH[kind], turn=turn) for name, kind, x, y, rot, turn in p.corner_keys
-    )
+    return tuple(Key(name, kind, x, y, rot, cap_w={"voice": 29.25, "macro": 34.66}.get(kind, p.cap), turn=turn)
+                 for name, kind, x, y, rot, turn in p.corner_keys)
 
 
 def clicks(p):
-    return tuple(k for k in keys(p) if k.kind != "voice")
+    return tuple(k for k in keys(p) if k.kind == "alpha")
 
 
 def switch_turn(k):
@@ -34,7 +31,13 @@ def switch_turn(k):
 def cap_window(p, k, grow=0.0):
     """Mitred opening round one cap. The frame and the wells of the module share it."""
     y = p.cap / 2 + p.control_clearance + grow
-    clip = 1.24 + (2 - np.sqrt(2)) * grow
+    if k.kind == "macro":
+        from .keycaps import macro_outline
+
+        a, b, *rear = macro_outline(-p.control_clearance - grow)
+        clip = 1.05 + (2 - np.sqrt(2)) * grow
+        outline = [a + [clip, 0], b - [clip, 0], b + [0, clip], *rear, a + [0, clip]]
+        return geom.section(outline).rotate(k.rot).translate((k.u, k.v))
     if k.kind == "voice":
         from .keycaps import voice_outline
 
@@ -45,10 +48,23 @@ def cap_window(p, k, grow=0.0):
         vertices[4, 0] += 0.071
         vertices[5, 1] -= 0.071
         a, b = vertices[:2, 0]
-        points = [(a + clip, -y), (b - clip, -y), (b, clip - y), *vertices[2:], (a, clip - y)]
+        clip = 1.38 + (2 - np.sqrt(2)) * grow
+        # Keep the shared rail above both neighbouring keys at least
+        # 1 mm wide, including the small break on the entry lip.
+        front = -y + .14
+        points = [(a + clip, front), (b - clip, front), (b, clip + front), *vertices[2:], (a, clip + front)]
     else:
-        x = k.cap_w / 2 + p.control_clearance + grow
-        return control_frame.octagon(k.u - x, k.v - y, k.u + x, k.v + y, *([clip] * 4))
+        b = 1.48 + (2 - np.sqrt(2)) * grow
+        points = [
+            (b - y, -y),
+            (y - b, -y),
+            (y, b - y),
+            (y, y - b),
+            (y - b, y),
+            (b - y, y),
+            (-y, y - b),
+            (-y, b - y),
+        ]
     return geom.section(points).translate((k.u, k.v))
 
 
@@ -163,9 +179,9 @@ def ear_sites(p):
 
 
 def card_outline(p):
-    """Relieve the front corner nearest the lower click."""
+    """Plain rectangle. The front edge stops behind the well of the right click."""
     w, d, _ = p.encoder_board
-    return control_frame.octagon(-w / 2, p.encoder_front - d, w / 2, p.encoder_front, 0.5, 0.5, 1.6, 0.5)
+    return geom.rect(0, p.encoder_front - d / 2, w, d)
 
 
 ear_outline = card_outline
@@ -212,18 +228,10 @@ def encoder_paths(p):
     from scipy.interpolate import CubicSpline
 
     s = p.encoder_side
-    for i, (a, b) in enumerate(lead_pads(p)):
-        rise = max(a[2], b[2]) + (0.7 if i == 0 else 1.2)
-        offset = 0.55 if i == 0 else 1.0
-        pts = np.array(
-            [
-                a,
-                a + [1.0 * s, 0.0, 0.35 if i == 0 else 0.15],
-                [(a[0] + b[0]) / 2 + offset * s, (a[1] + b[1]) / 2, rise],
-                b + [0.0, 0.0, 0.8],
-                b,
-            ]
-        )
+    for a, b in lead_pads(p):
+        rise = max(a[2], b[2]) + 1.2
+        pts = np.array([a, a + [1.0 * s, 0., .15], [(a[0] + b[0]) / 2 + 1.0 * s, (a[1] + b[1]) / 2, rise],
+                        b + [0., 0., .8], b])
         ticks = np.r_[0, np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]
         yield CubicSpline(ticks, pts, bc_type=((1, (s, 0., 0.)), (1, (0., 0., -1.))))
 
@@ -308,6 +316,7 @@ def encoder_saddle(p):
     body += geom.box(seat, back, 3.8, 12.5, 16.8, 25.8)
     half = fasteners.HEAD_D / 2
     # Stay above the lower lands of the module, which reach the pillars of the foot.
+    lx, ly, width, depth = p.corner_lower_land
     floor = -21.78
     for x, y in screws:
         w = half + p.retainer_cheek
@@ -333,12 +342,12 @@ def encoder_saddle(p):
         t = r0 / np.hypot(1, slope)
         gable = geom.section([(x + t, y - t * slope), (x + r0 * np.hypot(1, slope), y), (x + t, y + t * slope)])
         body -= geom.prism(gable + fasteners.disc((x, y), p.m2_clear_d), low - 1, low + p.retainer_grip + 0.5)
-
+    body -= geom.box(lx - width / 2 - 0.18, 32, ly - 6, -21.80, low - 1, z1 + 1)
     # The solder joints, the tails and the leads pass below the bar.
     body -= geom.box(seat - 1, 33.0, -14.75, 3.30, 0, z0)
     # Deeper top flange, relieved around the three tails.
-    body += geom.box(seat, 23.3, -14.75, 6.20, 15.95, 17.30)
-    body += geom.box(seat, 23.3, 3.35, 11.1, 13.3, 25.8)
+    body += geom.box(7.30, 22, -14.75, 6.20, 15.95, 17.30)
+    body += geom.box(7.30, 23.3, 3.35, 11.1, 13.3, 25.8)
     # Leave 0.30 beyond the terminal solder gauge, including its ends.
     body -= geom.box(seat - .1, seat + 2.5, -15.1, -6.9, 12.7, 15.9)
     body = on_side(p, body)
@@ -371,47 +380,63 @@ def dial_channel(p):
     return Manifold.batch_hull([front, front.translate((0, 0, 42))])
 
 
-def well(p, k):
-    window = cap_window(p, k)
-    throat = k.square(15.12)
-    seat = geom.prism(throat, -1, p.corner_sink) + geom.loft(throat, p.corner_sink, k.square(p.hole), 3.8)
-    if k.kind != "voice":
-        return geom.prism(window, -1, 1.01) + geom.loft(window, 1.0, throat, 3.21) + seat
-    # Two tapered islands beneath the wide roof, inside the hem.
-    wide = geom.prism(window, -1.0, 5.41)
-    for sign in (-1, 1):
-        root = geom.rect(k.u + sign * 10.05, k.v - 1.8, 4.10, 9.8)
-        head = geom.rect(k.u + sign * 9.8, k.v + 0.4, 14.90, 22.6)
-        wide -= geom.prism(root, -2.0, 0.25) + geom.loft(root, 0.25, head, 5.4) + geom.prism(head, 5.39, 6.0)
+def wells(p):
+    cut = Manifold()
+    for k in keys(p):
+        mouth = cap_window(p, k)
+        if k.kind == "voice":
+            cut += voice_seat(k, mouth)
+            continue
+        if k.kind == "macro":
+            # Under each overhanging end leave an island inside the skirt.
+            # Close the annular channel with two self-supporting 45° ramps.
+            inside = geom.grow(mouth, -2.4)
+            channel = geom.prism(mouth - inside, -2., 1.3)
+            crown = geom.grow(mouth, -1.2)
+            channel += geom.loft(mouth, 1.29, crown, 2.61) - geom.loft(inside, 1.29, crown, 2.61)
+            cut += channel
+        pocket = p.cap + 2 * p.control_clearance
+        low = p.corner_sink - (pocket - p.sw_flange - 0.08) / 2 * 1.15
+        seat = geom.prism(k.square(pocket), -1, low)
+        seat += geom.loft(k.square(pocket), low, k.square(p.hole), low + (pocket - p.hole) / 2 * 1.15)
+        cut += seat ^ geom.prism(mouth, -2, p.corner_datum)
+    return cut
 
-    # Relieve the upper corners under the rocking skirt. Fade out the
-    # diagonal cut inside the well before the switch shoulder starts.
-    def skirt_cut(limit):
-        return geom.section(
-            [(-20.0, -12.0), (20.0, -12.0), (20.0, limit - 20.0), (0.0, limit), (-20.0, limit - 20.0)]
-        ).translate((k.u, k.v))
 
-    keep = geom.prism(skirt_cut(14.06), -1.0, 0.21) + geom.loft(skirt_cut(14.06), 0.20, skirt_cut(16.0), 2.0)
-    wide += geom.prism(window, -1.0, 2.0) - keep
-    neck = geom.rect(k.u, k.v, 17.20, 21.0)
-    top = geom.rect(k.u, k.v, 15.12, 21.0)
-    deep = geom.rect(k.u, k.v, p.hole, 21.0)
-    relief = geom.prism(neck, -1.0, 1.75) + geom.loft(neck, 1.75, top, 3.20)
-    relief += geom.loft(top, 3.2, deep, 3.80) + geom.prism(deep, 3.80, 5.45)
-    # Retain the two clip ledges. They grow from the ends of the well
-    # and stop just outside the switch flange.
-    # Extend only the two Y edges, so the outside walls of the well
-    # remain on the self-supporting taper of the islands.
-    recess = geom.prism(window, -1.0, 1.01)
-    ends = geom.rect(k.u, k.v, 36.0, 15.12)
-    recess += geom.loft(geom.rect(k.u, k.v, 36.0, 17.2), 1.0, ends, 3.2)
-    recess += geom.loft(ends, 3.2, geom.rect(k.u, k.v, 36.0, p.hole), 3.8) + geom.prism(
-        geom.rect(k.u, k.v, 36.0, p.hole), 3.8, 5.45
-    )
-    clips = geom.prism(geom.rect(k.u, k.v, 26.0, 20.0), -2.0, 5.45)
-    return (
-        (wide + relief) ^ (recess + (geom.prism(window, -2.0, 5.45) - clips)) ^ geom.prism(window, -2.0, 5.45)
-    ) + seat
+def voice_seat(k, opening):
+    # Leave a closed seat below the 15 mm flange. Taper over three layers
+    # so the first 14 mm perimeter has support all the way round.
+    seat = geom.prism(k.square(15.12), -1, 3.20)
+    seat += geom.loft(k.square(15.12), 3.20, k.square(14.0), 3.80)
+    core = geom.loft(k.square(17.20), 2.00, k.square(15.12), 3.20) + geom.prism(k.square(17.20), -1, 2.0)
+    # At the two shoulders the skirt runs diagonally. Keep the inner
+    # corners of that channel as the roots of the rear ribs.
+    core -= geom.box(-11, 11, 24, 29.8, -2, 3.21) - geom.prism(k.square(15.2), -2, 4)
+    cut = (core ^ geom.prism(opening, -1, 4.1)) + seat
+    for s in (-1, 1):
+        maxx = k.u * s + k.cap_w / 2 + 0.35
+        start = 6.90
+        a, b = sorted([s * start, s * (maxx + 0.08)])
+        channel = geom.box(a, b, k.v - 8.60, 36.0, -1, 1.92)
+
+        def lip(y):
+            return geom.rect((a + b) / 2.0, (36.0 + y) / 2.0, b - a, 36.0 - y)
+
+        channel += geom.loft(lip(k.v - 8.6), 1.91, lip(15.30), 4.38) + geom.box(a, b, 15.30, 36.0, 4.37, 5.48)
+
+        def apron(x0, x1, y0, lim, lo):
+            verts = [(x0, y0), (x1, y0), (x1, lim - x1), (lim - lo, lo), (x0, lo)]
+            return geom.section([(s * x, y) for x, y in (verts if s > 0 else verts[::-1])])
+
+        shelf = apron(7.65, maxx - 1.50, 16.02, 36.12, 27.52)
+        top = apron(5.16, maxx + 1.20, 13.27, 39.40, 31.95)
+        arch = geom.loft(shelf, 1.80, top, 4.35) + geom.prism(shelf, -2.0, 1.81) + geom.prism(top, 4.34, 16.0)
+        # Both ramps meet at the seat. The board pocket alone sets the
+        # width of the rear walls above the clip relief.
+        upper = geom.loft(geom.rect(0, 33.43, 13.8, 5.14), 1.65, geom.rect(0, 32.93, 17.08, 6.14), 3.20)
+        upper += geom.box(-8.54, 8.54, 29.16, 36, 3.20, 5.5)
+        cut += channel - arch - upper
+    return cut
 
 
 def encoder_pocket(p):
@@ -433,7 +458,8 @@ def encoder_pocket(p):
     # Leave 0.15 mm beyond the 2.2 mm solder gauge and 0.10 around its footprint.
     for y in (o[1] - 5.77, o[1] + 5.77):
         cut += geom.box(seat - .1, seat + 2.35, y - 1.70, y + 1.70, o[2] - 2.60, 50)
-    cut += geom.box(seat - 0.1, 8.31, 4.08 - p.clip_w / 2, 4.08 + p.clip_w / 2 + 0.25, clip, 50)
+    k = min(clicks(p), key=lambda k: abs(k.u - o[0]))
+    cut += geom.box(seat - .1, abs(k.u) - p.hole / 2 - p.clip_d + .05, k.v - p.clip_w / 2, k.v + p.clip_w / 2, clip, 50)
     # Join the drum channel and the board pocket above it.
     return cut + geom.box(left - p.dial_gap, seat, p.dial_y, p.corner_bridge_y + .1, p.corner_datum, 50)
 
@@ -449,10 +475,10 @@ def module(p, lay):
     rear = geom.prism(shape, p.wall + 2.98, flange)
     roof = geom.prism(parts._roof_section(p), -1, flange + 1)
     panel = geom.prism(bezel, 0, p.wall + 0.05) + ((flare + rear) ^ roof)
-    panel ^= geom.box(-28.65, 28.18, -31, 34, -1, 15) + geom.box(-31, 31, 2.45, 9.6, -1, 15)
     panel += f.cup_ears(p)
     # Lower feet extend the back datum past the pin access and the switch-board recess.
-    for x, ly, width, depth in p.corner_lower_lands:
+    lx, ly, width, depth = p.corner_lower_land
+    for x in (-lx, lx):
         panel += f.patch(x, ly, width, depth, flange - 0.15, parts.ball_cup_back_z(p))
     datum = p.corner_datum
     # A 2 mm router leaves stock in re-entrant corners. Offset the tool
@@ -466,29 +492,26 @@ def module(p, lay):
     panel -= f.patch(x, y, p.corner_fpc[2]+.8, 2.0, datum - .90, datum + .1)
     for x, y in p.corner_screws:
         panel += fasteners.shaft(p.insert_boss_d, datum - .1, datum + 4.0, (x, y))
-    # Carry both blind pilot floors back into the flared voice shoulders.
-    for xy in p.corner_screws:
-        panel += fasteners.shaft(6.2, 2.96, datum, xy)
     panel += fasteners.register(p, p.corner_locators).translate((0, 0, datum))
     # Seats and clips.
+    panel -= wells(p)
     s = p.corner_sink
     for k in keys(p):
-        panel -= well(p, k)
-        panel -= geom.prism(k.square(p.hole), -1, datum + 0.05)
+        panel -= geom.prism(k.square(p.hole), -1, datum + 1)
         for a in range(4):
             notch = geom.rect(0, p.hole / 2, p.clip_w, 2 * p.clip_d)
             panel -= geom.prism(notch.rotate(90 * a).translate((k.u, k.v)), s + p.clip_t, datum + 0.05)
     # Straight pockets for the drum, the body, the card and its solder side. All open to the back.
-    centred = p.with_(dial_x=0.0)
-    pocket = on_side(centred, encoder_pocket(centred)).translate((p.dial_x, 0, 0))
-    panel -= dial_channel(p) + geom.prism(control_frame.dial_window(p), -1, 1.0) + pocket
+    panel -= dial_channel(p)
+    panel -= geom.prism(control_frame.dial_window(p), -1, 1.0)  # square corners behind the slot
+    panel -= on_side(p, encoder_pocket(p))
     for x, y in p.corner_screws:
         panel -= fasteners.pilot(p, p.insert_depth).translate((x, y, datum + 4.0))
     for x, y in p.retainer_screws:
         panel -= fasteners.pilot(p, p.insert_depth).translate((x, y, flange))
     panel -= geom.box(27.45, 31.0, 8.55, 11.0, 25.45, 28.0)
-    # Work in drum coordinates so the journal and its slide stay registered.
-    m = panel.translate((-p.dial_x, 0, 0))
+    _, pocket = control_frame.latch_sections(p)
+    m = panel - control_frame.pair(p, pocket)
     # Clear the slide for the removable journal. Rear-loading to the same overtravel as the board.
     m -= geom.box(4.1, 6.60, -17.6, -4.4, 0.4, 48)
     # The two feet above the front edge of 05L, and the card's leading edge.
@@ -503,31 +526,17 @@ def module(p, lay):
         a, b = sorted([y + side * 0.08, y + side * 0.6])
         m += geom.box(-7.20 if y > 0 else -7.33, -5.64, a, b, 0, 5.32)
     m += geom.box(-8.35, -7.33, -13.50, -8.50, 3.9, 5.2)
-    m -= geom.box(-13.54, -10.20, -20.32, -18.8, 5.4, 14.0) + geom.box(-10.6, -7.29, -21.0, 5.1, 5.4, 40.0)
-    m = m.translate((p.dial_x, 0, 0))
-    for site in p.latch_sites:
-        m -= control_frame.hook(p, site, pocket=True)
-    for x, y in p.corner_screws:
-        m -= geom.prism(fasteners.disc((x, y), 10.0) - fasteners.disc((x, y), 6.5), 6.8, 15.0)
-    # Open thin remnants to the neighbouring shoulder and board pocket.
-
-    m -= geom.prism(geom.section([(7.82, 28.35), (19.95, 16.3), (25.0, 16.3), (7.82, 32.0)]), 5.4, 15.0)
-    m -= geom.box(-16.2, -11.14, 6.6, 11.0, 5.4, 13.31)
-    x = clicks(p)[1].u
-    m -= geom.box(x - 3.12, x + 3.12, -23.97, -22.0, 5.4, 13.31)
-    m -= geom.loft(geom.rect(x, -22.985, 6.24, 1.97), 13.30, geom.rect(x, -22.46, 6.24, 0.92), 14.9)
-
-    def corner(d):
-        return geom.section(
-            [(17.0, -34.0), (17.0, 17.0 - d), (26.0, 26.0 - d), (35.0, 26.0 - d), (35.0, -34.0)][::-1]
-        )
-
-    # Keep the lower mitre open through the skirt taper. Close it with
-    # a short return before the full-width switch bore.
-    m -= geom.prism(corner(45.6), -1, 1.0) + geom.loft(corner(45.6), 1.0, corner(43.86), 3.1)
-    m -= geom.loft(corner(43.86), 3.1, corner(43.96), 3.5)
-    m -= geom.prism(corner(43.96), 3.5, 5.4) + geom.prism(corner(42.74), 5.4, 40.0)
-    return geom.weld(connected(m.as_original().simplify(1e-5)))
+    m -= wells(p)
+    # SK4 clips on ±Y. Open the unrestrained side into the solder
+    # recess from its first layer to avoid a 0.53 mm sliver.
+    m -= geom.box(-10.6, -9., -6.94, -3.52, 4.20, 5.41)
+    # Relieve the lower click corner. The outer perimeter remains on the bezel.
+    large = geom.rect(24.75, -22.30, 6.25, 5.1, -45)
+    small = geom.rect(24.75, -22.30, 6.25, 0.04, -45)
+    m -= geom.prism(large, -1, 1.40) + geom.loft(large, 1.38, small, 4.26)
+    m -= geom.box(-13.54, -10.20, -20.32, -18.8, 5.4, 14.0)
+    m -= geom.box(-10.6, -7.29, -21.0, 5.1, 5.40, 40)
+    return geom.weld(connected(m))
 
 
 def axle(r, x1, x2, n=144):
@@ -572,18 +581,23 @@ def corner_items(p, lay, press=0, tall=0):
     sw, low = parts.switch(p, tall)
     housing = (sw + low) - parts.stem(p, 3.0)
     return dict(
-        control_frame=world(control_frame.control_frame(p).translate((0, 0, -HEIGHT - p.control_rise))),
+        control_frame=world(control_frame.control_frame(p).translate((0, 0, -HEIGHT))),
         corner_module=world(module(p, lay)),
-        journal=world(journal().translate((p.dial_x, 0, 0))),
+        journal=world(journal()),
         saddle=world(encoder_saddle(p)),
-        **{k: world(m) for k, m in fasteners.corner_keepers(p, fasteners.washer(p), fasteners.clamp(p)).items()},
+        **{k: world(m) for k, m in fasteners.corner_keepers(p, fasteners.washer(p),
+                                                          fasteners.clamp(p)).items()},
         corner_pcb=world(board_print(p).translate((0, 0, p.corner_datum))),
         corner_sockets=world(sockets(p)),
         encoder_leads=world(encoder_leads(p)),
         encoder=world(geom.move(encoder(p), *encoder_transform(p))),
         wheel=world(geom.move(dial(p), *dial_frame(p))),
-        voice_cap=world(geom.union_all(placed(k, parts.keycap(p, k), press) for k in kk if k.kind == "voice")),
-        click_caps=world(geom.union_all(placed(k, parts.keycap(p, k), press) for k in kk if k.kind != "voice")),
+        voice_cap=world(
+            geom.union_all(placed(k, parts.keycap(p, k), press) for k in kk if k.kind == "voice")
+        ),
+        click_caps=world(
+            geom.union_all(placed(k, parts.keycap(p, k), press) for k in kk if k.kind != "voice")
+        ),
         corner_switch=world(geom.union_all(placed(k, housing, turn=switch_turn(k)) for k in kk)),
         corner_legs=world(
             geom.union_all(placed(k, geom.union_all(parts.legs(p)), turn=switch_turn(k)) for k in kk)

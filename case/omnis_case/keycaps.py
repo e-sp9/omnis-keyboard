@@ -15,8 +15,8 @@ WIDTH = {
     "home": 16.5,
     "thumb_main": 20.66,  # 1.25u less 0.09, so that its corners meet the layers like those of a 1u key
     "thumb_sub": 16.5,
-    "click": 21.0,
-    "voice": 32.20,
+    "macro": 34.66,
+    "voice": 29.25,
 }
 THUMB = ("thumb_main", "thumb_sub")
 
@@ -27,7 +27,7 @@ KINDS = {v: k for k, v in FILES.items()}
 def kind(key):
     if key.kind == "alpha":
         return "home" if key.name == "c3r1" else "c1"
-    if key.kind in ("voice", "click"):
+    if key.kind in ("voice", "macro"):
         return key.kind
     if key.kind == "thumb":
         return "thumb_main" if key.name in ("space", "enter") else "thumb_sub"
@@ -69,8 +69,13 @@ OWN = {
 
 
 OWN["voice"] = {**OWN["thumb_main"]}
-OWN["click"] = OWN["thumb_main"].copy()
-RISE = {"voice": 0.48 + P.control_rise, "click": 1.40}
+OWN["macro"] = dict(OWN["thumb_main"], visor=0., edge=.85, flat=2.49)
+# In the print frame +Y is the long rear edge. The cross is closer to
+# that edge, clearing the encoder's two soldered mounting tabs.
+MACRO_OFFSET = .76
+MACRO_TAPER = .305
+MACRO_CLIP = 6.20
+RISE = {"voice": 0.48, "macro": 1.56}
 HEM_RELIEF = 0.36
 
 
@@ -88,7 +93,7 @@ def depth(name):
 
 def span(name):
     """Half extents of the crest, where the shoulder radius begins."""
-    r = TAPER + fit(name, "edge")
+    r = (MACRO_TAPER if name == "macro" else TAPER) + fit(name, "edge")
     return WIDTH[name] / 2 - r, depth(name) / 2 - r
 
 
@@ -117,10 +122,9 @@ def height(name, x, y):
         )
     a, b = span(name)
     u2, v2 = (x / a) ** 2, (y / b) ** 2
-    if name == "click":
-        # Set the crest so the post prints one 80 µm layer below Voice.
-        u, v = np.minimum(1, u2), np.minimum(1, v2)
-        return 11.4698703482 - 1.18 * (1 - u) * (1 - v) * (1 - 0.43 * u) * (1 - 0.43 * v)
+    if name == "macro":
+        side = ((y + MACRO_OFFSET) / b) ** 2
+        return 8.63 + RISE[name] + .37 * eased(side, .5) + .52 * (abs(x) / a) ** 2 * (1 - .87 * side)
     if name in THUMB:
         t, (one, two, side) = (7.25 - y) / 14.5, fit(name, "slope")
         return 9.61 + fit(name, "lift") - one * t - two * t * t + side * eased(u2, 0.3)
@@ -138,6 +142,13 @@ def voice_outline(inset):
     d = 8.25 - inset
     lim = 15.37 - np.sqrt(2) * inset
     return np.array([[a, -d], [b, -d], [b, lim - b], [lim - d, d], [d - lim, d], [a, lim + a]])
+
+
+def macro_outline(inset):
+    a, d = WIDTH["macro"] / 2 - inset, depth("macro") / 2 - inset
+    cut = MACRO_CLIP - (2 - np.sqrt(2)) * inset
+    return np.array([[-a, -d], [a, -d], [a, d-cut], [a-cut, d],
+                     [cut-a, d], [-a, d-cut]]) - [0., MACRO_OFFSET]
 
 
 def corners(vertices, r, seg=12, steps=26):
@@ -164,6 +175,8 @@ def corners(vertices, r, seg=12, steps=26):
 
 def contour(name, inset, straight=26, arc=12):
     """Rounded rectangle, the same vertex count at every inset."""
+    if name == "macro":
+        return corners(macro_outline(inset), CORNER-.64*inset, arc, straight)
     if name == "voice":
         return corners(voice_outline(inset), 1.75-.64*inset, arc, straight)[::-1] * [-1, 1]
     r = CORNER - 0.64 * inset
@@ -205,7 +218,7 @@ def external(name, rings=56):
             base[:, 1] *= np.where(base[:, 1] < 0, 1 - visor / base[:, 1].min(), 1)
         levels.append(np.c_[base, np.full(len(base), skirt_origin(name) + rise)])
     for t in np.linspace(0, np.pi / 2, 15):
-        xy = contour(name, (VOICE_TAPER if name == "voice" else TAPER) + edge * (1 - np.cos(t)))
+        xy = contour(name, (VOICE_TAPER if name == "voice" else MACRO_TAPER if name == "macro" else TAPER) + edge * (1 - np.cos(t)))
         levels.append(np.c_[xy, height(name, *xy.T) - edge * (1 - np.sin(t))])
     if name == "home":
         # Extra rings would not follow the bar, so refine the whole top instead.
@@ -231,9 +244,14 @@ FRONT = 0.775, 1.88  # the same at the front, the last wall of the print: it ris
 
 
 def cavity(name):
-    if name == "voice":
+    if name in ("voice", "macro"):
 
         def level(inset, front, z):
+            if name == "macro":
+                vs = macro_outline(inset)
+                vs[:2, 1] = -8.25 - MACRO_OFFSET + front
+                pts = corners(vs, .55, 6, 1)
+                return np.c_[pts, np.full(len(pts), z + RISE[name])]
             vs = voice_outline(inset)
             vs[:2, 1] = -8.25 + front
             pts = corners(vs, 0.45, 6, 1) * [-1, 1]
@@ -312,8 +330,8 @@ def slot(name):
 @cache
 def nominal(name):
     """The cap before the pockets of the ties are cut."""
-    body = external(name) - cavity(name).translate((0, 0, RISE.get(name, 0.0) if name == "click" else 0.0))
-    if name != "voice":
+    body = external(name) - cavity(name)
+    if name not in ("voice", "macro"):
         body -= marks(name)
     result = tidy((stem(name, roof(name) + 0.12) + body) - slot(name), 1e-6)
     if len(result.decompose()) != 1:

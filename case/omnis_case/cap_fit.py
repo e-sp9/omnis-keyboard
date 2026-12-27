@@ -159,7 +159,7 @@ def on_keys(side, solids, p=P, yaw=0.0):
         yield k, shell.to_world(p, lay, parts.place_on_key(p, k, solids[kind(k)]))
     if side == "left":
         for k in left_corner.keys(p):
-            turn = {"click1": yaw, "click2": -yaw, "voice": 0}[k.name]
+            turn = {"click1": yaw, "click2": -yaw, "voice": 0, "macro": 0}[k.name]
             m = solids[kind(k)].rotate((0, 180, k.rot + turn)).translate((k.u, k.v, p.corner_sink))
             yield k, g.move(m, *shell.ball_cup_frame(p, lay))
 
@@ -209,7 +209,7 @@ def spacing(a, b):
 
 
 def click_play(p):
-    return cap_checks.stem_play((p.stem_slot[0], sum(own("click", "arms")[1:])), (3.95, CROSSES[0]))
+    return cap_checks.stem_play((p.stem_slot[0], sum(own("c1", "arms")[1:])), (3.95, CROSSES[0]))
 
 
 def half(side, p, stl, files):
@@ -219,14 +219,15 @@ def half(side, p, stl, files):
     and all heights in between.
     """
     from . import keycaps
-    solids = {k: envelope(scarred(k, stl)) for k in WIDTH if k != "voice"}
+    solids = {k: envelope(scarred(k, stl)) for k in WIDTH if k not in ("macro", "voice")}
     if side == "left":
         # The skirt narrows towards the roof. Its cavity at full depression
         # stays clear of both bosses throughout the stroke. Keep the post.
-        cap = scarred("voice", stl)
-        cavity = keycaps.cavity("voice").translate((0, 0, -DOWN))
-        column = Manifold.cylinder(roof("voice") - POST + DOWN + UP, 2.61, 2.61, 96)
-        solids["voice"] = (envelope(cap) - cavity) + column.translate((0, 0, POST - DOWN))
+        for name in ("voice", "macro"):
+            cap = scarred(name, stl)
+            cavity = keycaps.cavity(name).translate((0, 0, -DOWN))
+            column = Manifold.cylinder(roof(name) - POST + DOWN + UP, 2.61, 2.61, 96)
+            solids[name] = (envelope(cap) - cavity) + column.translate((0, 0, POST - DOWN))
     housing = Manifold.hull_points(np.vstack([np.asarray(m.to_mesh64().vert_properties)[:, :3] for m in parts.switch(p, p.sw_height_tol)[:1]]))
     obstacles, used = pose(side, p, stl, files)
     counts, worst, least, places = Counter(), Counter(), {}, {}
@@ -254,7 +255,7 @@ def half(side, p, stl, files):
         play = click_play(p)
         for yaw in (play, -play):
             posed = {k: m for k, m in on_keys(side, solids, p, yaw=yaw)}
-            clicks = [k for k in posed if k.name.startswith("click")]
+            clicks = left_corner.clicks(p)
             voice = next(m for k, m in posed.items() if k.name == "voice")
             compare("turned_pair", *(posed[k] for k in clicks))
             for k in clicks:
@@ -281,6 +282,8 @@ def surface(name, stl):
     cap = exported(name, stl)[1]
     a, b = (6., 6.75) if name == "voice" else span(name)
 
+    if name == "macro":
+        a, b = 11., 6.
     def top(x, y):
         return cap.ray_cast((x, y, 14), (x, y, 0))[0].position[2]
 
@@ -296,7 +299,7 @@ def surface(name, stl):
     if name in THUMB or name == "voice":
         run = np.r_[rows["front"][::-1], rows["back"][1:]]
         require(np.all(np.diff(run) > 0), name, "slope")
-    elif name != "home":
+    elif name not in ("home", "macro"):
         require(all(np.diff(v).min() > -1e-3 for v in rows.values()), name, "ridge")
     slope = max(np.degrees(np.arctan(np.gradient(v, ray * r))).max() for v, r in ((rows["x"], a), (rows["back"], b)))
     report["steepest_deg"] = round(float(slope), 1)
@@ -328,7 +331,7 @@ def switches(name, stl):
         require((down ^ housing).volume() < 1e-7 and (down ^ ring).volume() < 1e-7, name, label, "housing")
         require(gap >= GAP, name, label, gap)
         data[label + "_gap_mm"] = round(gap, 4)
-        if name == "click" and label == "limit":
+        if name == "c1" and label == "limit":
             # The housing widens towards the PCB, so full travel is the limiting height.
             play = click_play(P)
             data["play_deg"] = round(play, 4)
@@ -454,7 +457,7 @@ def verify(p, stl, files):
         }
     actual = Counter(key[0] for h in report["case"].values() for key in h["keys"].values())
     want = Counter(n for k in cap_plates.ROWS if k.startswith("06") for n, _, _ in cap_plates.seats(k))
-    require(actual == want and actual.total() == 39, actual, want)
+    require(actual == want and actual.total() == 40, actual, want)
     rest = set(files) - set().union(*(h["files"] for h in report["case"].values()))
     require(all("fit_" in n or n.startswith("keycap_") for n in rest), rest)
     return report

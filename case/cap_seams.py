@@ -11,7 +11,7 @@ ENFORCE, BLOCK = "4", "8"
 # Slicer path simplification plus two microns for rounded XY coordinates.
 CONTACT_MARGIN = float(cap_plates.PROCESS["resolution"]) + 0.002
 # The voice bar must have no exposed starts, including the clipped shoulders.
-FRONT_LIMIT = {"thumb_sub": 1, "thumb_main": 2, "voice": 0}
+FRONT_LIMIT = {"thumb_sub": 1, "thumb_main": 2, "voice": 0, "macro": 0}
 
 
 def paint(kind, mesh, translation):

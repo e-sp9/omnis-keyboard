@@ -32,13 +32,13 @@ def check_cap_sizes(p: Params, stl, files, read) -> int:
             gap = lay_mod.well_gap(p, key)
             positions.append((side, key, (w - 2 * gap, d - 2 * gap)))
 
-    # The corner has three separate openings. Derive the nominal size from the role,
+    # The corner has four separate openings. Derive the nominal size from the role,
     # independently of both the assigned STL and the placement rectangle.
-    expected = {"click": (21.0, p.cap), "voice": (32.20, p.cap)}
+    expected = {"alpha": (p.cap, p.cap), "voice": (29.25, p.cap), "macro": (34.66, p.cap)}
     for key, spec in zip(c.keys(p), p.corner_keys, strict=True):
         positions.append(("left", key, expected[spec[1]]))
 
-    keycaps.require(len(positions) == 39, "key count", len(positions))
+    keycaps.require(len(positions) == 40, "key count", len(positions))
     for side, key, target in positions:
         name = keycaps.kind(key)
         width, depth = sizes[name]
@@ -147,6 +147,65 @@ def _well_gaps(section: CrossSection, key, cap_w: float, cap_d: float) -> list[f
     return out
 
 
+def all_edges(rep, p, stl, files, read, caps):
+    """Sweep the fixed seats backwards, once, to cover a continuous 3.20 mm stroke."""
+    from itertools import product
+    from . import analysis, cap_fit, rear_checks
+
+    angles = ((0, 0, 0), (-3, 0, 0), (3, 0, 0), (0, -3, 0), (0, 3, 0))
+    count, worst = 0, 0.
+    solids = {k: caps[n] for k, n in keycaps.FILES.items()}
+    for side in assembly.SIDES:
+        lay = assembly.layout(p, side)
+        plate = _plate_local(read, stl, files, side, p)
+        swept = rear_checks.travel(plate, 2, 0., 3.20)
+        for key in lay.keys:
+            cap = solids[keycaps.kind(key)]
+            pivot = np.array([0., 0., cap.bounding_box()[2]])
+            for angle in angles:
+                rocked = cap.translate(-pivot).rotate(angle).translate(pivot)
+                hit = abs((parts.place_on_key(p, key, rocked) ^ swept).volume())
+                worst = max(worst, hit)
+                rep.expect(hit < .0005, f"{side} {key.name} 端押し {angle} 干渉 {hit:.5f} mm³")
+            count += 1
+    module = read(stl / files["left_corner_module"])[1]
+    frame = read(stl / files["left_control_frame"])[1].translate((0, 0, -HEIGHT))
+    # Only the front 4 mm can meet the moving skirts or the end of the post.
+    swept = rear_checks.travel((module + frame).trim_by_plane((0, 0, -1), -4.5), 2, -3.20, 0.)
+    for key in c.keys(p):
+        bar = solids[keycaps.kind(key)].rotate((0, 180, key.rot)).translate((key.u, key.v, p.corner_sink))
+        pivot = np.array([key.u, key.v, bar.bounding_box()[5]])
+        gaps = []
+        for angle in angles:
+            rocked = bar.translate(-pivot).rotate(angle).translate(pivot)
+            hit = abs((rocked ^ swept).volume())
+            worst = max(worst, hit)
+            rep.expect(hit < .0005, f"{key.name} 端押し {angle} 干渉 {hit:.5f} mm³")
+            if key.kind == "macro":
+                gaps.append(rocked.min_gap(swept, 2))
+        if gaps:
+            rep.add(f"- マクロの端押しで04a・04bまで縦 {min(gaps[1:3]):.3f} mm、横 {min(gaps[3:]):.3f} mm。")
+        count += 1
+    rep.expect(count == 40, "端押し検査の対象数")
+    rep.add(f"- 全{count}キーを前後左右に各3°傾けて0〜3.20 mm連続で押したとき、プレート・04a・04bとの最大干渉 {worst:.3f} mm³。")
+
+    lay = assembly.layout(p, "left")
+    support = (*analysis.mass_and_cg(p, "left"), *analysis.support_polygon(p, lay, "centres"))
+    r, o = shell.ball_cup_frame(p, lay)
+    forces = {}
+    for key, installed in cap_fit.on_keys("left", solids, p):
+        if key.kind == "macro":
+            # Include the four virtual corners beyond the two 45 degree cuts.
+            local = geom.move(installed, r.T, -r.T @ o)
+            points = (r @ xyz + o for xyz in product(*zip(*np.reshape(local.bounding_box(), (2, 3)))))
+        else:
+            points = product(*zip(*np.reshape(installed.bounding_box(), (2, 3))))
+        forces[key.name] = min(analysis.tip_force(np.array(q), [0, 0, -1], *support)[0] for q in points)
+    rep.expect(len(forces) == 22 and min(forces.values()) > 4, "左キーの外接角での鉛直転倒荷重")
+    rep.add(f"- ゴム足の中心で支持し、外接角を鉛直に押すと、転倒開始は左22キーで最小 {min(forces.values()):.3f} N、"
+            f"マクロで {forces['macro']:.3f} N。")
+
+
 def thumb_edge(rep, cap, plate, name):
     """Plate and delivered cap in switch coordinates. Pivot about the lower end of the post."""
     from .rear_checks import travel
@@ -210,6 +269,7 @@ def wide_thumbs(rep, p: Params, stl, files: dict, read) -> None:
     up = housing(p)
     presses = (0.0, p.sw_travel, p.travel_max + p.sw_stem_tol)
     caps_local = {name: read(stl / files[name])[1] for name in keycaps.FILES.values()}
+    all_edges(rep, p, stl, files, read, caps_local)
     for side in assembly.SIDES:
         lay = assembly.layout(p, side)
         plate = _plate_local(read, stl, files, side, p)
@@ -272,7 +332,7 @@ def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
     r, o = shell.ball_cup_frame(p, lay)
     local = lambda m: geom.move(m, r.T, -r.T @ o)
     module = read(stl / files["left_corner_module"])[1]
-    module += read(stl / files["left_control_frame"])[1].translate((0, 0, -HEIGHT - p.control_rise))
+    module += read(stl / files["left_control_frame"])[1].translate((0, 0, -HEIGHT))
     base = local(read(stl / files["left_base"])[1].translate((0.0, 0.0, p.foot_h)))
     wheel = geom.move(c.dial_print(p, read(stl / files["left_wheel"])[1]), *c.dial_frame(p))
     keys = {k.name: k for k in c.keys(p)}
@@ -296,7 +356,7 @@ def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
         bar = cap(name)
         throat = c.cap_window(p, key)
         actual = max(
-            (geom.rect(key.u, key.v, 22.0, 17.4) - module.slice(-2.4)).decompose(),
+            (geom.rect(key.u, key.v, 22.0, 17.4) - module.slice(-.4)).decompose(),
             key=lambda q: q.area(),
             default=CrossSection(),
         )
@@ -374,7 +434,7 @@ def inspect(rep, p, stl, files):
     for k, v in report["caps"].items():
         rep.add(f"- {keycaps.FILES[k]} 公差端のハウジングとのすき間 {v['limit_gap_mm']:.4f} mm、"
                 f"軸筒とリングのすき間 {v['post_in_ring_mm']:.3f} mm。")
-    click = report["caps"]["click"]
+    click = report["caps"]["c1"]
     gaps = report["case"]["left"]["clearance_mm"]
     rep.add(f"- クリックを逆向きに各 {click['play_deg']}° 回したときの最小すき間（mm）は、"
             f"相互 {gaps['turned_pair']}、八角枠 {gaps['turned_control_frame']}、"

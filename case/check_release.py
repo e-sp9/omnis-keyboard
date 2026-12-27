@@ -14,24 +14,17 @@ from omnis_case.params import DEFAULT
 BEFORE_FOAM = "7e101d8607d8c33565f2f40975913d64efae575d"
 BEFORE_STAGGER = "d5f379f6411e5ca4c4ae03d49da5befc0ad27873"
 BASE = "05f357488899b48a23857ff6785f91261a46df5a"
-BEFORE_CLAMP = "a4824cc11e3cc2287dc44213d9c691585c4da6ae"
-ADDED = {"keycap_click.stl"}
+ADDED = {"keycap_macro.stl"}
 PILOTS = {
-    "left_corner_clamp.stl": "b8fe86b48e478d36d89429130c4eb33b6faf7ef5c4345b029c71bf4d8a71d5f9",
-    "keycap_click.stl": "1740f5840aa2ec9306831ef1264aa8027df178c788ef9955a102642fd23145be",
+    "keycap_macro.stl": "aa95361457fae50e25907c8a6334ec3a76498957c49b8672a9bcd64229d8f011",
     "keycap_thumb_main.stl": "182d01cb533c07b33dfab3a43ab5531f15051747534cfdb78457e44b61d736ae",
-    "keycap_voice.stl": "3cc8925debf298f8fec7b92ea152fc0c24d57c5ca6e6775cb8be573256c489ff",
-    "left_base.stl": "01c547c6917541ca19c2ad1114241c9b8d25d285212ee365f1c6fba1800f8bb1",
-    "left_control_frame.stl": "bcda726ac52c7278472f6daf7ca00e7e94cdb9e7ebab2a87b6afca8b57648ab7",
-    "left_corner_module.stl": "84d30b751a88af9819187b847e048d31346572180b08978f46cb9d69cf96282a",
-    "left_encoder_retainer.stl": "655d325b2b3c2d142381a2f60d082f59ea381a6d20994d0857f049908de488bf",
+    "left_control_frame.stl": "f87fc6f498fcd80150c59d50c47aba71546ca43a7535d8cc81d1cf2ccdf8cd7f",
+    "left_corner_module.stl": "66fe6cc068c15da924c3378c084f0af72209bfcff91323dd77d4163b486717d2",
 }
 PROJECTS_CHANGED = {
-    "01a_left_case.3mf": "f438b38f0cc2b47795fceb35888f10c2683f0dfc1ccd923937465f133386a325",
-    "04a_left_corner_module.3mf": "5509c85d9052ccfa732badc2310b6bd5ce00a6cdfa6fb911252dfe60e91facc3",
-    "04b_left_corner_bezel.3mf": "2eb651d3fb7172d2424e74502acb2892525b9f11b03e507f5a160a67a7dc5dc1",
-    "04c_small_parts.3mf": "3b57245809e2237f4a98e92741eb5257c67e1a4dd8e51cae3992069e88307a04",
-    "06_keycaps.3mf": "bda938fad735f2ffe1fd89514aae4485feda58df83f663f48f393d60077316b6",
+    "04a_left_corner_module.3mf": "08ba3b151a35c87547c9750cc0ed31c338e32bd4a85ef4c0a3526a1648384d6b",
+    "04b_left_corner_bezel.3mf": "881bf50c694e7409cb5a54fde805554f8d98f2e2087736c20e532537e67debda",
+    "06_keycaps.3mf": "b44eeac6fc66f9afced281caad94f0c3412164d9de87237d683e441a026ed607",
 }
 HERE = Path(__file__).resolve().parent
 
@@ -79,15 +72,6 @@ def check_upper(old, new, side):
     for axis, (previous, current) in enumerate(zip(a, b, strict=True)):
         if axis == 2:
             previous, current = previous - rear, current - rear
-        if side == "left":
-            from omnis_case import assembly, control_frame
-            import build
-
-            land = control_frame.apron(DEFAULT, assembly.layout(DEFAULT, side))
-            mesh = build.to_trimesh(land.translate((0, 0, -DEFAULT.foot_h)))
-            front = mesh.triangles[mesh.face_normals[:, axis] > 0]
-            patch = shapely.union_all(shapely.polygons(np.delete(front, axis, axis=2))).buffer(.00001)
-            previous, current = previous - patch, current - patch
         if (previous ^ current).area > .0005 or previous.hausdorff_distance(current) > .00001:
             raise ValueError(f"Silhouette changed: {side}, axis {axis}")
 
@@ -137,7 +121,6 @@ def verify(folder, repeat):
     if p != DEFAULT or len(expected) != 29:
         raise ValueError("既定値の29点が必要です")
     verify_corner_changes(folder, expected, PILOTS.keys() - ADDED, added=ADDED)
-    verify_corner_changes(folder, expected, {"left_corner_clamp.stl"}, base=BEFORE_CLAMP)
     # Recreate the exact former STLs before using their solids as the datum in check.py.
     import build
     from omnis_case import assembly, foam, geom, plate
@@ -149,7 +132,8 @@ def verify(folder, repeat):
             raise ValueError(f"Changed {side} reference plate")
         for kind in foam.KINDS:
             path = foam.FOLDER / f"{side}_{kind}.svg"
-            if path.read_bytes() != foam.sheet(side, kind):
+            baseline = subprocess.check_output(["git", "show", f"{BASE}:case/foam/{path.name}"], cwd=HERE)
+            if path.read_bytes() != foam.sheet(side, kind) or path.read_bytes() != baseline:
                 raise ValueError(f"Stale foam template: {path}")
     for path in (folder, repeat):
         if {file.name for file in path.iterdir()} != expected | {manifest.NAME}:
@@ -191,7 +175,6 @@ def verify_projects(repeat):
         raise ValueError("Supply an independent 3MF build")
     expected = {f"{name}.3mf" for name in PLATES}
     verify_corner_changes(PROJECTS, expected, PROJECTS_CHANGED.keys())
-    verify_corner_changes(PROJECTS, expected, {"04c_small_parts.3mf"}, base=BEFORE_CLAMP)
     if len(expected) != 12 or {part for items in PLATES.values() for part, _, _ in items} != set(manifest.PARTS):
         raise ValueError("Unexpected production set")
     for folder in (PROJECTS, repeat):

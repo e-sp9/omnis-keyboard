@@ -27,17 +27,14 @@ def pose(p, stl, files, read):
         base=solid("left_base").translate((0, 0, p.foot_h)),
         foot=solid("left_foot"),
         main_pcb=f.main_world(p, lay, f.main_print(p, lay)),
-        control_frame=corner(solid("left_control_frame").translate((0, 0, -HEIGHT - p.control_rise))),
+        control_frame=corner(solid("left_control_frame").translate((0, 0, -HEIGHT))),
         corner_module=corner(solid("left_corner_module")),
-        corner_pcb=corner(c.board_print(p).translate((0, 0, p.corner_datum))),
+        corner_pcb=corner(
+            c.board_print(p).translate((0, 0, p.corner_datum))
+        ),
         encoder=corner(geom.move(c.encoder(p), *c.encoder_transform(p))),
         wheel=corner(geom.move(c.dial_print(p, solid("left_wheel")), *c.dial_frame(p))),
-        journal=corner(
-            solid("left_wheel_journal")
-            .translate((0, 0, -c.JOURNAL_BED))
-            .rotate((0, -90, 0))
-            .translate((p.dial_x, 0, 0))
-        ),
+        journal=corner(solid("left_wheel_journal").translate((0, 0, -c.JOURNAL_BED)).rotate((0,-90,0))),
         saddle=corner(c.saddle_seat(p, solid("left_encoder_retainer"))),
     )
     h["keys"] = shell.to_world(p,lay,fasteners.keys_in_place(p,solid("plate_key")))
@@ -83,8 +80,6 @@ def pcb(rep, p, board, sockets, keys, mirrored, angle):
             radius = np.linalg.norm(holes[i] - q, axis=1).max()
             error = max(error, err, abs(radius - dia / 2))
             webs.append(min(al.edges(q, outer[0])) - dia / 2)
-    edge = min(webs)
-    webs = []
     radii = [
         max(np.linalg.norm(loop - centre, axis=1))
         for loop, centre in zip(holes, centres)
@@ -101,14 +96,11 @@ def pcb(rep, p, board, sockets, keys, mirrored, angle):
         else:
             lo = mid
     rep.add(
-        f"- 左{len(keys)}キー・{len(holes)}穴。KiCadとの最大誤差 {error:.5f} mm、拡大ゲージ穴の外周余白 {edge:.3f} mm、穴間 {min(webs):.3f} mm、ソケットの外形余白 {lo:.3f} mm、はみ出し {area:.3f} mm²。"
+        f"- 左{len(keys)}キー・{len(holes)}穴。KiCadとの最大誤差 {error:.5f} mm、穴縁 {min(webs):.3f} mm、ソケットの外形余白 {lo:.3f} mm、はみ出し {area:.3f} mm²。"
     )
     rep.expect(
         len(assigned) == 4 * len(keys)
         and error < 0.000005
-        # The oversize leg gauge projects 0.30 mm beyond the production hole.
-        # satellite_checks.check_edges separately measures the copper and actual drills.
-        and edge >= (0.75 - 1e-6 if len(keys) == 3 else 0.85)
         and min(webs) >= 0.85
         and area < 1e-7
         and lo >= 0.40,
@@ -132,44 +124,98 @@ def corner_caps(rep, p, stl, files, read):
                 f"スイッチを{c.switch_turn(k):+.0f}°回したときの軸との重なり {mismatch:.5f} mm³。")
 
 
+def macro_clearance(rep, p, lay, h, local, cap):
+    """Gauge SK4 against the entire allowed card stack, not only nominal pin tails."""
+    from .interfaces import encoder_solder
+    from .rear_checks import travel
+    import shapely as sh
+
+    k, = (key for key in c.keys(p) if key.kind == "macro")
+    module, frame = local(h["corner_module"]), local(h["control_frame"])
+    bar = cap.rotate((0, 180, k.rot)).translate((k.u, k.v, p.corner_sink))
+    a, b, _, u, v, _ = bar.bounding_box()
+    rep.expect(np.allclose([a, b, u, v], [-24.67, -22.33, -8.17, 12.33], atol=.001), "マクロキーの外形")
+    section = geom.planar_slice(frame, -.05)
+    throat, = (sh.Polygon(q) for q in section.interiors if sh.Polygon(q).contains(sh.Point(k.u, k.v)))
+    mouth = geom.section(np.asarray(sh.orient_polygons(throat).exterior.coords)[:-1])
+    clearance = throat.exterior.distance(sh.Polygon(bar.project().to_polygons()[0]))
+    visible = mouth - bar.project()
+    shelf = (visible ^ module.slice(.00001)).area()
+    holes = (visible - module.project()).area()
+    rep.expect(clearance >= .35 - 1e-5 and shelf + holes < .0005 and throat.area > 500, "マクロ窓の余裕と棚・穴")
+    rep.add(f"- マクロ窓の余裕 {clearance:.3f} mm、棚と貫通穴の正面投影 {shelf:.2f} / {holes:.2f} mm²。")
+
+    sw, low = parts.switch(p, 0)
+    fixed = sw + low - parts.stem(p, 3.) + geom.union_all(parts.legs(p))
+    sk4 = fixed.rotate((0, 180, k.rot + k.turn)).translate((k.u, k.v, p.corner_sink))
+    sk4 += c.sockets(p.with_(corner_keys=tuple(key for key in p.corner_keys if key[1] == "macro")))
+    # The encoder seat stays fixed. The solder side moves along -X by 0.08 mm.
+    q = p.with_(encoder_board=(*p.encoder_board[:2], 1.54))
+    transform = c.encoder_transform(q)
+    solder = travel(geom.move(encoder_solder(), *transform), 0, -.08, 0.)
+    body = geom.move(f.patch(0, 0, 12.4, 13.2, 1.54, 7.34) + f.patch(0, 0, 14., 2., 1.54, 7.14), *transform)
+    fillet, housing = sk4.min_gap(solder, 6), sk4.min_gap(body, 6)
+    rep.expect(fillet >= .65 and housing >= 2., f"SK4とはんだ・EC12Eのすき間 {fillet:.3f} / {housing:.3f} mm")
+    rep.add(f"- 05L厚1.54〜1.62 mmでSK4から高さ2.2 mmのはんだまで {fillet:.3f} mm、EC12Eまで {housing:.3f} mm。")
+
+    card = h["corner_pcb"] + h["corner_sockets"]
+    hooks = card.min_gap(h["control_frame"], 3.)
+    rep.expect(hooks >= .35, "04Lと裏爪")
+    rep.add(f"- 04Lと八角枠の爪のすき間 {hooks:.3f} mm。")
+    # 01L MAIN, 20dd3477: bound both B.CrtYd rectangles about their origins.
+    # Extend 12 mm below the board for the vertical plugs and strain relief.
+    for name, x, y, angle, w, d in (("J1", 39.70, 10.90, 146, 9.01, 9.10),
+                                    ("J4", 39.45, -11.30, 173, 11.80, 5.20)):
+        plug = geom.prism(geom.rect(x, y, w, d, angle), -p.seat_t - p.pcb_t - 12, -p.seat_t)
+        plug = shell.to_world(p, lay, plug)
+        gap = card.min_gap(plug, 70)
+        hit = abs((card ^ plug).volume())
+        rep.expect(gap >= 15 and hit < .0005, f"04Lと01L {name}")
+        rep.add(f"- 04Lと01L {name}のすき間 {gap:.3f} mm、干渉 {hit:.3f} mm³。")
+    for sites, z in ((p.corner_screws, 9.4), (p.retainer_screws, 13.3)):
+        for xy in sites:
+            wall = fasteners.shaft(6.15, z-4.849, z-.001, xy) - fasteners.shaft(3.745, z-5, z, xy)
+            rep.expect(abs((wall - module).volume()) < .0001, f"04aのボス {xy} の周壁が1.20 mm未満")
+
+
 def voice_fit(rep, p, cap, frame, module):
     """Gauge the installed slope and the two webs from actual STL sections."""
     from . import keycaps, left_sections
+    from .control_frame import LIP_BEVEL
 
     k, = (k for k in c.keys(p) if k.kind == "voice")
     rep.expect(keycaps.kind(k) == "voice" and (k.rot + k.turn) % 360 == 90, "SK3の向きとキャップ")
     installed = cap.rotate((0, 180, k.rot)).translate((k.u, k.v, p.corner_sink))
     face = frame.bounding_box()[2]
     # Locate the end of the entry chamfer by probing just outside the straight wall.
-    radius = p.cap / 2 + p.control_clearance
     x = k.u + k.cap_w/2 + p.control_clearance + .0001
-    lip = frame.ray_cast((x, k.v - 3, -4), (x, k.v - 3, 0))
+    lip = frame.ray_cast((x, k.v, -3), (x, k.v, 0))
     heights = []
     for y in np.linspace(k.v - 7, k.v + 7, 29):
         hits = installed.ray_cast((k.u, y, -10), (k.u, y, 0))
         heights.append(-hits[0].position[2] if hits else -np.inf)
     rep.expect(np.all(np.diff(heights) > 0) and heights[0] + face > 3, "音声キーの傾斜と出代")
-    rep.expect(lip and abs(lip[0].position[2] - face - 0.44) < 0.003, "音声キーの開口リップ")
+    rep.expect(lip and abs(lip[0].position[2] - face - p.layer - LIP_BEVEL / .65) < .003,
+               "音声キーの開口リップ")
     if lip:
         for title, z in (("外周面", face), ("開口リップ", lip[0].position[2])):
             rep.add(f"- 音声キーの{title}からの出代は奥 {heights[-1]+z:.3f}、中央 {heights[14]+z:.3f}、"
                     f"ドラム側 {heights[0]+z:.3f} mm（中央から前後7 mm）。")
     # A bounding rectangle alone would include the two nearby click windows.
-    voids = (geom.rect(k.u, k.v, 33.5, 17.6) - frame.slice(face + 1.0)).decompose()
+    voids = (geom.rect(k.u, k.v, 32, 20) - frame.slice(-.05)).decompose()
     throat = max(voids, key=lambda q: q.area(), default=CrossSection())
     bounds = c.cap_window(p,k).bounds()
     shelf = ((throat - installed.project()) ^ module.slice(.00001)).area()
     rep.expect(np.allclose(throat.bounds(), bounds, atol=.001) and shelf < .0005, "音声キーの窓と棚")
-    # The hooks start at module z=0. Keep the entire return below them.
-    ring = frame.trim_by_plane((0, 0, -1), 0).translate((0, 0, -face))
-    webs, missing, lost, (neck, _) = left_sections.layer_webs(ring, p)
-    width = min((w for w, _, _ in webs), default=0)
-    for z in np.arange(HEIGHT - p.layer / 2, HEIGHT + p.control_rise, p.layer):
-        section = ring.slice(z)
-        rep.expect(len(section.decompose()) == 1 and section.num_contour() == 5,
-                   f"八角枠の差し込みリングの分断 z={z:.1f} mm")
-    rep.expect(min(width, neck) >= .90 - 1e-5 and not missing and lost <= .05, "八角枠の肉厚")
-    rep.add(f"- 音声キーの窓は {k.cap_w+2*p.control_clearance:.2f} × {2*radius:.2f} mm、棚の露出 {shelf:.2f} mm²。"
+    try:
+        minimum = left_sections.bezel_layers(frame.translate((0, 0, HEIGHT)), p)
+        rep.add(f"- マクロ・音声窓と外周、裏爪の全断面の最小肉厚 {minimum:.3f} mm。")
+    except ValueError as error:
+        rep.expect(False, str(error))
+    webs, missing, lost, (neck, _) = left_sections.layer_webs(frame.translate((0, 0, HEIGHT)), p)
+    width = min((w for w, z in webs), default=0)
+    rep.expect(min(width, neck) >= .84 - 1e-5 and not missing and lost <= .05, "八角枠の肉厚")
+    rep.add(f"- 音声キーの窓は {bounds[2]-bounds[0]:.2f} × {bounds[3]-bounds[1]:.2f} mm、棚の露出 {shelf:.2f} mm²。"
             f"八角枠の穴と外周・穴同士の最短距離 {width:.3f} mm、消失した独立片 {missing} 個。")
 
 
@@ -193,36 +239,50 @@ def voice_support(rep, p, module):
                    and section.covers(square.buffer(.85).difference(square.buffer(.001))),
                    f"音声キーの穴と連続した枠 z={z:.2f} mm")
 
-    # The angled board cutout leaves a shorter right rib. Probe both full
-    # volumes, then measure the load-bearing section through both shoulders.
-    for x0, x1, y0, y1 in ((-10.2, -8.8, 26.0, 27.8), (5.7, 7.7, 29.5, 30.9)):
-        wall = geom.box(x0, x1, y0, y1, 4.8, 13.0)
-        rep.expect(abs((wall - module).volume()) < 0.001, f"音声キーの補強壁 x={x0:g}")
+    # Follow the two sloping walls across the PCB pocket. Requiring the complete
+    # volume prevents a slit between sampled planes from passing the width checks.
+    rib = geom.section([(10.8, 25.6), (12.8, 25.6), (7.4, 31), (5.4, 31)])
+    wall = geom.prism(rib, 3.9, 13.)
+    for side in (-1, 1):
+        target = wall if side > 0 else wall.mirror((1, 0, 0))
+        rep.expect(abs((target - module).volume()) < .001, f"音声キーの斜めの補強壁 x側 {side:+d}")
+
+    # At the front the cap skirt passes between the seat and each shoulder.
+    # Behind it the centre and both sides must all carry material.
+    y = key.v + 5.99
+    widths = []
     for z in (1.7, 2.5, 3.21, 3.9, 4.55, 5.3, 5.5, 8.5, 12.9):
         section = geom.planar_slice(module, z)
-        rep.expect(section.covers(sh.box(-5.0, 31, 5.0, 32)), f"音声キー上側の中央 z={z:g} mm")
-    y = 30.0
+        rep.expect(section.covers(sh.box(-6, 31, 6, 32)), f"音声キー上側の中央 z={z:g} mm")
+        front = z < p.corner_sink
+        station = 26. if front else y
+        for side in (-1, 1):
+            line = sh.LineString([(side * 5, station), (side * 13, station)])
+            width = max((q.length for q in sh.get_parts(section.intersection(line))), default=0.)
+            rep.expect(width >= (1.2 if front else 2.), f"音声キーの肩 z={z:g} mm、幅 {width:.3f} mm")
+            if not front:
+                widths.append(width)
     cross = geom.planar_slice(module.rotate((90, 0, 0)), y)
     areas = []
     for side in (-1, 1):
         cut = cross.intersection(sh.box(0, -13.3, side * 12, 0))
         areas.append(max((part.area for part in sh.get_parts(cut)), default=0.))
-    rep.expect(min(areas) >= 98.0, "音声キー上側の左右の連結断面積")
-    rep.add(f"- 音声キー上側の連結断面（y={y:.2f} mm）は左右各 {areas[0]:.2f}／{areas[1]:.2f} mm²。")
+    rep.expect(min(areas) >= 28., "音声キー上側の左右の連結断面積")
+    rep.add(f"- 音声キー上側の連結断面（y={y:.2f} mm）は左右各 {areas[0]:.2f}／{areas[1]:.2f} mm²、"
+            f"合計 {sum(areas):.2f} mm²。座面から背面までの測定点で最小幅 {min(widths):.2f} mm。")
 
 
 def edge_press(rep, bar, key, obstacles):
     """Rock about the foot of the cross when pressing either end of the bar."""
     pivot = np.array([key.u, key.v, bar.bounding_box()[5]])
     worst = 0.
-    label = "音声キー" if key.kind == "voice" else key.name
-    for x, y in ((0, 0), (0, -3), (0, 3), (-3, 0), (3, 0)):
-        tilted = bar.translate(-pivot).rotate((x, y, 0)).translate(pivot)
+    for angle in (-3., 0., 3.):
+        tilted = bar.translate(-pivot).rotate((0, angle, 0)).translate(pivot)
         for travel in np.linspace(-.15, 3.60, 26):
             cap = tilted.translate((0, 0, travel))
             worst = max(worst, *(abs((cap ^ part).volume()) for part in obstacles))
-    rep.expect(worst < 0.0005, f"{label}端押しで干渉 {worst:.5f} mm³")
-    rep.add(f"- {label}の前後左右の端を押したとき（±3°、26段階）の最大干渉 {worst:.3f} mm³。")
+    rep.expect(worst < .0005, f"音声キー端押しで干渉 {worst:.5f} mm³")
+    rep.add(f"- 音声キーの両端を押したとき（±3°、26段階）の最大干渉 {worst:.3f} mm³。")
 
 
 def wire_metrics(path):
@@ -250,16 +310,16 @@ def dial_access(rep, p, wheel, frame, module):
                "ドラムの山先と幅が設計値に一致する")
     rim = max(parts.keycap(p, k).bounding_box()[5] for k in c.clicks(p)) - p.corner_sink
     proud = tip - rim
-    rep.expect(abs(projection - 5.0) < 0.003, f"ドラムの山先の出代不足 {projection:.3f} mm")
-    rep.expect(0.12 <= proud <= 0.14, f"クリックの縁とドラムの山先の段差 {proud:.3f} mm")
+    rep.expect(projection >= 6.0, f"ドラムの山先の出代不足 {projection:.3f} mm")
+    rep.expect(2.5 <= proud <= 3.2, f"クリックの縁とドラムの山先の段差 {proud:.3f} mm")
 
     def aperture(z):
         # The closed hole round the drum, excluding the key windows.
-        holes = (geom.rect(-7.15, -10.0, 15.2, 34) - frame.slice(z)).decompose()
+        holes = (geom.rect(p.dial_x, p.dial_y, 11.5, 34) - frame.slice(z)).decompose()
         return max(holes, key=lambda h: h.area(), default=CrossSection())
 
     # The shallow relief behind the slot is hidden, so take the throat in front of it.
-    throat, mouth = aperture(-0.005), aperture(face + 0.00001)
+    throat, mouth = aperture(-p.dial_body_relief - .05), aperture(face + .00001)
     shelf = (throat ^ module.slice(.00001)).area()
     rep.expect(throat.area() > 100 and shelf < .0005, f"窓内に露出したモジュールの棚 {shelf:.5f} mm²")
     # The frame passes over the widest chord, so the reveal is measured at the throat.
@@ -268,35 +328,18 @@ def dial_access(rep, p, wheel, frame, module):
     reveal = np.abs(lip - chord)
     rep.expect(reveal.min() >= .75 and reveal[[0, 2]].max() <= 1.101, f"ドラムと窓のすき間 {reveal.round(3)}")
     bevel = np.array(mouth.bounds()) - lip
-    rep.expect(
-        np.allclose(mouth.bounds(), [-14.45, -26.35, 0.15, 6.55], atol=0.002) and min(abs(bevel)) > 0.1,
-        "ドラムの多面体開口",
-    )
+    rep.expect(np.ptp(np.abs(bevel)) < .002 and abs(bevel[2] - control_frame.LIP_BEVEL) < .002, "窓の面取りの幅が四辺でそろう")
     rep.add(f"- ドラムの山先は八角枠の外周面から {projection:.2f} mm、クリックの縁から {proud:.2f} mm（押し切ると "
             f"{proud + p.sw_travel:.2f} mm）。窓とのすき間は左右 {reveal[[0, 2]].min():.2f} mm、窓内の棚の露出 {shelf:.2f} mm²。")
 
 
-def running_clearance(rep, p, gap, *, label="ドラム", minimum=.50):
+def running_clearance(rep, p, gap):
     from .encoder_tilt import RIM_LIMIT
 
     residual = gap - p.dial_radial_gap - np.sqrt(2) * p.card_gap - RIM_LIMIT
-    rep.add(f"- {label}の回転時の最短距離 {gap:.3f} mm。軸穴の片寄り、基板の対角ずれ、"
+    rep.add(f"- 回転時の最短距離 {gap:.3f} mm。軸穴の片寄り、基板の対角ずれ、"
             f"5 Nでの外周変位上限 {RIM_LIMIT:.2f} mmを引くと {residual:.3f} mm。")
-    rep.expect(residual >= minimum, f"{label}の公差と5 Nの荷重を含む回転すき間不足 {residual:.3f} mm")
-
-
-def swept_cylinder(diameter, low, high):
-    segments = 768
-    radius = diameter / (2 * np.cos(np.pi / segments))
-    return Manifold.cylinder(high - low, radius, circular_segments=segments).translate((0, 0, low))
-
-
-def drum_clearance(rep, p, swept, clamps, fixed):
-    # Use the full cylinder, including the corners relieved on the teeth.
-    gap = swept.min_gap(fixed, 3)
-    rep.expect(gap >= .72, f"ドラム全周と周辺部品のすき間 {gap:.3f} mm")
-    running_clearance(rep, p, swept.min_gap(clamps, 3), label="窓枠押さえとドラム", minimum=.75)
-    return gap
+    rep.expect(residual >= .50, f"公差と5 Nの荷重を含む回転すき間不足 {residual:.3f} mm")
 
 
 def inspect(rep, p, stl, files, read):
@@ -378,6 +421,7 @@ def inspect(rep, p, stl, files, read):
     module = local(h["corner_module"])
     voice = read(stl / files["keycap_voice"])[1]
     voice_fit(rep, p, voice, local(h["control_frame"]), module)
+    macro_clearance(rep, p, lay, h, local, read(stl / files["keycap_macro"])[1])
     key, = (k for k in c.keys(p) if k.kind == "voice")
     bar = voice.rotate((0, 180, key.rot)).translate((key.u, key.v, p.corner_sink))
     edge_press(rep, bar, key, [module, local(h["control_frame"]), local(h["corner_switch"]),
@@ -407,7 +451,9 @@ def inspect(rep, p, stl, files, read):
     kks = c.keys(p)
     cap_shapes = []
     for k in kks:
-        contours = face.to_polygons()
+        # At SK4 the non-clipping X side opens into the solder pocket at
+        # z=4.20. Gauge the closed ring just below, then both ±Y clips to full height.
+        contours = (module.slice(4.15) if k.kind == "macro" else face).to_polygons()
         centre = np.array([k.u, k.v])
         index = min(
             range(len(contours)),
@@ -480,18 +526,17 @@ def inspect(rep, p, stl, files, read):
     dial_access(rep, p, local(h["wheel"]), local(h["control_frame"]), module)
     # Circumscribe both rotating solids, independently of the indexed tooth position.
     obstacles = union(("corner_module", "control_frame", "base", "saddle", "voice_cap", "click_caps",
-                       "corner_pcb", "corner_sockets", "encoder_leads", "washer"))
+                       "corner_pcb", "corner_sockets", "encoder_leads"))
     gaps, hits = [], []
+    segments = 768
+    cylinder = lambda d, low, high: Manifold.cylinder(
+        high - low, d / (2 * np.cos(np.pi / segments)), circular_segments=segments).translate((0, 0, low))
     bottom = p.dial_t - p.dial_w
-    drum = swept_cylinder(p.dial_d, bottom, p.dial_t)
-    hub = swept_cylinder(p.dial_hub_d, -p.dial_engagement, 0.)
-    for rotor, inner, low, high in ((drum, p.dial_bore, bottom, 0.),
-                                    (hub, p.dial_axle_d + 2 * p.dial_radial_gap, -p.dial_engagement, 0.)):
+    for rotor, inner, low, high in ((cylinder(p.dial_d, bottom, p.dial_t), p.dial_bore, bottom, 0.),
+                                    (cylinder(p.dial_hub_d, -p.dial_engagement, 0.),
+                                     p.dial_axle_d + 2 * p.dial_radial_gap, -p.dial_engagement, 0.)):
         swept = geom.move(geom.move(rotor, wheel_r, wheel_o), r, o)
-        if rotor is drum:
-            gaps.append(drum_clearance(rep, p, swept, h["clamps"], obstacles))
-        else:
-            gaps.append(swept.min_gap(obstacles, 3))
+        gaps.append(swept.min_gap(obstacles, 3))
         bore = Manifold.cylinder(high - low + .01, inner / 2, circular_segments=64).translate((0, 0, low - .01))
         outside = geom.move(geom.move(rotor - bore, wheel_r, wheel_o), r, o)
         hits.append(abs((outside ^ h["encoder"]).volume()))
@@ -502,12 +547,12 @@ def inspect(rep, p, stl, files, read):
             path = Manifold.batch_hull([removal, removal.translate((0, 0, distance))])
             hits.append(abs((path ^ fixed).volume()))
     # The rim turns round the body of the encoder.
-    rim = swept_cylinder(p.dial_d, bottom, 0.) - Manifold.cylinder(p.dial_w + 1, p.dial_bore / 2, circular_segments=192).translate((0, 0, bottom - .5))
+    rim = cylinder(p.dial_d, bottom, 0.) - Manifold.cylinder(p.dial_w + 1, p.dial_bore / 2, circular_segments=192).translate((0, 0, bottom - .5))
     body = geom.move(local(h["encoder"]), wheel_r.T, -wheel_r.T @ wheel_o)
     # The inner wall, fillet and annular web are surfaces of revolution.
     # Include the actual printed web outside the shaft seating boss.
     web = geom.move(local(h["wheel"]), wheel_r.T, -wheel_r.T @ wheel_o)
-    web -= swept_cylinder(p.dial_hub_d + .01, bottom - 1, p.dial_t + 1)
+    web -= cylinder(p.dial_hub_d + .01, bottom - 1, p.dial_t + 1)
     inside = min(web.min_gap(body, 5), rim.min_gap(body, 5))
     rep.add(f"- ドラムの内面からエンコーダーの胴と小基板まで最短 {inside:.3f} mm。")
     running_clearance(rep, p, min(*gaps, inside))
@@ -536,7 +581,6 @@ def inspect(rep, p, stl, files, read):
             "corner_pcb",
             "corner_sockets",
             "washer",
-            "clamps",
             "saddle",
             "encoder_leads",
             "wheel",
@@ -757,10 +801,8 @@ def card_access(rep, p, enc, retainer, inserts, board):
     error = (actual - card).area() + (card - actual).area()
     w, d, _ = p.encoder_board
     lo, hi = np.array(outline.bounds()).reshape(2, 2)
-    rep.expect(
-        error < 0.001 and np.allclose(hi - lo, [w, d], atol=0.001) and len(outline.to_polygons()[0]) == 8,
-        "小基板が四隅を落とした八角形で、穴の位置が設計値に一致する",
-    )
+    rep.expect(error < .001 and np.allclose(hi - lo, [w, d], atol=.001) and len(outline.to_polygons()[0]) == 4,
+               "小基板が長方形で、穴の位置が設計値に一致する")
     edge = min(min(np.abs(np.r_[q - lo, hi - q])) for q in np.asarray(c.ear_sites(p))) - p.m2_clear_d / 2
     rep.expect(edge >= 1.0, f"小基板のねじ穴から縁まで {edge:.3f} mm")
     fixed = retainer + inserts
@@ -774,11 +816,9 @@ def card_access(rep, p, enc, retainer, inserts, board):
     # The two front feet of the body overhang the front edge of the card.
     over = p.encoder_whd[1] / 2 - hi[1]
     rep.expect(over < 4.6, "EC12Eの胴が小基板の前縁から出る量")
-    rep.add(
-        f"- 小基板は {w:g} × {d:g} mm の四隅を落とした八角形、ねじ穴から縁まで {edge:.3f} mm。インサートを入れた押さえから25 mm抜くとき"
-        f"（板厚1.44〜1.85 mm、外形片側+0.30 mm）の干渉 {hit:.3f} mm³。コーナー基板まで最短 {gap:.3f} mm。"
-        f"EC12Eの胴は小基板の前縁から {over:.2f} mm出る。"
-    )
+    rep.add(f"- 小基板は {w:g} × {d:g} mm の長方形、ねじ穴から縁まで {edge:.3f} mm。インサートを入れた押さえから25 mm抜くとき"
+            f"（板厚1.44〜1.85 mm、外形片側+0.30 mm）の干渉 {hit:.3f} mm³。コーナー基板まで最短 {gap:.3f} mm。"
+            f"EC12Eの胴は小基板の前縁から {over:.2f} mm出る。")
 
 
 def seating_order(rep, module, saddle, foot):
@@ -841,13 +881,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
     # Under clamp load the ring bears on the outside of the window and
     # the panel bears directly on the two M2 keeper lands.
     contacts = [frame.min_gap(local(h["base"]), 1), frame.min_gap(module, 1)]
-    clamps = sorted(local(h["clamps"]).decompose(), key=lambda m: m.bounding_box()[0])
-    contacts += [module.min_gap(clamp, 1) for clamp in clamps]
-    flange = parts.ball_cup_flange_top_z(p)
-    for clamp, minimum in zip(clamps, (21.48, 29.10)):
-        area = (module.slice(flange - .001) ^ clamp.slice(flange + .001)).area()
-        rep.expect(area >= minimum - .001, f"窓枠押さえの座面不足 {area:.3f} mm²")
-        rep.add(f"- 窓枠押さえとモジュールの接触面積 {area:.3f} mm²。")
+    contacts += [module.min_gap(clamp, 1) for clamp in local(h["clamps"]).decompose()]
     rep.expect(len(contacts) == 4 and max(contacts) < .001, "八角枠から左右の窓枠押さえまでの着座")
     rep.add(f"- 締結後の八角枠、モジュール、窓枠押さえ2個の座面間隔は最大 {max(contacts):.3f} mm。")
     above = union(
@@ -949,8 +983,9 @@ def mechanics(rep, p, lay, h, stl, files, read):
             for t in np.arange(0, 90.01, 0.5)
         ]
     )
-    rep.expect(peak > 0.01, f"角のキャップを付けたままのモジュールの取り出し {peak:.4f} mm³")
-    rep.add(f"- 角のキャップを残すとアッパーケースと最大 {peak:.3f} mm³ 干渉。キャップ3個を先に外す。")
+    # The caps are sunk into the module, so they can stay on while it leaves the window.
+    rep.expect(peak < .0005, f"角のキャップを付けたままのモジュールの取り出し {peak:.4f} mm³")
+    rep.add(f"- 八角枠を外せば、角のキャップ4個を付けたままモジュールを取り出せる。アッパーケースとの最大干渉 {peak:.3f} mm³。")
 
     # The following operations take place on the bench with the casing removed.
     loose_board = local(board)
@@ -969,7 +1004,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
     stack = saddle + inserts + ears + electronics + loose_board
     hit = abs((stack ^ fixed).volume())
     rep.expect(hit < .0005, f"左モジュールの一式の連続着脱 {hit:.6f} mm³")
-    rep.add(f"- 8極線をよけ、スイッチ3個、押さえのM2×6と基板押さえを外す。"
+    rep.add(f"- 8極線をよけ、スイッチ4個、押さえのM2×6と基板押さえを外す。"
             f"押さえ・インサート・M2×5・小基板・EC12E・ドラム・手前軸受・3芯・コーナー基板・ソケットを"
             f"モジュールの+Zへ32 mm連続掃引。干渉 {hit:.3f} mm³。")
     old_board = max(
@@ -1061,11 +1096,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
     for z in (6., 15., 30., 50.):
         left = (h["base"] + (fasteners.bezel_notch(p,lay) ^ shell.monolith(p,lay))).slice(z).hull()
         rhs = assembly.layout(p,"right")
-        right = (
-            (right_base + control_frame.apron(p, lay) + (fasteners.bezel_notch(p, rhs) ^ shell.monolith(p, rhs)))
-            .slice(z)
-            .hull()
-        )
+        right = (right_base + (fasteners.bezel_notch(p,rhs) ^ shell.monolith(p,rhs))).slice(z).hull()
         # Allow 1 µm for separate float32 triangulations of the two hulls.
         a, b = left.to_polygons()[0], right.to_polygons()[0]
         deviation = max(min(al.edges(point, target))

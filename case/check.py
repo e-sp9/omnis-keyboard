@@ -462,7 +462,7 @@ def holes(rep: Report, p: Params, stl: Path) -> None:
     rep.add(f"Choc V2 の爪の肩は、図面（CPG135301D03）でつばの下面から {p.sw_clip:.2f} mm 下にある。穴のふちは厚み "
             f"{p.clip_t:.2f} mm の平らな板で、その下は各辺の中央を幅 {p.clip_w:.1f} × 奥行き {p.clip_d:.1f} mm だけ"
             "外へ広げてある（爪の逃げ）。")
-    rep.add(f"左コーナーの3キーはモジュールの表面から {p.corner_sink:.2f} mm 下げた座に取り付ける。")
+    rep.add(f"左コーナーの4キーはモジュールの表面から {p.corner_sink:.2f} mm 下げた座に取り付ける。")
     rep.add("STL を測った。穴は板の厚みの中ほど、板の厚みは逃げの真上、逃げは板の下面と逃げの天井の中ほどで測っている。"
             "「スイッチが載る面」は、板の上面を見つけた高さ（設計値の高さに板の上面がなければ、不合格になる）。")
     rep.add("「爪の肩から板まで」は、図面から起こした爪の形（幅 "
@@ -1182,7 +1182,7 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
     rep.add("「橋」は両側の支えの間に渡す天井で、支えから支えまでの間隔を測る。「張り出し」は片側にしか支えのない天井で、")
     rep.add(f"支えからの距離を測る。橋は {BRIDGE_MAX:g} mm、張り出しは {CANTILEVER_MAX:g} mm までを支えなしで印刷できるとした。")
     rep.add()
-    rep.add("アッパーケースの背面と左右の窓上部は専用サポートで支える。")
+    rep.add("アッパーケースの背面と右の窓上部は専用サポートで支える。")
     rows, bases = [], []
     for name in PRINTED:
         mesh = meshes[name]
@@ -1206,26 +1206,6 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
                        f"{name} 背面の支持対象 {area:.3f} mm² / {raw.bridge:.3f} mm")
             rep.add(f"- {name} の背面の橋 {raw.bridge:.3f} mm（{area:.3f} mm²）には専用サポートが必要。"
                     "支持範囲は build_3mf.py で検査する。以下の表はこの面を除いた値。")
-            if name == "left_base":
-                # Only the two facets above the voice bar sit on the left
-                # Wing support. Require the intended area, slope and depth.
-                from omnis_case.params import DEFAULT
-
-                r, o = shell.ball_cup_frame(DEFAULT, assembly.layout(DEFAULT, "left"))
-                x, y, depth = ((mesh.triangles_center + [0, 0, DEFAULT.foot_h] - o) @ r).T
-                angle = np.degrees(np.arcsin(np.clip(-mesh.face_normals[:, 2], 0, 1)))
-                wing = (
-                    (y > 27.0)
-                    & (y < 34.0)
-                    & (abs(x) < 14)
-                    & (depth < 0)
-                    & (depth > -1.8)
-                    & ((abs(angle - 67.28) < 0.1) | (abs(angle - 75.0) < 0.1))
-                )
-                area = mesh.area_faces[wing].sum()
-                rep.expect(39.0 < area < 39.2, f"左の窓上部の支持範囲 {area:.3f} mm²")
-                assisted |= wing
-                rep.add(f"- 左の音声バー上方の斜面 {area:.2f} mm² を手動ツリーで支える。")
             if name == "right_base":
                 # Check both supported faces against the window datums, before
                 # applying the free-bridge limits to the rest of the case.
@@ -1254,31 +1234,21 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
             mesh = mesh.copy()
             mesh.update_faces(~assisted)
         if name == "left_corner_module":
-            # The perimeter flare is a 0.10 mm cantilever along a continuous
-            # wall. A generic roof span across its corners overestimates the
-            # unsupported distance. Gauge every layer through the well tapers.
+            # The straight lip is 33 mm long but supported along its length.
+            # Measure the transverse overhang through both bar seats instead
+            # of treating that entire wall as the span of a bridge.
             solid = Manifold(Mesh(np.asarray(mesh.vertices, np.float32), np.asarray(mesh.faces, np.uint32)))
-            previous = solid.slice(0.1)
-            for z in np.arange(0.3, 5.4, 0.2):
+            previous = solid.slice(.1)
+            for z in np.arange(.3, 5.4, .2):
                 section = solid.slice(z)
-                outside = section - geom.grow(previous, 0.34, True)
-                rep.expect(outside.area() < 0.005, f"コーナー座の張り出し z={z:.1f} mm、{outside.area():.4f} mm²")
+                outside = section - geom.grow(previous, .35, True)
+                rep.expect(outside.area() < .005, f"コーナー座の張り出し z={z:.1f} mm、{outside.area():.4f} mm²")
                 previous = section
-            x, y, z = mesh.triangles_center.T
-            angle = np.degrees(np.arcsin(np.clip(-mesh.face_normals[:, 2], 0, 1)))
-            slope = (
-                (z < 3.21)
-                & (angle > 47.5)
-                & (angle < 60.0)
-                & (
-                    ((abs(x - 12.55) < 11.0) & (y > -25) & (y < 11))
-                    | ((abs(x - 1.12) < 17.0) & (y > 11.0) & (y < 30.0))
-                )
-            )
-            flare = (z < 5.4) & (angle > 89.9) & (z > 0.001)
+            z = mesh.triangles_center[:, 2]
+            lip = (z < 5.4) & (z > .001) & (mesh.face_normals[:, 2] < -.9999)
             mesh = mesh.copy()
-            mesh.update_faces(~(slope | flare))
-            rep.add("- 04aのフレアとキーの座は0.20 mm刻みで各層の張り出しを検査。")
+            mesh.update_faces(~lip)
+            rep.add("- 04aのキーの座は各層の張り出しを0.20 mm刻みで検査した。")
         if name == "left_control_frame":
             # The general 0.20 mm slope rule does not describe the variable
             # layers at the drum mouth. Layer height changes across the whole

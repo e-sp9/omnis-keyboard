@@ -117,7 +117,7 @@ def object_settings(part, values):
 
 def profile(part):
     if part == BEZEL:
-        return b"object_id=1|0;0.2;0.2;0.2;0.2;0.08;1;0.08;1;0.2;19;0.2\n"
+        return b"object_id=1|0;0.2;0.2;0.2;0.2;0.08;1;0.08;1;0.2;17.2;0.2\n"
     if part in CUPS:
         from omnis_case.bezel import BACK, HEIGHT, DEPTH, REVEAL
         end = BACK
@@ -226,7 +226,7 @@ def enforcers(part, inset=1.):
         yield "6", "Wing", (-72.1, -13.5, 69), (23, 23, 10)
     else:
         # Share one broad root with the rib. A longer fork catches under the lip.
-        yield "6", "Wing", (69, -13.0, 68.9), (22, 18.8, 10)
+        yield "6", "Wing", (69, -15.6, 68.9), (22, 18.8, 10)
 
 
 def add_enforcers(part, mesh_root, parent, obj, path, uid):
@@ -784,7 +784,7 @@ def inspect_plate(z, items, offsets, p, stl):
             audit["voice_webs"] = satellite_roads.voice_webs(layers, p, part == BEZEL)
         if part == BEZEL:
             audit["window_walls"] = satellite_roads.window_walls(layers, p)
-            audit["voice_return_walls"] = satellite_roads.voice_return(layers, p)
+            audit["bezel_webs"] = satellite_roads.bezel_webs(layers, p)
         if part == "left_wheel":
             audit["tooth_layers"] = satellite_roads.tooth_walls(layers, feeds, p)
             audit["bore"] = {k: lines[k] for k in ("dial_flats_mm", "hub_layers")}
@@ -1321,7 +1321,7 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {3.22: "e32a8b3de77b", 3.24: "8d8d60526db1", 3.25: "3ef85ec28a2b"}
+    fingerprints = {3.22: "4c75a6360b3b", 3.24: "f4ae45519494", 3.25: "cb3eca0ab732"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:
