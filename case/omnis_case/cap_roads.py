@@ -253,6 +253,10 @@ def reach(high, low, layers):
     return float((np.hypot(flat, layers * stand.LAYER) - 2 * HALF).min())
 
 
+def voice_clearance(first, side, brim):
+    require(first >= .15 and side >= .25 and brim <= 1.1, "voice clearance", first, side, brim)
+
+
 def apart(owned, item):
     """Nothing but the ties and the tabs joins key and stand: empty layers and shortest way between both.
 
@@ -298,6 +302,8 @@ def apart(owned, item):
                 rest = [r for r in owned["stand"][levels[i - k]] if near(r, box, 0)]
                 if mine and rest and levels[i - k] > flat:
                     way = min(way, reach(mine, rest, k))
+    if item[0] == "voice":
+        voice_clearance(first, side, brim)
     require(first >= 0.07 and side >= 0.12 and stack >= EMPTY and over <= 1e-9 and brim <= 1.5, item, "fused", first, side, stack, over, brim)
     require(np.isfinite(way) and stack == EMPTY, item, "missing prop", way, stack)
     require(way >= WAY, item, "post close to the prop", way)
@@ -648,7 +654,7 @@ def housing(layers, item):
         r = np.array([q[2] for q in roads])[idx] / 2 - half
         middle = to_key(item, np.c_[xy, np.full(len(xy), mid)])
         core = np.hypot(middle[:, 0], middle[:, 1]) < stand.fit(item[0], "round") + 0.3
-        close = np.where(core, (middle[:, 2] < P.sw_top + P.sw_height_tol + DOWN + 0.4), to_housing(middle) < 0.9)
+        close = np.where(core, (middle[:, 2] < P.sw_top + P.sw_height_tol + DOWN + 0.4), to_housing(middle) < 3.0)
         if not close.any():
             continue
         spots = (xy[close, None] + r[close, None, None] * disk).reshape(-1, 2)

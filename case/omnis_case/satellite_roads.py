@@ -41,23 +41,44 @@ def voice_webs(layers, p, bezel):
 
     # The webs widen below the click moat's gable. Sample to the start
     # of the tapered seat at 2 mm on the module, or the full bezel depth.
-    depth = HEIGHT if bezel else 2.
+    depth = round(HEIGHT + p.control_rise, 3) if bezel else 2.
     levels = [z for z in layers if z <= depth]
     require(levels and max(levels) == depth, "音声キーの仕切りの層")
     from . import left_corner
-    keys = {k.name:k for k in left_corner.keys(p)}
+
+    upper, lower, voice = left_corner.keys(p)
+    dividers = ((upper.u, (upper.v + lower.v) / 2), (9.0, (upper.v + voice.v) / 2))
     counts = []
     for z in levels:
-        for name in ("click1",):
-            k = keys[name]
-            for x, y in ((k.u, (k.v+keys[name[:-1]+"2"].v)/2),
-                         (np.sign(k.u)*9., (k.v+keys["voice"].v)/2)):
-                for offset in (-.5, -.25, 0, .25, .5):
-                    a, b = (x+offset, y-1.6), (x+offset, y+1.6)
-                    n = _walls(layers[z], a, b, end_radius=.08)
-                    require(n >= 2, f"キー間の仕切り x={x} y={y} z={z:g} mm、造形線 {n} 本")
-                    counts.append(n)
+        for x, y in dividers:
+            for offset in (-0.5, -0.25, 0, 0.25, 0.5):
+                a, b = (x + offset, y - 1.6), (x + offset, y + 1.6)
+                n = _walls(layers[z], a, b, end_radius=0.08)
+                require(n >= 2, f"キー間の仕切り x={x} y={y} z={z:g} mm、造形線 {n} 本")
+                counts.append(n)
     return min(counts)
+
+
+def voice_return(layers, p):
+    """Two distinct wall beads across the entire rear shoulder on every insertion layer."""
+    from . import left_corner, roof_audit
+    from .params import HEIGHT
+
+    voice = next(k for k in left_corner.keys(p) if k.kind == "voice")
+    levels = sorted(z for z in layers if HEIGHT <= z <= round(HEIGHT + p.control_rise, 3))
+    expected = np.arange(HEIGHT, HEIGHT + p.control_rise + p.layer / 2, p.layer)
+    require(len(levels) == len(expected) and np.allclose(levels, expected), "差し込みリングの層")
+    minimum = np.inf
+    for z in levels:
+        roads = layers[z]
+        require(roof_audit.ink(roads).geom_type == "Polygon", f"差し込みリングの分断 z={z:g}")
+        # Span the flat and both mitres, probing from inside the voice cutout.
+        rear = [r for r in roads if max(r[0][1], r[1][1]) > voice.v]
+        for x in np.linspace(voice.u - 10, voice.u + 10, 401):
+            n = _walls(rear, (x, voice.v), (x, voice.v + 15), end_radius=.06)
+            require(n >= 2, f"差し込みリング x={x:.2f} z={z:g} mm、造形線 {n} 本")
+            minimum = min(minimum, n)
+    return minimum
 
 
 def window_walls(layers, p):
@@ -75,15 +96,12 @@ def window_walls(layers, p):
         loops = sorted(paths, key=lambda q: q[0].area)
         label = f"ドラムの窓 z={z:g} mm"
         require(loops and "Outer wall" in loops[0][2], label)
-        # Check the two ribs between the drum slot and the clicks.
-        edge = p.dial_w / 2 + p.dial_slot_gap
-        k = left_corner.clicks(p)[0]
-        far = abs(k.u) - k.cap_d / 2 - p.control_clearance
-        for sign in (-1, 1):
-            for y in (-18., 2., 0.):
-                n = _walls(layers[z], (sign * (edge - .1), y), (sign * (far + .1), y), end_radius=.08)
-                require(n >= 2, label + f" クリックとの間の造形線 {n} 本")
-                counts.append(n)
+        # Through the remaining web from the faceted slot to both click wells.
+        far = left_corner.clicks(p)[0].u - left_corner.clicks(p)[0].cap_w / 2 - p.control_clearance
+        for y in (-18.0, 2.0, 0.0):
+            n = _walls(layers[z], (p.dial_x, y), (far + 0.1, y), end_radius=0.08)
+            require(n >= 2, label + f" クリックとの間の造形線 {n} 本")
+            counts.append(n)
         poly, width, _ = loops[0]
         if previous is not None:
             # New material may overhang the last layer by less than one mean bead.

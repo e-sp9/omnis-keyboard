@@ -1,4 +1,4 @@
-"""Clearance in yaw, cross play, and full-stroke fit of the five finished caps."""
+"""Clearance in yaw, cross play, and full-stroke fit of the six finished caps."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def check_cap_sizes(p: Params, stl, files, read) -> int:
 
     # The corner has three separate openings. Derive the nominal size from the role,
     # independently of both the assigned STL and the placement rectangle.
-    expected = {"alpha": (p.cap, p.cap), "voice": (29.25, p.cap)}
+    expected = {"click": (21.0, p.cap), "voice": (32.20, p.cap)}
     for key, spec in zip(c.keys(p), p.corner_keys, strict=True):
         positions.append(("left", key, expected[spec[1]]))
 
@@ -42,8 +42,10 @@ def check_cap_sizes(p: Params, stl, files, read) -> int:
     for side, key, target in positions:
         name = keycaps.kind(key)
         width, depth = sizes[name]
-        # The main thumb skirt is deliberately 0.09 mm narrower than nominal.
-        tolerance = (0.10 if key.name in ("space", "enter") else 0.01, 0.01)
+        # The 0.36 mm relief trims the tapered sides at the new bevel.
+        if key.name in ("space", "enter"):
+            target = (target[0] - 0.15, target[1] - 0.08)
+        tolerance = (0.01, 0.01)
         if not np.allclose((width, depth), target, rtol=0, atol=tolerance):
             raise ValueError(f"{side} {key.name}: {keycaps.FILES[name]}.stl "
                              f"{width:.2f} × {depth:.2f} mm、想定 {target[0]:.2f} × {target[1]:.2f} mm")
@@ -145,6 +147,23 @@ def _well_gaps(section: CrossSection, key, cap_w: float, cap_d: float) -> list[f
     return out
 
 
+def thumb_edge(rep, cap, plate, name):
+    """Plate and delivered cap in switch coordinates. Pivot about the lower end of the post."""
+    from .rear_checks import travel
+
+    pivot = np.array([0.0, 0.0, cap.bounding_box()[2]])
+    gaps = []
+    for pitch, roll in ((0, 0), (0, -3), (0, 3), (-3, 0), (3, 0)):
+        tilted = cap.translate(-pivot).rotate((pitch, roll, 0)).translate(pivot)
+        swept = travel(tilted, 2, -3.60, 0.15)
+        gaps.append(swept.min_gap(plate, 2.0))
+    rep.expect(min(gaps) >= 0.30, f"{name} 端押しのプレート余裕 {min(gaps):.4f} mm")
+    rep.add(
+        f"- {name} のプレートとの最短距離は正立 {gaps[0]:.4f} mm、"
+        f"左右3° {min(gaps[1:3]):.4f} mm、前後3° {min(gaps[3:]):.4f} mm。"
+    )
+
+
 def thumb_walls(rep, p: Params, lay, plate: Manifold) -> None:
     """面取りより下の各層で、幅 0.42 mm の線が 2 本入らない薄いひれを探す。"""
     region = geom.union_all(k.cap_section(lay_mod.well_gap(p, k) + 3.0) for k in lay.thumbs)
@@ -202,6 +221,9 @@ def wide_thumbs(rep, p: Params, stl, files: dict, read) -> None:
             cap_name = keycaps.FILES[keycaps.kind(key)]
             cap = caps_local[cap_name]
             box = geom.box(key.u - 25, key.u + 25, key.v - 25, key.v + 25, -10, 20)
+            if name == main:
+                well = (plate ^ box).translate((-key.u, -key.v, key.sink)).rotate((0, 0, -key.rot))
+                thumb_edge(rep, cap, well, name)
             obstacle = (plate ^ box) + parts.place_on_key(p, key, up)
             rest = parts.place_on_key(p, key, cap)
             for other in lay.keys:
@@ -250,7 +272,7 @@ def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
     r, o = shell.ball_cup_frame(p, lay)
     local = lambda m: geom.move(m, r.T, -r.T @ o)
     module = read(stl / files["left_corner_module"])[1]
-    module += read(stl / files["left_control_frame"])[1].translate((0, 0, -HEIGHT))
+    module += read(stl / files["left_control_frame"])[1].translate((0, 0, -HEIGHT - p.control_rise))
     base = local(read(stl / files["left_base"])[1].translate((0.0, 0.0, p.foot_h)))
     wheel = geom.move(c.dial_print(p, read(stl / files["left_wheel"])[1]), *c.dial_frame(p))
     keys = {k.name: k for k in c.keys(p)}
@@ -267,14 +289,32 @@ def corner_clicks(rep, p: Params, stl, files: dict, read) -> None:
         return up.rotate((0.0, 180.0, k.rot + c.switch_turn(k))).translate((k.u, k.v, p.corner_sink))
 
     clicks = [k.name for k in c.clicks(p)]
+    from .left_checks import edge_press
+
+    for name in clicks:
+        key = keys[name]
+        bar = cap(name)
+        throat = c.cap_window(p, key)
+        actual = max(
+            (geom.rect(key.u, key.v, 22.0, 17.4) - module.slice(-2.4)).decompose(),
+            key=lambda q: q.area(),
+            default=CrossSection(),
+        )
+        error = (throat - actual).area() + (actual - throat).area()
+        shelf = ((actual - bar.project()) ^ module.slice(0.00001)).area()
+        rep.expect(error < 0.0005 and shelf < 0.0005, f"{name}の窓と棚 {error:.4f} / {shelf:.4f} mm²")
+        rep.add(f"- {name} の窓と設計値の差 {error:.3f} mm²、露出した棚 {shelf:.3f} mm²。")
+        edge_press(rep, bar, key, [module, base, wheel, switch(name), *(cap(n) for n in keys if n != name)])
     a, b = clicks
     pitch = abs(keys[a].v - keys[b].v)
     gap = cap(a).min_gap(cap(b), 20.0)
     edge = p.travel_max + p.sw_stem_tol
-    rep.add("左手の角の1uキー。上下のクリックのすき間と、回って当たる"
-            "角度を、ファセットの上で測った。相手はもう一方のクリックのキャップ、コーナーモジュール、アッパーケース、ドラム、"
-            "音声入力キーのキャップ、自分のスイッチ。「片方だけ」はもう一方を止めたまま回したとき、「逆向き」は 2 個が"
-            "同じ角度だけ互いに近づく向きへ回ったとき（どちらの組み合わせでも、小さいほう）。")
+    rep.add(
+        "左手のクリックパドル。上下のクリックのすき間と、回って当たる"
+        "角度を、ファセットの上で測った。相手はもう一方のクリックのキャップ、コーナーモジュール、アッパーケース、ドラム、"
+        "音声入力キーのキャップ、自分のスイッチ。「片方だけ」はもう一方を止めたまま回したとき、「逆向き」は 2 個が"
+        "同じ角度だけ互いに近づく向きへ回ったとき（どちらの組み合わせでも、小さいほう）。"
+    )
     rep.add()
     rows = []
     for name in clicks:
@@ -334,7 +374,7 @@ def inspect(rep, p, stl, files):
     for k, v in report["caps"].items():
         rep.add(f"- {keycaps.FILES[k]} 公差端のハウジングとのすき間 {v['limit_gap_mm']:.4f} mm、"
                 f"軸筒とリングのすき間 {v['post_in_ring_mm']:.3f} mm。")
-    click = report["caps"]["c1"]
+    click = report["caps"]["click"]
     gaps = report["case"]["left"]["clearance_mm"]
     rep.add(f"- クリックを逆向きに各 {click['play_deg']}° 回したときの最小すき間（mm）は、"
             f"相互 {gaps['turned_pair']}、八角枠 {gaps['turned_control_frame']}、"

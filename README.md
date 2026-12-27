@@ -7,11 +7,13 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 [設計のねらい](docs/concept.md) ・ [造形と組み立て](case/README.md) ・ [キーの操作](firmware/README.md#通常用の操作) ・ [初回通電検査](firmware/README.md#初回通電検査)
 
 > [!NOTE]
-> **REV.0は開発中です。** ケースの造形データとファームウェアの試作版を公開しています。左手のドラムには新しいコーナー基板（04L）と従来のエンコーダー小基板（05L）が必要です。基板の製造データは初期ロットの頒布後に公開する予定です。現時点では、このリポジトリのファイルだけで実機を組み上げることはできません。
+> **REV.0は開発中です。** ケースの造形データとファームウェアの試作版を公開しています。左手のドラムにはAstra-D用のコーナー基板（04L）とエンコーダー小基板（05L）が必要です。基板の製造データは初期ロットの頒布後に公開する予定です。現時点では、このリポジトリのファイルだけで実機を組み上げることはできません。
 
 ## 39キーと左右の操作部
 
-![文字キーと親指キーを真上から見た配置。下段は左右の操作部の正面図。左の操作部では上が左クリック、下が右クリック](case/preview/layout.jpg)
+![文字キーと親指キーを真上から見た配置。下段は左右の操作部の正面図。左下はケースを外したモジュール単体。左の操作部では上が左クリック、下が右クリック](case/preview/layout.jpg)
+
+図の左下には左アッパーケース（01a）を外した操作モジュールだけを示しています。[組み立てた状態](case/preview/left.jpg)では、ドラムの奥にケースの斜面が続きます。
 
 左右のメインキーは各18個です。片側に3行5列の文字キーと親指キー3個があり、左の35°コーナーにクリックキー2個と音声入力キー1個を加えて、合計39キーです。
 
@@ -21,7 +23,7 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 
 | 位置 | 操作 |
 | --- | --- |
-| [左の八角枠](case/preview/left.jpg) | 手前に深皿の1uキーを縦に並べ、上を左クリック、下を右クリックに使います。親指で縦に転がすドラムは直径30.40 mm、幅8.40 mmで、軸を両側で支えます。ドラムの奥は平らです。上段の音声入力キーは八角枠に沿って両肩を落とした1.75uの凸面で、ドラムに向かって低くなります。 |
+| [左の八角枠（Astra-D）](case/preview/left.jpg) | 幅45.18 mmの八角枠に幅21.00 mmの深皿パドルを縦に並べ、上を左クリック、下を右クリックに使います。親指で縦に転がすドラムは直径30.40 mm、幅8.40 mmで、軸を両側で支えます。ドラムの奥はケースの斜面につながります。上段の音声入力キーは八角枠に沿って両肩を落とした幅32.20 mmの凸面で、ドラムに向かって低くなります。 |
 | [右の八角ベゼル](case/preview/right.jpg) | 直径3 mmのセラミック球3個が直径55 mmのトラックボールを支えます。ベゼルを正面から見て時計回りに18°回すと、[球を外して清掃](case/README.md#球の着脱と清掃)できます。 |
 | 左右の底面 | 左右に単三電池を1本ずつ入れます。[底面の蓋を押して開ける](case/README.md#電池を交換する)ので、交換に工具は要りません。 |
 
@@ -37,51 +39,53 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 | --- | --- |
 | ケースの外寸（片側） | 幅110.5 × 奥行き99.5 × 高さ82.45 mm。アッパーケース、スイッチプレート、ボトムベースを組み合わせた寸法で、キーキャップとゴム足を除く |
 | 傾き | 左右50°、前後0°で固定 |
-| 推定質量 | 左420.16 g、右429.00 g。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足、フォームを除く |
+| 推定質量 | 左418.93 g、右428.97 g。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足、フォームを除く |
 | 熱圧入インサートとネジ | uxcellのM2 × 長さ3.0 mm × 外径3.5 mmを32個、M2×5を26本、M2×6を14本使います。ネジの有効なかかりは最短2.00 mm（5山）です。電池受けの8本だけはM2×5を樹脂に直接ねじ込みます。[ネジの本数と組み立て方](case/README.md#ネジと熱圧入インサート) |
 | キースイッチ | Kailh Choc V2を39個 |
 | ファームウェア | Rustと[RMK](https://github.com/rmk-rs/rmk)を使用。キー入力、接続先の切り替え、トラックボール、スクロール、電源監視などを実装。実機での動作は未確認 |
 
 ## 1台分を造形する
 
-Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06の1枚にキーキャップ39個をまとめました。C1が30個、HomeとThumb_Mainが各2個、Thumb_Subが4個、Voiceが1個です。01aと01bにはツリーサポートを指定しました。印刷前に[プレート配置図](case/preview/bambu_plates.png)と[サポートの外し方](case/README.md#サポートを外す)を確認してください。
+Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06の1枚にキーキャップ39個をまとめました。C1が28個、HomeとThumb_MainとClickが各2個、Thumb_Subが4個、Voiceが1個です。01aと01bにはツリーサポートを指定しました。印刷前に[プレート配置図](case/preview/bambu_plates.png)と[サポートの外し方](case/README.md#サポートを外す)を確認してください。
 
 次の表はBambuStudio 02.09.02.65で実際にスライスした見積もりです。ノズルは0.4 mm、材料はBambu PLA Basicです。全12枚で `Textured PEI Plate` を使い、ベッド温度を65 °Cに設定します。実際の造形時間と使用量は環境によって変わります。
 
 | 3MF | 造形する部品 | 壁の周数・生成方法 | 時間（時:分:秒） | 重さ（g） |
 | --- | --- | --- | ---: | ---: |
-| [01a_left_case.3mf](case/3mf/01a_left_case.3mf) | 左アッパーケース | 5・Arachne | 03:21:29 | 63.78 |
+| [01a_left_case.3mf](case/3mf/01a_left_case.3mf) | 左アッパーケース | 5・Arachne | 03:32:14 | 65.01 |
 | [01b_right_case.3mf](case/3mf/01b_right_case.3mf) | 右アッパーケース | 5・Arachne | 03:03:47 | 60.69 |
 | [02a_left_plate.3mf](case/3mf/02a_left_plate.3mf) | 左スイッチプレート | 5・Arachne | 01:03:26 | 22.36 |
 | [02b_right_plate.3mf](case/3mf/02b_right_plate.3mf) | 右スイッチプレート | 5・Arachne | 01:03:32 | 22.36 |
 | [03a_left_bottom.3mf](case/3mf/03a_left_bottom.3mf) | 左ボトムベース | 5・Arachne | 02:02:21 | 63.76 |
 | [03b_right_bottom.3mf](case/3mf/03b_right_bottom.3mf) | 右ボトムベース | 5・Arachne | 02:16:47 | 69.18 |
 | [03c_battery_parts.3mf](case/3mf/03c_battery_parts.3mf) | 左右の電池蓋・受け・板ばね | 4・Arachne | 01:07:07 | 21.59 |
-| [04a_left_corner_module.3mf](case/3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層） | 01:01:06 | 21.21 |
-| [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne | 00:25:12 | 4.49 |
-| [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ドラム・手前の軸受・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:54:16 | 14.66 |
+| [04a_left_corner_module.3mf](case/3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層） | 01:02:20 | 20.03 |
+| [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne | 00:23:00 | 3.98 |
+| [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ドラム・手前の軸受・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:48:36 | 12.01 |
 | [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 00:57:23 | 16.42 |
-| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ5種類39個（音声入力用を含む） | 24・Arachne | 15:17:25 | 60.94 |
-| **合計** | **12枚** | | **32:33:51** | **441.44** |
+| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ6種類39個（音声入力用を含む） | 24・Arachne | 15:38:15 | 62.42 |
+| **合計** | **12枚** | | **32:58:48** | **439.81** |
+
+06は39個をまとめてスライスするため、同じ設定でも見積もりが十数秒変わることがあります。
 
 02a・02bはジグザグで90%充填します。裏面には深さ0.80 mmのくぼみがあり、SlimFlex（旧PORON）の薄いフォームを入れても、入れずに組んでも基板の取付高さは同じです。プレートと基板の間のフォームにテープは不要です。底面シートは貼ってはがせる薄手の両面テープで固定し、固定できない場合は入れないでください。[材料の選び方と原寸型紙](case/README.md#吸音フォームを使う場合)を参照してください。
 
 **旧配列から切り替える場合は、01a・01b、02a・02b、03a・03bの6枚を印刷し直し、新配列に合う左右のメイン基板を使ってください。** 配列だけを変更する場合は、03cから06までの部品を引き続き使えます。
 
-左のクリックキーがドラムの両側にある旧型から交換する場合は、04a・04b・04cの左操作部品と06のC1を2個、Voiceを1個、新しい左コーナー基板（04L）を用意してください。左エンコーダー小基板（05L）とケースは引き続き使えます。
+**左の操作部をAstra-Dに変更する場合**は、左アッパーケース（01a）、操作モジュール（04a）、八角枠（04b）、エンコーダー押さえ（04c）、基板2枚（04L・05L）を交換してください。06のClickを2個、Voiceを1個、左右共通のThumb_Mainを2個使います。ドラム、手前の軸受、窓枠押さえ、基板押さえは前版と共通です。
 
-クリックキー2個がすでに手前に並んでいて、軸受を付けるとドラムが回りにくくなる場合は、04cの手前の軸受だけを交換できます。[音声入力キーと軸受を1個ずつ印刷する手順](case/README.md#音声入力キーと軸受だけを印刷する)もあります。
+Astra-Dで軸受を付けるとドラムが回りにくくなる場合は、04cの手前の軸受だけを交換できます。[音声入力キーと軸受を1個ずつ印刷する手順](case/README.md#音声入力キーと軸受だけを印刷する)もあります。
 
 04cの表には既定の壁設定を示しました。ドラムと手前の軸受はArachneで4周、ドラムの底面は16層、エンコーダー押さえはArachneで5周です。04bの八角枠は窓の面取りに合わせて積層ピッチを変えています。[部品ごとの設定](case/README.md#プレートごとの注意点)を保って造形してください。
 
 <details>
-<summary>STL全28種類の必要数と1個あたりの見積もり</summary>
+<summary>STL全29種類の必要数と1個あたりの見積もり</summary>
 
-[部品一覧](case/preview/parts.jpg)の一式の指紋は `5f6dd6b78cf1` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
+[部品一覧](case/preview/parts.jpg)の一式の指紋は `1eac742332fb` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
 
 | STL | 必要数 | 設定 | 1個の時間（時:分:秒） | 1個の重さ（g） |
 | --- | ---: | --- | ---: | ---: |
-| [`left_base.stl`](case/stl/left_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:37:29 | 45.11 |
+| [`left_base.stl`](case/stl/left_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:46:52 | 47.32 |
 | [`right_base.stl`](case/stl/right_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:29:27 | 42.32 |
 | [`left_foot.stl`](case/stl/left_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:02:21 | 63.76 |
 | [`right_foot.stl`](case/stl/right_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:16:50 | 69.18 |
@@ -89,11 +93,11 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06
 | [`right_plate.stl`](case/stl/right_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:59:11 | 22.36 |
 | [`plate_key.stl`](case/stl/plate_key.stl) | 4 | 標準（既定） | 00:06:43 | 0.08 |
 | [`rear_switch_slider.stl`](case/stl/rear_switch_slider.stl) | 2 | 標準（既定） | 00:07:41 | 0.16 |
-| [`left_corner_module.stl`](case/stl/left_corner_module.stl) | 1 | 壁ループ5 ＋ Arachne | 01:01:06 | 21.21 |
-| [`left_control_frame.stl`](case/stl/left_control_frame.stl) | 1 | 壁ループ5 ＋ Arachne（上面も同じ壁数） | 00:25:12 | 4.49 |
+| [`left_corner_module.stl`](case/stl/left_corner_module.stl) | 1 | 壁ループ5 ＋ Arachne | 01:01:59 | 20.03 |
+| [`left_control_frame.stl`](case/stl/left_control_frame.stl) | 1 | 壁ループ5 ＋ Arachne（上面も同じ壁数） | 00:23:00 | 3.98 |
 | [`left_wheel.stl`](case/stl/left_wheel.stl) | 1 | 壁ループ4 ＋ Arachne | 00:26:20 | 4.34 |
 | [`left_wheel_journal.stl`](case/stl/left_wheel_journal.stl) | 1 | 壁ループ4 ＋ Arachne | 00:08:46 | 0.35 |
-| [`left_encoder_retainer.stl`](case/stl/left_encoder_retainer.stl) | 1 | 壁ループ5 ＋ Arachne | 00:28:01 | 8.70 |
+| [`left_encoder_retainer.stl`](case/stl/left_encoder_retainer.stl) | 1 | 壁ループ5 ＋ Arachne | 00:22:24 | 6.05 |
 | [`left_corner_clamp.stl`](case/stl/left_corner_clamp.stl) | 2 | 標準（既定） | 00:08:07 | 0.30 |
 | [`left_corner_washer.stl`](case/stl/left_corner_washer.stl) | 2 | 標準（既定） | 00:08:41 | 0.33 |
 | [`right_ball_cup.stl`](case/stl/right_ball_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 00:43:16 | 12.32 |
@@ -104,11 +108,13 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06
 | [`right_battery_cap.stl`](case/stl/right_battery_cap.stl) | 1 | 壁ループ4 ＋ Arachne | 00:12:31 | 3.12 |
 | [`right_battery_roof.stl`](case/stl/right_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:15 | 7.73 |
 | [`right_battery_leaf.stl`](case/stl/right_battery_leaf.stl) | 1 | 壁ループ4 ＋ Arachne | 00:07:13 | 0.24 |
-| [`keycap_1u.stl`](case/stl/keycap_1u.stl) | 30 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:53 | 1.59 |
+| [`keycap_1u.stl`](case/stl/keycap_1u.stl) | 28 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
 | [`keycap_home.stl`](case/stl/keycap_home.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
-| [`keycap_thumb_main.stl`](case/stl/keycap_thumb_main.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:39:21 | 1.96 |
+| [`keycap_thumb_main.stl`](case/stl/keycap_thumb_main.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:38:53 | 1.92 |
 | [`keycap_thumb_sub.stl`](case/stl/keycap_thumb_sub.stl) | 4 | 壁ループ24 ＋ Arachne（支え込み） | 00:36:10 | 1.68 |
-| [`keycap_voice.stl`](case/stl/keycap_voice.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み） | 00:41:41 | 2.17 |
+| [`keycap_click.stl`](case/stl/keycap_click.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:43:37 | 2.29 |
+| [`keycap_voice.stl`](case/stl/keycap_voice.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み） | 00:43:40 | 2.32 |
+| **合計（29種類を各1個）** | | | **19:23:58** | **352.31** |
 
 </details>
 

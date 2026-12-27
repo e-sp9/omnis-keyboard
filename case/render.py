@@ -583,7 +583,7 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
     from estimate import ORDER
 
     todo = build.all_parts(p)
-    img = Image.new("RGB", (1600, 7 * 320), v.BG)
+    img = Image.new("RGB", (1600, ((len(ORDER) + 3) // 4) * 320), v.BG)
     labels = {
         "plate": "スイッチプレート",
         "plate_key": "段付きキー ×4",
@@ -602,8 +602,9 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
         "battery_cap": "電池蓋",
         "battery_leaf": "板ばね",
         "battery_roof": "電池受け",
-        "keycap_1u": "4方向深皿 ×30",
+        "keycap_1u": "4方向深皿 ×28",
         "keycap_home": "F・J ×2",
+        "keycap_click": "クリックパドル ×2",
         "keycap_voice": "音声入力 ×1",
         "keycap_thumb_main": "右Enter・左Space ×2",
         "keycap_thumb_sub": "副親指キー ×4",

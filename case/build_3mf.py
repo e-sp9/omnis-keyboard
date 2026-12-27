@@ -117,7 +117,7 @@ def object_settings(part, values):
 
 def profile(part):
     if part == BEZEL:
-        return b"object_id=1|0;0.2;0.2;0.2;0.2;0.08;1;0.08;1;0.2;17.2;0.2\n"
+        return b"object_id=1|0;0.2;0.2;0.2;0.2;0.08;1;0.08;1;0.2;19;0.2\n"
     if part in CUPS:
         from omnis_case.bezel import BACK, HEIGHT, DEPTH, REVEAL
         end = BACK
@@ -226,7 +226,7 @@ def enforcers(part, inset=1.):
         yield "6", "Wing", (-72.1, -13.5, 69), (23, 23, 10)
     else:
         # Share one broad root with the rib. A longer fork catches under the lip.
-        yield "6", "Wing", (69, -15.6, 68.9), (22, 18.8, 10)
+        yield "6", "Wing", (69, -13.0, 68.9), (22, 18.8, 10)
 
 
 def add_enforcers(part, mesh_root, parent, obj, path, uid):
@@ -784,6 +784,7 @@ def inspect_plate(z, items, offsets, p, stl):
             audit["voice_webs"] = satellite_roads.voice_webs(layers, p, part == BEZEL)
         if part == BEZEL:
             audit["window_walls"] = satellite_roads.window_walls(layers, p)
+            audit["voice_return_walls"] = satellite_roads.voice_return(layers, p)
         if part == "left_wheel":
             audit["tooth_layers"] = satellite_roads.tooth_walls(layers, feeds, p)
             audit["bore"] = {k: lines[k] for k in ("dial_flats_mm", "hub_layers")}
@@ -898,7 +899,7 @@ def check_walls(parts, stl, *, strict):
         require(not count, f"Single extrusion across 3 layers: {part} ({count} samples)")
 
 
-def verify(folder, p, files, stl, *, strict=False):
+def verify(folder, p, files, stl, *, strict=False, estimates=None):
     require({path.stem for path in folder.glob("*.3mf")} == PLATES.keys(), "Project list")
     parts, report = [], {}
     from concurrent.futures import ProcessPoolExecutor
@@ -913,9 +914,9 @@ def verify(folder, p, files, stl, *, strict=False):
             require(len(plate["objects"]) == len(PLATES[name]), "Incomplete keycap audit")
             continue
         require(not plate["unanchored_ends"], f"Unsupported bridge end: {name} {plate}")
-    workdir.scratch("plates.json").write_text(json.dumps(report, indent=2))
     check_walls(parts, stl, strict=strict)
-    if p.insert_hole_d == DEFAULT.insert_hole_d:
+    (estimates or workdir.scratch("plates.json")).write_text(json.dumps(report, indent=2))
+    if estimates is None and p.insert_hole_d == DEFAULT.insert_hole_d:
         estimate.verify_plate_table(report, (HERE / "README.md").read_text())
 
 
@@ -1074,7 +1075,7 @@ def roof_controls(path, offsets, part, stl):
                 try:
                     estimate.verify_support(sliced)
                 except ValueError as error:
-                    require(str(error).startswith("Floating overhang"), str(error))
+                    require(str(error).startswith(("Floating overhang", "Cantilevered wall")), str(error))
                     print(f"Rejected {path.stem} {key}: {error}", flush=True)
                     continue
                 raise ValueError("Missed missing roof support")
@@ -1282,7 +1283,10 @@ def voice_journal(path, folder, stl, p, verify_only):
         offsets = check_project(project, items, p.insert_hole_d)
         sliced = slice_project(project, work / name)
         report = estimate.audit_caps(project, sliced, [VOICE_SEAT], companion=jr.PIN)
-        require(not report["moves_from_2mm"]["without_lift"], "Unlifted travel above 2 mm")
+        moves = report["moves_from_2mm"]
+        # Bambu can emit a one-coordinate rounding step at a painted seam.
+        require(moves["longest_without_lift_mm"] <= .001 and not moves["walls_crossed"],
+                "Unlifted travel above 2 mm")
         mixed = jr.read(sliced, items, offsets)
         report["voice"] = rear_roads.adhesion(mixed["keycap_voice"], None)
         reference = {}
@@ -1317,7 +1321,7 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {3.22: "5f6dd6b78cf1", 3.24: "c1597729c17f", 3.25: "02bfd84ad5b3"}
+    fingerprints = {3.22: "1eac742332fb", 3.24: "2619e7fe6eb9", 3.25: "a9ab07d4acf2"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:

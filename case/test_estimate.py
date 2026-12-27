@@ -59,9 +59,13 @@ class PublishedGuides(unittest.TestCase):
                 estimate.verify_plate_estimate("04a_left_corner_module", dict(seconds=sec, grams=grams), row)
 
     def test_keycap_reslice_range(self):
-        for seconds in (55797, 55807):
+        for seconds in (55777, 55827):
             row = "| [06_keycaps.3mf](3mf/06_keycaps.3mf) | 39 | 24 | 15:30:02 | 61.98 |"
             estimate.verify_plate_estimate("06_keycaps", dict(seconds=seconds, grams=61.98), row)
+
+        for seconds, grams in ((55776, 61.98), (55828, 61.98), (55802, 62.00)):
+            with self.subTest(seconds=seconds, grams=grams), self.assertRaises(ValueError):
+                estimate.verify_plate_estimate("06_keycaps", dict(seconds=seconds, grams=grams), row)
 
     def test_module_insert_pockets(self):
         import build_3mf

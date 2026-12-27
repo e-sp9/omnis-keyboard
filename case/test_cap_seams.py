@@ -93,7 +93,7 @@ def test_side_wall_is_rejected(name):
     # At Z15.40 the first bead is closer to the cavity than the outer face.
     ("thumb_sub", [(-7.698, -6.164), (-7.678, -6.134), (-7.658, -6.105)], 0.653028, 1),
     # The main thumb also has a zero-area return stroke at the other corner.
-    ("thumb_main", [(9.801, -6.147), (9.834, -6.078), (9.868, -6.010), (9.834, -6.078)], 0.59937, 2),
+    ("thumb_main", [(9.801, -6.507), (9.834, -6.438), (9.868, -6.370), (9.834, -6.438)], 0.59937, 2),
 ])
 def test_front_corner_counts_toward_limit(name, points, width, limit, monkeypatch):
     item = (name, 0, 0)

@@ -15,7 +15,8 @@ WIDTH = {
     "home": 16.5,
     "thumb_main": 20.66,  # 1.25u less 0.09, so that its corners meet the layers like those of a 1u key
     "thumb_sub": 16.5,
-    "voice": 29.25,
+    "click": 21.0,
+    "voice": 32.20,
 }
 THUMB = ("thumb_main", "thumb_sub")
 
@@ -26,8 +27,8 @@ KINDS = {v: k for k, v in FILES.items()}
 def kind(key):
     if key.kind == "alpha":
         return "home" if key.name == "c3r1" else "c1"
-    if key.kind == "voice":
-        return "voice"
+    if key.kind in ("voice", "click"):
+        return key.kind
     if key.kind == "thumb":
         return "thumb_main" if key.name in ("space", "enter") else "thumb_sub"
     raise ValueError(key)
@@ -68,11 +69,13 @@ OWN = {
 
 
 OWN["voice"] = {**OWN["thumb_main"]}
-VOICE_RISE = .48
+OWN["click"] = OWN["thumb_main"].copy()
+RISE = {"voice": 0.48 + P.control_rise, "click": 1.40}
+HEM_RELIEF = 0.36
 
 
 def roof(name):
-    return ROOF + (VOICE_RISE if name == "voice" else 0.)
+    return ROOF + (RISE.get(name, 0.0))
 
 
 def fit(name, key):
@@ -107,13 +110,17 @@ def height(name, x, y):
         t = (7.25 - y) / 14.5
         return (
             9.645
-            + VOICE_RISE
+            + RISE["voice"]
             - 0.34 * t
             - 1.14 * t * t
             - (0.37 * u + 0.245 * u * u) * np.clip((8.0 - y) / 6.0, 0.0, 1.0)
         )
     a, b = span(name)
     u2, v2 = (x / a) ** 2, (y / b) ** 2
+    if name == "click":
+        # Set the crest so the post prints one 80 µm layer below Voice.
+        u, v = np.minimum(1, u2), np.minimum(1, v2)
+        return 11.4698703482 - 1.18 * (1 - u) * (1 - v) * (1 - 0.43 * u) * (1 - 0.43 * v)
     if name in THUMB:
         t, (one, two, side) = (7.25 - y) / 14.5, fit(name, "slope")
         return 9.61 + fit(name, "lift") - one * t - two * t * t + side * eased(u2, 0.3)
@@ -182,8 +189,12 @@ def tidy(solid, tolerance=1e-5):
     return result
 
 
+def skirt_origin(name):
+    return LIP + (RISE.get(name, 0.0))
+
+
 def hem(name):
-    return LIP + (VOICE_RISE if name == "voice" else 0.)
+    return skirt_origin(name) + (HEM_RELIEF if name == "thumb_main" else 0.0)
 
 
 def external(name, rings=56):
@@ -192,7 +203,7 @@ def external(name, rings=56):
         base = contour(name, inset)
         if visor := fit(name, "visor") * (rise == 0):
             base[:, 1] *= np.where(base[:, 1] < 0, 1 - visor / base[:, 1].min(), 1)
-        levels.append(np.c_[base, np.full(len(base), hem(name) + rise)])
+        levels.append(np.c_[base, np.full(len(base), skirt_origin(name) + rise)])
     for t in np.linspace(0, np.pi / 2, 15):
         xy = contour(name, (VOICE_TAPER if name == "voice" else TAPER) + edge * (1 - np.cos(t)))
         levels.append(np.c_[xy, height(name, *xy.T) - edge * (1 - np.sin(t))])
@@ -203,7 +214,7 @@ def external(name, rings=56):
         pts = xy * k / rings
         levels.append(np.c_[pts, height(name, *pts.T)])
     n = len(base)
-    verts = np.vstack([*levels, [0, 0, hem(name)], [0, 0, height(name, 0.0, 0.0)]])
+    verts = np.vstack([*levels, [0, 0, skirt_origin(name)], [0, 0, height(name, 0.0, 0.0)]])
     a = np.arange(n * (len(levels) - 1))
     b = a + 1 - (a % n == n - 1) * n
     i = np.arange(n)
@@ -226,7 +237,7 @@ def cavity(name):
             vs = voice_outline(inset)
             vs[:2, 1] = -8.25 + front
             pts = corners(vs, 0.45, 6, 1) * [-1, 1]
-            return np.c_[pts, np.full(len(pts), z + VOICE_RISE)]
+            return np.c_[pts, np.full(len(pts), z + RISE["voice"])]
 
         return Manifold.hull_points(np.vstack([level(0.76, 0.74, 4.91), level(0.935, 1.83, 7.10)]))
 
@@ -301,12 +312,22 @@ def slot(name):
 @cache
 def nominal(name):
     """The cap before the pockets of the ties are cut."""
-    body = external(name) - cavity(name)
+    body = external(name) - cavity(name).translate((0, 0, RISE.get(name, 0.0) if name == "click" else 0.0))
     if name != "voice":
         body -= marks(name)
     result = tidy((stem(name, roof(name) + 0.12) + body) - slot(name), 1e-6)
     if len(result.decompose()) != 1:
         raise ValueError(name, result.status())
+    if name == "thumb_main":
+        # Shorten both skirts without moving the post, dish or print datum.
+        lo = hem(name)
+        edge, full = g.section(contour(name, 0.10, straight=1)), g.section(contour(name, 0.0, straight=1))
+        keep = (
+            g.prism(full, lo + SOFT, 12.0)
+            + g.loft(edge, lo, full, lo + SOFT)
+            + g.box(-4.0, 4.0, -4.0, 4.0, 1.0, 10.0)
+        )
+        result = g.weld((result ^ keep).as_original().simplify(1e-5))
     return result
 
 

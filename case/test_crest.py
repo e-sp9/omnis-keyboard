@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from omnis_case import assembly, battery_wires, fixtures, geom, shell
+from omnis_case import assembly, battery_wires, control_frame, fixtures, geom, shell
 from omnis_case.params import DEFAULT as p
 from omnis_case.parts import ball_cup_flange_top_z
 
@@ -16,7 +16,11 @@ class CrestTest(unittest.TestCase):
             xyz = np.asarray(base.to_mesh().vert_properties)[:, :3]
             for plane in shell.shoulders(p, lay):
                 offsets = xyz @ plane.n - plane.d
-                self.assertLessEqual(offsets.max(), 1e-4)
+                if side == "left":
+                    beyond = base.trim_by_plane(plane.n, plane.d + 1e-4)
+                    self.assertLess(abs((beyond - control_frame.apron(p, lay)).volume()), 0.0001)
+                else:
+                    self.assertLessEqual(offsets.max(), 1e-4)
                 face = xyz[abs(offsets) < 1e-4]
                 self.assertGreaterEqual(len(face), 3)
                 self.assertGreaterEqual(np.linalg.matrix_rank(face - face[0], tol=1e-3), 2)
@@ -68,16 +72,16 @@ class ControlFrameTest(unittest.TestCase):
 
         cls.lay = assembly.layout(p, "left")
         cls.panel = left_corner.module(p, cls.lay)
-        cls.frame = control_frame.control_frame(p).translate((0, 0, -HEIGHT))
+        cls.frame = control_frame.control_frame(p).translate((0, 0, -HEIGHT - p.control_rise))
 
     def test_voice_window_rejects_reversed_slope_shelf_and_thin_web(self):
         from check import Report
         from omnis_case import cap_stand, left_checks, left_corner
 
         cap = cap_stand.shape("voice")
-        shelf = geom.box(-1, 1, 13.90, 14.15, 0, 1)
+        shelf = geom.box(-1, 1, 11.89, 12.15, 0, 1)
         key = left_corner.clicks(p)[0]
-        wider = geom.prism(geom.grow(left_corner.cap_window(p, key), .25), -2, 0)
+        wider = geom.prism(geom.grow(left_corner.cap_window(p, key), 0.36), -4, 0)
         for shape, frame, module, error in (
             (cap, self.frame, self.panel, None),
             (cap.rotate((0, 0, 180)), self.frame, self.panel, "傾斜"),
@@ -94,13 +98,16 @@ class ControlFrameTest(unittest.TestCase):
     def test_voice_divider_needs_two_roads_on_each_side(self):
         from omnis_case.satellite_roads import voice_webs
 
-        roads = [(np.array([x-1, y+d]), np.array([x+1, y+d]), .45, "Outer wall")
-                 for x,y in ((16.06,-5.),(9,13.17)) for d in (-.3,.3)]
-        for bezel, depth in ((True, 1.6), (False, 2.)):
+        roads = [
+            (np.array([x - 1, y + d]), np.array([x + 1, y + d]), 0.45, "Outer wall")
+            for x, y in ((12.55, -6.95), (9, 11.30))
+            for d in (-0.3, 0.3)
+        ]
+        for bezel, depth in ((True, 3.4), (False, 2.)):
             self.assertEqual(voice_webs({.2: roads, depth: roads}, p, bezel), 2)
             for damaged in (roads[1:], roads[:-1]):
                 with self.assertRaisesRegex(ValueError, "仕切り"):
-                    voice_webs({.2: damaged, depth: roads}, p, bezel)
+                    voice_webs({.2: roads, depth: damaged}, p, bezel)
 
     def test_four_separate_hooks_hold_the_frame(self):
         arms = self.frame.trim_by_plane((0, 0, 1), .001).decompose()
@@ -113,25 +120,30 @@ class ControlFrameTest(unittest.TestCase):
             self.assertLess(abs((stem.translate((0, 0, -.4)) ^ self.panel).volume()), .0005)
 
     def test_outer_root_tapers_without_moving_the_inner_face(self):
-        inner = p.latch_land + p.latch_clearance
+        inner = p.latch_clearance
         for z, extra in ((.1, .4), (.3, .2), (.6, 0)):
             sections = self.frame.slice(z).to_polygons()
             self.assertEqual(len(sections), 4)
             for section in sections:
-                x = abs(section[:, 0])
+                x0, y0, ang, _ = min(p.latch_sites, key=lambda site: np.linalg.norm(section.mean(0) - site[:2]))
+                x = (section - (x0, y0)) @ geom.rot_z(ang)[:2, 0]
                 self.assertAlmostEqual(x.min(), inner, places=4)
-                self.assertAlmostEqual(x.max(), inner + p.latch_t + extra, places=4)
+                self.assertAlmostEqual(x.max(), min(1.87, inner + p.latch_t + extra), places=4)
 
-    def test_seam_closed_even_at_former_detents(self):
-        from omnis_case import parts
+    def test_seam_rejects_an_open_slot_and_a_missing_hook(self):
+        from check import Report
 
-        edge = parts.ball_arch_section(p)
-        joint = geom.grow(edge, .25) - geom.grow(edge, -.5)
-        mask = self.frame.slice(-.05)
-        self.assertLess((joint - mask).area(), .0005)
-        for sign in (-1, 1):
-            reopened = mask - geom.rect(sign * p.ball_win_hw, -7, 1, 8)
-            self.assertGreater((joint - reopened).area(), 5)
+        base = assembly.base_world(p, "left")
+        r, o = shell.ball_cup_frame(p, self.lay)
+        base = geom.move(base, r.T, -r.T @ o)
+        for defect, message in (
+            (geom.box(26.0, 28.0, -8.0, -5.0, -4.0, 0.0), "目地"),
+            (geom.box(23.0, 28.0, -15.0, -9.0, 0.0, 19.0), "留め爪"),
+            (geom.box(27.0, 28.0, -32.0, 34.0, -4.0, 0.0), "幅"),
+        ):
+            rep = Report()
+            control_frame.inspect(rep, p, self.frame - defect, self.panel, base, geom.Manifold())
+            self.assertIn(message, str(rep.failures))
 
     def test_pressed_caps_and_dial_clear_frame(self):
         from omnis_case import left_corner
