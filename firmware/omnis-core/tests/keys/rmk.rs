@@ -232,7 +232,7 @@ pub mod config {
 }
 type Layer = [[KeyAction; 16]; 20];
 pub struct KeymapData<const R: usize, const C: usize, const L: usize, const E: usize>(
-    [[[KeyAction; C]; R]; L],
+    pub [[[KeyAction; C]; R]; L],
 );
 impl<const R: usize, const C: usize, const L: usize> KeymapData<R, C, L, 0> {
     pub fn new(map: [[[KeyAction; C]; R]; L]) -> Self {

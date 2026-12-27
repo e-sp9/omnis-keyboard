@@ -22,8 +22,9 @@ fn matrix_matches_case() {
         }
     }
     keys.sort_unstable();
-    assert_eq!(keys, (0..39).collect::<Vec<_>>());
-    assert_eq!(position(false, 3, 5), Some(PRIMARY));
+    assert_eq!(keys, (0..KEYS as u8).collect::<Vec<_>>());
+    assert_eq!(position(false, 0, 5), Some(PRIMARY));
+    assert_eq!(position(false, 3, 5), Some(MACRO));
     assert_eq!(position(true, 3, 2), Some(ALT));
     assert_eq!(position(false, 2, 0), Some(0));
     assert_eq!(position(true, 2, 0), Some(9));
@@ -263,6 +264,43 @@ fn corner_drum_and_clicks_follow_the_bezel() {
         );
     }
     assert_eq!(position(false, 3, 2), Some(VOICE));
+}
+
+#[test]
+fn the_macro_key_types_nothing_and_changes_no_other_key() {
+    assert_eq!(sequence(&[(MACRO, true, 0), (MACRO, false, 900)]), []);
+    // Any key, on any layer and for either OS, types the same with the macro
+    // key tapped or held anywhere in between.
+    for os in [26, 27] {
+        for layer in [None, Some(SPACE), Some(ENTER), Some(NAV), Some(SHIFT)] {
+            for k in (0..KEYS as u8).filter(|&k| k != MACRO) {
+                for hold in [20, 400] {
+                    let mut plain = vec![(NAV, true, 0), (os, true, 1)];
+                    plain.extend([(os, false, 2), (NAV, false, 3)]);
+                    plain.extend(layer.map(|l| (l, true, 1_000)));
+                    plain.extend([(k, true, 1_010), (k, false, 1_010 + hold)]);
+                    plain.extend(layer.map(|l| (l, false, 1_020 + hold)));
+                    let expected = sequence(&plain);
+                    for down in 0..=plain.len() {
+                        for up in down..=plain.len() {
+                            let time = |i: usize| i.checked_sub(1).map_or(0, |i| plain[i].2);
+                            let mut mixed = plain.clone();
+                            mixed.insert(up, (MACRO, false, time(up)));
+                            mixed.insert(down, (MACRO, true, time(down)));
+                            assert_eq!(sequence(&mixed), expected, "{mixed:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // A brush of it keeps the space, the newline and the choice of language.
+    for (k, code) in [(SPACE, 44), (ENTER, 40)] {
+        let brushed = [(k, true, 0), (MACRO, true, 50), (k, false, 100)];
+        assert_eq!(sequence(&brushed), [code, -code]);
+    }
+    let both = [(13, true, 0), (MACRO, true, 20), (16, true, 44)];
+    assert_eq!(sequence(&both), [224, 44, -44, -224]);
 }
 
 #[test]

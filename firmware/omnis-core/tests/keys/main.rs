@@ -37,6 +37,7 @@ use std::{
     task::Wake,
 };
 use types::{
+    action::KeyAction,
     ble::BleState,
     connection::{ConnectionType, UsbState},
 };
@@ -49,6 +50,7 @@ const SHIFT: u8 = 33;
 const PRIMARY: u8 = 35;
 const ALT: u8 = 36;
 const NAV: u8 = 37;
+const MACRO: u8 = 39;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum Sent {
@@ -168,10 +170,13 @@ fn run(script: impl AsyncFnOnce(&Desk) + Send + 'static) {
                 desk.split(),
             );
             let script = async {
-                // A test before this one may have left its hosts connected.
+                // A test before this one may have left its hosts connected. As
+                // they go, one of them gets a last report.
                 state::set_usb_state(UsbState::Disabled);
                 state::set_ble_state(BleState::Inactive);
                 pass(20).await;
+                desk.read(ConnectionType::Usb);
+                desk.read(ConnectionType::Ble);
                 script(&desk).await
             };
             matches!(select(device, script).await, Either::Second(()))
@@ -332,7 +337,7 @@ fn a_key_of_either_hand_restarts_the_advertising() {
         for usb in [UsbState::Disabled, UsbState::Configured] {
             state::set_usb_state(usb);
             pass(20).await;
-            for k in [W, SHIFT, NAV, ALT] {
+            for k in [W, SHIFT, MACRO, NAV, ALT] {
                 for down in [true, false] {
                     let mut keys = KeyboardEvent::subscriber();
                     let mut points = PointingEvent::subscriber();
@@ -348,8 +353,72 @@ fn a_key_of_either_hand_restarts_the_advertising() {
                 }
             }
         }
-        // W, Shift and Alt go down and up, and Nav sends nothing itself.
+        // W, Shift and Alt go down and up, and Nav and the macro key send
+        // nothing themselves.
         assert_eq!(desk.read(ConnectionType::Usb).len(), 6);
         assert_eq!(desk.read(ConnectionType::Ble), []);
+    })
+}
+
+/// From the pins of the board to the hosts: SK18 is Command, and SK4, the long
+/// key of the corner on the same column, sends nothing on any layer.
+#[test]
+fn column_5_has_command_on_row_0_and_the_unassigned_macro_key_on_row_3() {
+    const SK18: (u8, u8) = (13, 20);
+    const SK4: (u8, u8) = (22, 20);
+    const C: u8 = 22;
+    let switch = |(row, col), closed| board::switch(row, col, closed);
+    let keys = |modifiers, codes: &[u8]| Sent::Keys {
+        modifiers,
+        codes: codes.to_vec(),
+    };
+    // RMK has one layer, and no action for the place of any switch.
+    let map = keys::actions().0;
+    assert_eq!(map.len(), 1);
+    assert!(map[0][..4].iter().flatten().all(|a| *a == KeyAction::No));
+    run(async move |desk| {
+        for host in [ConnectionType::Usb, ConnectionType::Ble] {
+            match host {
+                ConnectionType::Usb => state::set_usb_state(UsbState::Configured),
+                ConnectionType::Ble => {
+                    state::set_usb_state(UsbState::Disabled);
+                    state::set_ble_state(BleState::Connected)
+                }
+            }
+            pass(50).await;
+            desk.read(host);
+            // Command+C, both on row 0, with the macro key pressed meanwhile.
+            switch(SK18, true);
+            pass(20).await;
+            assert_eq!(desk.read(host), [keys(8, &[])]);
+            desk.key(C, true);
+            pass(20).await;
+            assert_eq!(desk.read(host), [keys(8, &[6])]);
+            switch(SK4, true);
+            pass(400).await;
+            assert_eq!(desk.read(host), []);
+            switch(SK18, false);
+            pass(20).await;
+            assert_eq!(desk.read(host), [keys(0, &[6])]);
+            desk.key(C, false);
+            pass(20).await;
+            assert_eq!(desk.read(host), [UP]);
+            switch(SK4, false);
+            pass(20).await;
+            assert_eq!(desk.read(host), []);
+            for layer in [SHIFT, 34, 38, NAV] {
+                desk.key(layer, true);
+                pass(400).await;
+                desk.read(host);
+                for closed in [true, false] {
+                    switch(SK4, closed);
+                    pass(400).await;
+                    assert_eq!(desk.read(host), [], "{layer}")
+                }
+                desk.key(layer, false);
+                pass(20).await;
+                desk.read(host);
+            }
+        }
     })
 }

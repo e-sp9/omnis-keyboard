@@ -7,6 +7,10 @@ pub const VOICE: u8 = 32;
 pub const SHIFT: u8 = 33;
 pub const PRIMARY: u8 = 35;
 pub const ALT: u8 = 36;
+/// The long key behind the drum. Nothing is assigned to it yet.
+pub const MACRO: u8 = 39;
+/// Keys of both hands.
+pub const KEYS: usize = 40;
 pub const PROFILE: u8 = 240;
 pub const TRANSPORT: u8 = 241;
 const CTRL: u8 = 224;
@@ -80,7 +84,7 @@ enum Press {
 }
 pub struct Layout {
     pub os: Os,
-    state: [Press; 39],
+    state: [Press; KEYS],
     refs: [u8; 256],
     mouse_since: Option<u32>,
     voice_os: Os,
@@ -89,7 +93,7 @@ impl Default for Layout {
     fn default() -> Self {
         Self {
             os: Os::Mac,
-            state: [Press::Up; 39],
+            state: [Press::Up; KEYS],
             refs: [0; 256],
             mouse_since: None,
             voice_os: Os::Mac,
@@ -109,7 +113,7 @@ impl Layout {
     }
     /// No key is down, except perhaps `k`.
     pub(crate) fn only(&self, k: u8) -> bool {
-        (0..39).all(|i| i == k || !self.down(i))
+        (0..KEYS as u8).all(|i| i == k || !self.down(i))
     }
     fn change(&mut self, b: Binding, down: bool, out: Emit) {
         for i in 0..3 {
@@ -172,7 +176,7 @@ impl Layout {
         }
     }
     pub fn event(&mut self, k: u8, down: bool, now: u32, out: Emit) {
-        if k >= 39 || self.down(k) == down {
+        if usize::from(k) >= KEYS || self.down(k) == down {
             return;
         }
         self.tick(now, out);
@@ -191,6 +195,11 @@ impl Layout {
                 _ => (),
             }
             return;
+        }
+        if k == MACRO {
+            // Unassigned on every layer. Brushing it does not decide F or J
+            // either, or use up Space or Enter.
+            return self.bind(k, key(0), out);
         }
         let base = ![SPACE, ENTER, NAV].iter().any(|&p| self.down(p));
         for p in [F, J] {
@@ -296,14 +305,15 @@ impl Layout {
         }
     }
     pub fn release_right(&mut self, out: Emit) {
-        let right = |&i: &usize| (i < 30 && i % 10 >= 5) || i >= 36;
-        self.release((0..39).filter(right), out)
+        let thumbs = usize::from(ALT)..=usize::from(ENTER);
+        let right = |i: &usize| (*i < 30 && i % 10 >= 5) || thumbs.contains(i);
+        self.release((0..KEYS).filter(right), out)
     }
     /// Another host: no key is down, whatever the fingers do, and the letters
     /// are letters. Only the choice of the OS stays. RMK acts on the release
     /// of the keys that choose the output, so nobody but the finger does that.
     pub(crate) fn reset(&mut self, out: Emit) {
-        self.release(0..39, &mut |e| {
+        self.release(0..KEYS, &mut |e| {
             if e.code < PROFILE {
                 out(e)
             }
