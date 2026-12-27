@@ -267,10 +267,9 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
                     col_offset: 0,
                 }],
             );
-            join3(
-                keys::central(),
+            join(
+                keys::central(&map),
                 join3(usb.run(), ble.run(), storage.run()),
-                keys::keyboard(&map),
             )
             .await;
         }

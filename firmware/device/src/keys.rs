@@ -3,18 +3,14 @@ use core::{
     cell::RefCell,
     future::poll_fn,
     pin::Pin,
-    sync::atomic::{AtomicU8, AtomicU32, Ordering},
+    sync::atomic::Ordering,
     task::{Context, Poll},
 };
-use embassy_futures::{
-    select::{Either, Either4, select, select4},
-    yield_now,
-};
+use embassy_futures::select::{Either, Either3, Either4, select, select3, select4};
 use embassy_sync::{
     blocking_mutex::{Mutex, raw::ThreadModeRawMutex},
     channel::Channel,
     pubsub::WaitResult,
-    signal::Signal,
 };
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use omnis_core::{
@@ -102,38 +98,6 @@ async fn output_after(number: u32) -> u32 {
     .await
 }
 
-/// The mouse buttons that the output has been told of, and when one was last
-/// let go of.
-static BUTTONS: AtomicU8 = AtomicU8::new(0);
-static RELEASED: AtomicU32 = AtomicU32::new(0);
-/// The number of the output that RMK's keyboard has last been made for.
-static MADE: Signal<ThreadModeRawMutex, u32> = Signal::new();
-/// RMK's keyboard, a new one for each output. RMK 0.9.0 only empties the queue
-/// of the old output. The keys, modifiers and buttons that `Keyboard` holds
-/// stay, and go out with the next one. Its fields are private, and to release
-/// them one after the other would type what is left each time. A new one holds
-/// nothing. The change is looked for before the keyboard runs, so a key that
-/// was on its way when the output changed is dropped with the old one.
-pub async fn keyboard<'a>(keymap: &'a KeyMap<'a>) {
-    loop {
-        let (host, number) = output(None);
-        BUTTONS.store(0, Ordering::Relaxed);
-        let mut keyboard = Keyboard::new(keymap);
-        // It is subscribed by now, so whoever waits for this may publish.
-        MADE.signal(number);
-        select(output_after(number), keyboard.run()).await;
-        // RMK tells the old host that no key is down any more, but says
-        // nothing of the buttons. A release of the last moments may have gone
-        // with the queue that it has emptied, or with the keyboard.
-        let recent = millis().wrapping_sub(RELEASED.load(Ordering::Relaxed)) < 100;
-        if let Some(old) = host
-            && (recent || BUTTONS.load(Ordering::Relaxed) != 0)
-        {
-            send(old, 0, Report::default())
-        }
-    }
-}
-
 async fn incoming() {
     let mut keys = KeyboardEvent::subscriber();
     let mut points = PointingEvent::subscriber();
@@ -206,98 +170,125 @@ fn send(output: ConnectionType, buttons: u8, report: Report) {
         ConnectionType::Ble => BLE_REPORT_CHANNEL.try_send(report),
     };
 }
-async fn resolve() {
+/// Everything flows one way: the hands, `INPUT`, RMK's keyboard, the reports.
+/// The keys that come out of `controls` therefore never go back into the queue
+/// of `KeyboardEvent`. `incoming` empties that one, so while it waits for room
+/// in `INPUT`, and `INPUT` for this task, nothing may wait for it here. A slow
+/// host then holds up the hands, and all goes on when it reads again.
+async fn resolve<'a>(keymap: &'a KeyMap<'a>) {
     let mut controls = Controls::default();
-    let mut made = None;
     loop {
-        // Without a deadline no timer runs, so rest costs no wake-ups here.
-        let event = match controls.wait(millis()) {
-            Some(ms) => with_timeout(Duration::from_millis(ms.into()), INPUT.receive())
-                .await
-                .ok(),
-            None => Some(INPUT.receive().await),
-        };
-        // Before the event is handled: it may be older than the output. RMK's
-        // keyboard for this one has to be there, or it misses the keys.
-        let (active, number) = loop {
-            let (active, number) = output(None);
-            if made == Some(number) {
-                break (active, number);
+        let (active, number) = output(None);
+        // RMK's keyboard, a new one for each output. RMK 0.9.0 only empties
+        // the queue of the old one. The keys, modifiers and buttons that
+        // `Keyboard` holds stay, and go out with the next one. Its fields are
+        // private, and to release them one after the other would type what is
+        // left each time. A new one holds nothing, so it needs no releases.
+        let mut keyboard = Keyboard::new(keymap);
+        controls.output(number, millis(), &mut |_| ());
+        // The mouse buttons that this output may have been told of, and when
+        // one was last let go of.
+        let mut buttons = 0;
+        let mut released = None;
+        // Until the output changes. That is looked for before each input and
+        // each key, so what is for one host does not get to the next.
+        'output: loop {
+            // By itself the keyboard only sees what `incoming` does, which
+            // types nothing. But it has to read that, or the queue stays full.
+            let next = select3(output_after(number), keyboard.run(), INPUT.receive());
+            let next = match controls.wait(millis()) {
+                Some(ms) => with_timeout(Duration::from_millis(ms.into()), next)
+                    .await
+                    .ok(),
+                // Without a deadline no timer runs, so rest costs no wake-ups.
+                None => Some(next.await),
+            };
+            let event = match next {
+                Some(Either3::First(_)) => break,
+                Some(Either3::Third(event)) => Some(event),
+                None => None,
+            };
+            let now = millis();
+            let mut edges = rmk::heapless::Vec::<Edge, 64>::new();
+            let mut emit = |e| edges.push(e).unwrap();
+            if let Some((input, from)) = event {
+                if input.calls_host()
+                    && let Ok(events) = PointingEvent::publisher_async()
+                {
+                    // Once RMK has given up advertising, it waits for any such
+                    // event and drops it. Else only `incoming` sees this one.
+                    // Without room for it, it must not push the ball's out.
+                    let _ = events.try_publish(motion(CALL, 0, 0));
+                }
+                controls.input(input, from, now, &mut emit)
             }
-            made = Some(MADE.wait().await)
-        };
-        let now = millis();
-        let mut edges = rmk::heapless::Vec::<Edge, 64>::new();
-        controls.output(number, now, &mut |e| edges.push(e).unwrap());
-        let mut emit = |e| edges.push(e).unwrap();
-        if let Some((input, from)) = event {
-            if input.calls_host(active.is_some()) {
-                // Once RMK has given up advertising, it waits for any such
-                // event and drops it. Else only `incoming` sees this one.
-                publish_event(motion(CALL, 0, 0))
+            if scanning_paused() {
+                // A coast must not wake the PC that has just gone to sleep.
+                controls.brake()
             }
-            controls.input(input, from, now, &mut emit)
-        }
-        if scanning_paused() {
-            // A coast must not wake the PC that has just gone to sleep.
-            controls.brake()
-        }
-        controls.tick(now, &mut emit);
-        let typed = !edges.is_empty();
-        for e in edges {
-            let key = KeyboardEvent::key(4 + e.code / 16, e.code % 16, e.down);
-            // Also while the queue is full, what is for one host does not get
-            // to the next. `Controls::output` lets go of what it has begun.
-            if let Either::First(_) = select(output_after(number), publish_event_async(key)).await {
+            controls.tick(now, &mut emit);
+            for e in edges {
+                if e.down {
+                    buttons |= e.button()
+                }
+                // One key at a time: the last one may have changed the output,
+                // and this keyboard still holds keys of the old host. It is
+                // done with a key once the report is in the queue.
+                let key = KeyboardEvent::key(4 + e.code / 16, e.code % 16, e.down);
+                let key = keyboard.process_inner(key);
+                if let Either::First(_) = select(output_after(number), key).await {
+                    break 'output;
+                }
+                if !e.down && e.button() != 0 {
+                    buttons &= !e.button();
+                    released = Some(millis())
+                }
+                // The lamp shows a profile or output change only after its key.
+                match e.code {
+                    PROFILE if e.down => crate::light::tell(Note::Key(Key::Profile)),
+                    TRANSPORT if e.down => crate::light::tell(Note::Key(Key::Output)),
+                    _ => false,
+                };
+            }
+            if output(None).1 != number {
                 break;
             }
-            if e.down {
-                BUTTONS.fetch_or(e.button(), Ordering::Relaxed);
-            } else if e.button() != 0 {
-                BUTTONS.fetch_and(!e.button(), Ordering::Relaxed);
-                RELEASED.store(now, Ordering::Relaxed)
-            }
-            // The lamp shows a profile or output change only after its key.
-            match e.code {
-                PROFILE if e.down => crate::light::tell(Note::Key(Key::Profile)),
-                TRANSPORT if e.down => crate::light::tell(Note::Key(Key::Output)),
-                _ => false,
+            // Reports wait in `controls` until RMK has passed on the last one,
+            // so a click or modifier goes out before the motion after it.
+            // A brake then has nothing to catch up with, and a slow link gets
+            // fewer, larger reports instead of a queue of old ones. As long as
+            // some wait, `wait` brings the loop back here without an input.
+            let Some(active) = active else {
+                controls.discard();
+                continue;
             };
-        }
-        if typed {
-            // A click or modifier goes out before the motion after it.
-            yield_now().await
-        }
-        if output(None).1 != number {
-            // It changed while the keys went out, so the event was for the
-            // old host. The next round drops what is left of it.
-            continue;
-        }
-        // Reports wait in `controls` until RMK has passed on the last one.
-        // A brake then has nothing to catch up with, and a slow link gets
-        // fewer, larger reports instead of a queue of old ones. As long as
-        // some wait, `wait` brings the loop back here without an input.
-        let Some(active) = active else {
-            controls.discard();
-            continue;
-        };
-        let empty = match active {
-            ConnectionType::Usb => USB_REPORT_CHANNEL.is_empty(),
-            ConnectionType::Ble => BLE_REPORT_CHANNEL.is_empty(),
-        };
-        if empty {
-            if let Some(report) = controls.take() {
-                send(active, BUTTONS.load(Ordering::Relaxed), report)
+            let empty = match active {
+                ConnectionType::Usb => USB_REPORT_CHANNEL.is_empty(),
+                ConnectionType::Ble => BLE_REPORT_CHANNEL.is_empty(),
+            };
+            if empty {
+                if let Some(report) = controls.take() {
+                    send(active, buttons, report)
+                }
+            } else if active == ConnectionType::Usb && scanning_paused() {
+                // The queued report wakes the PC, or it stays asleep. Waiting
+                // for that takes no timer.
+                controls.discard()
             }
-        } else if active == ConnectionType::Usb && scanning_paused() {
-            // The queued report wakes the PC, or it stays asleep. Waiting
-            // for that takes no timer.
-            controls.discard()
+        }
+        // RMK tells the old host that no key is down any more, but says
+        // nothing of the buttons. A release of the last moments may have gone
+        // with the queue that it has emptied.
+        let recent = released.is_some_and(|t| millis().wrapping_sub(t) < 100);
+        if let Some(old) = active
+            && (recent || buttons != 0)
+        {
+            send(old, 0, Report::default())
         }
     }
 }
-pub async fn central() {
-    embassy_futures::join::join3(incoming(), resolve(), encoder()).await;
+pub async fn central<'a>(keymap: &'a KeyMap<'a>) {
+    embassy_futures::join::join3(incoming(), resolve(keymap), encoder()).await;
 }
 
 async fn encoder() {

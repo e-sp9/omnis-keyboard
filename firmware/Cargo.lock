@@ -848,6 +848,7 @@ dependencies = [
  "defmt 1.2.0",
  "document-features",
  "embassy-time-driver",
+ "embassy-time-queue-utils",
  "embedded-hal 0.2.7",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
@@ -1597,6 +1598,15 @@ dependencies = [
 [[package]]
 name = "omnis-core"
 version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "heapless 0.9.4",
+ "rmk-types",
+ "usbd-hid",
+]
 
 [[package]]
 name = "omnis-device"

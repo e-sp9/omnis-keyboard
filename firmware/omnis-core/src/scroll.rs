@@ -91,13 +91,18 @@ pub enum Input {
     Disconnected,
 }
 impl Input {
-    /// Whether RMK has to be told of this one, so that it looks for a host
-    /// again. After 300 s without one it stops advertising until a key or
-    /// pointer event. Keys and the ball are such events already, but a notch
-    /// that scrolls is none, as it goes no further than `Controls`. The coast
+    /// Whether RMK has to be told of this one, so that it advertises again.
+    /// After 300 s without a BLE host it stops until a key or pointer event,
+    /// also while USB is in use. What the right hand does is such an event
+    /// already, but of the left hand RMK sees none: its keys go to
+    /// `Keyboard` alone and its notches no further than `Controls`. The coast
     /// is no input, so it never counts.
-    pub fn calls_host(self, connected: bool) -> bool {
-        !connected && matches!(self, Self::Dial(turn, _) if turn != 0)
+    pub fn calls_host(self) -> bool {
+        match self {
+            Self::Key(..) => true,
+            Self::Dial(turn, _) => turn != 0,
+            Self::Ball(..) | Self::Disconnected => false,
+        }
     }
 }
 

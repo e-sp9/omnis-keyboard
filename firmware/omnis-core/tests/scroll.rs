@@ -949,20 +949,19 @@ fn a_key_held_across_a_change_has_to_be_pressed_again() {
     assert_eq!(r.steps(0), (0, 1));
 }
 #[test]
-fn only_a_notch_without_a_host_calls_for_one() {
-    for connected in [false, true] {
-        for (input, calls) in [
-            (Input::Dial(PUSH, 7), !connected),
-            (Input::Dial(PULL, 7), !connected),
-            (Input::Dial(0, 7), false),
-            // RMK sees the events of these by itself.
-            (Input::Key(0, true), false),
-            (Input::Key(NAV, false), false),
-            (Input::Ball(1, 1), false),
-            (Input::Disconnected, false),
-        ] {
-            assert_eq!(input.calls_host(connected), calls, "{input:?} {connected}");
-        }
+fn only_what_rmk_does_not_see_calls_for_a_host() {
+    for (input, calls) in [
+        (Input::Dial(PUSH, 7), true),
+        (Input::Dial(PULL, 7), true),
+        (Input::Dial(0, 7), false),
+        // The keys of the left hand go to RMK's keyboard alone.
+        (Input::Key(0, true), true),
+        (Input::Key(SHIFT, false), true),
+        // These are events of RMK, which it sees by itself.
+        (Input::Ball(1, 1), false),
+        (Input::Disconnected, false),
+    ] {
+        assert_eq!(input.calls_host(), calls, "{input:?}");
     }
 }
 /// The parts of the device crate that the host cannot build have to use the
@@ -983,43 +982,43 @@ fn the_device_numbers_every_input_when_it_is_read() {
     let incoming = body("incoming");
     assert_eq!(incoming.matches(", from)).await").count(), 3);
     assert!(incoming.contains("select4(key, point, peer, output_after(from))"));
-    // `resolve` asks before it handles an input, and again after the keys
-    // went out and before the report does. RMK's keyboard for the number is
-    // there by then, and gets no key once the number has moved on.
-    let resolve = body("resolve");
-    let at = |s: &str| resolve.find(s).unwrap();
-    let check = "controls.output(number, now,";
-    assert_eq!(resolve.matches(check).count(), 1);
-    assert!(at("INPUT.receive()") < at("MADE.wait()"));
-    assert!(at("if made == Some(number)") < at(check));
-    assert!(at("MADE.wait()") < at(check) && at(check) < at("controls.input("));
-    let publish = "select(output_after(number), publish_event_async(key))";
-    assert_eq!(resolve.matches("publish_event_async(").count(), 1);
-    assert!(at("controls.input(") < at(publish));
-    assert!(at(publish) < at("if output(None).1 != number {"));
-    assert!(at("if output(None).1 != number {") < at("controls.take()"));
-    // RMK lets go of nothing, so each output has a keyboard of its own. It
-    // is there before anybody hears of it, and never runs after a change.
-    let own = body("keyboard<'a>");
+    // `resolve` looks for a change of the output before it takes an input,
+    // before each key and before the report.
+    let resolve = body("resolve<'a>");
+    let at = |s: &str| {
+        assert_eq!(resolve.matches(s).count(), 1, "{s}");
+        resolve.find(s).unwrap()
+    };
+    // RMK lets go of nothing, so each output has a keyboard of its own.
     let steps = [
-        "let (host, number) = output(None);",
-        "BUTTONS.store(0, ",
+        "let (active, number) = output(None);",
         "Keyboard::new(keymap)",
-        "MADE.signal(number)",
-        "select(output_after(number), keyboard.run()).await",
+        "controls.output(number, millis(), &mut |_| ())",
+        "let mut buttons = 0;",
+        "'output: loop {",
+        "select3(output_after(number), keyboard.run(), INPUT.receive())",
+        "Some(Either3::First(_)) => break,",
+        "controls.input(input, from, now,",
+        "for e in edges {",
+        "buttons |= e.button()",
+        "keyboard.process_inner(key)",
+        "= select(output_after(number), key).await {",
+        "break 'output;",
+        "buttons &= !e.button()",
+        "if output(None).1 != number {",
+        // One report for each look at the queue, with the buttons of this
+        // output. RMK's keymap keeps them.
+        "if empty {",
+        "controls.take()",
+        "send(active, buttons, report)",
         "send(old, 0, Report::default())",
     ];
-    let steps = steps.map(|s| own.find(s).expect(s));
-    assert!(steps.is_sorted());
+    assert!(steps.map(at).is_sorted());
+    // Its keys go to RMK's keyboard alone. Through the queue of the events
+    // they would wait for `incoming`, which waits for `resolve`.
+    assert!(!resolve.contains("publish_event"));
     let main = include_str!("../../device/src/lib.rs");
-    assert!(main.contains("keys::keyboard(&map)") && !main.contains("Keyboard::new"));
-    // One report for each look at the queue.
-    let send = "send(active, BUTTONS.load(Ordering::Relaxed), report)";
-    assert_eq!(resolve.matches(send).count(), 1);
-    assert!(at("if output(None).1 != number {") < at("if empty {"));
-    assert!(at("if empty {") < at(send));
-    // The buttons in it are those of this output. RMK's keymap keeps them.
-    assert!(at(publish) < at("BUTTONS.fetch_or(e.button()"));
+    assert!(main.contains("keys::central(&map)") && !main.contains("Keyboard::new"));
     assert!(!source.contains("PointingProcessor<") && !main.contains("PointingProcessor"));
     // RMK 0.9.0 has three subscribers of the connections, and the split link
     // and the bridge of the power module have one each.
@@ -1031,9 +1030,9 @@ fn the_device_numbers_every_input_when_it_is_read() {
     );
     // RMK is called only by an input, and `incoming` drops that event before
     // it counts as motion.
-    let call = "if input.calls_host(active.is_some()) {";
+    let call = "if input.calls_host()";
     assert!(at("if let Some((input, from)) = event {") < at(call));
-    assert!(at(call) < at("publish_event(motion(CALL, 0, 0))"));
+    assert!(at(call) < at("events.try_publish(motion(CALL, 0, 0))"));
     assert_eq!(source.matches("motion(CALL").count(), 1);
     let drop = incoming.find("Either4::Second(e) if e.device_id == CALL => ()");
     assert!(drop.unwrap() < incoming.find("Either4::Second(e) => {").unwrap());
@@ -1692,9 +1691,9 @@ fn only_real_input_puts_off_the_shutdown() {
     assert_eq!(stores(source), 4);
     // The task that coasts neither touches it nor publishes motion that
     // `incoming` would take for the ball, and sleeps when told to.
-    let resolve = body("resolve");
-    assert!(!resolve.contains("LAST_INPUT") && !source.contains("publish_event(Pointing"));
-    assert_eq!(source.matches("publish_event(").count(), 1);
-    assert!(resolve.contains("None => Some(INPUT.receive().await)"));
+    let resolve = body("resolve<'a>");
+    assert!(!resolve.contains("LAST_INPUT") && !source.contains("publish_event("));
+    assert_eq!(source.matches("try_publish(").count(), 1);
+    assert!(resolve.contains("None => Some(next.await)"));
     assert!(!resolve.contains("Timer::"));
 }
