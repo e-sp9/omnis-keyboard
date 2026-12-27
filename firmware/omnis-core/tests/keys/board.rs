@@ -13,17 +13,31 @@ pub static STOP: AtomicBool = AtomicBool::new(false);
 pub static UNLOCK: AtomicBool = AtomicBool::new(false);
 pub static LAST_INPUT: AtomicU32 = AtomicU32::new(0);
 thread_local! {
-    /// Keys held down, and the column that is driven.
-    static HELD: RefCell<([bool; 39], Option<u8>)> = const { RefCell::new(([false; 39], None)) };
+    /// Closed switches by row and column, and the column that is driven.
+    static HELD: RefCell<([[bool; 6]; 4], Option<usize>)> =
+        const { RefCell::new(([[false; 6]; 4], None)) };
+}
+fn row(pin: u8) -> Option<usize> {
+    LEFT_PINS.rows.iter().position(|&r| r == pin)
+}
+fn col(pin: u8) -> Option<usize> {
+    LEFT_PINS.cols.iter().position(|&c| c == pin)
 }
 
 /// False if this key is not on the left.
 pub fn press(k: u8, down: bool) -> bool {
-    let left = (0..4).any(|row| (0..6).any(|col| position(false, row, col) == Some(k)));
-    if left {
-        HELD.with_borrow_mut(|h| h.0[usize::from(k)] = down)
-    }
-    left
+    let find = |&(r, c): &(u8, u8)| position(false, r, c) == Some(k);
+    let mut crossings = (0..4).flat_map(|r| (0..6).map(move |c| (r, c)));
+    let Some((r, c)) = crossings.find(find) else {
+        return false;
+    };
+    HELD.with_borrow_mut(|h| h.0[usize::from(r)][usize::from(c)] = down);
+    true
+}
+/// The switch between these two pins, whatever key it is.
+pub fn switch(row_pin: u8, col_pin: u8, closed: bool) {
+    let (r, c) = (row(row_pin).unwrap(), col(col_pin).unwrap());
+    HELD.with_borrow_mut(|h| h.0[r][c] = closed)
 }
 pub fn scanning_paused() -> bool {
     false
@@ -36,19 +50,16 @@ pub fn drive(pin: u8, on: bool, _strong: bool) {
     set(pin, on)
 }
 pub fn set(pin: u8, on: bool) {
-    if let Some(col) = LEFT_PINS.cols.iter().position(|&c| c == pin) {
-        HELD.with_borrow_mut(|h| h.1 = on.then_some(col as u8))
+    if let Some(c) = col(pin) {
+        HELD.with_borrow_mut(|h| h.1 = on.then_some(c))
     }
 }
 pub fn get(pin: u8) -> bool {
-    let Some(row) = LEFT_PINS.rows.iter().position(|&r| r == pin) else {
+    let Some(r) = row(pin) else {
         // The drum rests between two notches.
         return [ENC_A, ENC_B].contains(&pin);
     };
-    HELD.with_borrow(|(held, col)| {
-        let key = col.and_then(|col| position(false, row as u8, col));
-        key.is_some_and(|k| held[usize::from(k)])
-    })
+    HELD.with_borrow(|(closed, driven)| driven.is_some_and(|c| closed[r][c]))
 }
 pub fn now() -> u32 {
     embassy_time::Instant::now().as_micros() as u32

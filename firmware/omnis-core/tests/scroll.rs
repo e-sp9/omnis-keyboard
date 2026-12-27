@@ -342,7 +342,7 @@ fn a_flick_back_stops_and_then_coasts_the_other_way() {
 }
 #[test]
 fn any_key_pressed_stops_the_coast() {
-    for k in 0..39 {
+    for k in 0..KEYS as u8 {
         for after in [1, 16, 100, 333] {
             for mouse in [false, true] {
                 let mut r = Rig::new(0);
@@ -368,8 +368,9 @@ fn any_key_pressed_stops_the_coast() {
             }
         }
     }
-    // The two click keys are among them.
-    assert_eq!([0, 1].map(|c| position(false, 3, c)), [Some(30), Some(31)]);
+    // The four corner keys are among them, also the one that types nothing.
+    let corner = [0, 1, 2, 5].map(|c| position(false, 3, c));
+    assert_eq!(corner, [30, 31, VOICE, MACRO].map(Some));
 }
 #[test]
 fn letting_go_of_a_key_is_no_brake() {
@@ -697,7 +698,7 @@ fn held(keys: &[(u8, bool)]) -> Vec<u8> {
 fn a_new_output_lets_go_of_every_key_modifier_and_button() {
     // Each key by itself, on every layer, also J, K and L as buttons.
     for layer in [None, Some(NAV), Some(SPACE), Some(ENTER), Some(SHIFT)] {
-        for k in 0..39 {
+        for k in 0..KEYS as u8 {
             for mouse in [false, true] {
                 for hold in [0, 10, 1_000] {
                     let case = format!("{layer:?} {k} {mouse} {hold}");
@@ -1211,7 +1212,7 @@ fn sideways_the_flywheel_is_gentler_and_brakes_the_same() {
 }
 #[test]
 fn with_another_key_held_every_notch_is_one_step() {
-    for k in (0..39).filter(|&k| k != SHIFT && k != NAV) {
+    for k in (0..KEYS as u8).filter(|&k| k != SHIFT && k != NAV) {
         let mut r = Rig::new(0);
         r.key(k, true);
         r.pass(400);
@@ -1615,6 +1616,47 @@ fn losing_the_right_hand_ends_scrolling_with_the_ball() {
     r.notch(PULL);
     assert!(r.keys.is_empty());
     assert_eq!(r.sent.last().unwrap().1.wheel, -1);
+}
+#[test]
+fn losing_the_right_hand_lets_go_of_its_keys_alone() {
+    for (right, count) in [(false, 22), (true, 18)] {
+        let keys: Vec<_> = (0..4)
+            .flat_map(|row| (0..6).filter_map(move |col| position(right, row, col)))
+            .collect();
+        assert_eq!(keys.len(), count);
+        for k in keys {
+            let mut r = Rig::new(0);
+            r.key(k, true);
+            r.pass(400);
+            r.input(Input::Disconnected);
+            r.turn(PULL, 6, 15);
+            // A key still down, other than Shift, keeps the drum from coasting.
+            assert_eq!(r.c.coast().0 > 0, right || k == SHIFT, "{k}");
+        }
+    }
+}
+#[test]
+fn the_macro_key_leaves_the_ball_alone() {
+    // Cursor and scroll with the ball go on under it, fractions and all.
+    for nav in [false, true] {
+        let session = |tap: bool| {
+            let mut r = Rig::new(0);
+            r.key(NAV, nav);
+            r.pass(100);
+            for i in 0..40 {
+                if tap && i % 10 == 3 {
+                    r.key(MACRO, i % 20 == 3)
+                }
+                r.ball(7, -5);
+                r.pass(8)
+            }
+            (r.all_steps(), r.cursor(), r.c.ball_rest(), r.keys)
+        };
+        let plain = session(false);
+        assert_eq!(session(true), plain);
+        assert_eq!((plain.0 != (0, 0), plain.1 != (0, 0)), (nav, !nav));
+        assert_eq!(plain.3, []);
+    }
 }
 #[test]
 fn the_cursor_gets_one_report_per_event_that_fits() {

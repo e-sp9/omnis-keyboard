@@ -235,7 +235,7 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
         } else {
             let device_config = DeviceConfig {
                 manufacturer: "Omnis",
-                product_name: "Omnis 39",
+                product_name: "Omnis 40",
                 ..Default::default()
             };
             let mut actions = keys::actions();

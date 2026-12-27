@@ -129,8 +129,9 @@ fn optical_supplies_are_task_outputs_that_start_low() {
     assert_eq!(task_output(31) >> 16, 0);
 }
 
-/// Every switch of a board as (row, column, logical position). The three
-/// corner keys of the left hand sit on row 3 at columns 0 to 2.
+/// Every switch of a board as (row, column, logical position). The four
+/// corner keys of the left hand sit on row 3 at columns 0 to 2 and 5, so its
+/// innermost thumb key is on row 0.
 fn switches(right: bool) -> Vec<(u8, u8, u8)> {
     let mut out = vec![];
     // Rows 0 to 2 count from the front row up, columns from the pinky.
@@ -140,19 +141,26 @@ fn switches(right: bool) -> Vec<(u8, u8, u8)> {
             out.push((row, col, (2 - row) * 10 + place))
         }
     }
-    let thumb: &[(u8, u8)] = if right {
-        &[(2, 36), (3, 37), (4, 38)]
+    out.extend_from_slice(if right {
+        &[(3, 2, 36), (3, 3, 37), (3, 4, 38)]
     } else {
-        &[(0, 30), (1, 31), (2, 32), (3, 33), (4, 34), (5, 35)]
-    };
-    out.extend(thumb.iter().map(|&(col, place)| (3, col, place)));
+        &[
+            (3, 0, 30),
+            (3, 1, 31),
+            (3, 2, 32),
+            (3, 3, 33),
+            (3, 4, 34),
+            (0, 5, 35),
+            (3, 5, 39),
+        ]
+    });
     out
 }
 
 #[test]
-fn scanning_the_pins_finds_all_39_keys_once() {
+fn scanning_the_pins_finds_all_40_keys_once() {
     let mut keys = BTreeSet::new();
-    for (right, count) in [(false, 21), (true, 18)] {
+    for (right, count) in [(false, 22), (true, 18)] {
         let Side { rows, cols, .. } = *side(right);
         let list = switches(right);
         assert_eq!(list.len(), count);
@@ -179,17 +187,37 @@ fn scanning_the_pins_finds_all_39_keys_once() {
             .count();
         assert_eq!(named, count);
     }
-    assert_eq!(keys, (0..39).collect());
+    assert_eq!(keys, (0..40).collect());
+    assert_eq!(keys.len(), KEYS);
     // The keys the layout names.
     for (right, row, col, key) in [
         (false, 3, 2, VOICE),
+        (false, 3, 3, SHIFT),
         (false, 3, 4, SPACE),
-        (false, 3, 5, PRIMARY),
+        (false, 0, 5, PRIMARY),
+        (false, 3, 5, MACRO),
         (true, 3, 2, ALT),
         (true, 3, 4, ENTER),
     ] {
         assert_eq!(position(right, row, col), Some(key));
     }
+}
+
+#[test]
+fn column_5_of_the_left_has_the_macro_key_and_the_thumb_key_it_displaced() {
+    let at = |name| LEFT_BOARD.iter().find(|p| p.0 == name).unwrap().1;
+    // As the boards are wired: SK18 to R0, SK4 of the corner to R3.
+    let crossing = |row, col| {
+        let row = LEFT_PINS.rows.iter().position(|&p| p == pin(0, row));
+        let col = LEFT_PINS.cols.iter().position(|&p| p == pin(0, col));
+        position(false, row.unwrap() as u8, col.unwrap() as u8)
+    };
+    assert_eq!([at("R0"), at("R3"), at("C5")], [13, 22, 20]);
+    assert_eq!(crossing(13, 20), Some(PRIMARY));
+    assert_eq!(crossing(22, 20), Some(MACRO));
+    assert_eq!([LEFT[0][5], LEFT[3][5]], ["thumb3", "macro"]);
+    // The other two crossings of the column stay without a switch.
+    assert_eq!([crossing(25, 20), crossing(27, 20)], [None, None]);
 }
 
 #[test]

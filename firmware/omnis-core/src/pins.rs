@@ -2,6 +2,8 @@
 //! pads. The two boards route the matrix and the lamp differently, so every
 //! pin that differs is looked up by side. A pin that is not listed here is
 //! not connected. It keeps its reset state, an input with the buffer off.
+use crate::input::{ALT, MACRO, PRIMARY};
+
 pub const fn pin(port: u8, bit: u8) -> u8 {
     port * 32 + bit
 }
@@ -74,10 +76,10 @@ pub const fn task_output(pin: u8) -> u32 {
 }
 
 pub const LEFT: [[&str; 6]; 4] = [
-    ["c0r0", "c1r0", "c2r0", "c3r0", "c4r0", ""],
+    ["c0r0", "c1r0", "c2r0", "c3r0", "c4r0", "thumb3"],
     ["c0r1", "c1r1", "c2r1", "c3r1", "c4r1", ""],
     ["c0r2", "c1r2", "c2r2", "c3r2", "c4r2", ""],
-    ["click1", "click2", "voice", "thumb2", "space", "thumb3"],
+    ["click1", "click2", "voice", "thumb2", "space", "macro"],
 ];
 pub const RIGHT: [[&str; 5]; 4] = [
     ["c0r0", "c1r0", "c2r0", "c3r0", "c4r0"],
@@ -86,7 +88,8 @@ pub const RIGHT: [[&str; 5]; 4] = [
     ["", "", "thumb3", "thumb2", "enter"],
 ];
 
-/// Dense index in typing order. The board origin is at the pinky, front row.
+/// Dense index in typing order, with the macro key after all the others. The
+/// board origin is at the pinky, front row.
 pub fn position(right: bool, row: u8, col: u8) -> Option<u8> {
     let name = if right {
         *RIGHT.get(row as usize)?.get(col as usize)?
@@ -96,8 +99,13 @@ pub fn position(right: bool, row: u8, col: u8) -> Option<u8> {
     if name.is_empty() {
         return None;
     }
-    if row < 3 {
-        return Some((2 - row) * 10 + if right { 9 - col } else { col });
-    }
-    Some(if right { 36 + col - 2 } else { 30 + col })
+    Some(match (right, row, col) {
+        // Row 3 has no crossing left for thumb3, so it is wired to row 0.
+        (false, 0, 5) => PRIMARY,
+        (false, 3, 5) => MACRO,
+        (false, 3, _) => 30 + col,
+        (true, 3, _) => ALT + col - 2,
+        (false, ..) => (2 - row) * 10 + col,
+        (true, ..) => (2 - row) * 10 + 9 - col,
+    })
 }
