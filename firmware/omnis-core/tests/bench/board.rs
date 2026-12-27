@@ -27,6 +27,15 @@ pub enum Act {
 /// A row falls below the input threshold this long after its last column,
 /// at worst.
 const FALL_US: u32 = 16;
+/// One wrong reading of the system voltage, with the next one right again.
+#[derive(Clone, Copy)]
+pub struct Dip {
+    /// The reading every 100 ms, or else the one before a scan.
+    pub periodic: bool,
+    pub reads: Option<u16>,
+    /// Written over SWD at the same moment, unless 0.
+    pub command: u32,
+}
 
 pub struct Bench {
     pub right: Cell<bool>,
@@ -36,6 +45,10 @@ pub struct Bench {
     pub removed: Cell<bool>,
     pub warned: Cell<bool>,
     pub system: Cell<Option<u16>>,
+    pub dip: Cell<Option<Dip>>,
+    /// The die has been read, and the system voltage not since. Only the
+    /// reading every 100 ms comes right after one of the die.
+    pub die: Cell<bool>,
     /// SENS_MON with the optical supplies down.
     pub leak: Cell<u16>,
     /// USB goes when this many more columns have gone high.
@@ -70,6 +83,8 @@ thread_local! {
             removed: Cell::new(false),
             warned: Cell::new(false),
             system: Cell::new(Some(3270)),
+            dip: Cell::new(None),
+            die: Cell::new(false),
             leak: Cell::new(3),
             unplug_after: Cell::new(None),
             closed: RefCell::new(Vec::new()),
@@ -129,6 +144,17 @@ impl Bench {
                 .set(Some(OMNIS_BENCH[9].load(Ordering::Acquire))),
             None => (),
         }
+    }
+    fn system(&self) -> Option<u16> {
+        let periodic = self.die.take();
+        let Some(dip) = self.dip.get().filter(|d| d.periodic == periodic) else {
+            return self.system.get();
+        };
+        self.dip.set(None);
+        if dip.command != 0 {
+            OMNIS_BENCH[0].store(dip.command, Ordering::Release)
+        }
+        dip.reads
     }
     /// This row reads high from a column that is high.
     fn driven(&self, row: usize) -> bool {
@@ -329,7 +355,7 @@ impl Port for Board {
         BENCH.with(Bench::at_reading);
         BENCH
             .with(|b| match c {
-                Channel::System => b.system.get(),
+                Channel::System => b.system(),
                 Channel::Usb => Some(if b.usb.get() { 5000 } else { 0 }),
                 Channel::Battery => Some(1500),
                 Channel::Sensor if !b.right.get() => None,

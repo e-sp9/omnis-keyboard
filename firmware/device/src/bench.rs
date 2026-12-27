@@ -172,6 +172,24 @@ fn steady(s: &Supervisor<Board>) -> bool {
     let supply = s.supply();
     supply.usb && !supply.transition && !supply.low
 }
+/// A fault of the supply has ended the check, or come together with a
+/// command. No command written up to now may start once the fault has passed,
+/// not even one that waits for the lamp. The tester writes it again.
+fn cancel(keys: &mut Check, running: bool, taken: u32) {
+    keys.stop(&mut Matrix);
+    let command = match OMNIS_BENCH[0].swap(0, AcqRel) {
+        0 => taken,
+        later => later,
+    };
+    let code = match command {
+        _ if running => 23,
+        0 => return,
+        KEYS => 23,
+        _ if command >> 16 == LIGHT => 19,
+        _ => 10,
+    };
+    OMNIS_BENCH[9].store(code, Release)
+}
 fn publish(keys: Found) {
     let words = [keys.raw, keys.stable, keys.seen, keys.scans];
     for (word, v) in OMNIS_BENCH[27..].iter().zip(words) {
@@ -195,7 +213,8 @@ pub async fn run(
     let mut warned = false;
     let mut usb = s.supply().usb;
     loop {
-        let command = OMNIS_BENCH[0].swap(0, AcqRel);
+        let mut command = OMNIS_BENCH[0].swap(0, AcqRel);
+        let running = keys.on();
         if command != 0 {
             // Any command ends the check, so nothing else ever runs with a
             // column high.
@@ -221,21 +240,23 @@ pub async fn run(
         }
         // This image sees no transition when USB comes to the right. Its
         // event is dealt with here and must not stay latched.
-        let came = supply.usb && !usb;
+        let changed = supply.transition || supply.low || supply.usb != usb;
         usb = supply.usb;
-        if supply.transition || supply.low || came || !supply.usb {
-            if keys.on() {
-                keys.stop(&mut Matrix);
-                out(9, 23)
-            }
+        if changed || !supply.usb {
+            keys.stop(&mut Matrix);
             s.stop();
-            if active {
-                out(9, 2);
-                discharge = Some(now());
-            }
             clear_edges();
             if supply.low {
                 pof_clear()
+            }
+            // Only now, so that a command written before the latches were
+            // clear is dropped too.
+            if changed || running {
+                cancel(&mut keys, running, core::mem::take(&mut command))
+            }
+            if active {
+                out(9, 2);
+                discharge = Some(now());
             }
         }
         if command >> 16 == LIGHT {
@@ -323,10 +344,16 @@ pub async fn run(
             if (failed || recalibrate(baseline, temp)) && s.refresh_offset() {
                 baseline = temp
             }
-            out(
-                2,
-                u32::from(s.sample(System).map_or(u16::MAX, Reading::floor)),
-            );
+            let system = s.sample(System);
+            out(2, u32::from(system.map_or(u16::MAX, Reading::floor)));
+            // This reading counts for the check like the one before a scan.
+            let floor = s.supply().threshold();
+            if system.is_none_or(|v| !v.at_least(floor))
+                && (keys.on() || OMNIS_BENCH[0].load(Acquire) == KEYS)
+            {
+                let running = keys.on();
+                cancel(&mut keys, running, 0)
+            }
             out(3, u32::from(s.sample(Usb).map_or(u16::MAX, Reading::floor)));
             let cell = if lamp.lit() { None } else { measure(&mut s).0 };
             out(4, u32::from(cell.unwrap_or(u16::MAX)));
@@ -382,7 +409,7 @@ pub async fn run(
             let system = s.sample(System).is_some_and(|v| v.at_least(floor));
             match keys.scan(&mut Matrix, || system && steady(&s)) {
                 Some(found) => publish(found),
-                None => out(9, 23),
+                None => cancel(&mut keys, true, 0),
             }
         }
         light::guard(want.is_some());

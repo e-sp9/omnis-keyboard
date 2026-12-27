@@ -24,7 +24,7 @@ pub mod wdt {
 }
 
 use bench::OMNIS_BENCH;
-use board::{Act, BENCH, Bench};
+use board::{Act, BENCH, Bench, Dip};
 use core::{
     pin::pin,
     sync::atomic::Ordering,
@@ -289,16 +289,18 @@ fn it_is_refused_without_usb_and_puts_out_a_lit_lamp() {
             assert_eq!(word(0), KEYS);
             pass(300).await;
             assert_eq!(word(0), KEYS);
-            // USB alone does not shorten the wait.
-            with(Bench::plug);
-            pass(20).await;
-            assert!(with(Bench::untouched));
-            with(Bench::unplug);
             pass(100).await;
             assert_eq!([word(0), word(9)], [0, 10]);
             assert!(with(Bench::untouched));
+            // USB does not start a command that waits. It ends the wait.
+            assert_eq!(command(LIGHT | 50).await, 7);
+            command(KEYS).await;
+            assert_eq!(word(0), KEYS);
             with(Bench::plug);
-            pass(20).await;
+            pass(5).await;
+            assert_eq!([word(0), word(9)], [0, 23]);
+            pass(500).await;
+            assert!(with(Bench::untouched));
             assert_eq!(command(KEYS).await, 22)
         })
     }
@@ -445,6 +447,176 @@ fn a_fault_in_the_middle_of_a_scan_stops_it_at_the_next_column() {
                 with(Bench::plug);
                 pass(20).await
             }
+        })
+    }
+}
+
+/// The check is over with result 23, and nothing takes it up again until the
+/// tester asks.
+async fn over() {
+    assert_eq!([word(0), word(9)], [0, 23]);
+    at_rest().await;
+    assert_eq!([word(0), word(9)], [0, 23]);
+    assert_eq!(command(KEYS).await, 22);
+    pass(20).await;
+    assert!(scanning());
+    assert_eq!(word(9), 22)
+}
+
+/// The reading every 100 ms and the one before each scan both count, even if
+/// the next one is right again. A command written meanwhile does not start.
+#[test]
+fn one_wrong_reading_of_the_system_voltage_ends_the_check() {
+    for right in [false, true] {
+        for periodic in [true, false] {
+            for reads in [Some(2859), None] {
+                for v in [0, KEYS, TEST, SERVICE, LIGHT | 1] {
+                    run(right, async move || {
+                        close(&[(0, 0)]);
+                        assert_eq!(command(KEYS).await, 22);
+                        pass(20).await;
+                        with(|b| {
+                            b.dip.set(Some(Dip {
+                                periodic,
+                                reads,
+                                command: v,
+                            }))
+                        });
+                        while with(|b| b.dip.get().is_some()) {
+                            assert_eq!(word(9), 22);
+                            pass(1).await
+                        }
+                        assert_eq!(found(), [1; 3]);
+                        if periodic {
+                            // The tester sees the reading that did it.
+                            assert_eq!(word(2), u32::from(reads.unwrap_or(u16::MAX)))
+                        }
+                        assert_eq!(word(1), u32::from(right) * 2);
+                        over().await
+                    })
+                }
+            }
+        }
+        // The lowest reading that is still right.
+        run(right, async move || {
+            command(KEYS).await;
+            with(|b| {
+                b.dip.set(Some(Dip {
+                    periodic: true,
+                    reads: Some(2860),
+                    command: 0,
+                }))
+            });
+            pass(200).await;
+            assert!(with(|b| b.dip.get().is_none()));
+            assert!(scanning());
+            assert_eq!(word(9), 22)
+        })
+    }
+}
+
+/// The command waits for the lamp when the reading goes wrong.
+#[test]
+fn a_wrong_reading_also_drops_a_check_that_waits() {
+    for right in [false, true] {
+        run(right, async move || {
+            with(Bench::unplug);
+            pass(20).await;
+            assert_eq!(command(LIGHT | 50).await, 7);
+            command(KEYS).await;
+            assert_eq!(word(0), KEYS);
+            with(|b| {
+                b.dip.set(Some(Dip {
+                    periodic: true,
+                    reads: None,
+                    command: 0,
+                }))
+            });
+            pass(150).await;
+            assert_eq!([word(0), word(9)], [0, 23]);
+            pass(500).await;
+            assert!(with(Bench::untouched));
+            assert_eq!(word(9), 23)
+        })
+    }
+}
+
+/// A command and a change of the supply that the loop finds in one pass.
+#[test]
+fn a_command_together_with_a_fault_does_not_start() {
+    let faults: [fn(&Bench); 4] = [
+        |b| b.warned.set(true),
+        |b| b.removed.set(true),
+        Bench::unplug,
+        // Gone and back again, which leaves both latches.
+        |b| {
+            b.unplug();
+            b.plug()
+        },
+    ];
+    for right in [false, true] {
+        for fault in faults {
+            for v in [KEYS, TEST, SERVICE, LIGHT, LIGHT | 1, 1] {
+                run(right, async move || {
+                    let write = || OMNIS_BENCH[0].store(v, Ordering::Release);
+                    // With the check at rest the command is refused, and
+                    // leaves no trace.
+                    write();
+                    with(fault);
+                    pass(5).await;
+                    let refused = match v {
+                        KEYS => 23,
+                        LIGHT..=0x4c45_ffff => 19,
+                        _ => 10,
+                    };
+                    assert_eq!([word(0), word(9)], [0, refused], "{v:#x}");
+                    pass(20).await;
+                    assert!(with(Bench::untouched));
+                    assert_eq!(word(1), u32::from(right) * 2);
+                    assert!(!light::lit());
+                    // With the check running it ends that as well.
+                    with(Bench::plug);
+                    pass(20).await;
+                    close(&[(0, 0)]);
+                    assert_eq!(command(KEYS).await, 22);
+                    pass(20).await;
+                    assert!(scanning());
+                    let scans = word(30);
+                    write();
+                    with(fault);
+                    pass(5).await;
+                    assert!(!scanning(), "{v:#x}");
+                    assert_eq!(found(), [1; 3]);
+                    assert_eq!(word(30), scans);
+                    assert!(!light::lit());
+                    assert_eq!(word(9), 23);
+                    // Back on USB it stays at rest.
+                    if !with(|b| b.usb.get()) {
+                        at_rest().await;
+                        with(Bench::plug);
+                        pass(20).await
+                    }
+                    over().await
+                })
+            }
+        }
+    }
+}
+
+/// A fault alone changes no result, and on battery the lamp still answers.
+#[test]
+fn a_fault_without_a_command_leaves_the_result() {
+    for right in [false, true] {
+        run(right, async move || {
+            assert_eq!(command(1).await, 16);
+            with(|b| b.warned.set(true));
+            pass(20).await;
+            with(Bench::unplug);
+            pass(200).await;
+            assert_eq!(word(9), 16);
+            assert_eq!(command(KEYS).await, 10);
+            assert_eq!(command(LIGHT | 1).await, 7);
+            assert_eq!(command(LIGHT).await, 8)
         })
     }
 }

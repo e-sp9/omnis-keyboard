@@ -1,4 +1,6 @@
 //! The temperature sensor, which always reads 24 °C at once.
+use crate::board::BENCH;
+
 #[derive(Clone, Copy)]
 pub struct Temp;
 pub const TEMP: Temp = Temp;
@@ -8,7 +10,9 @@ impl Register {
     pub fn read(self) -> u32 {
         self.0
     }
-    pub fn write_value(self, _v: u32) {}
+    pub fn write_value(self, _v: u32) {
+        BENCH.with(|b| b.die.set(true))
+    }
 }
 impl Temp {
     pub fn events_datardy(self) -> Register {
