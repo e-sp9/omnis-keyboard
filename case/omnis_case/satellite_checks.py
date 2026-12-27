@@ -250,6 +250,13 @@ def corner(rep, p, lay, parts):
         travel_gaps.append(sweep.min_gap(board, 3))
         gaps.append(rim.min_gap(board, 3))
         rep.expect(max(volume(board, v) for v in (module, card, journal)) < EPS, f"小基板厚 {t:.2f} mmの組み込み")
+    # The 05L stock changes the board and screw positions above. The
+    # clamp and the maximum tilt gauge share the same 04a datum for all nine.
+    clamps = local(parts["clamps"], frame)
+    clamp_gap = rim.min_gap(clamps, 3)
+    rep.expect(clamp_gap >= .75, f"傾いた歯先と窓枠押さえのすき間 {clamp_gap:.3f} mm")
+    rep.add(f"- 小基板厚1.54〜1.62 mmで傾いた歯先から窓枠押さえまで {clamp_gap:.3f} mm。")
+    travel_gaps.append(sweep.min_gap(clamps, 3))
     for name in (
         "corner_module",
         "control_frame",

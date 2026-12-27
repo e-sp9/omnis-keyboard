@@ -279,6 +279,28 @@ class DialAccess(unittest.TestCase):
     def test_low_drum_is_level_with_the_clicks(self):
         self.assertIn("段差", self.inspect(self.wheel.translate((0, 0, 1.)), self.frame))
 
+    def test_square_clamp_fails_running_and_tilted_gauges(self):
+        from omnis_case import fasteners, shell
+
+        p = DEFAULT
+        lay = assembly.layout(p, "left")
+        h = left_corner.corner_items(p, lay)
+        frame = shell.ball_cup_frame(p, lay)
+        drum = left_checks.swept_cylinder(p.dial_d, p.dial_t - p.dial_w, p.dial_t)
+        swept = geom.move(geom.move(drum, *left_corner.dial_frame(p)), *frame)
+        old = geom.box(-3, 3, -2.9, 9.85, 0, 3) - fasteners.shaft(p.m2_clear_d, -.1, 4)
+        for strap in (fasteners.clamp(p), old):
+            pair = fasteners.corner_keepers(p, fasteners.washer(p), strap)["clamps"]
+            h["clamps"] = geom.move(pair, *frame)
+            rep = Report()
+            left_checks.drum_clearance(rep, p, swept, h["clamps"], h["corner_module"])
+            satellite_checks.corner(rep, p, lay, h)
+            if strap is old:
+                self.assertIn("回転すき間不足 0.249 mm", " ".join(rep.failures))
+                self.assertIn("窓枠押さえのすき間 0.338 mm", " ".join(rep.failures))
+            else:
+                self.assertEqual(rep.failures, [])
+
     def test_load_uses_remaining_clearance(self):
         rep = Report()
         left_checks.running_clearance(rep, DEFAULT, .78)

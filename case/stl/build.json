@@ -1,6 +1,6 @@
 {
  "format": 2,
- "code_digest": "c6505a98b47d",
+ "code_digest": "64b5ad2c6068",
  "sets": {
   "61f505c283": {
    "model": "REV.0",
@@ -912,7 +912,7 @@
   },
   "left_corner_clamp.stl": {
    "set": "61f505c283",
-   "sha256": "50e6e6bedcf873156e10b41635d6c2e8424cb586d1a833607e53b4a9d6877938"
+   "sha256": "b8fe86b48e478d36d89429130c4eb33b6faf7ef5c4345b029c71bf4d8a71d5f9"
   },
   "left_corner_module.stl": {
    "set": "61f505c283",
