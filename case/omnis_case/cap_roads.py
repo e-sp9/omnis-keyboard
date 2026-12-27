@@ -648,7 +648,7 @@ def housing(layers, item):
         r = np.array([q[2] for q in roads])[idx] / 2 - half
         middle = to_key(item, np.c_[xy, np.full(len(xy), mid)])
         core = np.hypot(middle[:, 0], middle[:, 1]) < stand.fit(item[0], "round") + 0.3
-        close = np.where(core, (middle[:, 2] < P.sw_top + P.sw_height_tol + DOWN + 0.4), to_housing(middle) < 0.9)
+        close = np.where(core, (middle[:, 2] < P.sw_top + P.sw_height_tol + DOWN + 0.4), to_housing(middle) < 3.0)
         if not close.any():
             continue
         spots = (xy[close, None] + r[close, None, None] * disk).reshape(-1, 2)

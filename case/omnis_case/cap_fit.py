@@ -13,8 +13,30 @@ from manifold3d import CrossSection, Error, Manifold, Mesh64
 from omnis_case import assembly, battery, cap_checks, fasteners, fixture_checks, left_checks, left_corner, parts, shell
 
 from . import cap_stand as stand, cap_plates
-from .keycaps import (FILES as CAPS, roof, LIP, POST, ROOF, ROOT, THUMB, TIP, WIDTH, P, g, height, load_stl,
-                      span, kind, fit as own, require, DOWN, CROSSES, ARM, RING, GAP)
+from .keycaps import (
+    FILES as CAPS,
+    roof,
+    hem,
+    POST,
+    ROOF,
+    ROOT,
+    THUMB,
+    TIP,
+    WIDTH,
+    P,
+    g,
+    height,
+    load_stl,
+    span,
+    kind,
+    fit as own,
+    require,
+    DOWN,
+    CROSSES,
+    ARM,
+    RING,
+    GAP,
+)
 
 UP = P.sw_stem_tol
 MATES = {"caps", "voice_cap", "click_caps", "stems", "switch_upper", "switch_lower", "corner_switch"}
@@ -187,7 +209,7 @@ def spacing(a, b):
 
 
 def click_play(p):
-    return cap_checks.stem_play((p.stem_slot[0], sum(own("c1", "arms")[1:])), (3.95, CROSSES[0]))
+    return cap_checks.stem_play((p.stem_slot[0], sum(own("click", "arms")[1:])), (3.95, CROSSES[0]))
 
 
 def half(side, p, stl, files):
@@ -306,7 +328,7 @@ def switches(name, stl):
         require((down ^ housing).volume() < 1e-7 and (down ^ ring).volume() < 1e-7, name, label, "housing")
         require(gap >= GAP, name, label, gap)
         data[label + "_gap_mm"] = round(gap, 4)
-        if name == "c1" and label == "limit":
+        if name == "click" and label == "limit":
             # The housing widens towards the PCB, so full travel is the limiting height.
             play = click_play(P)
             data["play_deg"] = round(play, 4)
@@ -401,7 +423,7 @@ def lights(side, pcb_angle, p, stl, files):
         if not hit or not plate.ray_cast(target + [0, 0, 0.01], target - [0, 0, 0.01]):
             continue
         edge = np.array(hit[0].position)
-        if abs(edge[2] - LIP) > 0.001:
+        if abs(edge[2] - hem("thumb_main")) > 0.001:
             continue
 
         def clear(u, v):
@@ -411,7 +433,12 @@ def lights(side, pcb_angle, p, stl, files):
         if clear(chip, source) and clear(source, edge) and clear(edge, target):
             paths.append(np.round([chip, source, edge, target], 4).tolist())
     require(paths, side, pcb_angle, "no indirect path")
-    return {**seen, "indirect_paths": len(paths), "path_mm": paths[0], "slit_mm": round(LIP - p.top, 3)}
+    return {
+        **seen,
+        "indirect_paths": len(paths),
+        "path_mm": paths[0],
+        "slit_mm": round(hem("thumb_main") - p.top, 3),
+    }
 
 
 def verify(p, stl, files):

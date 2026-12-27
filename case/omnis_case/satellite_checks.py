@@ -84,7 +84,7 @@ def check_edges(rep, p):
          ("switch", "clamp", "locator", "harness_drill")),
         ("小基板", ("tab", "terminal", "card_lead"), ("slot", "terminal_drill", "screw")),
     ):
-        for label, groups, limit in (("ランド", lands, .80), ("穴", holes, 1.00)):
+        for label, groups, limit in (("ランド", lands, 0.85), ("穴", holes, 1.00)):
             edge = min(gaps[k] for k in groups)
             msg = f"{name}の{label}から外形まで最小 {edge:.3f} mm"
             rep.expect(edge >= limit - 1e-6, msg)
@@ -221,11 +221,14 @@ def corner(rep, p, lay, parts):
     # Backwards travel is still limited by the encoder. Extend only the
     # front of the swept gauge: 0.36 to the stop, up to 0.12 board float,
     # plus the previous allowance for tooth tilt and print error.
-    rim = tilted_rim()
-    sweep = tilted_rim(front=.36 + .12 + .276)
+    def centred(m):
+        return m.translate((-p.dial_x, 0, 0))
+
+    rim = tilted_rim().translate((p.dial_x, 0, 0))
+    sweep = tilted_rim(front=0.36 + 0.12 + 0.276).translate((p.dial_x, 0, 0))
     travel_gaps = []
-    rep.expect(rim_contains(dial), "歯先とエンコーダー側の面取り")
-    rep.expect(journal_fit(dial, journal), "手前の固定軸とドラムの軸穴")
+    rep.expect(rim_contains(centred(dial)), "歯先とエンコーダー側の面取り")
+    rep.expect(journal_fit(centred(dial), centred(journal)), "手前の固定軸とドラムの軸穴")
     bolts = [local(j.screw(), frame) for j in b.joints(p, lay) if j.group == "エンコーダー基板"]
     gaps, heads = [], []
     for hundredths in range(154, 163):
@@ -252,12 +255,12 @@ def corner(rep, p, lay, parts):
         travel_gaps.append(sweep.min_gap(target, 3))
         if name in ("corner_module", "control_frame"):
             rep.expect(volume(sweep, target) < EPS, f"軸方向に動かした歯先と{name}")
-    rep.expect(len(heads) == 18 and min(heads) >= 0.72, "標準頭M2と歯先のすき間")
+    rep.expect(len(heads) == 18 and min(heads) >= 0.74, "標準頭M2と歯先のすき間")
     rep.expect(min(travel_gaps) >= .30, "軸方向に動かしたドラムの歯先すき間")
     rep.expect(min(gaps) >= 0.72, f"両持ちドラムの傾き時の歯先すき間 {min(gaps):.4f} mm")
     rep.expect(volume(journal, dial) < EPS and volume(journal, card) < EPS, "手前の軸受と抜け止め")
     stop = hub.ray_cast((5.0, 0.0, 5.8), (5.0, 0.0, 7.0))[0].position[2]
-    check_journal(rep, dial, journal, module, stop - p.encoder_whd[2])
+    check_journal(rep, centred(dial), centred(journal), centred(module), stop - p.encoder_whd[2])
     rep.add(
         f"- D面の回転遊び上限 {angle:.3f}°。小基板厚1.54〜1.62 mmで傾いた歯先からネジ頭まで最小 {min(heads):.4f} mm、全体の最小値 {min(travel_gaps + heads):.4f} mm。"
     )

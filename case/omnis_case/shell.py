@@ -1080,6 +1080,9 @@ def base(p: Params, lay: Layout, *, mock_datum=False) -> Manifold:
         m -= ball_window(p, lay)
         m = fasteners.base(p, lay, m, mock_datum=mock_datum) - fasteners.bezel_notch(p, lay)
         m = geom.weld(m)
+        if lay.side == "left":
+            from .control_frame import apron
+            m = geom.weld((m + apron(p, lay)).as_original().simplify(2e-5))
         if lay.side == "right" and not mock_datum:
             from .bezel import window_cuts
             window, bevels = window_cuts(p, lay)

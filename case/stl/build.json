@@ -1,8 +1,8 @@
 {
  "format": 2,
- "code_digest": "5aa6849db40e",
+ "code_digest": "df95e6cd322d",
  "sets": {
-  "ed79ef0ec2": {
+  "f936160b70": {
    "model": "REV.0",
    "params": {
     "tilt": 50.0,
@@ -172,13 +172,34 @@
     "axle_d": 1.75,
     "lip_h": 0.0,
     "lip_w": 2.0,
-    "latch_y": [
-     -13.0,
-     -1.0
+    "control_rise": 1.8,
+    "latch_sites": [
+     [
+      24.26,
+      -12.0,
+      0.0,
+      4.8
+     ],
+     [
+      24.26,
+      0.0,
+      0.0,
+      4.8
+     ],
+     [
+      -11.14,
+      8.75,
+      180.0,
+      2.75
+     ],
+     [
+      4.0,
+      -25.72,
+      -90.0,
+      5.2
+     ]
     ],
-    "latch_w": 5.4,
     "latch_t": 1.4,
-    "latch_land": 25.95,
     "latch_clearance": 0.2,
     "latch_engagement": 0.46,
     "control_clearance": 0.35,
@@ -186,32 +207,32 @@
     "corner_keys": [
      [
       "click1",
-      "alpha",
-      16.06,
-      4.08,
+      "click",
+      12.55,
+      2.15,
       0.0,
       90.0
      ],
      [
       "click2",
-      "alpha",
-      16.06,
-      -14.08,
+      "click",
+      12.55,
+      -16.05,
       0.0,
       270.0
      ],
      [
       "voice",
       "voice",
-      0.0,
-      22.26,
+      1.12,
+      20.45,
       0.0,
       90.0
      ]
     ],
     "corner_sink": 3.2,
     "corner_datum": 5.4,
-    "dial_x": 0.0,
+    "dial_x": -6.2,
     "dial_y": -11.0,
     "dial_axis_z": 6.8,
     "dial_d": 30.4,
@@ -257,7 +278,7 @@
      11.5,
      -13.4
     ],
-    "encoder_boss_wall": 8.85,
+    "encoder_boss_wall": 4.1,
     "encoder_seat_gap": 0.1,
     "encoder_lead_x": 11.9,
     "encoder_lead_y": [
@@ -266,9 +287,9 @@
      -6.78
     ],
     "corner_lead_x": [
-     12.4,
-     14.94,
-     17.48
+     16.8,
+     19.34,
+     21.88
     ],
     "corner_lead_y": 2.1,
     "retainer_screws": [
@@ -297,108 +318,108 @@
     ],
     "corner_board": [
      [
-      -24.85,
-      -14.3
+      -23.7,
+      -13.75
      ],
      [
-      -10.5,
-      -14.3
+      -15.1,
+      -13.75
      ],
      [
-      -8.9,
-      -14.3
-     ],
-     [
-      -8.9,
+      -15.1,
       -7.5
      ],
      [
-      -10.5,
+      -16.7,
       -7.5
      ],
      [
-      -10.5,
+      -16.7,
       -3.4
      ],
      [
-      -8.9,
+      -15.1,
       -3.4
      ],
      [
-      -8.9,
+      -15.1,
       5.15
      ],
      [
-      7.32,
+      1.12,
       5.15
      ],
      [
-      7.32,
+      1.12,
       0
      ],
      [
-      7.8,
+      1.6,
       -1
      ],
      [
-      7.8,
+      1.6,
       -8
      ],
      [
-      5.88,
+      -0.32,
       -8
      ],
      [
-      5.88,
+      -0.32,
       -14
      ],
      [
-      7.8,
+      1.6,
       -14
      ],
      [
-      7.8,
-      -22.2
+      1.6,
+      -22.9
      ],
      [
-      23.5,
-      -22.2
+      20.55,
+      -22.9
      ],
      [
-      24.85,
-      -19
+      21.75,
+      -21.7
      ],
      [
-      24.85,
-      10.4
+      21.75,
+      10.5
      ],
      [
-      9.6,
-      26.1
+      18.0,
+      20.5
      ],
      [
-      5.2,
-      30.5
+      7.5,
+      28.9
      ],
      [
       -5.2,
-      30.5
+      28.9
      ],
      [
-      -9.6,
-      26.1
+      -16.75,
+      19.0
      ],
      [
-      -18,
-      18.8
+      -16.0,
+      10.75
      ],
      [
-      -18,
-      6.8
+      -10.09,
+      10.75
      ],
      [
-      -24.85,
-      6.8
+      -10.09,
+      6.76
+     ],
+     [
+      -23.7,
+      6.76
      ]
     ],
     "corner_board_inner": 9.7,
@@ -425,11 +446,19 @@
      "c4r1",
      "c4r2"
     ],
-    "corner_lower_land": [
-     16.05,
-     -24.05,
-     2.5,
-     3.0
+    "corner_lower_lands": [
+     [
+      -17.0,
+      -27.8,
+      2.8,
+      3.0
+     ],
+     [
+      16.05,
+      -24.85,
+      2.5,
+      3.0
+     ]
     ],
     "lower_post_margin": 1.4,
     "corner_pull": 8.5,
@@ -441,8 +470,8 @@
      8
     ],
     "corner_fpc": [
-     0.0,
-     7.4,
+     -4.0,
+     7.5,
      10.0,
      2.9,
      4.25
@@ -549,22 +578,22 @@
     ],
     "corner_screws": [
      [
-      -13.0,
-      15.5
+      -11.65,
+      15.25
      ],
      [
-      13.0,
-      15.5
+      14.1,
+      14.7
      ]
     ],
     "corner_locators": [
      [
-      -22.8,
-      2.35
+      -21.0,
+      -10.0
      ],
      [
-      22.94,
-      -5.01
+      19.15,
+      -6.95
      ]
     ],
     "clamp_screws": [
@@ -838,115 +867,119 @@
  },
  "files": {
   "keycap_1u.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "46e72b478cc2815c4a8da9947369e9329b8dc536bd95e6d71c8c9922a90296a5"
   },
+  "keycap_click.stl": {
+   "set": "f936160b70",
+   "sha256": "1740f5840aa2ec9306831ef1264aa8027df178c788ef9955a102642fd23145be"
+  },
   "keycap_home.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "69fff9ded788b2aa9ee6cb420063e67d4742e3f3b70be2a5400425c7bc01fe99"
   },
   "keycap_thumb_main.stl": {
-   "set": "ed79ef0ec2",
-   "sha256": "875c629cac06df17c116a860bf42d5fe180a2d7941f5411125eb0c29be22ad8a"
+   "set": "f936160b70",
+   "sha256": "182d01cb533c07b33dfab3a43ab5531f15051747534cfdb78457e44b61d736ae"
   },
   "keycap_thumb_sub.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "4f6a00698da2533d1651c1ca8d106ad0e2a47dda829474bedb5b55e7b7103bb8"
   },
   "keycap_voice.stl": {
-   "set": "ed79ef0ec2",
-   "sha256": "66644baa17157dd66f8b18ecc0949a7145649c2204eeb8c508bd05afab9454e3"
+   "set": "f936160b70",
+   "sha256": "3cc8925debf298f8fec7b92ea152fc0c24d57c5ca6e6775cb8be573256c489ff"
   },
   "left_base.stl": {
-   "set": "ed79ef0ec2",
-   "sha256": "bcb519bf5862f1c8755768ba404b6724a9b3b3d4527046e28d68d8446060e3ab"
+   "set": "f936160b70",
+   "sha256": "39f6a5827079bb148abeaaaa74082a3229f72b900eddfab170b17fb331823b24"
   },
   "left_battery_cap.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "3f20e1e8bc3c53bea872327bb3c39bf42018ebe02242bc23b7c0c23d8b85fa8c"
   },
   "left_battery_leaf.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "66fbd55f3a98d7ec5f6993b03a04e33860cfab03e5e8ddde94cfeff311de465b"
   },
   "left_battery_roof.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "4475427c738d5222288cd43d21c0a46adcb299822b07dd042232f78b7dc4a2dc"
   },
   "left_control_frame.stl": {
-   "set": "ed79ef0ec2",
-   "sha256": "072fc48d8b8b497b7ed2a64342bff368f01d4d9454c2f27bc62471f359051dce"
+   "set": "f936160b70",
+   "sha256": "635e4f9c53b0201b900769bbf2ed9a953a88d5986703347f9ab88303bf9cec83"
   },
   "left_corner_clamp.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "50e6e6bedcf873156e10b41635d6c2e8424cb586d1a833607e53b4a9d6877938"
   },
   "left_corner_module.stl": {
-   "set": "ed79ef0ec2",
-   "sha256": "74019a8bfb9d2602fc533816188c2527877ace2a9d7be627aeaf57f7efa492de"
+   "set": "f936160b70",
+   "sha256": "2fa9f76ad531fa9adacf00b8222bba760ad705999b5c6d400daca97de05b5ebc"
   },
   "left_corner_washer.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "af1364f95984d1c4f8d6f061e4ab171560fd5fbf60cb39bb3cddd384dadb14fe"
   },
   "left_encoder_retainer.stl": {
-   "set": "ed79ef0ec2",
-   "sha256": "f4ebaa8c4310580859eb4f74378f0f3a4cbd0bcabf05f08766216de464022551"
+   "set": "f936160b70",
+   "sha256": "655d325b2b3c2d142381a2f60d082f59ea381a6d20994d0857f049908de488bf"
   },
   "left_foot.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "d15b1aaa24a41a77bcf321ccbb5b12759d8c95de5365f3e3a32414e8c3f8a633"
   },
   "left_plate.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "c73763e8261a03c0a5e71a12ec4fb63c34472f1363f4aff7b5e70c335f91b179"
   },
   "left_wheel.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "2246f3d4b3935b625e727dff4a929528555daf69f2a6ff5ae08b50c8510feb42"
   },
   "left_wheel_journal.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "cac4cf76b575087134599fbd54f184308b99d0652d987775184c837a04d2d3af"
   },
   "plate_key.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "afe22cd2a37a7ab59dc2d15f3ecdea2bf1097b9550ad0109745ff639e5e5f83d"
   },
   "rear_switch_slider.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f"
   },
   "right_ball_bezel.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "6bc47f5e56ed7516490c3c9798c7198e5fd14ef7e0921c01610051b602ce2b6a"
   },
   "right_ball_cup.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "17926a375864997bbb67849c0126acce9bc685e08b9ee22a45ec677de9fab1a1"
   },
   "right_base.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "27111c1353f1f01ad4b7f69a7a41cfcd596ebf8961110b01d8ce8ec6e6e7d510"
   },
   "right_battery_cap.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "6df6c02c1ab92238824e0c29032d89f04a8a19590cf6d5fadf97e43670e87e0c"
   },
   "right_battery_leaf.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "a065276a05934dd10f294cf42b9cf0e0c2925e0e4982905b090c23d5c0b94b8a"
   },
   "right_battery_roof.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "b443807eaa0eec3b982079e0512b66d593e555bd1848d8c19865fdfb875cb874"
   },
   "right_foot.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "329c7653372653bdcdb1b7c631241b842463d928cd7025ecfc4e3c61ca9c68b9"
   },
   "right_plate.stl": {
-   "set": "ed79ef0ec2",
+   "set": "f936160b70",
    "sha256": "093ad6c322916734db050b411adcf43b19533dbbde57163fddd138bce83f2410"
   }
  }

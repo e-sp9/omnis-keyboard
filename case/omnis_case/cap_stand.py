@@ -12,7 +12,7 @@ import numpy as np
 import shapely as sh
 from manifold3d import CrossSection, JoinType, Manifold
 
-from .keycaps import POST, roof, TAPER, WIDTH, depth, fit, g, height, hem, nominal
+from .keycaps import POST, roof, TAPER, WIDTH, depth, fit, g, height, hem, nominal, skirt_origin
 
 LAYER, FIRST = 0.08, 0.12
 PLY = 5  # layers of the pad above the first
@@ -37,7 +37,9 @@ GUSSET = 3.0, 1.0  # height at the handle of the ribs that stiffen the pad, and 
 @cache
 def lean(name):
     """Angle at which the flat of the rear wall lies on the bed, so that the open side looks up a little."""
-    low, d = hem(name) + 0.20, depth(name) / 2
+    if name == "click":
+        return lean("voice")
+    low, d = skirt_origin(name) + 0.20, depth(name) / 2
     x = np.linspace(0, WIDTH[name] / 2 - 2.0, 60)
     top = height(name, x, np.full(len(x), d - TAPER)) - fit(name, "edge")
     return float(np.degrees(np.arctan(TAPER / (np.mean(top) - low))))
@@ -136,7 +138,9 @@ def pocket(name, x, z):
 def shape(name):
     """The finished key."""
     cut = g.union_all([pocket(name, x, z) for _, x, z in ties(name)])
-    return nominal(name) - to_cap(cut, name)
+    finished = nominal(name) - to_cap(cut, name)
+    # Remove nearly collinear slivers on the recut bevel before float32 export.
+    return finished.as_original().simplify(.00025) if name == "thumb_main" else finished
 
 
 @cache
@@ -178,7 +182,8 @@ def pad(name):
     sheet = sh.box(-wide / 2, y0 + 0.7, wide / 2, y1 + PAD[1]).buffer(-2).buffer(2)
     # The round sides grow over the edge of the pad in the next layer, like over a brim.
     middle = sh.box(x0 + 1.0, y0, x1 - 1.0, y1 + 1)
-    near = f.buffer(KEEL[1], join_style="mitre") | (f.buffer(KEEL[0], join_style="mitre") & middle)
+    side_gap = .18 if name in ("click", "thumb_main") else KEEL[1]
+    near = f.buffer(side_gap, join_style="mitre") | (f.buffer(KEEL[0], join_style="mitre") & middle)
     notch = sh.box(x0, y0 - 1, x1, y0 + 1.5)
     return (sheet - near - notch) | sh.union_all(tabs(name)), sheet - f.buffer(1.2) - notch.buffer(1.2)
 

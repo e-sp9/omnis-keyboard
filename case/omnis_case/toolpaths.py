@@ -559,10 +559,14 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
     if name == "left_control_frame":
         from .params import HEIGHT
 
-        sites = [(sign, y) for y in p.latch_y for sign in (-1, 1)]
-        # Include both the tapered root and the return up to the top layer.
-        counts = [_walls(roads, (0, y), (sign * p.ball_win_hw, y))
-                  for z, roads in layers.items() if z > HEIGHT for sign, y in sites]
+        counts = []
+        for x, y, angle, width in p.latch_sites:
+            ray = np.array([np.cos(np.radians(angle)), np.sin(np.radians(angle))])
+            counts.extend(
+                _walls(roads, [x, y] - ray, [x, y] + 2 * ray)
+                for z, roads in layers.items()
+                if z > HEIGHT + p.control_rise + 0.01
+            )
         if not counts or min(counts) < 3:
             raise ValueError(f"{name} の留め爪の壁が3本未満です")
         out["latch_perimeters"] = min(counts)

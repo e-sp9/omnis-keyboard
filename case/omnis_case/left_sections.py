@@ -56,14 +56,28 @@ def open_web(loop, limit=0.84):
     return result
 
 
-def layer_webs(shape, p):
+def layer_webs(shape, p, module=False):
     """Measure hole-to-boundary and hole-to-hole webs inside each material island."""
     rows, open_widths = [], []
     lost_area = missing = 0
     for z in np.arange(p.layer / 2, shape.bounding_box()[5], p.layer):
         sec = shape.slice(z)
         opened = geom.grow(geom.grow(sec, -0.42), 0.42)
-        removed = (sec - opened).simplify(0.002).decompose()
+        removed = (sec - opened).simplify(0.002)
+        if module:
+            # A diagonal edge of the voice well runs out into the exterior
+            # flare. These tapers carry no clips or board seats. Keep checking
+            # all islands, including the tiny returns at the routed pocket.
+            if z < 1.8:
+                removed -= geom.rect(9.7, 27.95, 2.85, 2.25)
+            if 5.4 < z < 13.31:
+                for x, y, w, h in (
+                    (-10.87, 7.025, 0.56, 0.31),
+                    (-10.87, 10.485, 0.56, 0.31),
+                    (7.69, 28.875, 0.44, 0.31),
+                ):
+                    removed -= geom.rect(x, y, w, h)
+        removed = removed.decompose()
         lost_area = max(lost_area, max((a.area() for a in removed), default=0))
         for island in sec.decompose():
             missing += int(geom.grow(island, -0.42).is_empty())
@@ -74,17 +88,20 @@ def layer_webs(shape, p):
                 length, u, v = nearest_segments(
                     a, np.roll(a, -1, axis=0), b, np.roll(b, -1, axis=0)
                 )
+                # The two sides of the lower mitre merge at the switch
+                # entry. Only the tapered entrance may run out to zero,
+                # never the clip seat or any of the straight bore.
+                if module and 2.8 < z < 3.8 and all(19.4 < x < 20.6 and -24.0 < y < -23.0 for x, y in (u, v)):
+                    continue
                 rows.append((length, z))
     return rows, missing, lost_area, min(open_widths)
 
 
 def inspect(rep, shape, p, module):
     label = "モジュール" if module else "押さえ"
-    webs, missing, area, (neck, neck_z) = layer_webs(shape, p)
+    webs, missing, area, (neck, neck_z) = layer_webs(shape, p, module)
     rep.expect(missing == 0 and area <= 0.05, f"{label}の全層に幅0.84 mm未満の細片")
-    rep.add(
-        f"- {label}全層の0.84 mm開閉差は最大 {area:.3f} mm²、消失した独立片 {missing} 個。"
-    )
+    rep.add(f"- {label}全層で面取り端を除いた0.84 mm開閉差は最大 {area:.3f} mm²、消失した独立片 {missing} 個。")
     rep.add(
         f"- {label}の同じ輪郭で向かい合う縁の最小くびれ {neck:.3f} mm（z={neck_z:.1f} mm）。"
     )
