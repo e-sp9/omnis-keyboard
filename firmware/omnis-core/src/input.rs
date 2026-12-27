@@ -38,6 +38,15 @@ pub struct Edge {
     pub code: u8,
     pub down: bool,
 }
+impl Edge {
+    /// Its bit in the mouse report, if it is a mouse button.
+    pub fn button(self) -> u8 {
+        match self.code {
+            0xd1..=0xd8 => 1 << (self.code - 0xd1),
+            _ => 0,
+        }
+    }
+}
 pub(crate) type Emit<'a> = &'a mut dyn FnMut(Edge);
 type Binding = [u8; 3];
 fn key(k: u8) -> Binding {
@@ -94,13 +103,6 @@ impl Layout {
     /// The ball did something else: the letters are letters again.
     pub(crate) fn still(&mut self) {
         self.mouse_since = None
-    }
-    /// A key that time or its release would still decide types nothing any
-    /// more. Held on, Space and Enter still choose the layer.
-    pub(crate) fn spend(&mut self, k: u8) {
-        if let Some(p @ Press::Pending(_)) = self.state.get_mut(usize::from(k)) {
-            *p = Press::Used
-        }
     }
     pub(crate) fn down(&self, k: u8) -> bool {
         !matches!(self.state[k as usize], Press::Up)
@@ -284,15 +286,29 @@ impl Dial {
     }
 }
 impl Layout {
-    pub fn release_right(&mut self, out: Emit) {
-        for i in 0..39 {
-            if (i < 30 && i % 10 >= 5) || i >= 36 {
-                let previous = core::mem::replace(&mut self.state[i], Press::Up);
-                if let Press::Held(b) = previous {
-                    self.change(b, false, out)
-                }
+    /// Let go of these keys. One that time or its release would still decide
+    /// types nothing any more.
+    fn release(&mut self, keys: impl Iterator<Item = usize>, out: Emit) {
+        for i in keys {
+            if let Press::Held(b) = core::mem::take(&mut self.state[i]) {
+                self.change(b, false, out)
             }
         }
+    }
+    pub fn release_right(&mut self, out: Emit) {
+        let right = |&i: &usize| (i < 30 && i % 10 >= 5) || i >= 36;
+        self.release((0..39).filter(right), out)
+    }
+    /// Another host: no key is down, whatever the fingers do, and the letters
+    /// are letters. Only the choice of the OS stays. RMK acts on the release
+    /// of the keys that choose the output, so nobody but the finger does that.
+    pub(crate) fn reset(&mut self, out: Emit) {
+        self.release(0..39, &mut |e| {
+            if e.code < PROFILE {
+                out(e)
+            }
+        });
+        self.still()
     }
 }
 

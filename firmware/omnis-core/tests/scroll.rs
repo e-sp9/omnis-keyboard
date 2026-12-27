@@ -33,7 +33,7 @@ impl Rig {
         let now = self.start.wrapping_add(self.at);
         let keys = &mut self.keys;
         let mut emit = |e: Edge| keys.push((e.code, e.down));
-        self.c.output(self.output);
+        self.c.output(self.output, now, &mut emit);
         f(&mut self.c, now, &mut emit);
         self.c.tick(now, &mut emit);
         if !self.busy
@@ -504,6 +504,7 @@ fn a_new_output_starts_from_nothing() {
     r.key(NAV, true);
     r.ball(63, -63);
     r.output += 1;
+    r.key(NAV, true);
     r.ball(1, -1);
     assert_eq!(r.c.ball_rest(), [1, 1]);
     r.ball(62, -62);
@@ -631,6 +632,11 @@ fn what_was_read_before_a_change_stays_and_what_was_read_after_it_goes_out() {
                             d.resolve()
                         }
                     }
+                    if nav {
+                        // Held until now. For the new host it is pressed anew.
+                        d.read(Input::Key(NAV, false));
+                        d.read(Input::Key(NAV, true))
+                    }
                     for i in &after {
                         // Long after the last notch, so none is contact bounce.
                         d.read(match *i {
@@ -661,99 +667,286 @@ fn what_was_read_before_a_change_stays_and_what_was_read_after_it_goes_out() {
     assert_eq!(d.r.cursor(), (1, 2));
 }
 #[test]
-fn a_notch_from_before_a_change_still_shows_contact_bounce() {
+fn a_notch_handled_before_a_change_still_shows_contact_bounce() {
     for (gap, steps) in [(4, 0), (5, 1)] {
         let mut r = Rig::new(0);
+        r.notch(PULL);
+        r.sent.clear();
         r.output = 1;
-        r.late(Input::Dial(PULL, 0), 0);
         r.pass(gap);
         r.notch(PUSH);
         assert_eq!(r.all_steps(), (steps, 0));
     }
 }
+const K_KEY: u8 = 17;
+/// What the host has been told is down, after these edges.
+fn held(keys: &[(u8, bool)]) -> Vec<u8> {
+    let mut held = vec![];
+    for &(code, down) in keys {
+        if down {
+            assert!(!held.contains(&code), "{code} twice");
+            held.push(code)
+        } else {
+            let i = held.iter().position(|&c| c == code);
+            held.remove(i.unwrap_or_else(|| panic!("{code} was not down")));
+        }
+    }
+    held
+}
 #[test]
-fn a_key_from_before_a_change_is_down_but_types_nothing() {
-    // Whether it was handled before the change or not, whatever it does.
-    // Those that only time or their release decide are among them.
-    let pressed = |k: u8, handled: bool| {
-        let mut r = Rig::new(0);
-        r.output = u32::from(!handled);
-        r.late(Input::Key(k, true), 0);
-        r.output = 1;
-        r
-    };
-    for k in 0..39 {
-        for handled in [false, true] {
-            for hold in [10, 1_000] {
-                let mut r = pressed(k, handled);
-                let before = r.keys.len();
-                r.pass(1);
-                r.act(|_, _, _| ());
-                r.pass(hold);
-                r.key(k, false);
-                r.settle();
-                let typed: Vec<_> = r.keys[before..].iter().filter(|e| e.1).collect();
-                assert!(typed.is_empty(), "{k} {handled} {hold} {typed:?}");
-                if !handled {
-                    // Only modifiers are held on for the new host.
-                    let modifiers = [SHIFT, PRIMARY, ALT].contains(&k);
-                    let down = r.keys.iter().any(|e| e.1);
-                    assert_eq!(down, modifiers, "{k}");
+fn a_new_output_lets_go_of_every_key_modifier_and_button() {
+    // Each key by itself, on every layer, also J, K and L as buttons.
+    for layer in [None, Some(NAV), Some(SPACE), Some(ENTER), Some(SHIFT)] {
+        for k in 0..39 {
+            for mouse in [false, true] {
+                for hold in [0, 10, 1_000] {
+                    let case = format!("{layer:?} {k} {mouse} {hold}");
+                    let mut r = Rig::new(0);
+                    if mouse {
+                        r.ball(12, 0)
+                    }
+                    if let Some(l) = layer {
+                        r.key(l, true)
+                    }
+                    r.key(k, true);
+                    r.pass(hold);
+                    let old = r.keys.len();
+                    let down = held(&r.keys);
+                    r.output = 1;
+                    r.act(|_, _, _| ());
+                    let new = r.keys[old..].to_vec();
+                    // Nothing is pressed, and each code goes up once. RMK
+                    // acts on the release of the keys for the output.
+                    let mut up: Vec<_> = new.iter().map(|e| e.0).collect();
+                    let mut expected = down;
+                    expected.retain(|&c| c != PROFILE && c != TRANSPORT);
+                    up.sort_unstable();
+                    expected.sort_unstable();
+                    assert_eq!(up, expected, "{case}");
+                    assert!(new.iter().all(|e| !e.1), "{case}");
+                    // Then the fingers go up, read before or after the
+                    // change, and no undecided key comes back with the time.
+                    let mut late = Rig::new(0);
+                    core::mem::swap(&mut late, &mut r);
+                    late.keys.clear();
+                    late.late(Input::Key(k, false), 0);
+                    late.pass(1_000);
+                    late.key(k, false);
+                    if let Some(l) = layer {
+                        late.key(l, false)
+                    }
+                    late.settle();
+                    assert_eq!(late.keys, [], "{case}");
+                    // Each key does what it always does when pressed next.
+                    let tap = |r: &mut Rig| {
+                        r.keys.clear();
+                        r.key(k, true);
+                        r.pass(400);
+                        r.key(k, false);
+                        core::mem::take(&mut r.keys)
+                    };
+                    assert_eq!(tap(&mut late), tap(&mut Rig::new(0)), "{case}");
                 }
-                // The next press is for the new host. J and K click, or not.
-                r.keys.clear();
-                r.key(k, true);
-                r.pass(1_000);
-                r.key(k, false);
-                let silent = [NAV, SPACE, ENTER].contains(&k);
-                assert_eq!(r.keys.is_empty(), silent, "{k}");
             }
         }
     }
-    // Nav and Shift held across the change mean the same as ever.
-    for handled in [false, true] {
-        let mut r = pressed(NAV, handled);
-        r.ball(0, BALL_STEP as i16);
-        assert_eq!((r.all_steps(), r.cursor()), (DOWN, (0, 0)));
-        r.notch(PUSH);
-        assert_eq!(r.keys, [(0xa9, true), (0xa9, false)]);
-        let mut r = pressed(SHIFT, handled);
-        r.notch(PULL);
-        assert_eq!(r.all_steps(), (0, 1));
-        let mut r = pressed(SPACE, handled);
-        r.key(0, true);
-        assert_eq!(r.keys, [(30, true)]);
-    }
-    // Nor is there a modifier that only belongs to a character: Enter and Q
-    // are !, F and J together Ctrl+Space, and Space makes Shift a 0.
-    for (first, second) in [(ENTER, 0), (13, 16), (SPACE, SHIFT)] {
-        let mut r = Rig::new(0);
-        r.output = 1;
-        for (k, down) in [(first, true), (second, true), (second, false)] {
-            r.late(Input::Key(k, down), 0)
-        }
-        assert!(r.keys.iter().all(|e| !e.1), "{first} {second}");
-    }
-    // The keys that choose the output are for the keyboard itself. A release
-    // from before the change lets go of what is still down.
-    let mut r = Rig::new(0);
-    r.key(NAV, true);
-    r.output = 1;
-    for k in [24, 25] {
-        r.late(Input::Key(k, true), 0);
-        r.late(Input::Key(k, false), 0);
-    }
-    assert_eq!(
-        r.keys,
-        [PROFILE, TRANSPORT]
-            .map(|c| [(c, true), (c, false)])
-            .concat()
-    );
+    // Q was down for the old host. W goes to the new one alone.
     let mut r = Rig::new(0);
     r.key(0, true);
     r.output = 1;
-    r.late(Input::Key(0, false), 0);
-    assert_eq!(r.keys, [(20, true), (20, false)]);
+    r.key(1, true);
+    assert_eq!(r.keys, [(20, true), (20, false), (26, true)]);
+    // Neither does a scroll come with the button of the old host.
+    let buttons: [&[u8]; 5] = [&[30], &[31], &[30, 31], &[K_KEY], &[16, 17, 18, 30]];
+    for keys in buttons {
+        let mut r = Rig::new(0);
+        r.ball(12, 0);
+        keys.iter().for_each(|&k| r.key(k, true));
+        let is_button = |&code: &u8| Edge { code, down: true }.button() != 0;
+        assert!(!r.keys.is_empty() && held(&r.keys).iter().all(is_button));
+        r.sent.clear();
+        r.output = 1;
+        r.notch(PULL);
+        assert_eq!(held(&r.keys), [], "{keys:?}");
+        assert_eq!((r.all_steps(), r.cursor()), (DOWN, (0, 0)));
+    }
+    // The bits of HID: left, right, middle, and five more.
+    for code in 0..=u8::MAX {
+        let bit = (0..8).find(|b| code == 0xd1 + b).map_or(0, |b| 1 << b);
+        assert_eq!(Edge { code, down: true }.button(), bit);
+    }
+    // Many at once, with a modifier that two of them share.
+    let mut r = Rig::new(0);
+    for k in [
+        SHIFT, PRIMARY, ALT, 0, 1, 2, 3, 4, 10, 11, 12, 30, ENTER, 20, 21,
+    ] {
+        r.key(k, true)
+    }
+    assert_eq!(held(&r.keys).len(), 13);
+    r.output = 1;
+    r.act(|_, _, _| ());
+    assert_eq!(held(&r.keys), []);
+}
+#[test]
+fn the_choice_of_the_os_outlives_a_new_output() {
+    let mut r = Rig::new(0);
+    r.key(NAV, true);
+    r.key(27, true);
+    r.output = 1;
+    r.act(|_, _, _| ());
+    r.keys.clear();
+    // Windows has Ctrl where the Mac has Command.
+    r.key(PRIMARY, true);
+    assert_eq!(r.keys, [(224, true)]);
+}
+#[test]
+fn what_was_read_for_an_older_output_changes_nothing() {
+    // The inputs of the new host are the same with any of the old host's
+    // between them, whatever comes from the right hand too late.
+    let old = |i: usize| match i % 6 {
+        0 => Input::Key(K_KEY, true),
+        1 => Input::Key(K_KEY, false),
+        2 => Input::Dial(PULL, 0),
+        3 => Input::Ball(700, -700),
+        4 => Input::Key(NAV, true),
+        _ => Input::Key(13, false),
+    };
+    let pressed: [&[u8]; 9] = [
+        &[13],
+        &[16],
+        &[13, 16],
+        &[VOICE],
+        &[SPACE],
+        &[ENTER],
+        &[SPACE, 0],
+        &[SHIFT, 0],
+        &[NAV, K_KEY],
+    ];
+    for keys in pressed {
+        for hold in [5, 20, 60, 400] {
+            let run = |mixed: Option<usize>| {
+                let mut r = Rig::new(0);
+                r.output = 1;
+                r.pass(100);
+                let mut n = 0;
+                let mut stale = |r: &mut Rig| {
+                    if let Some(first) = mixed {
+                        r.late(old(first + n), 0);
+                        r.late(old(first + n + 1), 0);
+                        n += 1
+                    }
+                };
+                for down in [true, false] {
+                    for &k in keys {
+                        stale(&mut r);
+                        r.key(k, down);
+                        stale(&mut r);
+                        r.pass(hold)
+                    }
+                }
+                r.notch(PULL);
+                stale(&mut r);
+                r.ball(3, 4);
+                r.settle();
+                (r.keys, r.sent)
+            };
+            let expected = run(None);
+            assert_eq!(held(&expected.0), []);
+            for first in 0..6 {
+                assert_eq!(run(Some(first)), expected, "{keys:?} {hold} {first}");
+            }
+        }
+    }
+    // F for the new host, K of the right hand for the old one too late.
+    for (up, late) in [(5, [true, false]), (60, [true, false]), (5, [false, true])] {
+        let mut r = Rig::new(0);
+        r.output = 1;
+        r.key(13, true);
+        for down in late {
+            r.late(Input::Key(K_KEY, down), 0)
+        }
+        r.pass(up);
+        r.key(13, false);
+        r.settle();
+        assert_eq!(r.keys, [(9, true), (9, false)]);
+    }
+    // The right hand is gone for any host.
+    let mut r = Rig::new(0);
+    r.output = 1;
+    r.key(K_KEY, true);
+    r.late(Input::Disconnected, 0);
+    assert_eq!(held(&r.keys), []);
+}
+#[test]
+fn the_letters_are_letters_on_a_new_output() {
+    for (k, letter, button) in [(16, 13, 0xd1), (17, 14, 0xd3), (18, 15, 0xd2)] {
+        // The ball was handled before the change, or not, or in between.
+        for (handled, after) in [(true, 0), (true, 499), (false, 0), (false, 499)] {
+            let mut r = Rig::new(0);
+            r.output = u32::from(!handled);
+            r.late(Input::Ball(12, 0), 0);
+            r.output = 1;
+            r.pass(after);
+            r.key(k, true);
+            r.pass(50);
+            r.key(k, false);
+            assert_eq!(r.keys, [(letter, true), (letter, false)]);
+        }
+        // Without a change, and with motion for the new host, they click.
+        for output in [0, 1] {
+            let mut r = Rig::new(0);
+            r.ball(12, 0);
+            r.output = output;
+            if output == 1 {
+                r.ball(12, 0)
+            }
+            r.key(k, true);
+            r.key(k, false);
+            assert_eq!(r.keys, [(button, true), (button, false)]);
+        }
+    }
+}
+#[test]
+fn a_key_held_across_a_change_has_to_be_pressed_again() {
+    let far = BALL_STEP as i16;
+    // Nav and Shift, pressed for the old host, handled before the change or
+    // not. Then the ball points and the drum scrolls up and down.
+    for k in [NAV, SHIFT, SPACE, ENTER] {
+        for handled in [false, true] {
+            let mut r = Rig::new(0);
+            r.output = u32::from(!handled);
+            r.late(Input::Key(k, true), 0);
+            r.output = 1;
+            // With Nav down the hand rolled this for the scroll of the old
+            // host, and it is on its way for up to 25 ms.
+            r.ball(1, 1);
+            assert_eq!(r.sent.is_empty(), k == NAV && handled);
+            r.pass(25);
+            r.sent.clear();
+            r.ball(0, far);
+            assert_eq!((r.all_steps(), r.cursor()), ((0, 0), (0, BALL_STEP)));
+            r.notch(PULL);
+            assert_eq!(r.all_steps(), DOWN);
+            r.keys.clear();
+            r.key(0, true);
+            assert_eq!(r.keys, [(20, true)]);
+        }
+    }
+    // Pressed again it works from the first count and the first notch on.
+    let mut r = Rig::new(0);
+    r.key(NAV, true);
+    r.output = 1;
+    r.key(NAV, false);
+    r.key(NAV, true);
+    r.ball(0, far);
+    assert_eq!((r.all_steps(), r.cursor()), (DOWN, (0, 0)));
+    r.notch(PUSH);
+    assert_eq!(r.keys, [(0xa9, true), (0xa9, false)]);
+    r.key(NAV, false);
+    r.pass(100);
+    r.key(SHIFT, true);
+    r.notch(PULL);
+    assert_eq!(r.steps(0), (0, 1));
 }
 #[test]
 fn only_a_notch_without_a_host_calls_for_one() {
@@ -791,18 +984,43 @@ fn the_device_numbers_every_input_when_it_is_read() {
     assert_eq!(incoming.matches(", from)).await").count(), 3);
     assert!(incoming.contains("select4(key, point, peer, output_after(from))"));
     // `resolve` asks before it handles an input, and again after the keys
-    // went out and before the report does.
+    // went out and before the report does. RMK's keyboard for the number is
+    // there by then, and gets no key once the number has moved on.
     let resolve = body("resolve");
     let at = |s: &str| resolve.find(s).unwrap();
-    let check = "controls.output(number);";
-    assert_eq!(resolve.matches(check).count(), 2);
-    assert_eq!(resolve.matches("output(None);").count(), 2);
-    assert!(at("INPUT.receive()") < at(check) && at(check) < at("controls.input("));
-    assert!(at("publish_event_async(") < resolve.rfind(check).unwrap());
-    assert!(resolve.rfind(check).unwrap() < at("controls.take()"));
+    let check = "controls.output(number, now,";
+    assert_eq!(resolve.matches(check).count(), 1);
+    assert!(at("INPUT.receive()") < at("MADE.wait()"));
+    assert!(at("if made == Some(number)") < at(check));
+    assert!(at("MADE.wait()") < at(check) && at(check) < at("controls.input("));
+    let publish = "select(output_after(number), publish_event_async(key))";
+    assert_eq!(resolve.matches("publish_event_async(").count(), 1);
+    assert!(at("controls.input(") < at(publish));
+    assert!(at(publish) < at("if output(None).1 != number {"));
+    assert!(at("if output(None).1 != number {") < at("controls.take()"));
+    // RMK lets go of nothing, so each output has a keyboard of its own. It
+    // is there before anybody hears of it, and never runs after a change.
+    let own = body("keyboard<'a>");
+    let steps = [
+        "let (host, number) = output(None);",
+        "BUTTONS.store(0, ",
+        "Keyboard::new(keymap)",
+        "MADE.signal(number)",
+        "select(output_after(number), keyboard.run()).await",
+        "send(old, 0, Report::default())",
+    ];
+    let steps = steps.map(|s| own.find(s).expect(s));
+    assert!(steps.is_sorted());
+    let main = include_str!("../../device/src/lib.rs");
+    assert!(main.contains("keys::keyboard(&map)") && !main.contains("Keyboard::new"));
     // One report for each look at the queue.
-    assert_eq!(resolve.matches("send(&mut mouse").count(), 1);
-    assert_eq!(all.matches("mouse.process(").count(), 1);
+    let send = "send(active, BUTTONS.load(Ordering::Relaxed), report)";
+    assert_eq!(resolve.matches(send).count(), 1);
+    assert!(at("if output(None).1 != number {") < at("if empty {"));
+    assert!(at("if empty {") < at(send));
+    // The buttons in it are those of this output. RMK's keymap keeps them.
+    assert!(at(publish) < at("BUTTONS.fetch_or(e.button()"));
+    assert!(!source.contains("PointingProcessor<") && !main.contains("PointingProcessor"));
     // RMK 0.9.0 has three subscribers of the connections, and the split link
     // and the bridge of the power module have one each.
     assert_eq!(

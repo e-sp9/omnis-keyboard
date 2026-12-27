@@ -3,7 +3,7 @@
 //! while Nav is held. Pointer output waits here rather than in RMK's queue,
 //! so a brake can still take back what the host has not been sent.
 //! Times are wrapping milliseconds.
-use crate::input::{ALT, Edge, Emit, Layout, NAV, PRIMARY, PROFILE, SHIFT, TRANSPORT};
+use crate::input::{Emit, Layout, NAV, SHIFT};
 
 /// Period at which the flywheel makes steps, a little longer than the 15 ms
 /// connection interval that RMK asks Apple hosts for. Steps that had to wait
@@ -55,8 +55,8 @@ const REPORT: i32 = 127;
 
 /// Motion for the host, signed as HID defines it: right, down, wheel away
 /// from the user (up) and pan right are positive. It holds either motion of
-/// the cursor or a scroll, never both: RMK 0.9.0 makes a report of its own
-/// of each, and only one may go into its queue at a time.
+/// the cursor or a scroll, never both: they take turns, and only one report
+/// may be in RMK's queue at a time.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Report {
     pub x: i8,
@@ -230,40 +230,29 @@ pub struct Controls {
 }
 impl Controls {
     /// RMK sends to the output of this number now. If it is a new one, what
-    /// has been done so far was for the old one.
-    pub fn output(&mut self, number: u32) {
+    /// has been done so far was for the old one. All that is down goes up, so
+    /// a key held across the change has to be pressed again to count, and its
+    /// release does nothing.
+    pub fn output(&mut self, number: u32, now: u32, out: Emit) {
         if core::mem::replace(&mut self.output, number) != number {
             self.discard();
-            (0..39).for_each(|k| self.layout.spend(k))
+            self.change(now, |l| l.reset(out))
         }
     }
     /// One input, and the number of the output at the time it was read. `now`
     /// is the time it is handled.
     pub fn input(&mut self, input: Input, from: u32, now: u32, out: Emit) {
-        let old = from != self.output;
         match input {
-            Input::Key(k, down) if old => {
-                // Which keys are down is true for any host. What they type is
-                // not, but for modifiers, held on for what comes next, and
-                // the keys that are for the keyboard itself.
-                let held = matches!(k, SHIFT | PRIMARY | ALT);
-                self.key(k, down, now, &mut |e: Edge| {
-                    let on = held && (0xe0..=0xe7).contains(&e.code);
-                    if !e.down || on || matches!(e.code, PROFILE | TRANSPORT) {
-                        out(e)
-                    }
-                });
-                self.layout.spend(k)
-            }
-            Input::Key(k, down) => self.key(k, down, now, out),
-            Input::Dial(turn, at) if old => {
-                // The contacts may still bounce.
-                self.notch(turn, at);
-            }
-            Input::Dial(turn, at) => self.dial(turn, at, out),
-            Input::Ball(..) if old => (),
-            Input::Ball(x, y) => self.ball(x, y, now),
+            // True for any host. Whatever the right hand did for a newer one
+            // has been read after this.
             Input::Disconnected => self.release_right(now, out),
+            // `output` has let go of all that was done for an older host.
+            // This one changes nothing, least of all a key that has been
+            // pressed for the new host and waits to be decided.
+            _ if from != self.output => (),
+            Input::Key(k, down) => self.key(k, down, now, out),
+            Input::Dial(turn, at) => self.dial(turn, at, out),
+            Input::Ball(x, y) => self.ball(x, y, now),
         }
     }
     /// Steps join those that wait for the host. Both kinds together stay
@@ -284,7 +273,7 @@ impl Controls {
     }
     /// No host is there for the motion so far, not even for a fraction of a
     /// step. What the hands are doing stays: keys held, and the times of the
-    /// last notch and of the release of Nav.
+    /// last notch and of the release of Nav. Only `output` ends the keys.
     pub fn discard(&mut self) {
         self.brake();
         self.rest = [0; 2];

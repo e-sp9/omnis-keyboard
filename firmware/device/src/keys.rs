@@ -3,18 +3,18 @@ use core::{
     cell::RefCell,
     future::poll_fn,
     pin::Pin,
-    sync::atomic::Ordering,
+    sync::atomic::{AtomicU8, AtomicU32, Ordering},
     task::{Context, Poll},
 };
 use embassy_futures::{
-    poll_once,
-    select::{Either4, select4},
+    select::{Either, Either4, select, select4},
     yield_now,
 };
 use embassy_sync::{
     blocking_mutex::{Mutex, raw::ThreadModeRawMutex},
     channel::Channel,
     pubsub::WaitResult,
+    signal::Signal,
 };
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use omnis_core::{
@@ -26,12 +26,11 @@ use omnis_core::{
 use rmk::{
     KeymapData,
     channel::{BLE_REPORT_CHANNEL, USB_REPORT_CHANNEL},
+    core_traits::Runnable,
     event::*,
-    input_device::pointing::{
-        PointingMode, PointingProcessor, PointingProcessorProcessorEventEnum as Pointing,
-        ScrollConfig,
-    },
-    processor::Processor,
+    hid,
+    keyboard::Keyboard,
+    keymap::KeyMap,
     types::{
         action::{Action, KeyAction},
         connection::ConnectionType,
@@ -39,6 +38,7 @@ use rmk::{
         keycode::{HidKeyCode, KeyCode},
     },
 };
+use usbd_hid::descriptor::MouseReport;
 
 // The split peripheral emits physical row/column coordinates. Rows 0..3
 // are inert in RMK; the shared layout resolves both hands into rows 4..19.
@@ -102,6 +102,38 @@ async fn output_after(number: u32) -> u32 {
     .await
 }
 
+/// The mouse buttons that the output has been told of, and when one was last
+/// let go of.
+static BUTTONS: AtomicU8 = AtomicU8::new(0);
+static RELEASED: AtomicU32 = AtomicU32::new(0);
+/// The number of the output that RMK's keyboard has last been made for.
+static MADE: Signal<ThreadModeRawMutex, u32> = Signal::new();
+/// RMK's keyboard, a new one for each output. RMK 0.9.0 only empties the queue
+/// of the old output. The keys, modifiers and buttons that `Keyboard` holds
+/// stay, and go out with the next one. Its fields are private, and to release
+/// them one after the other would type what is left each time. A new one holds
+/// nothing. The change is looked for before the keyboard runs, so a key that
+/// was on its way when the output changed is dropped with the old one.
+pub async fn keyboard<'a>(keymap: &'a KeyMap<'a>) {
+    loop {
+        let (host, number) = output(None);
+        BUTTONS.store(0, Ordering::Relaxed);
+        let mut keyboard = Keyboard::new(keymap);
+        // It is subscribed by now, so whoever waits for this may publish.
+        MADE.signal(number);
+        select(output_after(number), keyboard.run()).await;
+        // RMK tells the old host that no key is down any more, but says
+        // nothing of the buttons. A release of the last moments may have gone
+        // with the queue that it has emptied, or with the keyboard.
+        let recent = millis().wrapping_sub(RELEASED.load(Ordering::Relaxed)) < 100;
+        if let Some(old) = host
+            && (recent || BUTTONS.load(Ordering::Relaxed) != 0)
+        {
+            send(old, 0, Report::default())
+        }
+    }
+}
+
 async fn incoming() {
     let mut keys = KeyboardEvent::subscriber();
     let mut points = PointingEvent::subscriber();
@@ -157,28 +189,26 @@ fn motion(device_id: u8, x: i16, y: i16) -> PointingEvent {
         axes: [axis(Axis::X, x), axis(Axis::Y, y), axis(Axis::Z, 0)],
     }
 }
-/// Hand a report to RMK, which adds the mouse buttons as they were last sent
-/// and routes it. Called with the queue empty, so one poll completes it, and
-/// it is the only report in there.
-fn send(mouse: &mut PointingProcessor, report: Report) {
-    const STEPS: PointingMode = PointingMode::Scroll(ScrollConfig {
-        multiplier_x: 1,
-        divisor_x: 1,
-        multiplier_y: 1,
-        divisor_y: 1,
-        invert_x: false,
-        // RMK sends -y without it.
-        invert_y: true,
+/// Put a report into RMK's queue for this output, which has to have room.
+/// RMK's `PointingProcessor` would do the same, but the buttons it adds are
+/// those of the keymap. They outlive an output, and only `Keyboard` can set
+/// them, so a button of the old host could go to the new one.
+fn send(output: ConnectionType, buttons: u8, report: Report) {
+    let report = hid::Report::MouseReport(MouseReport {
+        buttons,
+        x: report.x,
+        y: report.y,
+        wheel: report.wheel,
+        pan: report.pan,
     });
-    let (mode, x, y) = match (report.x, report.y) {
-        (0, 0) => (STEPS, report.pan, report.wheel),
-        (x, y) => (PointingMode::default(), x, y),
+    let _ = match output {
+        ConnectionType::Usb => USB_REPORT_CHANNEL.try_send(report),
+        ConnectionType::Ble => BLE_REPORT_CHANNEL.try_send(report),
     };
-    mouse.set_pointing_mode(mode);
-    let _ = poll_once(mouse.process(Pointing::Pointing(motion(0, x.into(), y.into()))));
 }
-async fn resolve(mut mouse: PointingProcessor<'_>) {
+async fn resolve() {
     let mut controls = Controls::default();
+    let mut made = None;
     loop {
         // Without a deadline no timer runs, so rest costs no wake-ups here.
         let event = match controls.wait(millis()) {
@@ -187,11 +217,18 @@ async fn resolve(mut mouse: PointingProcessor<'_>) {
                 .ok(),
             None => Some(INPUT.receive().await),
         };
-        // Before the event is handled: it may be older than the output.
-        let (active, number) = output(None);
-        controls.output(number);
+        // Before the event is handled: it may be older than the output. RMK's
+        // keyboard for this one has to be there, or it misses the keys.
+        let (active, number) = loop {
+            let (active, number) = output(None);
+            if made == Some(number) {
+                break (active, number);
+            }
+            made = Some(MADE.wait().await)
+        };
         let now = millis();
         let mut edges = rmk::heapless::Vec::<Edge, 64>::new();
+        controls.output(number, now, &mut |e| edges.push(e).unwrap());
         let mut emit = |e| edges.push(e).unwrap();
         if let Some((input, from)) = event {
             if input.calls_host(active.is_some()) {
@@ -208,46 +245,59 @@ async fn resolve(mut mouse: PointingProcessor<'_>) {
         controls.tick(now, &mut emit);
         let typed = !edges.is_empty();
         for e in edges {
+            let key = KeyboardEvent::key(4 + e.code / 16, e.code % 16, e.down);
+            // Also while the queue is full, what is for one host does not get
+            // to the next. `Controls::output` lets go of what it has begun.
+            if let Either::First(_) = select(output_after(number), publish_event_async(key)).await {
+                break;
+            }
+            if e.down {
+                BUTTONS.fetch_or(e.button(), Ordering::Relaxed);
+            } else if e.button() != 0 {
+                BUTTONS.fetch_and(!e.button(), Ordering::Relaxed);
+                RELEASED.store(now, Ordering::Relaxed)
+            }
             // The lamp shows a profile or output change only after its key.
             match e.code {
                 PROFILE if e.down => crate::light::tell(Note::Key(Key::Profile)),
                 TRANSPORT if e.down => crate::light::tell(Note::Key(Key::Output)),
                 _ => false,
             };
-            publish_event_async(KeyboardEvent::key(4 + e.code / 16, e.code % 16, e.down)).await;
         }
         if typed {
             // A click or modifier goes out before the motion after it.
             yield_now().await
         }
-        // If it changed while the keys went out, the event was for the old host.
-        let (active, number) = output(None);
-        controls.output(number);
+        if output(None).1 != number {
+            // It changed while the keys went out, so the event was for the
+            // old host. The next round drops what is left of it.
+            continue;
+        }
         // Reports wait in `controls` until RMK has passed on the last one.
         // A brake then has nothing to catch up with, and a slow link gets
         // fewer, larger reports instead of a queue of old ones. As long as
         // some wait, `wait` brings the loop back here without an input.
+        let Some(active) = active else {
+            controls.discard();
+            continue;
+        };
         let empty = match active {
-            Some(ConnectionType::Usb) => USB_REPORT_CHANNEL.is_empty(),
-            Some(ConnectionType::Ble) => BLE_REPORT_CHANNEL.is_empty(),
-            None => {
-                controls.discard();
-                continue;
-            }
+            ConnectionType::Usb => USB_REPORT_CHANNEL.is_empty(),
+            ConnectionType::Ble => BLE_REPORT_CHANNEL.is_empty(),
         };
         if empty {
             if let Some(report) = controls.take() {
-                send(&mut mouse, report)
+                send(active, BUTTONS.load(Ordering::Relaxed), report)
             }
-        } else if active == Some(ConnectionType::Usb) && scanning_paused() {
+        } else if active == ConnectionType::Usb && scanning_paused() {
             // The queued report wakes the PC, or it stays asleep. Waiting
             // for that takes no timer.
             controls.discard()
         }
     }
 }
-pub async fn central(mouse: PointingProcessor<'_>) {
-    embassy_futures::join::join3(incoming(), resolve(mouse), encoder()).await;
+pub async fn central() {
+    embassy_futures::join::join3(incoming(), resolve(), encoder()).await;
 }
 
 async fn encoder() {

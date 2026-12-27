@@ -19,7 +19,7 @@ use embassy_nrf::{
 };
 use nrf_mpsl::{self as mpsl, MultiprotocolServiceLayer};
 use nrf_sdc as sdc;
-use rmk::{config::*, core_traits::Runnable, keyboard::Keyboard, split::PeripheralMatrixConfig};
+use rmk::{config::*, core_traits::Runnable, split::PeripheralMatrixConfig};
 use static_cell::StaticCell;
 
 bind_interrupts!(struct Irqs {
@@ -267,14 +267,10 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
                     col_offset: 0,
                 }],
             );
-            let mut keyboard = Keyboard::new(&map);
-            // Not run on its own: `keys` hands it each report in turn.
-            let mouse =
-                rmk::input_device::pointing::PointingProcessor::new(&map, Default::default());
             join3(
-                keys::central(mouse),
+                keys::central(),
                 join3(usb.run(), ble.run(), storage.run()),
-                keyboard.run(),
+                keys::keyboard(&map),
             )
             .await;
         }
