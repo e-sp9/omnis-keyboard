@@ -268,12 +268,13 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
                 }],
             );
             let mut keyboard = Keyboard::new(&map);
-            let mut cursor =
+            // Not run on its own: `keys` hands it each report in turn.
+            let mouse =
                 rmk::input_device::pointing::PointingProcessor::new(&map, Default::default());
             join3(
-                keys::central(),
+                keys::central(mouse),
                 join3(usb.run(), ble.run(), storage.run()),
-                join(keyboard.run(), cursor.run()),
+                keyboard.run(),
             )
             .await;
         }

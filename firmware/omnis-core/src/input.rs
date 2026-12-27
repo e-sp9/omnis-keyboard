@@ -17,6 +17,8 @@ const HOLD: u32 = 300;
 const COMBO: u32 = 45;
 const F: u8 = 13;
 const J: u8 = 16;
+/// Keys that time alone decides, and how long that takes.
+const UNDECIDED: [(u8, u32); 3] = [(VOICE, HOLD), (F, COMBO), (J, COMBO)];
 const BASE: &[u8; 30] = b"qwertyuiopasdfghjkl;zxcvbnm,./";
 const NUM: &[u8; 30] = b"123450[]'-6789=+[]\\/\x60~()_*.,;:";
 const SYM: &[u8; 30] = b"!@#$%{}[]^&*()_=+-|:~\x60\\<>?\",./";
@@ -36,7 +38,7 @@ pub struct Edge {
     pub code: u8,
     pub down: bool,
 }
-type Emit<'a> = &'a mut dyn FnMut(Edge);
+pub(crate) type Emit<'a> = &'a mut dyn FnMut(Edge);
 type Binding = [u8; 3];
 fn key(k: u8) -> Binding {
     [k, 0, 0]
@@ -89,8 +91,16 @@ impl Layout {
     pub fn motion(&mut self, now: u32) {
         self.mouse_since = Some(now)
     }
-    fn down(&self, k: u8) -> bool {
+    /// The ball did something else: the letters are letters again.
+    pub(crate) fn still(&mut self) {
+        self.mouse_since = None
+    }
+    pub(crate) fn down(&self, k: u8) -> bool {
         !matches!(self.state[k as usize], Press::Up)
+    }
+    /// No key is down, except perhaps `k`.
+    pub(crate) fn only(&self, k: u8) -> bool {
+        (0..39).all(|i| i == k || !self.down(i))
     }
     fn change(&mut self, b: Binding, down: bool, out: Emit) {
         for i in 0..3 {
@@ -125,10 +135,20 @@ impl Layout {
         };
         [CTRL, second, if tap { 44 } else { 0 }]
     }
+    /// Milliseconds until `tick` has a key to decide.
+    pub(crate) fn wait(&self, now: u32) -> Option<u32> {
+        UNDECIDED
+            .iter()
+            .filter_map(|&(k, limit)| match self.state[k as usize] {
+                Press::Pending(t) => Some(limit.saturating_sub(now.wrapping_sub(t))),
+                _ => None,
+            })
+            .min()
+    }
     pub fn tick(&mut self, now: u32, out: Emit) {
-        for k in [VOICE, F, J] {
+        for (k, limit) in UNDECIDED {
             if let Press::Pending(t) = self.state[k as usize]
-                && now.wrapping_sub(t) >= if k == VOICE { HOLD } else { COMBO }
+                && now.wrapping_sub(t) >= limit
             {
                 self.bind(
                     k,

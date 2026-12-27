@@ -1,18 +1,30 @@
 use crate::{board::*, light::Note};
-use core::sync::atomic::Ordering;
-use embassy_futures::select::{Either3, select3};
+use core::sync::atomic::{AtomicU8, Ordering};
+use embassy_futures::{
+    poll_once,
+    select::{Either3, select3},
+    yield_now,
+};
 use embassy_sync::{blocking_mutex::raw::ThreadModeRawMutex, channel::Channel};
-use embassy_time::Timer;
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use omnis_core::{
-    input::{Dial, Edge, Layout, PROFILE, SERVICE, SHUTDOWN, ServiceKeys, TRANSPORT},
+    input::{Dial, Edge, PROFILE, SERVICE, SHUTDOWN, ServiceKeys, TRANSPORT},
     light::Key,
     pins::*,
+    scroll::{Controls, Report},
 };
 use rmk::{
     KeymapData,
+    channel::{BLE_REPORT_CHANNEL, USB_REPORT_CHANNEL},
     event::*,
+    input_device::pointing::{
+        PointingMode, PointingProcessor, PointingProcessorProcessorEventEnum as Pointing,
+        ScrollConfig,
+    },
+    processor::Processor,
     types::{
         action::{Action, KeyAction},
+        connection::ConnectionType,
         constants::NUM_BLE_PROFILE,
         keycode::{HidKeyCode, KeyCode},
     },
@@ -35,11 +47,25 @@ pub fn actions() -> KeymapData<20, 16, 1, 0> {
 }
 enum Input {
     Key(u8, bool),
-    Dial(i8),
-    Motion,
+    /// A notch and the time it was read, since its speed counts.
+    Dial(i8, u32),
+    Ball(i16, i16),
     Disconnected,
 }
 static INPUT: Channel<ThreadModeRawMutex, Input, 64> = Channel::new();
+fn millis() -> u32 {
+    Instant::now().as_millis() as u32
+}
+/// The output RMK sends to: 0 none, 1 USB, 2 BLE.
+static OUTPUT: AtomicU8 = AtomicU8::new(0);
+pub fn output(active: Option<ConnectionType>) {
+    let output = match active {
+        None => 0,
+        Some(ConnectionType::Usb) => 1,
+        Some(ConnectionType::Ble) => 2,
+    };
+    OUTPUT.store(output, Ordering::Release)
+}
 
 async fn incoming() {
     let mut keys = KeyboardEvent::subscriber();
@@ -55,9 +81,17 @@ async fn incoming() {
                     INPUT.send(Input::Key(k, e.pressed)).await
                 }
             }
-            Either3::Second(_) => {
+            Either3::Second(e) => {
                 LAST_INPUT.store(now(), Ordering::Release);
-                INPUT.send(Input::Motion).await
+                let (mut x, mut y) = (0, 0);
+                for a in e.axes {
+                    match a.axis {
+                        Axis::X => x = a.value,
+                        Axis::Y => y = a.value,
+                        _ => (),
+                    }
+                }
+                INPUT.send(Input::Ball(x, y)).await
             }
             Either3::Third(e) => {
                 // The right hand's battery warning shows only while linked.
@@ -69,23 +103,64 @@ async fn incoming() {
         }
     }
 }
-async fn resolve() {
-    let mut layout = Layout::default();
+/// Hand a report to RMK, which adds the mouse buttons as they were last sent
+/// and routes it. Called with room in the queue, so one poll completes it.
+/// Should the output have changed just now, the report is lost, not late.
+fn send(mouse: &mut PointingProcessor, report: Report) {
+    const STEPS: PointingMode = PointingMode::Scroll(ScrollConfig {
+        multiplier_x: 1,
+        divisor_x: 1,
+        multiplier_y: 1,
+        divisor_y: 1,
+        invert_x: false,
+        // RMK sends -y without it.
+        invert_y: true,
+    });
+    for (mode, x, y) in [
+        (PointingMode::default(), report.x, report.y),
+        (STEPS, report.pan, report.wheel),
+    ] {
+        if (x, y) != (0, 0) {
+            let axis = |axis, value| AxisEvent {
+                typ: AxisValType::Rel,
+                axis,
+                value: i16::from(value),
+            };
+            mouse.set_pointing_mode(mode);
+            let _ = poll_once(mouse.process(Pointing::Pointing(PointingEvent {
+                device_id: 0,
+                axes: [axis(Axis::X, x), axis(Axis::Y, y), axis(Axis::Z, 0)],
+            })));
+        }
+    }
+}
+async fn resolve(mut mouse: PointingProcessor<'_>) {
+    let mut controls = Controls::default();
+    let mut host = 0;
     loop {
-        let event =
-            embassy_time::with_timeout(embassy_time::Duration::from_millis(2), INPUT.receive())
-                .await;
-        let now = embassy_time::Instant::now().as_millis() as u32;
+        // Without a deadline no timer runs, so rest costs no wake-ups here.
+        let event = match controls.wait(millis()) {
+            Some(ms) => with_timeout(Duration::from_millis(ms.into()), INPUT.receive())
+                .await
+                .ok(),
+            None => Some(INPUT.receive().await),
+        };
+        let now = millis();
         let mut edges = rmk::heapless::Vec::<Edge, 64>::new();
         let mut emit = |e| edges.push(e).unwrap();
         match event {
-            Ok(Input::Key(k, down)) => layout.event(k, down, now, &mut emit),
-            Ok(Input::Motion) => layout.motion(now),
-            Ok(Input::Dial(d)) => layout.dial(d, &mut emit),
-            Ok(Input::Disconnected) => layout.release_right(&mut emit),
-            Err(_) => (),
+            Some(Input::Key(k, down)) => controls.key(k, down, now, &mut emit),
+            Some(Input::Ball(x, y)) => controls.ball(x, y, now),
+            Some(Input::Dial(turn, at)) => controls.dial(turn, at, &mut emit),
+            Some(Input::Disconnected) => controls.release_right(now, &mut emit),
+            None => (),
         }
-        layout.tick(now, &mut emit);
+        if scanning_paused() {
+            // A coast must not wake the PC that has just gone to sleep.
+            controls.brake()
+        }
+        controls.tick(now, &mut emit);
+        let typed = !edges.is_empty();
         for e in edges {
             // The lamp shows a profile or output change only after its key.
             match e.code {
@@ -95,10 +170,38 @@ async fn resolve() {
             };
             publish_event_async(KeyboardEvent::key(4 + e.code / 16, e.code % 16, e.down)).await;
         }
+        if typed {
+            // A click or modifier goes out before the motion after it.
+            yield_now().await
+        }
+        let output = OUTPUT.load(Ordering::Acquire);
+        if core::mem::replace(&mut host, output) != output {
+            controls.discard()
+        }
+        // Reports wait in `controls` until RMK has passed on the last one.
+        // A brake then has nothing to catch up with, and a slow link gets
+        // fewer, larger reports instead of a queue of old ones.
+        let empty = match output {
+            1 => USB_REPORT_CHANNEL.is_empty(),
+            2 => BLE_REPORT_CHANNEL.is_empty(),
+            _ => {
+                controls.discard();
+                continue;
+            }
+        };
+        if empty {
+            if let Some(report) = controls.take() {
+                send(&mut mouse, report)
+            }
+        } else if output == 1 && scanning_paused() {
+            // The queued report wakes the PC, or it stays asleep. Waiting
+            // for that takes no timer.
+            controls.discard()
+        }
     }
 }
-pub async fn central() {
-    embassy_futures::join::join3(incoming(), resolve(), encoder()).await;
+pub async fn central(mouse: PointingProcessor<'_>) {
+    embassy_futures::join::join3(incoming(), resolve(mouse), encoder()).await;
 }
 
 async fn encoder() {
@@ -134,7 +237,7 @@ async fn encoder() {
                 change = now();
                 if step != 0 {
                     LAST_INPUT.store(now(), Ordering::Release);
-                    INPUT.send(Input::Dial(step)).await
+                    INPUT.send(Input::Dial(step, millis())).await
                 }
             }
         }
