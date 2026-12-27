@@ -17,6 +17,8 @@ const HOLD: u32 = 300;
 const COMBO: u32 = 45;
 const F: u8 = 13;
 const J: u8 = 16;
+/// Keys that time alone decides, and how long that takes.
+const UNDECIDED: [(u8, u32); 3] = [(VOICE, HOLD), (F, COMBO), (J, COMBO)];
 const BASE: &[u8; 30] = b"qwertyuiopasdfghjkl;zxcvbnm,./";
 const NUM: &[u8; 30] = b"123450[]'-6789=+[]\\/\x60~()_*.,;:";
 const SYM: &[u8; 30] = b"!@#$%{}[]^&*()_=+-|:~\x60\\<>?\",./";
@@ -36,7 +38,16 @@ pub struct Edge {
     pub code: u8,
     pub down: bool,
 }
-type Emit<'a> = &'a mut dyn FnMut(Edge);
+impl Edge {
+    /// Its bit in the mouse report, if it is a mouse button.
+    pub fn button(self) -> u8 {
+        match self.code {
+            0xd1..=0xd8 => 1 << (self.code - 0xd1),
+            _ => 0,
+        }
+    }
+}
+pub(crate) type Emit<'a> = &'a mut dyn FnMut(Edge);
 type Binding = [u8; 3];
 fn key(k: u8) -> Binding {
     [k, 0, 0]
@@ -89,8 +100,16 @@ impl Layout {
     pub fn motion(&mut self, now: u32) {
         self.mouse_since = Some(now)
     }
-    fn down(&self, k: u8) -> bool {
+    /// The ball did something else: the letters are letters again.
+    pub(crate) fn still(&mut self) {
+        self.mouse_since = None
+    }
+    pub(crate) fn down(&self, k: u8) -> bool {
         !matches!(self.state[k as usize], Press::Up)
+    }
+    /// No key is down, except perhaps `k`.
+    pub(crate) fn only(&self, k: u8) -> bool {
+        (0..39).all(|i| i == k || !self.down(i))
     }
     fn change(&mut self, b: Binding, down: bool, out: Emit) {
         for i in 0..3 {
@@ -125,10 +144,20 @@ impl Layout {
         };
         [CTRL, second, if tap { 44 } else { 0 }]
     }
+    /// Milliseconds until `tick` has a key to decide.
+    pub(crate) fn wait(&self, now: u32) -> Option<u32> {
+        UNDECIDED
+            .iter()
+            .filter_map(|&(k, limit)| match self.state[k as usize] {
+                Press::Pending(t) => Some(limit.saturating_sub(now.wrapping_sub(t))),
+                _ => None,
+            })
+            .min()
+    }
     pub fn tick(&mut self, now: u32, out: Emit) {
-        for k in [VOICE, F, J] {
+        for (k, limit) in UNDECIDED {
             if let Press::Pending(t) = self.state[k as usize]
-                && now.wrapping_sub(t) >= if k == VOICE { HOLD } else { COMBO }
+                && now.wrapping_sub(t) >= limit
             {
                 self.bind(
                     k,
@@ -257,15 +286,29 @@ impl Dial {
     }
 }
 impl Layout {
-    pub fn release_right(&mut self, out: Emit) {
-        for i in 0..39 {
-            if (i < 30 && i % 10 >= 5) || i >= 36 {
-                let previous = core::mem::replace(&mut self.state[i], Press::Up);
-                if let Press::Held(b) = previous {
-                    self.change(b, false, out)
-                }
+    /// Let go of these keys. One that time or its release would still decide
+    /// types nothing any more.
+    fn release(&mut self, keys: impl Iterator<Item = usize>, out: Emit) {
+        for i in keys {
+            if let Press::Held(b) = core::mem::take(&mut self.state[i]) {
+                self.change(b, false, out)
             }
         }
+    }
+    pub fn release_right(&mut self, out: Emit) {
+        let right = |&i: &usize| (i < 30 && i % 10 >= 5) || i >= 36;
+        self.release((0..39).filter(right), out)
+    }
+    /// Another host: no key is down, whatever the fingers do, and the letters
+    /// are letters. Only the choice of the OS stays. RMK acts on the release
+    /// of the keys that choose the output, so nobody but the finger does that.
+    pub(crate) fn reset(&mut self, out: Emit) {
+        self.release(0..39, &mut |e| {
+            if e.code < PROFILE {
+                out(e)
+            }
+        });
+        self.still()
     }
 }
 

@@ -3,3 +3,13 @@ name = "omnis-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+# For tests/keys, which runs the device's keys.rs on the host.
+[dev-dependencies]
+critical-section = { version = "1", features = ["std"] }
+embassy-futures = "0.1"
+embassy-sync = { version = "0.8", features = ["std"] }
+embassy-time = { version = "0.5", features = ["generic-queue-16", "mock-driver"] }
+heapless = "0.9"
+rmk-types = { version = "=0.4.0", features = ["_ble"] }
+usbd-hid = "0.10"

@@ -7,6 +7,7 @@ pub mod light;
 pub mod pins;
 pub mod power;
 pub mod schedule;
+pub mod scroll;
 pub mod sensor;
 pub mod supervisor;
 
