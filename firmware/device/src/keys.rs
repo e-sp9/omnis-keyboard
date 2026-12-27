@@ -16,6 +16,7 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 use omnis_core::{
     input::{Dial, Edge, PROFILE, SERVICE, SHUTDOWN, ServiceKeys, TRANSPORT},
     light::Key,
+    matrix::{self, Debounce},
     pins::*,
     scroll::{Controls, Input, Outputs, Report},
 };
@@ -344,17 +345,11 @@ async fn encoder() {
 }
 pub async fn matrix(right: bool) {
     let Side { rows, cols, .. } = *side(right);
-    for &c in cols {
-        drive(c, false, true)
-    }
-    for r in rows {
-        mode(r, 0)
-    }
-    let mut stable = 0u32;
+    let mut pins = Matrix;
+    matrix::prepare(&mut pins, side(right));
+    let mut keys = Debounce::default();
     let mut filter = ServiceKeys::default();
     let mut visible = 0u32;
-    let mut prev = 0u32;
-    let mut changes = [0u32; 24];
     let mut held = None;
     let mut previous_chord = 0;
     let mut done = false;
@@ -379,22 +374,12 @@ pub async fn matrix(right: bool) {
             }
         }
         for (col, &c) in cols.iter().enumerate() {
-            set(c, true);
-            wait(ROW_SETTLE_US);
-            let sample = rows.map(get);
-            set(c, false);
+            let sample = matrix::read(&mut pins, rows, c);
             for (row, pressed) in sample.into_iter().enumerate() {
                 let Some(k) = position(right, row as u8, col as u8) else {
                     continue;
                 };
-                let i = row * 6 + col;
-                let bit = 1 << i;
-                if (prev & bit != 0) != pressed {
-                    prev ^= bit;
-                    changes[i] = now()
-                }
-                if (stable & bit != 0) != pressed && now().wrapping_sub(changes[i]) >= 5000 {
-                    stable ^= bit;
+                if keys.update(matrix::index(row, col), pressed, now) {
                     LAST_INPUT.store(now(), Ordering::Release);
                     if right {
                         if pressed {
@@ -406,6 +391,7 @@ pub async fn matrix(right: bool) {
                 }
             }
         }
+        let stable = keys.stable;
         KEYS_DOWN.store(stable != 0, Ordering::Release);
         // Physical right-hand service chord. Require a release between requests.
         if right {

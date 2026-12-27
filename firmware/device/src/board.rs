@@ -15,6 +15,7 @@ use omnis_core::{
     calibration::{Die, Gains, WORDS as CAL_WORDS},
     journal::{Flash, WORDS},
     light::{Measurement, Sample},
+    matrix::Pins,
     pins::*,
     power::{Channel, Grant, POFCON, Reading, StoreWindow, Supply, word_fits},
     sensor::{self, Bus, Clock, Wire},
@@ -97,6 +98,28 @@ pub fn mode(p: u8, cnf: u32) {
 pub fn drive(p: u8, v: bool, strong: bool) {
     set(p, v);
     mode(p, 3 | if strong { 3 << 8 } else { 0 }); // output, input disconnected, optional H0H1
+}
+/// The pins of the key matrix.
+pub struct Matrix;
+impl Pins for Matrix {
+    fn column(&mut self, pin: u8) {
+        drive(pin, false, true)
+    }
+    fn row(&mut self, pin: u8) {
+        mode(pin, 0)
+    }
+    fn set(&mut self, pin: u8, high: bool) {
+        set(pin, high)
+    }
+    fn get(&mut self, pin: u8) -> bool {
+        get(pin)
+    }
+    fn wait(&mut self, us: u32) {
+        wait(us)
+    }
+    fn now(&self) -> u32 {
+        now()
+    }
 }
 // Long intervals use the low-frequency RTC. TIMER2 is stopped between
 // synchronous measurement windows unless a USB deadline is armed.

@@ -1,6 +1,6 @@
 //! SWD mailbox. No USB enumeration, radio or automatic test pulse.
 use crate::{
-    board::{Board, clear_edges, die, now, pof_clear},
+    board::{Board, Matrix, clear_edges, die, now, pof_clear},
     light::{self, Lamp},
 };
 use core::sync::atomic::{AtomicU32, Ordering::*};
@@ -8,6 +8,8 @@ use embassy_time::Timer;
 use omnis_core::{
     calibration::{CAPTURE_TEMP, Gains, recalibrate},
     light::{CYCLES, Measurement, OPTICAL_AFTER_LIGHT_US},
+    matrix::{Check, Found},
+    pins::side,
     power::{Channel::*, Reading, vbus_ok},
     sensor::Fault,
     supervisor::{State, Supervisor},
@@ -18,13 +20,16 @@ const MEASURE: u32 = 0x5450_3132;
 /// High half of a lamp command. The low half is 0 for dark or the number of
 /// pump cycles, 1..=100, in each dimming period of 100.
 const LIGHT: u32 = 0x4c45;
+/// Scan the keys until the next command, on either hand.
+const KEYS: u32 = 0x4b45_5953;
 
 // Single-command protocol: command, status, system, USB, battery, optical,
 // peak, settled, elapsed-to-discharge, result, flags, sequence, then
 // four nominal readings, four reference values, four captured readings and
-// the die in 0.25 °C: now, at the end of the last pulse, and as captured.
+// the die in 0.25 °C: now, at the end of the last pulse, and as captured,
+// then the keys as `matrix::Found`: raw, stable, seen and number of scans.
 #[unsafe(no_mangle)]
-pub static OMNIS_BENCH: [AtomicU32; 27] = [const { AtomicU32::new(0) }; 27];
+pub static OMNIS_BENCH: [AtomicU32; 31] = [const { AtomicU32::new(0) }; 31];
 /// Also makes the reading current for the supervisor.
 fn temperature() -> i32 {
     // No MPSL or SDC in this image. The normal firmware uses MPSL.
@@ -51,6 +56,9 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
     }
     if right && s.sample(Sensor).is_none_or(|v| v.at_least(100)) {
         return 12;
+    }
+    if command == KEYS {
+        return 22;
     }
     if command == 0x4341_4c31 || command == 0x4341_4c32 {
         let preview = command == 0x4341_4c31;
@@ -159,6 +167,17 @@ fn lamp_command(
     }
     (7, Some(arg))
 }
+/// The supply still permits the check of the keys.
+fn steady(s: &Supervisor<Board>) -> bool {
+    let supply = s.supply();
+    supply.usb && !supply.transition && !supply.low
+}
+fn publish(keys: Found) {
+    let words = [keys.raw, keys.stable, keys.seen, keys.scans];
+    for (word, v) in OMNIS_BENCH[27..].iter().zip(words) {
+        word.store(v, Release)
+    }
+}
 pub async fn run(
     board: Board,
     right: bool,
@@ -166,6 +185,7 @@ pub async fn run(
     mut lamp: Lamp,
 ) {
     let mut s = Supervisor::new(board);
+    let mut keys = Check::new(side(right));
     let mut want = None;
     let out = |i: usize, v: u32| OMNIS_BENCH[i].store(v, Release);
     let mut discharge = None;
@@ -176,6 +196,11 @@ pub async fn run(
     let mut usb = s.supply().usb;
     loop {
         let command = OMNIS_BENCH[0].swap(0, AcqRel);
+        if command != 0 {
+            // Any command ends the check, so nothing else ever runs with a
+            // column high.
+            keys.stop(&mut Matrix)
+        }
         let supply = s.supply();
         let active = matches!(
             s.state(),
@@ -199,6 +224,10 @@ pub async fn run(
         let came = supply.usb && !usb;
         usb = supply.usb;
         if supply.transition || supply.low || came || !supply.usb {
+            if keys.on() {
+                keys.stop(&mut Matrix);
+                out(9, 23)
+            }
             s.stop();
             if active {
                 out(9, 2);
@@ -231,6 +260,9 @@ pub async fn run(
                     peak = 0;
                     out(7, 0);
                     out(8, u32::MAX)
+                }
+                if command == KEYS && code == 22 {
+                    publish(keys.start(&mut Matrix))
                 }
                 out(9, code)
             }
@@ -343,6 +375,15 @@ pub async fn run(
                     19
                 },
             )
+        }
+        if keys.on() {
+            // As for the lamp, the system voltage is read before each scan.
+            let floor = s.supply().threshold();
+            let system = s.sample(System).is_some_and(|v| v.at_least(floor));
+            match keys.scan(&mut Matrix, || system && steady(&s)) {
+                Some(found) => publish(found),
+                None => out(9, 23),
+            }
         }
         light::guard(want.is_some());
         light::optics(s.powered());
