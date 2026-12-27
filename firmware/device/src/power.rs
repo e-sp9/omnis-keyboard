@@ -116,7 +116,6 @@ pub async fn bridge(m: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>, ri
             while let Some(e) = sub.try_next_message_pure() {
                 let usb_ready = matches!(e.0.usb, UsbState::Configured | UsbState::Suspended);
                 ENUMERATED.store(usb_ready, Release);
-                crate::keys::output(e.0.decide_active());
                 link = Some(omnis_core::light::Link {
                     radio: match e.0.ble.state {
                         BleState::Advertising => Radio::Advertising,

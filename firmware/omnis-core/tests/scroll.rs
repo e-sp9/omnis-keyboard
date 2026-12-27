@@ -19,6 +19,8 @@ struct Rig {
     timers: u32,
     /// RMK's queue still holds the last report.
     busy: bool,
+    /// RMK sends to another host than before.
+    moved: bool,
 }
 impl Rig {
     fn new(start: u32) -> Self {
@@ -31,6 +33,9 @@ impl Rig {
         let now = self.start.wrapping_add(self.at);
         let keys = &mut self.keys;
         let mut emit = |e: Edge| keys.push((e.code, e.down));
+        if core::mem::take(&mut self.moved) {
+            self.c.discard()
+        }
         f(&mut self.c, now, &mut emit);
         self.c.tick(now, &mut emit);
         if !self.busy
@@ -89,6 +94,12 @@ impl Rig {
     }
     fn at_rest(&self) -> bool {
         self.c.coast() == (0, 0) && self.c.wait(self.start.wrapping_add(self.at)).is_none()
+    }
+    /// Motion of the cursor sent so far, right and down.
+    fn cursor(&self) -> (i32, i32) {
+        self.sent.iter().fold((0, 0), |(x, y), (_, r)| {
+            (x + i32::from(r.x), y + i32::from(r.y))
+        })
     }
     /// Run until nothing is left to do. Time from here to the last report.
     fn settle(&mut self) -> u32 {
@@ -198,6 +209,52 @@ fn every_flick_ends_in_time_and_faster_ones_go_further() {
                 0..=30 => assert!(coast > 0),
                 33.. => assert_eq!(coast, 0),
                 _ => (),
+            }
+        }
+    }
+}
+#[test]
+fn a_coast_is_gone_within_1400_ms_of_the_last_notch() {
+    // Not only no more steps: no speed, no fraction, no deadline and so no
+    // timer. `turn` leaves the clock at the last notch.
+    let over = |r: &mut Rig, what: &str| {
+        assert!(r.c.coast().0 > 0, "{what}");
+        r.pass(1400);
+        assert_eq!(r.c.coast(), (0, 0), "{what}");
+        assert_eq!(r.c.wait(r.start.wrapping_add(r.at)), None, "{what}");
+        assert_eq!(r.c.ball_rest(), [0, 0], "{what}");
+        let (sent, timers) = (r.sent.len(), r.timers);
+        r.pass(1_000_000);
+        assert_eq!((r.sent.len(), r.timers), (sent, timers), "{what}");
+    };
+    for (shift, limit) in [(false, 3 << 16), (true, 5 << 14)] {
+        let rig = || {
+            let mut r = Rig::new(0);
+            if shift {
+                r.key(SHIFT, true)
+            }
+            r
+        };
+        for turn in [PULL, PUSH] {
+            for gap in 0..=25 {
+                for notches in 4..=40 {
+                    let mut r = rig();
+                    r.turn(turn, notches, gap);
+                    over(&mut r, &format!("{shift} {turn} {notches} * {gap} ms"))
+                }
+            }
+            // Flick upon flick, up to the limit.
+            for gap in 1..=20 {
+                let mut r = rig();
+                for _ in 0..12 {
+                    r.turn(turn, 5, gap);
+                    r.pass(200)
+                }
+                r.turn(turn, 12, gap);
+                if gap <= 10 {
+                    assert_eq!(r.c.coast().0, limit)
+                }
+                over(&mut r, &format!("{shift} {turn} flicks at {gap} ms"))
             }
         }
     }
@@ -364,6 +421,48 @@ fn a_slow_host_gets_the_sum_and_a_brake_still_leaves_nothing() {
     assert_eq!(r.all_steps(), DOWN);
 }
 #[test]
+fn a_brake_takes_back_the_coast_but_not_what_the_hand_did() {
+    // The host stops reading. Two steps of the ball, one deliberate notch,
+    // and a flick whose first three notches are single steps.
+    let mut r = Rig::new(0);
+    r.busy = true;
+    r.key(NAV, true);
+    r.ball(0, 2 * BALL_STEP as i16);
+    r.key(NAV, false);
+    r.pass(100);
+    r.notch(PULL);
+    r.pass(100);
+    r.turn(PULL, 6, 10);
+    r.pass(200);
+    assert!(r.c.coast().0 > 0);
+    r.key(0, true);
+    assert_eq!(r.c.coast(), (0, 0));
+    r.busy = false;
+    r.settle();
+    assert_eq!(r.all_steps(), (-2 - 1 - 3, 0));
+}
+#[test]
+fn steps_and_coast_together_may_need_more_than_one_report() {
+    let session = |busy| {
+        let mut r = Rig::new(0);
+        r.busy = busy;
+        r.key(NAV, true);
+        r.ball(0, 200 * BALL_STEP as i16);
+        r.key(NAV, false);
+        r.turn(PULL, 30, 10);
+        r.pass(1400);
+        r.busy = false;
+        r.settle();
+        r
+    };
+    let (free, held) = (session(false), session(true));
+    assert!(free.all_steps().0 < -2 * 127);
+    assert_eq!(held.all_steps(), free.all_steps());
+    // The fewest reports that hold the sum, each full but the last.
+    let sum = free.all_steps().0;
+    assert_eq!(held.sent.len(), sum.unsigned_abs().div_ceil(127) as usize);
+}
+#[test]
 fn a_coast_held_up_too_long_is_dropped() {
     let mut r = flick(10);
     let sent = r.sent.len();
@@ -374,15 +473,75 @@ fn a_coast_held_up_too_long_is_dropped() {
 }
 #[test]
 fn a_new_output_starts_from_nothing() {
-    let mut r = flick(10);
+    // A coast, steps, counts and fractions, all of them waiting.
+    let mut r = Rig::new(0);
     r.busy = true;
-    r.ball(9, 9);
-    r.pass(50);
+    r.ball(300, -300);
+    r.key(NAV, true);
+    r.ball(BALL_STEP as i16 + 63, BALL_STEP as i16 + 63);
+    assert_eq!(r.c.ball_rest(), [-63, 63]);
     r.c.discard();
+    assert_eq!(r.c.ball_rest(), [0, 0]);
+    r.key(NAV, false);
+    r.ball(1, 1);
+    r.pass(50);
+    r.ball(9, 9);
+    r.turn(PULL, 6, 10);
+    r.pass(50);
+    assert!(r.c.coast().0 > 0);
+    r.c.discard();
+    assert!(r.at_rest());
     r.busy = false;
-    let sent = r.sent.len();
     r.settle();
-    assert_eq!(r.sent.len(), sent);
+    assert_eq!(r.sent, []);
+    // 63 counts for the old host and one for the new one are no step.
+    let mut r = Rig::new(0);
+    r.key(NAV, true);
+    r.ball(63, -63);
+    r.moved = true;
+    r.ball(1, -1);
+    assert_eq!(r.c.ball_rest(), [1, 1]);
+    r.ball(62, -62);
+    assert_eq!(r.sent, []);
+    r.ball(1, -1);
+    assert_eq!(r.all_steps(), (1, 1));
+}
+#[test]
+fn the_first_input_after_a_new_output_counts() {
+    for (turn, one) in [(PUSH, UP), (PULL, DOWN)] {
+        for busy in [false, true] {
+            // Nothing before it, a single notch, or a coast either way.
+            for before in [0, 1, 6] {
+                for way in [PUSH, PULL] {
+                    let mut r = Rig::new(0);
+                    r.busy = busy;
+                    r.turn(way, before, 10);
+                    r.pass(20);
+                    r.busy = false;
+                    let sent = r.sent.len();
+                    r.moved = true;
+                    r.notch(turn);
+                    r.settle();
+                    let new: Vec<_> = r.sent[sent..].iter().map(|s| s.1).collect();
+                    let step = Report {
+                        wheel: one.0 as i8,
+                        ..Default::default()
+                    };
+                    assert_eq!(new, [step], "{turn} {busy} {before} {way}");
+                }
+            }
+        }
+    }
+    // The device crate has to look for a new output before it handles the
+    // input. The second time is for a change while the keys went out.
+    let source = include_str!("../../device/src/keys.rs");
+    let resolve = source.split("async fn resolve(").nth(1).unwrap();
+    let at = |s: &str| resolve.find(s).unwrap();
+    let check = "if output.changed() {";
+    assert!(at("INPUT.receive()") < at(check) && at(check) < at("match event {"));
+    assert_eq!(resolve.matches(check).count(), 2);
+    assert!(at("publish_event_async(") < resolve.rfind(check).unwrap());
+    assert!(resolve.rfind(check).unwrap() < at("controls.take()"));
 }
 
 /// Everything that depends on time, as a list of what came out when.
@@ -666,25 +825,133 @@ fn an_extreme_report_is_split_and_the_backlog_is_bounded() {
         let sent = r.sent.len();
         r.busy = false;
         r.settle();
-        assert_eq!(r.sent.len() - sent, 5);
+        // 32,768 steps at most, 127 at a time.
+        assert_eq!(r.sent.len() - sent, 259);
     }
 }
 #[test]
-fn nav_holds_the_cursor_and_leaves_nothing_behind() {
+fn what_waits_is_sent_in_full_without_another_input() {
+    // Two reports of 100 counts while the queue is full.
+    for (x, y) in [(100, 0), (-100, 0), (0, 100), (0, -100), (100, -100)] {
+        let mut r = Rig::new(0);
+        r.busy = true;
+        r.ball(x, y);
+        r.pass(8);
+        r.ball(x, y);
+        let now = r.at;
+        assert!(r.c.wait(now).is_some());
+        let part = |n: i16| [127, 73].map(|v| v * n.signum() as i8);
+        let expected = [0, 1].map(|i| Report {
+            x: part(x)[i],
+            y: part(y)[i],
+            ..Default::default()
+        });
+        let mut c = core::mem::take(&mut r.c);
+        assert_eq!([c.take(), c.take()], expected.map(Some));
+        assert_eq!((c.take(), c.wait(now)), (None, None));
+        // Again with nothing but the timer to send the rest.
+        r.ball(x, y);
+        r.ball(x, y);
+        r.busy = false;
+        r.pass(10);
+        assert_eq!(r.sent.iter().map(|s| s.1).collect::<Vec<_>>(), expected);
+        assert!(r.at_rest());
+    }
+    // Steps, 200 each way.
+    for d in [100, -100] {
+        let mut r = Rig::new(0);
+        r.key(NAV, true);
+        r.busy = true;
+        for _ in 0..2 {
+            r.ball(d * BALL_STEP as i16, -d * BALL_STEP as i16)
+        }
+        r.busy = false;
+        r.pass(10);
+        let sent: Vec<_> = r.sent.iter().map(|s| (s.1.wheel, s.1.pan)).collect();
+        let way = d.signum() as i8;
+        assert_eq!(sent, [(127 * way, 127 * way), (73 * way, 73 * way)]);
+        assert!(r.at_rest());
+    }
+    // Any motion, any pauses of the host: the sums agree in the end, and no
+    // report holds -128, which the descriptor of RMK does not allow.
     let mut r = Rig::new(0);
-    // Unsent motion of the cursor does not leak into scrolling.
+    let (mut seed, mut cursor, mut steps) = (7u32, (0, 0), (0, 0));
+    for i in 0..5_000 {
+        let mut next = |limit: i32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16).cast_signed() % (2 * limit + 1) - limit
+        };
+        r.busy = next(3) > 0;
+        let (x, y) = (next(400), next(400));
+        if i % 10 < 5 {
+            r.ball(x as i16, y as i16);
+            cursor = (cursor.0 + x, cursor.1 + y)
+        } else {
+            r.key(NAV, true);
+            r.ball(x as i16, y as i16);
+            r.key(NAV, false);
+            steps = (steps.0 - y / BALL_STEP, steps.1 + x / BALL_STEP);
+            r.pass(25)
+        }
+        r.pass(8)
+    }
+    r.busy = false;
+    r.settle();
+    assert_eq!((r.cursor(), r.all_steps()), (cursor, steps));
+    let parts = |r: &Report| [r.x, r.y, r.wheel, r.pan];
+    assert!(r.sent.iter().all(|s| !parts(&s.1).contains(&i8::MIN)));
+}
+#[test]
+fn letting_go_of_nav_drops_the_fraction_and_sends_the_steps() {
+    let far = BALL_STEP as i16;
+    for more in [0, 30, 63] {
+        let mut r = Rig::new(0);
+        r.busy = true;
+        r.key(NAV, true);
+        r.ball(far + more, far + more);
+        assert_eq!(r.c.ball_rest(), [-i32::from(more), i32::from(more)]);
+        r.key(NAV, false);
+        assert_eq!(r.c.ball_rest(), [0, 0]);
+        let step = Report {
+            wheel: -1,
+            pan: 1,
+            ..Default::default()
+        };
+        assert_eq!((r.c.take(), r.c.take()), (Some(step), None));
+        assert!(r.at_rest());
+        // The fraction does not come back with the next scroll.
+        r.busy = false;
+        r.key(NAV, true);
+        r.ball(far - 1, far - 1);
+        assert_eq!(r.sent, []);
+    }
+    // The same when the right hand goes, and with a key pressed before the
+    // host reads on.
+    let mut r = Rig::new(0);
+    r.busy = true;
+    r.key(NAV, true);
+    r.ball(far, far);
+    r.act(|c, now, out| c.release_right(now, out));
+    r.key(0, true);
+    r.busy = false;
+    r.pass(10);
+    assert_eq!(r.all_steps(), (-1, 1));
+}
+#[test]
+fn nav_holds_the_cursor_and_leaves_no_fraction_behind() {
+    let mut r = Rig::new(0);
+    // Motion of the cursor from before stays that, and is not lost.
     r.busy = true;
     r.ball(50, 50);
     r.key(NAV, true);
     r.busy = false;
     r.pass(10);
-    assert!(r.sent.is_empty());
-    // Nor unsent steps and counts into what follows.
-    r.busy = true;
-    r.ball(1000, -1000);
+    assert_eq!((r.cursor(), r.all_steps()), ((50, 50), (0, 0)));
+    r.sent.clear();
+    // Counts short of a step do not get into what follows.
+    r.ball(BALL_STEP as i16 - 1, 1 - BALL_STEP as i16);
     assert_ne!(r.c.ball_rest(), [0, 0]);
     r.key(NAV, false);
-    r.busy = false;
     assert_eq!(r.c.ball_rest(), [0, 0]);
     assert!(r.at_rest());
     // Motion from before the release arrives a little later.
@@ -754,19 +1021,23 @@ fn losing_the_right_hand_ends_scrolling_with_the_ball() {
     assert_eq!(r.sent.last().unwrap().1.wheel, -1);
 }
 #[test]
-fn the_cursor_gets_one_report_per_event_as_before() {
+fn the_cursor_gets_one_report_per_event_that_fits() {
     let mut r = Rig::new(0);
-    for (x, y, sent) in [
-        (1, -1, (1, -1)),
-        (127, -127, (127, -127)),
-        (400, -32768, (127, -127)),
-    ] {
+    for (x, y) in [(1, -1), (127, -127), (-127, 127), (0, 3)] {
         r.pass(8);
+        let sent = r.sent.len();
         r.ball(x, y);
         let last = r.sent.last().unwrap().1;
-        assert_eq!((last.x, last.y), sent);
+        assert_eq!((last.x, last.y), (x as i8, y as i8));
+        assert_eq!(r.sent.len(), sent + 1);
         assert!(r.at_rest());
     }
+    // The rest of a longer one follows.
+    r.pass(8);
+    r.sent.clear();
+    r.ball(400, i16::MIN);
+    r.settle();
+    assert_eq!(r.cursor(), (400, i16::MIN.into()));
     // Pointing goes on during a coast.
     r.turn(PULL, 5, 10);
     r.ball(5, 5);

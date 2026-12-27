@@ -1,11 +1,11 @@
 use crate::{board::*, light::Note};
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::Ordering;
 use embassy_futures::{
     poll_once,
     select::{Either3, select3},
     yield_now,
 };
-use embassy_sync::{blocking_mutex::raw::ThreadModeRawMutex, channel::Channel};
+use embassy_sync::{blocking_mutex::raw::ThreadModeRawMutex, channel::Channel, pubsub::WaitResult};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use omnis_core::{
     input::{Dial, Edge, PROFILE, SERVICE, SHUTDOWN, ServiceKeys, TRANSPORT},
@@ -56,15 +56,29 @@ static INPUT: Channel<ThreadModeRawMutex, Input, 64> = Channel::new();
 fn millis() -> u32 {
     Instant::now().as_millis() as u32
 }
-/// The output RMK sends to: 0 none, 1 USB, 2 BLE.
-static OUTPUT: AtomicU8 = AtomicU8::new(0);
-pub fn output(active: Option<ConnectionType>) {
-    let output = match active {
-        None => 0,
-        Some(ConnectionType::Usb) => 1,
-        Some(ConnectionType::Ble) => 2,
-    };
-    OUTPUT.store(output, Ordering::Release)
+/// The output RMK sends to. RMK publishes a change in the same step that makes
+/// it, so whatever is read here before an input was already true for it.
+struct Output {
+    events: <ConnectionStatusChangeEvent as SubscribableEvent>::Subscriber,
+    active: Option<ConnectionType>,
+}
+impl Output {
+    /// Whether it has changed since the last call, also there and back again:
+    /// another host may be at the end of the same kind of link.
+    fn changed(&mut self) -> bool {
+        let mut changed = false;
+        while let Some(event) = self.events.try_next_message() {
+            match event {
+                WaitResult::Message(e) => {
+                    let active = e.0.decide_active();
+                    changed |= core::mem::replace(&mut self.active, active) != active
+                }
+                // What it was in between is lost, so take it for a change.
+                WaitResult::Lagged(_) => changed = true,
+            }
+        }
+        changed
+    }
 }
 
 async fn incoming() {
@@ -136,7 +150,10 @@ fn send(mouse: &mut PointingProcessor, report: Report) {
 }
 async fn resolve(mut mouse: PointingProcessor<'_>) {
     let mut controls = Controls::default();
-    let mut host = 0;
+    let mut output = Output {
+        events: ConnectionStatusChangeEvent::subscriber(),
+        active: None,
+    };
     loop {
         // Without a deadline no timer runs, so rest costs no wake-ups here.
         let event = match controls.wait(millis()) {
@@ -145,6 +162,10 @@ async fn resolve(mut mouse: PointingProcessor<'_>) {
                 .ok(),
             None => Some(INPUT.receive().await),
         };
+        // Before the event is handled: what it does is for the new host.
+        if output.changed() {
+            controls.discard()
+        }
         let now = millis();
         let mut edges = rmk::heapless::Vec::<Edge, 64>::new();
         let mut emit = |e| edges.push(e).unwrap();
@@ -174,17 +195,18 @@ async fn resolve(mut mouse: PointingProcessor<'_>) {
             // A click or modifier goes out before the motion after it.
             yield_now().await
         }
-        let output = OUTPUT.load(Ordering::Acquire);
-        if core::mem::replace(&mut host, output) != output {
+        if output.changed() {
+            // While the keys went out, so the event was for the old host.
             controls.discard()
         }
         // Reports wait in `controls` until RMK has passed on the last one.
         // A brake then has nothing to catch up with, and a slow link gets
-        // fewer, larger reports instead of a queue of old ones.
-        let empty = match output {
-            1 => USB_REPORT_CHANNEL.is_empty(),
-            2 => BLE_REPORT_CHANNEL.is_empty(),
-            _ => {
+        // fewer, larger reports instead of a queue of old ones. As long as
+        // some wait, `wait` brings the loop back here without an input.
+        let empty = match output.active {
+            Some(ConnectionType::Usb) => USB_REPORT_CHANNEL.is_empty(),
+            Some(ConnectionType::Ble) => BLE_REPORT_CHANNEL.is_empty(),
+            None => {
                 controls.discard();
                 continue;
             }
@@ -193,7 +215,7 @@ async fn resolve(mut mouse: PointingProcessor<'_>) {
             if let Some(report) = controls.take() {
                 send(&mut mouse, report)
             }
-        } else if output == 1 && scanning_paused() {
+        } else if output.active == Some(ConnectionType::Usb) && scanning_paused() {
             // The queued report wakes the PC, or it stays asleep. Waiting
             // for that takes no timer.
             controls.discard()
