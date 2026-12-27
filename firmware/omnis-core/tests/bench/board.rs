@@ -36,6 +36,20 @@ pub struct Dip {
     /// Written over SWD at the same moment, unless 0.
     pub command: u32,
 }
+/// A fault of the supply and a command during a test of the optics.
+#[derive(Clone, Copy)]
+pub struct Trip {
+    /// The fault comes at the reading with this number while the optics are
+    /// up, or if `None` at the first one after the whole pulse.
+    pub at: Option<u32>,
+    /// `None` once it has come.
+    pub fault: Option<fn(&Bench)>,
+    /// Written over SWD at the same moment, or if `late` at the first
+    /// reading with the optics down again, while the fault is still latched.
+    /// If the loop has already dealt with the fault it is not written.
+    pub command: u32,
+    pub late: bool,
+}
 
 pub struct Bench {
     pub right: Cell<bool>,
@@ -73,6 +87,7 @@ pub struct Bench {
     /// the reading with this number, and the result is noted one loop later.
     pub send: Cell<Option<(u32, u32)>>,
     pub answer: Cell<Option<u32>>,
+    pub trip: Cell<Option<Trip>>,
 }
 thread_local! {
     pub static BENCH: Bench = const {
@@ -99,6 +114,7 @@ thread_local! {
             acts: RefCell::new(Vec::new()),
             send: Cell::new(None),
             answer: Cell::new(None),
+            trip: Cell::new(None),
         }
     };
 }
@@ -133,6 +149,27 @@ impl Bench {
         self.optics.get() != [false; 2]
     }
     fn at_reading(&self) {
+        if let Some(mut trip) = self.trip.get() {
+            let pulsed = !self.powered() && self.acts.borrow().contains(&Act::Optics);
+            let due = match trip.at {
+                Some(n) if self.powered() => {
+                    trip.at = n.checked_sub(1);
+                    n == 0
+                }
+                Some(_) => false,
+                None => pulsed,
+            };
+            if due && let Some(fault) = trip.fault.take() {
+                fault(self)
+            }
+            self.trip.set(Some(trip));
+            if trip.fault.is_none() && (!trip.late || pulsed) {
+                if !trip.late || !supply().usable() {
+                    OMNIS_BENCH[0].store(trip.command, Ordering::Release)
+                }
+                self.trip.set(None)
+            }
+        }
         match self.send.get().filter(|_| self.powered()) {
             Some((0, v)) => {
                 OMNIS_BENCH[0].store(v, Ordering::Release);

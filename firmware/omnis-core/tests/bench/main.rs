@@ -24,7 +24,7 @@ pub mod wdt {
 }
 
 use bench::OMNIS_BENCH;
-use board::{Act, BENCH, Bench, Dip};
+use board::{Act, BENCH, Bench, Dip, Trip};
 use core::{
     pin::pin,
     sync::atomic::Ordering,
@@ -37,6 +37,7 @@ use std::sync::{Mutex, PoisonError};
 
 const KEYS: u32 = 0x4b45_5953;
 const TEST: u32 = 0x5445_5354;
+const MEASURE: u32 = 0x5450_3132;
 const SERVICE: u32 = 0x5345_5256;
 const LIGHT: u32 = 0x4c45_0000;
 /// What the README asks for once every key of a hand has been pressed.
@@ -541,21 +542,31 @@ fn a_wrong_reading_also_drops_a_check_that_waits() {
     }
 }
 
+/// Faults of the supply on USB that leave a latch.
+const FAULTS: [fn(&Bench); 4] = [
+    |b| b.warned.set(true),
+    |b| b.removed.set(true),
+    Bench::unplug,
+    // Gone and back again, which leaves both latches.
+    |b| {
+        b.unplug();
+        b.plug()
+    },
+];
+/// The result of a command that a fault of the supply has dropped.
+fn refused(v: u32) -> u32 {
+    match v {
+        KEYS => 23,
+        LIGHT..=0x4c45_ffff => 19,
+        _ => 10,
+    }
+}
+
 /// A command and a change of the supply that the loop finds in one pass.
 #[test]
 fn a_command_together_with_a_fault_does_not_start() {
-    let faults: [fn(&Bench); 4] = [
-        |b| b.warned.set(true),
-        |b| b.removed.set(true),
-        Bench::unplug,
-        // Gone and back again, which leaves both latches.
-        |b| {
-            b.unplug();
-            b.plug()
-        },
-    ];
     for right in [false, true] {
-        for fault in faults {
+        for fault in FAULTS {
             for v in [KEYS, TEST, SERVICE, LIGHT, LIGHT | 1, 1] {
                 run(right, async move || {
                     let write = || OMNIS_BENCH[0].store(v, Ordering::Release);
@@ -564,12 +575,7 @@ fn a_command_together_with_a_fault_does_not_start() {
                     write();
                     with(fault);
                     pass(5).await;
-                    let refused = match v {
-                        KEYS => 23,
-                        LIGHT..=0x4c45_ffff => 19,
-                        _ => 10,
-                    };
-                    assert_eq!([word(0), word(9)], [0, refused], "{v:#x}");
+                    assert_eq!([word(0), word(9)], [0, refused(v)], "{v:#x}");
                     pass(20).await;
                     assert!(with(Bench::untouched));
                     assert_eq!(word(1), u32::from(right) * 2);
@@ -617,6 +623,213 @@ fn a_fault_without_a_command_leaves_the_result() {
             assert_eq!(command(KEYS).await, 10);
             assert_eq!(command(LIGHT | 1).await, 7);
             assert_eq!(command(LIGHT).await, 8)
+        })
+    }
+}
+
+/// On battery, with the lamp lit or waiting to light again.
+async fn lamp_on(lit: bool) {
+    with(Bench::unplug);
+    pass(500).await;
+    assert_eq!(command(LIGHT | 50).await, 7);
+    if !lit {
+        assert_eq!(command(LIGHT).await, 8);
+        assert_eq!(command(LIGHT | 50).await, 7)
+    }
+    assert_eq!(light::lit(), lit)
+}
+
+/// The supply changes while the lamp is lit, or about to be. The lamp goes
+/// dark for that reason too, but word 9 tells of the dropped command.
+#[test]
+fn a_dropped_command_keeps_its_result_when_the_lamp_goes_out() {
+    let faults: [fn(&Bench); 4] = [
+        Bench::plug,
+        |b| {
+            b.plug();
+            b.unplug()
+        },
+        |b| b.warned.set(true),
+        // The system voltage is still too low for either supply.
+        |b| {
+            b.plug();
+            b.system.set(Some(2700))
+        },
+    ];
+    for right in [false, true] {
+        for fault in faults {
+            for lit in [true, false] {
+                for v in [0, KEYS, TEST, MEASURE, SERVICE, LIGHT, LIGHT | 1, 1] {
+                    run(right, async move || {
+                        lamp_on(lit).await;
+                        OMNIS_BENCH[0].store(v, Ordering::Release);
+                        with(fault);
+                        let result = if v == 0 { 20 } else { refused(v) };
+                        // Longer than the lamp would have been lit.
+                        for _ in 0..1_000 {
+                            pass(5).await;
+                            assert_eq!([word(0), word(9)], [0, result], "{v:#x}");
+                            assert!(!light::lit())
+                        }
+                        assert!(with(Bench::untouched));
+                        assert_eq!(word(1), u32::from(right) * 2);
+                        // Written again, it starts.
+                        with(|b| {
+                            b.plug();
+                            b.system.set(Some(3270))
+                        });
+                        pass(20).await;
+                        assert_eq!(command(KEYS).await, 22)
+                    })
+                }
+            }
+        }
+    }
+}
+
+/// The right hand on USB with its record unlocked, ready for a test.
+async fn ready() {
+    with(|b| {
+        b.plug();
+        b.warned.set(false)
+    });
+    pass(20).await;
+    command(SERVICE).await;
+    while word(1) != 1 {
+        pass(1).await
+    }
+    acts();
+}
+/// Run a test with this fault, and look at the result for a while.
+async fn trip(test: u32, trip: Trip, result: u32) {
+    with(|b| b.trip.set(Some(trip)));
+    OMNIS_BENCH[0].store(test, Ordering::Release);
+    pass(100).await;
+    let what = (trip.command, trip.at, trip.late);
+    assert!(with(|b| b.trip.get().is_none()), "{what:x?}");
+    for _ in 0..200 {
+        let state = [word(0), word(1), word(9)];
+        assert_eq!(state, [0, 2, result], "{what:x?}");
+        pass(1).await
+    }
+    let acts = acts();
+    assert!((1..=2).contains(&acts.len()));
+    assert!(acts.iter().all(|a| *a == Act::Optics));
+    assert!(with(|b| !b.powered()));
+    assert!(!light::lit())
+}
+
+/// The result of the test says more than that of the command, which is
+/// dropped all the same. The readings from 28 on are around the edge of the
+/// sensor supply, where the supervisor itself finds the fault.
+#[test]
+fn a_fault_during_a_test_gives_result_2_whatever_the_command() {
+    for test in [TEST, MEASURE] {
+        for late in [false, true] {
+            for fault in FAULTS {
+                for command in [0, KEYS, TEST, MEASURE, SERVICE, LIGHT, LIGHT | 1, 1] {
+                    run(true, async move || {
+                        for at in [0, 1, 5].into_iter().chain(28..42) {
+                            ready().await;
+                            let (at, fault) = (Some(at), Some(fault));
+                            let what = Trip {
+                                at,
+                                fault,
+                                command,
+                                late,
+                            };
+                            trip(test, what, 2).await
+                        }
+                    })
+                }
+            }
+        }
+    }
+}
+
+/// Once a test has passed, a fault is like any other: a command written
+/// with it is refused, and without one the result of the test stays.
+#[test]
+fn a_fault_right_after_a_test_does_not_make_it_fail() {
+    for fault in FAULTS {
+        for command in [0, KEYS, TEST, MEASURE, SERVICE, LIGHT, LIGHT | 1, 1] {
+            run(true, async move || {
+                ready().await;
+                let what = Trip {
+                    at: None,
+                    fault: Some(fault),
+                    command,
+                    late: false,
+                };
+                let result = if command == 0 { 1 } else { refused(command) };
+                trip(TEST, what, result).await
+            })
+        }
+    }
+}
+
+/// On battery too the limit of a check that waits for the lamp is that of
+/// USB, not the lower one of the lamp.
+#[test]
+fn a_check_that_waits_needs_the_system_voltage_of_usb() {
+    let dip = |reads, command| {
+        with(|b| {
+            b.dip.set(Some(Dip {
+                periodic: true,
+                reads,
+                command,
+            }))
+        })
+    };
+    for right in [false, true] {
+        for (reads, result) in [
+            (Some(2860), 10),
+            (Some(2859), 23),
+            (Some(2750), 23),
+            (Some(2749), 23),
+            (None, 23),
+        ] {
+            run(right, async move || {
+                // The command waits when the reading comes.
+                lamp_on(true).await;
+                command(KEYS).await;
+                assert!(!light::lit());
+                assert_eq!(word(0), KEYS);
+                dip(reads, 0);
+                while with(|b| b.dip.get().is_some()) {
+                    assert_eq!([word(0), word(9)], [KEYS, 7]);
+                    pass(1).await
+                }
+                let waits = [word(0), word(9)];
+                assert_eq!(waits, if result == 23 { [0, 23] } else { [KEYS, 7] });
+                pass(500).await;
+                assert_eq!([word(0), word(9)], [0, result]);
+                // The command comes together with the reading. Dropped or
+                // not, it puts out the lamp.
+                lamp_on(true).await;
+                dip(reads, KEYS);
+                while with(|b| b.dip.get().is_some()) {
+                    assert!(light::lit());
+                    pass(1).await
+                }
+                pass(5).await;
+                assert!(!light::lit());
+                pass(5_000).await;
+                assert_eq!([word(0), word(9)], [0, result]);
+                assert!(with(Bench::untouched))
+            })
+        }
+        // Other commands wait on, and the lamp itself needs only 2750 mV.
+        run(right, async move || {
+            with(|b| b.system.set(Some(2750)));
+            lamp_on(true).await;
+            pass(1_000).await;
+            assert!(light::lit());
+            command(TEST).await;
+            pass(300).await;
+            assert_eq!([word(0), word(9)], [TEST, 7]);
+            pass(200).await;
+            assert_eq!([word(0), word(9)], [0, 10])
         })
     }
 }
