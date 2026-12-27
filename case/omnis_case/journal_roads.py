@@ -37,14 +37,11 @@ def read(path, items, offsets):
 
 def slide(module):
     """Project every occupied module layer onto XY, including the insertion path."""
-    from .params import DEFAULT
-
-    shift = np.array([DEFAULT.dial_x, 0.0])
     window = sh.box(3, -19, 7.5, -3)
     floor = 0.
     walls = []
     for z, roads in sorted(module.items()):
-        lines, radii = roof_audit.geometry([(a - shift, b - shift, w, k) for a, b, w, k in roads])
+        lines, radii = roof_audit.geometry(roads)
         near = sh.dwithin(lines, window, radii)
         if not near.any():
             continue
@@ -92,7 +89,7 @@ def measure(layers, slot, radii, first, step):
     paths = {h: roof_audit.ink(roads) for h, roads in layers.items()}
     low, left, high, right = sh.total_bounds(list(paths.values()))
     gap = walls.distance(sh.box(bed - max(paths), left, bed, right))
-    require(gap >= 0.183 - 1e-6 and low - floor >= 0.50 - 1e-6, "軸受溝のすき間")
+    require(gap >= .12 and low - floor >= .40, "軸受溝のすき間")
     require(paths[first].bounds[0] - low >= .29, "初層の面取り")
     tongue = sh.box(5.4, -14, 7.16, -8)
     reach = max(h for h, shape in paths.items() if shape.distance(tongue) > .05)

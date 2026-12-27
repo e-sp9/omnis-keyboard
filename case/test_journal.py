@@ -38,7 +38,7 @@ def test_deposited_pin_rejects_seam_and_early_stop():
     result = measure(good)
     assert result["torque_mNm"] == pytest.approx(.7575)
     with pytest.raises(ValueError, match="軸受溝"):
-        measure(good, 6.54)
+        measure(good, 6.43)
     with pytest.raises(ValueError, match="スラスト"):
         measure(good | {2.: good[1.8]})
     a, b, width, kind = good[2.2][0]

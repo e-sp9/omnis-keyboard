@@ -21,7 +21,7 @@ def test_release_paint():
 
 
 @pytest.mark.parametrize("defect", ["missing", "reversed", "one_on_top", "on_stand"])
-@pytest.mark.parametrize("index", [0, -1], ids=["1u", "voice"])
+@pytest.mark.parametrize("index", [0, -1, -6], ids=["1u", "voice", "macro"])
 def test_bad_paint(tmp_path, defect, index):
     with ZipFile(PROJECT) as archive:
         entries = {path: archive.read(path) for path in archive.namelist()}

@@ -37,7 +37,7 @@ def render(p, stl, files, read):
 
     # Assembly order: three steps on the bench, then the stack goes into the module.
     im = v.sheet("左エンコーダーの組み立て順",
-                 "台の上で組み、最後にモジュールの裏から入れます。8極線はよけ、スイッチ3個は外しておきます。破線は移動の軸です。")
+                 "台の上で組み、最後にモジュールの裏から入れます。8極線はよけ、スイッチ4個は外しておきます。破線は移動の軸です。")
     into = r[:, 2]
     palette = SECTION | {"corner_sockets": PALETTE["sockets"], "encoder_leads": ("#d69512", "3芯リード")}
     stack = [(k, h[k]) for k in ("saddle", "ear_inserts", "encoder", "ear_screws", "wheel",

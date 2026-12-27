@@ -72,7 +72,7 @@ class Rests(unittest.TestCase):
 
     def test_nothing_in_the_socket(self):
         for name in WIDTH:
-            plug = g.prism(g.rect(0, 0, 4.15, 1.32) + g.rect(0, 0, 1.32, 4.15), keycaps.POST, keycaps.TIP)
+            plug = g.prism(g.rect(0, 0, 4.15, 1.32) + g.rect(0, 0, 1.32, 4.15), 2.0, 6.4)
             self.assertEqual((stand.stand(name) ^ stand.to_print(plug, name)).volume(), 0, name)
 
 
@@ -231,7 +231,7 @@ class PostWalls(unittest.TestCase):
                 _, groups, _, _ = audit.read(archive)
                 layers, items = zip(*audit.match(groups, name), strict=True)
                 count += len(list(pool.map(audit.shape, layers, items)))
-        self.assertEqual(count, 39)
+        self.assertEqual(count, 40)
 
 
 class Paths(unittest.TestCase):
@@ -351,35 +351,17 @@ class Fit(unittest.TestCase):
     def test_all_keys(self):
         self.assertEqual(set(plates.ROWS), {"06_keycaps"})
         have = Counter(n for n, _, _ in plates.seats("06_keycaps"))
-        self.assertEqual(have, Counter(c1=28, click=2, home=2, voice=1, thumb_main=2, thumb_sub=4))
+        self.assertEqual(have, Counter(c1=30, home=2, voice=1, macro=1, thumb_main=2, thumb_sub=4))
         solids = {n: Manifold.cube() for n in WIDTH}
         want = Counter(fit.kind(k) for side in assembly.SIDES for k, _ in fit.on_keys(side, solids))
         self.assertEqual(have, want)
-        self.assertEqual(sum(have.values()), 39)
-
-    def test_end_press_rejects_a_raised_plate_and_a_blocked_paddle(self):
-        from check import Report
-        from omnis_case import left_corner, left_checks
-
-        cap = g.box(-10., 10., -8., 8., 2., 3.)
-        plate = g.box(-12., 12., -10., 10., -4., -2.3)
-        self.assertGreater(cap.translate((0, 0, -3.6)).min_gap(plate, 2.), .30)
-        rep = Report()
-        cap_checks.thumb_edge(rep, cap, plate, "space")
-        self.assertIn("端押し", str(rep.failures))
-        key = left_corner.clicks(P)[0]
-        bar = cap.translate((key.u, key.v, -3.))
-        stop = g.box(key.u+9, key.u+10, key.v-2, key.v+2, 3.95, 4.)
-        self.assertAlmostEqual((bar.translate((0, 0, 3.6)) ^ stop).volume(), 0.)
-        rep = Report()
-        left_checks.edge_press(rep, bar, key, [stop])
-        self.assertIn("click1端押し", str(rep.failures))
+        self.assertEqual(sum(have.values()), 40)
 
     def test_voice_slope_and_directional_socket(self):
         from omnis_case import left_corner, shell
 
         key, = (k for k in left_corner.keys(P) if k.name == "voice")
-        self.assertEqual((key.u, key.v, key.rot, key.turn), (1.12, 20.45, 0, 90))
+        self.assertEqual((key.u, key.v, key.rot, key.turn), (0., 22.26, 0, 90))
         self.assertEqual(fit.kind(key), "voice")
         cap = fit.exported("voice", ROOT / "stl")[1]
         solids = dict.fromkeys(WIDTH, cap)
@@ -395,12 +377,12 @@ class Fit(unittest.TestCase):
     def test_well_sizes_reject_a_wide_click(self):
         stl = ROOT / "stl"
         _, p, files = manifest.load_set(stl, None, None)
-        self.assertEqual(cap_checks.check_cap_sizes(p, stl, files, keycaps.load_stl), 39)
+        self.assertEqual(cap_checks.check_cap_sizes(p, stl, files, keycaps.load_stl), 40)
         original = keycaps.kind
         for position in ("click1", "click2"):
             with self.subTest(position), mock.patch.object(
                 keycaps, "kind", side_effect=lambda k: "voice" if k.name == position else original(k)
-            ), self.assertRaisesRegex(ValueError, rf"{position}: keycap_voice.*32\.20.*16\.50"):
+            ), self.assertRaisesRegex(ValueError, rf"{position}: keycap_voice.*29\.25.*16\.50"):
                 cap_checks.check_cap_sizes(p, stl, files, keycaps.load_stl)
 
     def test_well_sizes_check_the_short_axis_of_the_export(self):

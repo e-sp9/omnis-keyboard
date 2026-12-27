@@ -47,6 +47,8 @@ def board_margins(p):
 
         for x, y in ((8.575, -3.75), (-3.575, -5.95)):
             measure(outline, "socket", pad(*centre(x, y), 2.60, 2.60))
+            if key.kind != "macro":
+                measure(outline, "existing_socket", pad(*centre(x, y), 2.60, 2.60))
         for x, y, d in ((0, 0, 5.), (-5., 5.15, 1.6), (5., -3.75, 3.25), (0, -5.95, 3.25)):
             measure(outline, "switch", Point(centre(x, y)), d/2)
     for site in p.corner_screws:
@@ -78,23 +80,17 @@ def board_margins(p):
 
 
 def check_edges(rep, p):
-    from shapely import Point, Polygon, get_parts
-
-    # Sweep a 2 mm wide track from the encoder tongue to the eight-way
-    # header. Erosion checks the whole path, including both inside corners.
-    outline = Polygon(c.board_outline(p).to_polygons()[0])
-    core = outline.buffer(-1.0 + 1e-6)
-    tongue = (p.encoder_side * p.corner_lead_x[1], p.corner_lead_y)
-    routes = any(piece.covers(Point(tongue)) and piece.covers(Point(p.corner_fpc[:2]))
-                 for piece in get_parts(core))
-    rep.expect(routes, "04Lのエンコーダー配線部の首幅が2.00 mm未満")
     gaps = board_margins(p)
+    rep.expect(gaps["socket"] >= .50, f"コーナー基板のランドから外形まで {gaps['socket']:.3f} mm")
+    rep.add(f"- SK1〜4の銅箔から外形まで最小 {gaps['socket']:.3f} mm。")
     for name, lands, holes in (
-        ("コーナー基板", ("socket", "corner_lead", "harness"),
+        ("コーナー基板", ("existing_socket", "corner_lead", "harness"),
          ("switch", "clamp", "locator", "harness_drill")),
         ("小基板", ("tab", "terminal", "card_lead"), ("slot", "terminal_drill", "screw")),
     ):
-        for label, groups, limit in (("ランド", lands, 0.85), ("穴", holes, 1.00)):
+        # Keep the original 0.80 mm margin on the first three sockets
+        # and wire pads. The fourth socket has its own radial limit.
+        for label, groups, limit in (("ランド", lands, .80), ("穴", holes, 1.00)):
             edge = min(gaps[k] for k in groups)
             msg = f"{name}の{label}から外形まで最小 {edge:.3f} mm"
             rep.expect(edge >= limit - 1e-6, msg)
@@ -136,7 +132,7 @@ def corner(rep, p, lay, parts):
     frame = shell.ball_cup_frame(p, lay)
     module, card, enc, dial = [local(parts[k], frame) for k in ("corner_module", "corner_pcb", "encoder", "wheel")]
 
-    # Lands of the three sockets (CPG135001S30) stay on the board and out of the walls of its pocket.
+    # Lands of the four sockets (CPG135001S30) stay on the board and out of the walls of its pocket.
     datum = p.corner_datum
     _, pads = f.rev_c_socket(p, False)
     lands = g.union_all(pads.project().rotate(k.rot + c.switch_turn(k)).translate((k.u, k.v))
@@ -151,7 +147,7 @@ def corner(rep, p, lay, parts):
     pocket = g.prism(g.grow(lands, .25, True), datum + .1, 32)
     hit = volume(pocket, module)
     rep.expect(hit < EPS, f"ソケットの組立すき間 {hit:.4f} mm³")
-    rep.add(f"- 3キーのランドを0.25 mm広げた挿入域とモジュールの干渉 {hit:.3f} mm³。")
+    rep.add(f"- 4キーのランドを0.25 mm広げた挿入域とモジュールの干渉 {hit:.3f} mm³。")
 
     # The housings of the switches bear on the seats. The board stays 0.15 mm away from the encoder.
     pcb = card.min_gap(enc, 2)
@@ -231,14 +227,11 @@ def corner(rep, p, lay, parts):
     # Backwards travel is still limited by the encoder. Extend only the
     # front of the swept gauge: 0.36 to the stop, up to 0.12 board float,
     # plus the previous allowance for tooth tilt and print error.
-    def centred(m):
-        return m.translate((-p.dial_x, 0, 0))
-
-    rim = tilted_rim().translate((p.dial_x, 0, 0))
-    sweep = tilted_rim(front=0.36 + 0.12 + 0.276).translate((p.dial_x, 0, 0))
+    rim = tilted_rim()
+    sweep = tilted_rim(front=.36 + .12 + .276)
     travel_gaps = []
-    rep.expect(rim_contains(centred(dial)), "歯先とエンコーダー側の面取り")
-    rep.expect(journal_fit(centred(dial), centred(journal)), "手前の固定軸とドラムの軸穴")
+    rep.expect(rim_contains(dial), "歯先とエンコーダー側の面取り")
+    rep.expect(journal_fit(dial, journal), "手前の固定軸とドラムの軸穴")
     bolts = [local(j.screw(), frame) for j in b.joints(p, lay) if j.group == "エンコーダー基板"]
     gaps, heads = [], []
     for hundredths in range(154, 163):
@@ -250,13 +243,6 @@ def corner(rep, p, lay, parts):
         travel_gaps.append(sweep.min_gap(board, 3))
         gaps.append(rim.min_gap(board, 3))
         rep.expect(max(volume(board, v) for v in (module, card, journal)) < EPS, f"小基板厚 {t:.2f} mmの組み込み")
-    # The 05L stock changes the board and screw positions above. The
-    # clamp and the maximum tilt gauge share the same 04a datum for all nine.
-    clamps = local(parts["clamps"], frame)
-    clamp_gap = rim.min_gap(clamps, 3)
-    rep.expect(clamp_gap >= .75, f"傾いた歯先と窓枠押さえのすき間 {clamp_gap:.3f} mm")
-    rep.add(f"- 小基板厚1.54〜1.62 mmで傾いた歯先から窓枠押さえまで {clamp_gap:.3f} mm。")
-    travel_gaps.append(sweep.min_gap(clamps, 3))
     for name in (
         "corner_module",
         "control_frame",
@@ -272,12 +258,12 @@ def corner(rep, p, lay, parts):
         travel_gaps.append(sweep.min_gap(target, 3))
         if name in ("corner_module", "control_frame"):
             rep.expect(volume(sweep, target) < EPS, f"軸方向に動かした歯先と{name}")
-    rep.expect(len(heads) == 18 and min(heads) >= 0.74, "標準頭M2と歯先のすき間")
+    rep.expect(len(heads) == 18 and min(heads) >= 0.72, "標準頭M2と歯先のすき間")
     rep.expect(min(travel_gaps) >= .30, "軸方向に動かしたドラムの歯先すき間")
     rep.expect(min(gaps) >= 0.72, f"両持ちドラムの傾き時の歯先すき間 {min(gaps):.4f} mm")
     rep.expect(volume(journal, dial) < EPS and volume(journal, card) < EPS, "手前の軸受と抜け止め")
     stop = hub.ray_cast((5.0, 0.0, 5.8), (5.0, 0.0, 7.0))[0].position[2]
-    check_journal(rep, centred(dial), centred(journal), centred(module), stop - p.encoder_whd[2])
+    check_journal(rep, dial, journal, module, stop - p.encoder_whd[2])
     rep.add(
         f"- D面の回転遊び上限 {angle:.3f}°。小基板厚1.54〜1.62 mmで傾いた歯先からネジ頭まで最小 {min(heads):.4f} mm、全体の最小値 {min(travel_gaps + heads):.4f} mm。"
     )

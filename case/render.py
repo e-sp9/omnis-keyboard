@@ -14,7 +14,7 @@
     layout   プレートを平らに置いて真上から
     foam     左右のプレート裏とボトムベースに置いたフォーム
     bezel    八角ベゼルの取付・断面・清掃
-    parts    造形部品28種類の一覧。キャップは支えを外した状態
+    parts    造形部品29種類の一覧。キャップは支えを外した状態
     sections 内部、配線、断面と電池交換
     battery  電池の交換手順と電池室の断面
     ears     左エンコーダーの組み立て順と断面
@@ -454,7 +454,7 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
     im.paste(decks)
     for i, (side, label) in enumerate(
         (
-            ("left", "左コーナー　上が左クリック、下が右クリック　ドラムと音声入力"),
+            ("left", "左コーナー　上下のクリック、ドラム、音声入力とマクロ"),
             ("right", "右コーナー　55 mmトラックボール"),
         )
     ):
@@ -602,9 +602,9 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
         "battery_cap": "電池蓋",
         "battery_leaf": "板ばね",
         "battery_roof": "電池受け",
-        "keycap_1u": "4方向深皿 ×28",
+        "keycap_1u": "4方向深皿 ×30",
         "keycap_home": "F・J ×2",
-        "keycap_click": "クリックパドル ×2",
+        "keycap_macro": "マクロキー ×1",
         "keycap_voice": "音声入力 ×1",
         "keycap_thumb_main": "右Enter・左Space ×2",
         "keycap_thumb_sub": "副親指キー ×4",

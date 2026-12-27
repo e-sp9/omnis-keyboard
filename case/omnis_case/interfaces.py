@@ -409,7 +409,7 @@ def service_parts(h, jobs, lift):
 # Unit vectors from the plug lips toward the operator, before mirroring.
 APPROACH = {
     "left": (
-        ((-0.8278164, 0.5242561, 0.1996888), (0.38786784, -0.20180045, -0.89935261)),
+        ((-0.8278164, 0.5242561, 0.1996888), (0.41320629, -0.19937513, -0.88854382)),
         ((-0.85577638, 0.02596527, 0.51669391), (-0.39857104, -0.35422254, -0.84597135)),
         ((-0.90185693, -0.08970599, 0.4226191), (0.39167432, -0.49267233, -0.77708764)),
     ),
@@ -611,14 +611,19 @@ def inspect(rep, p, lay, h, jobs):
         rep.add(f"- レンズの基準面まで {working:.3f} mm。")
 
 
+def encoder_solder():
+    solder = g.union_all(f.patch(x, 0, 3.2, 5.0, -2.2, 0.0) for x in (-5.77, 5.77))
+    solder += f.patch(0, -7.5, 7.6, 2.6, -2.2, 0.)
+    return solder
+
+
 def encoder_relief(rep, module, saddle):
     """Check both printed parts in card coordinates with the same oversized gauge.
 
     The real pins and joints (left_corner.solder_tails) stay in the assembly
     for switch clearance. Use the full copper land at the maximum fillet height.
     """
-    solder = g.union_all(f.patch(x, 0, 3.2, 5.0, -2.2, 0.0) for x in (-5.77, 5.77))
-    solder += f.patch(0, -7.5, 7.6, 2.6, -2.2, 0.)
+    solder = encoder_solder()
     for label, part in (("モジュール", module), ("押さえ", saddle)):
         hit = abs((solder ^ part).volume())
         rep.expect(hit < EPS, f"{label}のはんだ逃げ")

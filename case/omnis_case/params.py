@@ -179,28 +179,26 @@ class Params:
     lip_w: float = 2.0
     # Facet coordinates: x towards the front, y up the bezel, z into the case.
     # 左手のコーナーのキー。(名前, 種類, x, y, キャップの向き, スイッチ本体の回し)。
-    # 手前に上下のクリック、上段に幅 32.2 mm の音声入力キー。
-    control_rise: float = 1.80  # height of the folded surround above the module
-    latch_sites: tuple = (  # bearing x, y, release direction, beam width
-        (24.26, -12.0, 0.0, 4.8),
-        (24.26, 0.0, 0.0, 4.8),
-        (-11.14, 8.75, 180.0, 2.75),
-        (4.0, -25.72, -90.0, 5.2),
-    )
+    # 手前に上下のクリック、上段に1.75uの音声入力キー。
+    latch_y: tuple = (-13.0, -1.0)
+    rear_latch_y: tuple = (-13.0, .72)
+    latch_w: float = 5.4
     latch_t: float = 1.4
+    latch_land: float = 25.95
     latch_clearance: float = 0.20
     latch_engagement: float = 0.46
     control_clearance: float = .35
     control_clip: float = 1.60
     corner_keys: tuple = (
-        ("click1", "click", 12.55, 2.15, 0.0, 90.0),
-        ("click2", "click", 12.55, -16.05, 0.0, 270.0),
-        ("voice", "voice", 1.12, 20.45, 0.0, 90.0),
+        ("click1", "alpha", 16.06, 4.08, 0., 90.),
+        ("click2", "alpha", 16.06, -14.08, 0., 270.),
+        ("voice", "voice", 0., 22.26, 0., 90.),
+        ("macro", "macro", -17.18, -5.00, 90., 0.),
     )
     corner_sink: float = 3.20
     corner_datum: float = 5.40
     # ドラムの軸はモジュールの x 方向
-    dial_x: float = -6.20
+    dial_x: float = 0.0
     dial_y: float = -11.0
     dial_axis_z: float = 6.80
     dial_d: float = 30.4
@@ -237,11 +235,11 @@ class Params:
     encoder_board: tuple = (28.0, 19.5, 1.6)
     encoder_front: float = 3.1
     encoder_ear_xy: tuple = (11.5, -13.4)  # M2×5 の穴の中心（±x）。ドラムの外側を通る
-    encoder_boss_wall: float = 4.10
+    encoder_boss_wall: float = 8.85
     encoder_seat_gap: float = 0.10
     encoder_lead_x: float = 11.9
     encoder_lead_y: tuple = (-1.70, -4.24, -6.78)
-    corner_lead_x: tuple = (16.8, 19.34, 21.88)
+    corner_lead_x: tuple = (12.40, 14.94, 17.48)
     corner_lead_y: float = 2.10
     # 押さえは小基板の裏に沿う梁。M2×6 の2本でモジュールの背面に留める。
     retainer_screws: tuple = ((-25.40, -19.45), (-21.30, 13.20))
@@ -252,33 +250,13 @@ class Params:
     retainer_window: tuple = (-13.4, 3.3)
     # R1 の内隅加工前の輪郭。+x 側の突起で軸受を保持する。
     corner_board: tuple = (
-        (-23.7, -13.75),
-        (-15.1, -13.75),
-        (-15.1, -7.5),
-        (-16.7, -7.5),
-        (-16.7, -3.4),
-        (-15.1, -3.4),
-        (-15.1, 5.15),
-        (1.12, 5.15),
-        (1.12, 0),
-        (1.6, -1),
-        (1.6, -8),
-        (-0.32, -8),
-        (-0.32, -14),
-        (1.6, -14),
-        (1.6, -22.9),
-        (20.55, -22.9),
-        (21.75, -21.7),
-        (21.75, 10.5),
-        (18.0, 20.5),
-        (7.5, 28.9),
-        (-5.2, 28.9),
-        (-16.75, 19.0),
-        (-16.0, 10.75),
-        (-10.09, 10.75),
-        (-10.09, 7.15),
-        (-23.7, 7.15),
-    )
+        (-24.85, -15.9), (-18., -15.9), (-18., -14.3), (-10.5, -14.3), (-8.9, -14.3), (-8.9, -7.5),
+        (-10.5, -7.5), (-10.5, -3.4), (-8.9, -3.4), (-8.9, 5.15),
+        (7.32, 5.15), (7.32, 0), (7.8, -1), (7.8, -8), (5.88, -8),
+        (5.88, -14), (7.8, -14), (7.8, -22.2), (23.5, -22.2),
+        (24.85, -19), (24.85, 10.4), (9.6, 26.1), (5.2, 30.5), (-5.2, 30.5), (-9.6, 26.1),
+        (-18, 18.8), (-18, 6.8), (-24.98, 6.8), (-24.98, -1.98), (-25.93, -1.98),
+        (-25.93, -8.55), (-24.85, -8.55))
     corner_board_inner: float = 9.7
     corner_bridge_y: float = 5.15
     left_wire_guide_xy: tuple = (58.50, 22.30)
@@ -286,12 +264,12 @@ class Params:
     left_board_toe: tuple = (53.0, -34.8, 3.6, 4.0)
     # Space はキーと同じ 349°。向きを反転するのは以下の 6 キー。
     left_flip_keys: tuple = ("c0r2", "c3r0", "c3r2", "c4r0", "c4r1", "c4r2")
-    corner_lower_lands: tuple = ((-17.0, -27.8, 2.8, 3.0), (16.05, -24.85, 2.5, 3.0))
+    corner_lower_land: tuple = (16.05, -24.05, 2.50, 3.0)
     lower_post_margin: float = 1.4
-    corner_pull: float = 8.5
+    corner_pull: float = 9.8
     corner_roll: float = -4.1
     left_cell_counts: tuple = (9, 9, 9, 8)
-    corner_fpc: tuple = (-4.0, 7.50, 10.0, 2.9, 4.25)
+    corner_fpc: tuple = (0.0, 7.40, 10., 2.9, 4.25)
     sh_mated: float = 6.3
     pocket_r: float = 1.2
     pocket_ring: float = 0.5
@@ -361,8 +339,8 @@ class Params:
 
     deck_screws: tuple = ((-5.0, -32.5), (-3.5, 33.45))
     base_screws: tuple = ((24.0, -36.6), (28.5, 38.5), (88.5, 35.0))
-    corner_screws: tuple = ((-11.65, 15.25), (14.1, 14.7))
-    corner_locators: tuple = ((-21.0, -10.0), (19.15, -6.95))
+    corner_screws: tuple = ((-13.0, 15.5), (13.0, 15.5))
+    corner_locators: tuple = ((-22.9, 4.7), (22.94, -5.01))
     clamp_screws: tuple = ((-10.5, -35.2), (10.5, -35.2))
     optical_screws: tuple = ((-10.6, -3.2), (14.2, -3.2))
     optical_locators: tuple = ((-9.5, 2.6), (12.95, 2.6))
