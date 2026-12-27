@@ -490,6 +490,32 @@ impl<P: Port> Supervisor<P> {
         }
     }
     pub fn tick(&mut self, motion: bool) -> Option<Delta> {
+        self.step(motion, |_, why| why)
+    }
+    /// `tick` for a test on the bench. The good end of one counts only if
+    /// the supply had not changed when the optics went off: the look after
+    /// the edge finds all that came during the last readings. What comes
+    /// later is no matter of the session.
+    pub fn tick_bench(&mut self) {
+        self.step(false, |s, why| {
+            if !matches!(why, Fault::Simulated | Fault::MeasurementComplete) {
+                return why;
+            }
+            let session = s.active;
+            let steady = s.port.critical(|p| {
+                p.off();
+                p.supply().same_session(session) && !p.interrupted()
+            });
+            if steady { why } else { s.disturbance() }
+        });
+    }
+    /// `judge` has the last word on why `poll` ends the session.
+    #[inline(always)]
+    fn step(
+        &mut self,
+        motion: bool,
+        judge: impl FnOnce(&mut Self, Fault) -> Fault,
+    ) -> Option<Delta> {
         if matches!(self.state, State::Off | State::Servicing | State::Locked) {
             return None;
         }
@@ -538,7 +564,8 @@ impl<P: Port> Supervisor<P> {
         match self.poll(motion) {
             Ok(d) => d,
             Err(e) => {
-                self.fail(e);
+                let why = judge(self, e);
+                self.fail(why);
                 None
             }
         }

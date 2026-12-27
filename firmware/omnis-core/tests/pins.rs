@@ -222,7 +222,7 @@ fn column_5_of_the_left_has_the_macro_key_and_the_thumb_key_it_displaced() {
 
 #[test]
 fn rows_get_their_settling_time() {
-    const { assert!(ROW_SETTLE_US >= 15) };
+    const { assert!(ROW_SETTLE_US >= 22) };
     // One full scan stays far below the 5 ms debounce.
     const { assert!(6 * ROW_SETTLE_US < 1_000) };
 }

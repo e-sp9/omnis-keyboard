@@ -36,8 +36,10 @@ pub const fn side(right: bool) -> &'static Side {
     if right { &RIGHT_PINS } else { &LEFT_PINS }
 }
 /// From a column going high to reading the rows. The rows have pull-downs
-/// only, so a row left high by the previous column needs this long to fall.
-pub const ROW_SETTLE_US: u32 = 15;
+/// only, so a row left high by the previous column needs this long to fall
+/// to 0.3 × VDD. The slowest is row 3 of the left with its corner board:
+/// about 10.9 µs, and 15.9 µs with all four corner keys held.
+pub const ROW_SETTLE_US: u32 = 22;
 
 /// Both sides. The lamp's supply side, see `light::Pump`.
 pub const LED_ON: u8 = pin(0, 24);

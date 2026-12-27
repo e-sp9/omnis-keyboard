@@ -1,6 +1,6 @@
 //! SWD mailbox. No USB enumeration, radio or automatic test pulse.
 use crate::{
-    board::{Board, clear_edges, die, now, pof_clear},
+    board::{Board, Matrix, clear_edges, die, now, pof_clear},
     light::{self, Lamp},
 };
 use core::sync::atomic::{AtomicU32, Ordering::*};
@@ -8,7 +8,9 @@ use embassy_time::Timer;
 use omnis_core::{
     calibration::{CAPTURE_TEMP, Gains, recalibrate},
     light::{CYCLES, Measurement, OPTICAL_AFTER_LIGHT_US},
-    power::{Channel::*, Reading, vbus_ok},
+    matrix::{Check, Found},
+    pins::side,
+    power::{Channel::*, Reading, SYSTEM_USB_MIN_MV, vbus_ok},
     sensor::Fault,
     supervisor::{State, Supervisor},
 };
@@ -18,13 +20,16 @@ const MEASURE: u32 = 0x5450_3132;
 /// High half of a lamp command. The low half is 0 for dark or the number of
 /// pump cycles, 1..=100, in each dimming period of 100.
 const LIGHT: u32 = 0x4c45;
+/// Scan the keys until the next command, on either hand.
+const KEYS: u32 = 0x4b45_5953;
 
 // Single-command protocol: command, status, system, USB, battery, optical,
 // peak, settled, elapsed-to-discharge, result, flags, sequence, then
 // four nominal readings, four reference values, four captured readings and
-// the die in 0.25 °C: now, at the end of the last pulse, and as captured.
+// the die in 0.25 °C: now, at the end of the last pulse, and as captured,
+// then the keys as `matrix::Found`: raw, stable, seen and number of scans.
 #[unsafe(no_mangle)]
-pub static OMNIS_BENCH: [AtomicU32; 27] = [const { AtomicU32::new(0) }; 27];
+pub static OMNIS_BENCH: [AtomicU32; 31] = [const { AtomicU32::new(0) }; 31];
 /// Also makes the reading current for the supervisor.
 fn temperature() -> i32 {
     // No MPSL or SDC in this image. The normal firmware uses MPSL.
@@ -51,6 +56,9 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
     }
     if right && s.sample(Sensor).is_none_or(|v| v.at_least(100)) {
         return 12;
+    }
+    if command == KEYS {
+        return 22;
     }
     if command == 0x4341_4c31 || command == 0x4341_4c32 {
         let preview = command == 0x4341_4c31;
@@ -111,7 +119,13 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
             } else {
                 s.start(true)
             };
-            if started { 0 } else { 15 }
+            // With a fault the start got as far as its record, and the
+            // supply changed around the first edge.
+            match s.fault {
+                _ if started => 0,
+                Some(_) => 2,
+                None => 15,
+            }
         }
         TEST | MEASURE | 0x5345_5256 => 11,
         _ => 16,
@@ -159,6 +173,48 @@ fn lamp_command(
     }
     (7, Some(arg))
 }
+/// Dark at once. The sequencer learns of it here, so that the rest of the
+/// loop has nothing more to say about the lamp in word 9. True if it was lit
+/// or about to be.
+fn put_out(lamp: &mut Lamp, want: &mut Option<u16>) -> bool {
+    light::cut();
+    lamp.drive(0);
+    want.take().is_some()
+}
+/// This reading of the system voltage permits the check of the keys. The
+/// limit is that of USB on battery too, where a check may wait for the lamp.
+fn enough(system: Option<Reading>) -> bool {
+    system.is_some_and(|v| v.at_least(SYSTEM_USB_MIN_MV))
+}
+/// The supply still permits the check of the keys.
+fn steady(s: &Supervisor<Board>) -> bool {
+    let supply = s.supply();
+    supply.usb && !supply.transition && !supply.low
+}
+/// A fault of the supply has ended the check, or come together with a
+/// command. No command written up to now may start once the fault has passed,
+/// not even one that waits for the lamp. The tester writes it again.
+fn cancel(keys: &mut Check, running: bool, taken: u32) {
+    keys.stop(&mut Matrix);
+    let command = match OMNIS_BENCH[0].swap(0, AcqRel) {
+        0 => taken,
+        later => later,
+    };
+    let code = match command {
+        _ if running => 23,
+        0 => return,
+        KEYS => 23,
+        _ if command >> 16 == LIGHT => 19,
+        _ => 10,
+    };
+    OMNIS_BENCH[9].store(code, Release)
+}
+fn publish(keys: Found) {
+    let words = [keys.raw, keys.stable, keys.seen, keys.scans];
+    for (word, v) in OMNIS_BENCH[27..].iter().zip(words) {
+        word.store(v, Release)
+    }
+}
 pub async fn run(
     board: Board,
     right: bool,
@@ -166,6 +222,7 @@ pub async fn run(
     mut lamp: Lamp,
 ) {
     let mut s = Supervisor::new(board);
+    let mut keys = Check::new(side(right));
     let mut want = None;
     let out = |i: usize, v: u32| OMNIS_BENCH[i].store(v, Release);
     let mut discharge = None;
@@ -175,7 +232,15 @@ pub async fn run(
     let mut warned = false;
     let mut usb = s.supply().usb;
     loop {
-        let command = OMNIS_BENCH[0].swap(0, AcqRel);
+        // This pass has ended a test with result 2.
+        let mut failed = false;
+        let mut command = OMNIS_BENCH[0].swap(0, AcqRel);
+        let running = keys.on();
+        if command != 0 {
+            // Any command ends the check, so nothing else ever runs with a
+            // column high.
+            keys.stop(&mut Matrix)
+        }
         let supply = s.supply();
         let active = matches!(
             s.state(),
@@ -186,40 +251,47 @@ pub async fn run(
             // word 10, so that a slow sweep of the supply shows the point.
             warned = true;
         }
-        if supply.transition || supply.low {
-            // Any supply change darkens the lamp at once. It then waits for
-            // a new reading on battery.
-            light::cut();
-            if want.take().is_some() {
-                out(9, 20)
-            }
-        }
         // This image sees no transition when USB comes to the right. Its
         // event is dealt with here and must not stay latched.
-        let came = supply.usb && !usb;
+        let changed = supply.transition || supply.low || supply.usb != usb;
         usb = supply.usb;
-        if supply.transition || supply.low || came || !supply.usb {
+        // Any supply change darkens the lamp at once. It then waits for a
+        // new reading on battery. The result of a command dropped below
+        // replaces this one.
+        if changed && put_out(&mut lamp, &mut want) {
+            out(9, 20)
+        }
+        if changed || !supply.usb {
+            keys.stop(&mut Matrix);
             s.stop();
-            if active {
-                out(9, 2);
-                discharge = Some(now());
-            }
             clear_edges();
             if supply.low {
                 pof_clear()
+            }
+            if active {
+                // The change ends a test. That result says more than one
+                // of a command, and the end of this pass drops what is in
+                // the mailbox.
+                command = 0;
+                failed = true;
+                discharge = Some(now());
+                out(9, 2)
+            } else if changed || running {
+                // Only now, so that a command written before the latches
+                // were clear is dropped too.
+                cancel(&mut keys, running, core::mem::take(&mut command))
             }
         }
         if command >> 16 == LIGHT {
             let (code, next) = lamp_command(&mut s, right, &lamp, command as u16);
             want = next;
             out(9, code)
-        } else if command != 0 && !(active && s.state() == State::Locked) {
+        } else if command != 0 {
             // Every other command runs with the lamp dark for 350 ms, as the
             // optics need. Until then it stays in the mailbox, and the loop
             // goes on feeding the watchdog.
-            if want.take().is_some() || lamp.lit() {
-                light::cut();
-                lamp.drive(0);
+            if want.is_some() || lamp.lit() {
+                put_out(&mut lamp, &mut want);
             }
             if light::dark_for().is_none_or(|d| d.us < OPTICAL_AFTER_LIGHT_US) {
                 let _ = OMNIS_BENCH[0].compare_exchange(0, command, AcqRel, Acquire);
@@ -232,6 +304,10 @@ pub async fn run(
                     out(7, 0);
                     out(8, u32::MAX)
                 }
+                if command == KEYS && code == 22 {
+                    publish(keys.start(&mut Matrix))
+                }
+                failed = code == 2;
                 out(9, code)
             }
         }
@@ -244,7 +320,7 @@ pub async fn run(
         );
         if energized {
             let before = now();
-            s.tick(false);
+            s.tick_bench();
             let mv = u32::from(s.last_sensor.map_or(u16::MAX, Reading::floor));
             peak = peak.max(mv);
             out(6, peak);
@@ -254,14 +330,13 @@ pub async fn run(
                 out(15, s.idle().unwrap().nominal[3]);
                 out(25, temperature() as u32);
                 out(7, mv);
-                out(
-                    9,
-                    match s.fault {
-                        Some(Fault::Simulated) => 1,
-                        Some(Fault::MeasurementComplete) => 5,
-                        _ => 2,
-                    },
-                );
+                let result = match s.fault {
+                    Some(Fault::Simulated) => 1,
+                    Some(Fault::MeasurementComplete) => 5,
+                    _ => 2,
+                };
+                failed = result == 2;
+                out(9, result);
             }
         }
         if right && discharge.is_some() && s.state() != State::Calibrating {
@@ -291,10 +366,16 @@ pub async fn run(
             if (failed || recalibrate(baseline, temp)) && s.refresh_offset() {
                 baseline = temp
             }
-            out(
-                2,
-                u32::from(s.sample(System).map_or(u16::MAX, Reading::floor)),
-            );
+            let system = s.sample(System);
+            out(2, u32::from(system.map_or(u16::MAX, Reading::floor)));
+            // This reading counts for the check like the one before a scan,
+            // also for one that is still in the mailbox. That one puts out
+            // the lamp even though it is dropped.
+            if !enough(system) && (keys.on() || OMNIS_BENCH[0].load(Acquire) == KEYS) {
+                let running = keys.on();
+                put_out(&mut lamp, &mut want);
+                cancel(&mut keys, running, 0)
+            }
             out(3, u32::from(s.sample(Usb).map_or(u16::MAX, Reading::floor)));
             let cell = if lamp.lit() { None } else { measure(&mut s).0 };
             out(4, u32::from(cell.unwrap_or(u16::MAX)));
@@ -343,6 +424,21 @@ pub async fn run(
                     19
                 },
             )
+        }
+        if keys.on() {
+            // As for the lamp, the system voltage is read before each scan.
+            let system = enough(s.sample(System));
+            match keys.scan(&mut Matrix, || system && steady(&s)) {
+                Some(found) => publish(found),
+                None => cancel(&mut keys, true, 0),
+            }
+        }
+        if failed {
+            // Whatever ended the test, with or without a latch: no command
+            // written up to now may lift the lock or start anything. The
+            // tester writes it again after seeing the result.
+            out(9, 2);
+            OMNIS_BENCH[0].store(0, Release)
         }
         light::guard(want.is_some());
         light::optics(s.powered());

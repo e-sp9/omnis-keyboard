@@ -4,7 +4,10 @@ use core::{
     sync::atomic::{AtomicBool, AtomicU32},
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use omnis_core::pins::{ENC_A, ENC_B, LEFT_PINS, position};
+use omnis_core::{
+    matrix::Pins,
+    pins::{ENC_A, ENC_B, LEFT_PINS, position},
+};
 
 pub static ACTIVITY: AtomicBool = AtomicBool::new(false);
 pub static ROW_WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
@@ -60,6 +63,23 @@ pub fn get(pin: u8) -> bool {
         return [ENC_A, ENC_B].contains(&pin);
     };
     HELD.with_borrow(|(closed, driven)| driven.is_some_and(|c| closed[r][c]))
+}
+pub struct Matrix;
+impl Pins for Matrix {
+    fn column(&mut self, pin: u8) {
+        set(pin, false)
+    }
+    fn row(&mut self, _pin: u8) {}
+    fn set(&mut self, pin: u8, high: bool) {
+        set(pin, high)
+    }
+    fn get(&mut self, pin: u8) -> bool {
+        get(pin)
+    }
+    fn wait(&mut self, _us: u32) {}
+    fn now(&self) -> u32 {
+        now()
+    }
 }
 pub fn now() -> u32 {
     embassy_time::Instant::now().as_micros() as u32

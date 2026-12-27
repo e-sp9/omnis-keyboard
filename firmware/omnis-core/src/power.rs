@@ -154,6 +154,8 @@ pub const POF_MV: (u16, u16) = (2375, 2625);
 /// VSYS on the cell. Below this the optics never start, a running session
 /// ends at once and a lit lamp goes dark. The warning comes only later.
 pub const SYSTEM_MIN_MV: u16 = 2750;
+/// The same on USB. The bench checks the keys on USB only.
+pub const SYSTEM_USB_MIN_MV: u16 = 2860;
 /// VBUS_MON from here on is a plug coming in, also below the level at which
 /// the chip detects USB (3.4 to 4.3 V). A session on the cell ends on it.
 pub const VBUS_ABSENT_MV: u16 = 120;
@@ -174,7 +176,11 @@ impl Supply {
         !self.transition && !self.suspended && !self.low
     }
     pub fn threshold(self) -> u16 {
-        if self.usb { 2860 } else { SYSTEM_MIN_MV }
+        if self.usb {
+            SYSTEM_USB_MIN_MV
+        } else {
+            SYSTEM_MIN_MV
+        }
     }
     /// `calibrated`: a sealed record is installed. The normal images write
     /// nothing on USB without one, the bench passes true to save it.

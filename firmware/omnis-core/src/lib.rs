@@ -4,6 +4,7 @@
 pub mod input;
 pub mod journal;
 pub mod light;
+pub mod matrix;
 pub mod pins;
 pub mod power;
 pub mod schedule;
