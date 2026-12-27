@@ -253,6 +253,10 @@ def reach(high, low, layers):
     return float((np.hypot(flat, layers * stand.LAYER) - 2 * HALF).min())
 
 
+def voice_clearance(first, side, brim):
+    require(first >= .15 and side >= .25 and brim <= 1.1, "voice clearance", first, side, brim)
+
+
 def apart(owned, item):
     """Nothing but the ties and the tabs joins key and stand: empty layers and shortest way between both.
 
@@ -298,6 +302,8 @@ def apart(owned, item):
                 rest = [r for r in owned["stand"][levels[i - k]] if near(r, box, 0)]
                 if mine and rest and levels[i - k] > flat:
                     way = min(way, reach(mine, rest, k))
+    if item[0] == "voice":
+        voice_clearance(first, side, brim)
     require(first >= 0.07 and side >= 0.12 and stack >= EMPTY and over <= 1e-9 and brim <= 1.5, item, "fused", first, side, stack, over, brim)
     require(np.isfinite(way) and stack == EMPTY, item, "missing prop", way, stack)
     require(way >= WAY, item, "post close to the prop", way)

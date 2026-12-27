@@ -352,8 +352,10 @@ def verify_plate_estimate(name, summary, readme):
     row, = [line for line in readme.splitlines() if line.startswith(f"| [{name}.3mf]")]
     duration, grams = (cell.strip() for cell in row.split("|")[-3:-1])
     h, m, s = map(int, duration.split(":"))
-    if abs(h * 3600 + m * 60 + s - summary["seconds"]) > 5 or abs(float(grams) - summary["grams"]) > .01001:
-        raise ValueError(f"3MFとREADMEの差が5秒または0.01 gを超えています {name}")
+    # Repeated slices of the 39-object plate varied by 18 s at identical weight.
+    tolerance = 25 if name == "06_keycaps" else 5
+    if abs(h * 3600 + m * 60 + s - summary["seconds"]) > tolerance or abs(float(grams) - summary["grams"]) > .01001:
+        raise ValueError(f"3MFとREADMEの差が{tolerance}秒または0.01 gを超えています {name}")
 
 
 def verify_plate_table(report, readme):

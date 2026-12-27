@@ -1220,10 +1220,10 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
                     & (abs(x) < 14)
                     & (depth < 0)
                     & (depth > -1.8)
-                    & ((abs(angle - 64.0) < 0.1) | (abs(angle - 75.0) < 0.1))
+                    & ((abs(angle - 67.28) < 0.1) | (abs(angle - 75.0) < 0.1))
                 )
                 area = mesh.area_faces[wing].sum()
-                rep.expect(47.2 < area < 47.4, f"左の窓上部の支持範囲 {area:.3f} mm²")
+                rep.expect(39.0 < area < 39.2, f"左の窓上部の支持範囲 {area:.3f} mm²")
                 assisted |= wing
                 rep.add(f"- 左の音声バー上方の斜面 {area:.2f} mm² を手動ツリーで支える。")
             if name == "right_base":

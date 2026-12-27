@@ -6,6 +6,7 @@ from . import geom as g
 from .params import BEVEL, HEIGHT
 
 LIP_BEVEL = 0.05
+ARCH_HALF = 1.80
 
 
 def key_windows(p, grow=0.):
@@ -37,7 +38,10 @@ def outline():
 def aperture(p, diagonal):
     # Oblique return closes the roof above Voice, leaving room for latch insertion.
     x = p.corner_keys[2][2]
-    arch = g.section([(x - 222.0, -55.0), (x + 222.0, -55.0), (x + 0.68, 32.02), (x - 0.68, 32.02)])
+    # A 3.60 mm flat and 87.02:280 slope keep two roads behind the
+    # voice window without lengthening the unsupported case roof.
+    span = ARCH_HALF + 280.0
+    arch = g.section([(x - span, -55), (x + span, -55), (x + ARCH_HALF, 32.02), (x - ARCH_HALF, 32.02)])
     stop = g.section(
         [(-80.0, -80.0), (90.0, -80.0), (90.0, diagonal - 90), (-40.0, diagonal + 40), (-80.0, diagonal + 40)]
     )

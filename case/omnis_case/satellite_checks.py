@@ -78,6 +78,16 @@ def board_margins(p):
 
 
 def check_edges(rep, p):
+    from shapely import Point, Polygon, get_parts
+
+    # Sweep a 2 mm wide track from the encoder tongue to the eight-way
+    # header. Erosion checks the whole path, including both inside corners.
+    outline = Polygon(c.board_outline(p).to_polygons()[0])
+    core = outline.buffer(-1.0 + 1e-6)
+    tongue = (p.encoder_side * p.corner_lead_x[1], p.corner_lead_y)
+    routes = any(piece.covers(Point(tongue)) and piece.covers(Point(p.corner_fpc[:2]))
+                 for piece in get_parts(core))
+    rep.expect(routes, "04Lのエンコーダー配線部の首幅が2.00 mm未満")
     gaps = board_margins(p)
     for name, lands, holes in (
         ("コーナー基板", ("socket", "corner_lead", "harness"),

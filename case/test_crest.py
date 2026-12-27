@@ -103,11 +103,11 @@ class ControlFrameTest(unittest.TestCase):
             for x, y in ((12.55, -6.95), (9, 11.30))
             for d in (-0.3, 0.3)
         ]
-        for bezel, depth in ((True, 1.6), (False, 2.)):
+        for bezel, depth in ((True, 3.4), (False, 2.)):
             self.assertEqual(voice_webs({.2: roads, depth: roads}, p, bezel), 2)
             for damaged in (roads[1:], roads[:-1]):
                 with self.assertRaisesRegex(ValueError, "仕切り"):
-                    voice_webs({.2: damaged, depth: roads}, p, bezel)
+                    voice_webs({.2: roads, depth: damaged}, p, bezel)
 
     def test_four_separate_hooks_hold_the_frame(self):
         arms = self.frame.trim_by_plane((0, 0, 1), .001).decompose()

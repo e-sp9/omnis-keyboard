@@ -182,7 +182,7 @@ def pad(name):
     sheet = sh.box(-wide / 2, y0 + 0.7, wide / 2, y1 + PAD[1]).buffer(-2).buffer(2)
     # The round sides grow over the edge of the pad in the next layer, like over a brim.
     middle = sh.box(x0 + 1.0, y0, x1 - 1.0, y1 + 1)
-    side_gap = .18 if name in ("click", "thumb_main") else KEEL[1]
+    side_gap = .18 if name in ("click", "thumb_main", "voice") else KEEL[1]
     near = f.buffer(side_gap, join_style="mitre") | (f.buffer(KEEL[0], join_style="mitre") & middle)
     notch = sh.box(x0, y0 - 1, x1, y0 + 1.5)
     return (sheet - near - notch) | sh.union_all(tabs(name)), sheet - f.buffer(1.2) - notch.buffer(1.2)
@@ -192,7 +192,8 @@ def pad(name):
 def stand(name):
     """Pad, two ribs with their ties, the prop below the post and the handle that joins them."""
     x = sides(name)
-    back = rear(name) + HANDLE[0]
+    # The voice post swings closest to the handle at print height 6.28 mm.
+    back = rear(name) + HANDLE[0] + (.20 if name == "voice" else 0.)
     skirt = roof(name) - hem(name)
     top = levels(name)["high"] + 0.7
     low = 1.05 if skirt else 0.0

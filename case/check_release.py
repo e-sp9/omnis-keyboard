@@ -19,17 +19,17 @@ PILOTS = {
     "keycap_click.stl": "1740f5840aa2ec9306831ef1264aa8027df178c788ef9955a102642fd23145be",
     "keycap_thumb_main.stl": "182d01cb533c07b33dfab3a43ab5531f15051747534cfdb78457e44b61d736ae",
     "keycap_voice.stl": "3cc8925debf298f8fec7b92ea152fc0c24d57c5ca6e6775cb8be573256c489ff",
-    "left_base.stl": "39f6a5827079bb148abeaaaa74082a3229f72b900eddfab170b17fb331823b24",
-    "left_control_frame.stl": "635e4f9c53b0201b900769bbf2ed9a953a88d5986703347f9ab88303bf9cec83",
-    "left_corner_module.stl": "2fa9f76ad531fa9adacf00b8222bba760ad705999b5c6d400daca97de05b5ebc",
+    "left_base.stl": "01c547c6917541ca19c2ad1114241c9b8d25d285212ee365f1c6fba1800f8bb1",
+    "left_control_frame.stl": "bcda726ac52c7278472f6daf7ca00e7e94cdb9e7ebab2a87b6afca8b57648ab7",
+    "left_corner_module.stl": "84d30b751a88af9819187b847e048d31346572180b08978f46cb9d69cf96282a",
     "left_encoder_retainer.stl": "655d325b2b3c2d142381a2f60d082f59ea381a6d20994d0857f049908de488bf",
 }
 PROJECTS_CHANGED = {
-    "01a_left_case.3mf": "96d910d3d7d2880ae57e52b572824a4a625bf9c798f49dfb0869b9558e581c77",
-    "04a_left_corner_module.3mf": "4fd5da9f0dd557f762516ac61f5522069ec47079316c18c251f84fc140c1319e",
-    "04b_left_corner_bezel.3mf": "68790ec96c42fa66b0d20d7a1a43e95eab017e31642d24beb5169e1f765c4352",
+    "01a_left_case.3mf": "f438b38f0cc2b47795fceb35888f10c2683f0dfc1ccd923937465f133386a325",
+    "04a_left_corner_module.3mf": "5509c85d9052ccfa732badc2310b6bd5ce00a6cdfa6fb911252dfe60e91facc3",
+    "04b_left_corner_bezel.3mf": "2eb651d3fb7172d2424e74502acb2892525b9f11b03e507f5a160a67a7dc5dc1",
     "04c_small_parts.3mf": "d048391fc93ea9c122c83832c3fe56804e7c0f8688c9923e445f15ff72a93472",
-    "06_keycaps.3mf": "a30c510025d00ac63e40ff8c955807c1a586f8928d7f9fe2d5eace9063129df1",
+    "06_keycaps.3mf": "bda938fad735f2ffe1fd89514aae4485feda58df83f663f48f393d60077316b6",
 }
 HERE = Path(__file__).resolve().parent
 

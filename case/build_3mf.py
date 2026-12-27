@@ -784,6 +784,7 @@ def inspect_plate(z, items, offsets, p, stl):
             audit["voice_webs"] = satellite_roads.voice_webs(layers, p, part == BEZEL)
         if part == BEZEL:
             audit["window_walls"] = satellite_roads.window_walls(layers, p)
+            audit["voice_return_walls"] = satellite_roads.voice_return(layers, p)
         if part == "left_wheel":
             audit["tooth_layers"] = satellite_roads.tooth_walls(layers, feeds, p)
             audit["bore"] = {k: lines[k] for k in ("dial_flats_mm", "hub_layers")}
@@ -1320,7 +1321,7 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {3.22: "844369c345e0", 3.24: "feb7f539b569", 3.25: "7e749b1066d6"}
+    fingerprints = {3.22: "1eac742332fb", 3.24: "2619e7fe6eb9", 3.25: "a9ab07d4acf2"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:

@@ -39,6 +39,7 @@ def open_web(loop, limit=0.84):
     unit = edges / np.maximum(1e-12, lengths[:, None])
     normal = np.column_stack((-unit[:, 1], unit[:, 0]))
     chain = np.r_[0, np.cumsum(lengths)]
+    parallel = (normal @ normal.T < -.9999) & (lengths[:, None] > .05) & (lengths > .05)
     result = np.inf
     for t in (0.0, 0.5, 1.0):
         points = a + t * edges
@@ -51,9 +52,28 @@ def open_web(loop, limit=0.84):
         into = np.einsum("ijk,ik->ij", cross, normal)
         back = -np.einsum("ijk,jk->ij", cross, normal)
         valid = far & (into > 0.90 * gap) & (back > 0.90 * gap) & (gap > 1e-6)
+        # A short rectangular rib can return to its root before the
+        # arclength threshold. Opposed parallel flanks cannot be a mitre.
+        valid |= parallel & (into > .9999 * gap) & (back > .9999 * gap) & (gap > 1e-6)
         if np.any(valid):
             result = min(result, gap[valid].min())
     return result
+
+
+def mitre_limit(p, z, u, v):
+    """Only the diagonal joining the lower switch entrance gets a tapered limit."""
+    from .left_corner import clicks
+
+    key = clicks(p)[1]
+    depth = z - p.corner_sink
+    if not 0 < depth < .4:
+        return .80
+    half = p.hole / 2 + .56 * (1 - depth / .6)
+    corner = [key.u + half, key.v - half]
+    a, b = sorted((u, v), key=lambda pt: pt[0])
+    if np.linalg.norm(a - corner) < .001 and abs(sum(b - a)) < .001:
+        return .26 if depth < .2 else .55
+    return .80
 
 
 def layer_webs(shape, p, module=False):
@@ -62,21 +82,11 @@ def layer_webs(shape, p, module=False):
     lost_area = missing = 0
     for z in np.arange(p.layer / 2, shape.bounding_box()[5], p.layer):
         sec = shape.slice(z)
-        opened = geom.grow(geom.grow(sec, -0.42), 0.42)
+        # The module has 0.80 mm webs at the voice shoulder and router
+        # fillets. Apply the same opening everywhere, including every tip.
+        radius = .40 if module else .42
+        opened = geom.grow(geom.grow(sec, -radius), radius)
         removed = (sec - opened).simplify(0.002)
-        if module:
-            # A diagonal edge of the voice well runs out into the exterior
-            # flare. These tapers carry no clips or board seats. Keep checking
-            # all islands, including the tiny returns at the routed pocket.
-            if z < 1.8:
-                removed -= geom.rect(9.7, 27.95, 2.85, 2.25)
-            if 5.4 < z < 13.31:
-                for x, y, w, h in (
-                    (-10.87, 7.025, 0.56, 0.31),
-                    (-10.87, 10.485, 0.56, 0.31),
-                    (7.69, 28.875, 0.44, 0.31),
-                ):
-                    removed -= geom.rect(x, y, w, h)
         removed = removed.decompose()
         lost_area = max(lost_area, max((a.area() for a in removed), default=0))
         for island in sec.decompose():
@@ -88,20 +98,17 @@ def layer_webs(shape, p, module=False):
                 length, u, v = nearest_segments(
                     a, np.roll(a, -1, axis=0), b, np.roll(b, -1, axis=0)
                 )
-                # The two sides of the lower mitre merge at the switch
-                # entry. Only the tapered entrance may run out to zero,
-                # never the clip seat or any of the straight bore.
-                if module and 2.8 < z < 3.8 and all(19.4 < x < 20.6 and -24.0 < y < -23.0 for x, y in (u, v)):
-                    continue
-                rows.append((length, z))
+                limit = mitre_limit(p, z, u, v) if module else .80
+                rows.append((length, z, limit))
     return rows, missing, lost_area, min(open_widths)
 
 
 def inspect(rep, shape, p, module):
     label = "モジュール" if module else "押さえ"
     webs, missing, area, (neck, neck_z) = layer_webs(shape, p, module)
-    rep.expect(missing == 0 and area <= 0.05, f"{label}の全層に幅0.84 mm未満の細片")
-    rep.add(f"- {label}全層で面取り端を除いた0.84 mm開閉差は最大 {area:.3f} mm²、消失した独立片 {missing} 個。")
+    gauge = .80 if module else .84
+    rep.expect(missing == 0 and area <= 0.05, f"{label}の全層に幅{gauge:.2f} mm未満の細片")
+    rep.add(f"- {label}全層で{gauge:.2f} mm開閉差は最大 {area:.3f} mm²、消失した独立片 {missing} 個。")
     rep.add(
         f"- {label}の同じ輪郭で向かい合う縁の最小くびれ {neck:.3f} mm（z={neck_z:.1f} mm）。"
     )
@@ -109,13 +116,17 @@ def inspect(rep, shape, p, module):
         neck >= 0.80 - 1e-4,
         f"{label}の開いた切欠き間の幅 {neck:.3f} mm",
     )
-    if webs:
-        width, z = min(webs)
-        rep.add(
-            f"- {label}の穴と外周・穴同士の最短距離 {width:.3f} mm（z={z:.1f} mm）。"
-        )
-        rep.expect(
-            width >= 0.80 - 1e-4, f"{label}の穴間・穴外周のくびれ {width:.3f} mm"
-        )
-    else:
+    for width, z, limit in webs:
+        rep.expect(width >= limit - 1e-4, f"{label}の穴間・穴外周のくびれ {width:.3f} mm（z={z:.1f} mm）")
+        if limit < .80:
+            rep.add(f"- クリック窓の面取りを閉じる層（z={z:.1f} mm）の最短距離 {width:.3f} mm。")
+    if module:
+        tapers = [z for _, z, limit in webs if limit < .80]
+        rep.expect(len(tapers) == 2 and np.allclose(tapers, p.corner_sink + np.array([.1, .3])),
+                   "クリック窓の面取りを閉じる2層が欠けている")
+    straight = [(w, z) for w, z, limit in webs if limit == .80]
+    if straight:
+        width, z = min(straight)
+        rep.add(f"- {label}の通常部の穴と外周・穴同士の最短距離 {width:.3f} mm（z={z:.1f} mm）。")
+    elif not webs:
         rep.add(f"- {label}の各断面に閉じた穴はなく、全輪郭を開閉差で検査した。")

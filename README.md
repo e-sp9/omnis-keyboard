@@ -11,7 +11,9 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 
 ## 39キーと左右の操作部
 
-![文字キーと親指キーを真上から見た配置。下段は左右の操作部の正面図。左の操作部では上が左クリック、下が右クリック](case/preview/layout.jpg)
+![文字キーと親指キーを真上から見た配置。下段は左右の操作部の正面図。左下はケースを外したモジュール単体。左の操作部では上が左クリック、下が右クリック](case/preview/layout.jpg)
+
+図の左下には左アッパーケース（01a）を外した操作モジュールだけを示しています。[組み立てた状態](case/preview/left.jpg)では、ドラムの奥にケースの斜面が続きます。
 
 左右のメインキーは各18個です。片側に3行5列の文字キーと親指キー3個があり、左の35°コーナーにクリックキー2個と音声入力キー1個を加えて、合計39キーです。
 
@@ -37,7 +39,7 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 | --- | --- |
 | ケースの外寸（片側） | 幅110.5 × 奥行き99.5 × 高さ82.45 mm。アッパーケース、スイッチプレート、ボトムベースを組み合わせた寸法で、キーキャップとゴム足を除く |
 | 傾き | 左右50°、前後0°で固定 |
-| 推定質量 | 左418.97 g、右428.97 g。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足、フォームを除く |
+| 推定質量 | 左418.93 g、右428.97 g。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足、フォームを除く |
 | 熱圧入インサートとネジ | uxcellのM2 × 長さ3.0 mm × 外径3.5 mmを32個、M2×5を26本、M2×6を14本使います。ネジの有効なかかりは最短2.00 mm（5山）です。電池受けの8本だけはM2×5を樹脂に直接ねじ込みます。[ネジの本数と組み立て方](case/README.md#ネジと熱圧入インサート) |
 | キースイッチ | Kailh Choc V2を39個 |
 | ファームウェア | Rustと[RMK](https://github.com/rmk-rs/rmk)を使用。キー入力、接続先の切り替え、トラックボール、スクロール、電源監視などを実装。実機での動作は未確認 |
@@ -50,19 +52,21 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06
 
 | 3MF | 造形する部品 | 壁の周数・生成方法 | 時間（時:分:秒） | 重さ（g） |
 | --- | --- | --- | ---: | ---: |
-| [01a_left_case.3mf](case/3mf/01a_left_case.3mf) | 左アッパーケース | 5・Arachne | 03:28:49 | 64.55 |
+| [01a_left_case.3mf](case/3mf/01a_left_case.3mf) | 左アッパーケース | 5・Arachne | 03:32:14 | 65.01 |
 | [01b_right_case.3mf](case/3mf/01b_right_case.3mf) | 右アッパーケース | 5・Arachne | 03:03:47 | 60.69 |
 | [02a_left_plate.3mf](case/3mf/02a_left_plate.3mf) | 左スイッチプレート | 5・Arachne | 01:03:26 | 22.36 |
 | [02b_right_plate.3mf](case/3mf/02b_right_plate.3mf) | 右スイッチプレート | 5・Arachne | 01:03:32 | 22.36 |
 | [03a_left_bottom.3mf](case/3mf/03a_left_bottom.3mf) | 左ボトムベース | 5・Arachne | 02:02:21 | 63.76 |
 | [03b_right_bottom.3mf](case/3mf/03b_right_bottom.3mf) | 右ボトムベース | 5・Arachne | 02:16:47 | 69.18 |
 | [03c_battery_parts.3mf](case/3mf/03c_battery_parts.3mf) | 左右の電池蓋・受け・板ばね | 4・Arachne | 01:07:07 | 21.59 |
-| [04a_left_corner_module.3mf](case/3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層） | 01:02:24 | 20.07 |
-| [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne | 00:23:04 | 3.95 |
+| [04a_left_corner_module.3mf](case/3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層） | 01:02:20 | 20.03 |
+| [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne | 00:23:00 | 3.98 |
 | [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ドラム・手前の軸受・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:48:36 | 12.01 |
 | [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 00:57:23 | 16.42 |
-| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ6種類39個（音声入力用を含む） | 24・Arachne | 15:38:06 | 62.41 |
-| **合計** | **12枚** | | **32:55:22** | **439.35** |
+| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ6種類39個（音声入力用を含む） | 24・Arachne | 15:38:15 | 62.42 |
+| **合計** | **12枚** | | **32:58:48** | **439.81** |
+
+06は39個をまとめてスライスするため、同じ設定でも見積もりが十数秒変わることがあります。
 
 02a・02bはジグザグで90%充填します。裏面には深さ0.80 mmのくぼみがあり、SlimFlex（旧PORON）の薄いフォームを入れても、入れずに組んでも基板の取付高さは同じです。プレートと基板の間のフォームにテープは不要です。底面シートは貼ってはがせる薄手の両面テープで固定し、固定できない場合は入れないでください。[材料の選び方と原寸型紙](case/README.md#吸音フォームを使う場合)を参照してください。
 
@@ -77,20 +81,20 @@ Astra-Dで軸受を付けるとドラムが回りにくくなる場合は、04c�
 <details>
 <summary>STL全29種類の必要数と1個あたりの見積もり</summary>
 
-[部品一覧](case/preview/parts.jpg)の一式の指紋は `844369c345e0` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
+[部品一覧](case/preview/parts.jpg)の一式の指紋は `1eac742332fb` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
 
 | STL | 必要数 | 設定 | 1個の時間（時:分:秒） | 1個の重さ（g） |
 | --- | ---: | --- | ---: | ---: |
-| [`left_base.stl`](case/stl/left_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:46:53 | 47.36 |
+| [`left_base.stl`](case/stl/left_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:46:52 | 47.32 |
 | [`right_base.stl`](case/stl/right_base.stl) | 1 | 壁ループ5 ＋ Arachne | 01:29:27 | 42.32 |
-| [`left_foot.stl`](case/stl/left_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:02:22 | 63.76 |
-| [`right_foot.stl`](case/stl/right_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:16:49 | 69.18 |
+| [`left_foot.stl`](case/stl/left_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:02:21 | 63.76 |
+| [`right_foot.stl`](case/stl/right_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:16:50 | 69.18 |
 | [`left_plate.stl`](case/stl/left_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:59:01 | 22.36 |
 | [`right_plate.stl`](case/stl/right_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:59:11 | 22.36 |
 | [`plate_key.stl`](case/stl/plate_key.stl) | 4 | 標準（既定） | 00:06:43 | 0.08 |
 | [`rear_switch_slider.stl`](case/stl/rear_switch_slider.stl) | 2 | 標準（既定） | 00:07:41 | 0.16 |
-| [`left_corner_module.stl`](case/stl/left_corner_module.stl) | 1 | 壁ループ5 ＋ Arachne | 01:01:58 | 20.07 |
-| [`left_control_frame.stl`](case/stl/left_control_frame.stl) | 1 | 壁ループ5 ＋ Arachne（上面も同じ壁数） | 00:23:04 | 3.95 |
+| [`left_corner_module.stl`](case/stl/left_corner_module.stl) | 1 | 壁ループ5 ＋ Arachne | 01:01:59 | 20.03 |
+| [`left_control_frame.stl`](case/stl/left_control_frame.stl) | 1 | 壁ループ5 ＋ Arachne（上面も同じ壁数） | 00:23:00 | 3.98 |
 | [`left_wheel.stl`](case/stl/left_wheel.stl) | 1 | 壁ループ4 ＋ Arachne | 00:26:20 | 4.34 |
 | [`left_wheel_journal.stl`](case/stl/left_wheel_journal.stl) | 1 | 壁ループ4 ＋ Arachne | 00:08:46 | 0.35 |
 | [`left_encoder_retainer.stl`](case/stl/left_encoder_retainer.stl) | 1 | 壁ループ5 ＋ Arachne | 00:22:24 | 6.05 |
@@ -104,13 +108,13 @@ Astra-Dで軸受を付けるとドラムが回りにくくなる場合は、04c�
 | [`right_battery_cap.stl`](case/stl/right_battery_cap.stl) | 1 | 壁ループ4 ＋ Arachne | 00:12:31 | 3.12 |
 | [`right_battery_roof.stl`](case/stl/right_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:15 | 7.73 |
 | [`right_battery_leaf.stl`](case/stl/right_battery_leaf.stl) | 1 | 壁ループ4 ＋ Arachne | 00:07:13 | 0.24 |
-| [`keycap_1u.stl`](case/stl/keycap_1u.stl) | 28 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:53 | 1.59 |
+| [`keycap_1u.stl`](case/stl/keycap_1u.stl) | 28 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
 | [`keycap_home.stl`](case/stl/keycap_home.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
 | [`keycap_thumb_main.stl`](case/stl/keycap_thumb_main.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:38:53 | 1.92 |
 | [`keycap_thumb_sub.stl`](case/stl/keycap_thumb_sub.stl) | 4 | 壁ループ24 ＋ Arachne（支え込み） | 00:36:10 | 1.68 |
 | [`keycap_click.stl`](case/stl/keycap_click.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:43:37 | 2.29 |
-| [`keycap_voice.stl`](case/stl/keycap_voice.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み） | 00:43:36 | 2.32 |
-| **合計（29種類を各1個）** | | | **19:23:59** | **352.36** |
+| [`keycap_voice.stl`](case/stl/keycap_voice.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み） | 00:43:40 | 2.32 |
+| **合計（29種類を各1個）** | | | **19:23:58** | **352.31** |
 
 </details>
 

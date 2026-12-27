@@ -756,6 +756,10 @@ def ball_window(p: Params, lay: Layout) -> Manifold:
     """ファセットの窓。屋根の水平なブリッジの裏は、印刷で橋として渡せるよう、机に水平にする。"""
     rot_cup, origin = ball_cup_frame(p, lay)
     cut = geom.prism(parts.ball_arch_section(p), -6.0, p.wall + 6.0)
+    if lay.side == "left":
+        # Relieve the lower click skirt where the arch meets the module.
+        w = p.ball_win_hw
+        cut += geom.prism(geom.rect(w - 5.11, 5.11 - w, 6, .50, 45), -6, p.wall + 6)
     if lay.side == "right":
         cut += parts.ball_snap_detents(p, expand=0.10)
     th, y_top = p.ball_win_top_half, parts.ball_window_top(p)

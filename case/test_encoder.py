@@ -71,7 +71,9 @@ class EdgeClearance(unittest.TestCase):
         board = list(DEFAULT.corner_board)
         board = [(x, min(y, 25.0)) for x, y in board]
         self.assertIn("コーナー基板のランド", self.failures(DEFAULT.with_(corner_board=tuple(board))))
-        self.assertIn("コーナー基板のランド", self.failures(DEFAULT.with_(corner_lead_y=5.3)))
+        # The 2 mm pad at Y=5.30 leaves exactly 0.85 mm to the wider tongue.
+        self.assertEqual(self.failures(DEFAULT.with_(corner_lead_y=5.30)), "")
+        self.assertIn("コーナー基板のランド", self.failures(DEFAULT.with_(corner_lead_y=5.31)))
         self.assertIn("小基板のランド", self.failures(DEFAULT.with_(encoder_lead_x=12.4)))
 
     def test_drill_edges(self):

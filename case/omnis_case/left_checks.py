@@ -160,11 +160,15 @@ def voice_fit(rep, p, cap, frame, module):
     bounds = c.cap_window(p,k).bounds()
     shelf = ((throat - installed.project()) ^ module.slice(.00001)).area()
     rep.expect(np.allclose(throat.bounds(), bounds, atol=.001) and shelf < .0005, "音声キーの窓と棚")
-    webs, missing, lost, (neck, _) = left_sections.layer_webs(
-        frame.translate((0, 0, -face)).trim_by_plane((0, 0, -1), -HEIGHT + 0.16), p
-    )
-    width = min((w for w, z in webs), default=0)
-    rep.expect(min(width, neck) >= .84 - 1e-5 and not missing and lost <= .05, "八角枠の肉厚")
+    # The hooks start at module z=0. Keep the entire return below them.
+    ring = frame.trim_by_plane((0, 0, -1), 0).translate((0, 0, -face))
+    webs, missing, lost, (neck, _) = left_sections.layer_webs(ring, p)
+    width = min((w for w, _, _ in webs), default=0)
+    for z in np.arange(HEIGHT - p.layer / 2, HEIGHT + p.control_rise, p.layer):
+        section = ring.slice(z)
+        rep.expect(len(section.decompose()) == 1 and section.num_contour() == 5,
+                   f"八角枠の差し込みリングの分断 z={z:.1f} mm")
+    rep.expect(min(width, neck) >= .90 - 1e-5 and not missing and lost <= .05, "八角枠の肉厚")
     rep.add(f"- 音声キーの窓は {k.cap_w+2*p.control_clearance:.2f} × {2*radius:.2f} mm、棚の露出 {shelf:.2f} mm²。"
             f"八角枠の穴と外周・穴同士の最短距離 {width:.3f} mm、消失した独立片 {missing} 個。")
 

@@ -34,6 +34,7 @@ def switch_turn(k):
 def cap_window(p, k, grow=0.0):
     """Mitred opening round one cap. The frame and the wells of the module share it."""
     y = p.cap / 2 + p.control_clearance + grow
+    clip = 1.24 + (2 - np.sqrt(2)) * grow
     if k.kind == "voice":
         from .keycaps import voice_outline
 
@@ -44,11 +45,9 @@ def cap_window(p, k, grow=0.0):
         vertices[4, 0] += 0.071
         vertices[5, 1] -= 0.071
         a, b = vertices[:2, 0]
-        clip = 1.38 + (2 - np.sqrt(2)) * grow
         points = [(a + clip, -y), (b - clip, -y), (b, clip - y), *vertices[2:], (a, clip - y)]
     else:
         x = k.cap_w / 2 + p.control_clearance + grow
-        clip = 1.46 + (2 - np.sqrt(2)) * grow
         return control_frame.octagon(k.u - x, k.v - y, k.u + x, k.v + y, *([clip] * 4))
     return geom.section(points).translate((k.u, k.v))
 
@@ -512,7 +511,7 @@ def module(p, lay):
         m -= geom.prism(fasteners.disc((x, y), 10.0) - fasteners.disc((x, y), 6.5), 6.8, 15.0)
     # Open thin remnants to the neighbouring shoulder and board pocket.
 
-    m -= geom.prism(geom.section([(7.9, 28.35), (19.95, 16.3), (25.0, 16.3), (7.9, 32.0)]), 5.4, 15.0)
+    m -= geom.prism(geom.section([(7.82, 28.35), (19.95, 16.3), (25.0, 16.3), (7.82, 32.0)]), 5.4, 15.0)
     m -= geom.box(-16.2, -11.14, 6.6, 11.0, 5.4, 13.31)
     x = clicks(p)[1].u
     m -= geom.box(x - 3.12, x + 3.12, -23.97, -22.0, 5.4, 13.31)
@@ -523,8 +522,11 @@ def module(p, lay):
             [(17.0, -34.0), (17.0, 17.0 - d), (26.0, 26.0 - d), (35.0, 26.0 - d), (35.0, -34.0)][::-1]
         )
 
-    m -= geom.prism(corner(45.6), -1, 1.0) + geom.loft(corner(45.6), 1.0, corner(43.86), 3.3)
-    m -= geom.prism(corner(43.86), 3.3, 5.4) + geom.prism(corner(42.74), 5.4, 40.0)
+    # Keep the lower mitre open through the skirt taper. Close it with
+    # a short return before the full-width switch bore.
+    m -= geom.prism(corner(45.6), -1, 1.0) + geom.loft(corner(45.6), 1.0, corner(43.86), 3.1)
+    m -= geom.loft(corner(43.86), 3.1, corner(43.96), 3.5)
+    m -= geom.prism(corner(43.96), 3.5, 5.4) + geom.prism(corner(42.74), 5.4, 40.0)
     return geom.weld(connected(m.as_original().simplify(1e-5)))
 
 
