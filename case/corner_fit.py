@@ -1,0 +1,175 @@
+"""Mechanical acceptance gauges for 04L and 05L in the public module frame."""
+
+from itertools import product
+
+import numpy as np
+import shapely as sh
+
+from omnis_case import fasteners, geom, keycaps, left_corner as corner, satellite_checks
+from omnis_case.interfaces import EPS, local
+from omnis_case.params import HEIGHT
+from omnis_case.roof_audit import require
+
+EDGE = .20
+THICKNESS = (1.44, 1.76)
+# The public pocket is only 0.12 beyond the layout. Reserve 0.08 for
+# locating play at maximum material: 0.20 + 0.08 - 0.12 = 0.16 setback.
+# This is a case gauge, not a claim that the layout itself fits at +0.20.
+SETBACK = .16
+SLIDE = .16  # permitted motion towards the drum, case/README.md
+
+
+def outline(p, delta, setback=SETBACK):
+    """Normal offset of the gauge, including R1 stock and the independent tongue."""
+    nominal = sh.Polygon(p.corner_board).buffer(1, 32).buffer(-1 - setback, 32)
+    if setback:
+        # The tongue references the journal notch, not the pocket wall.
+        # Keep its tip on the design datum while setting back the shoulders.
+        tip = min(x for x, y in p.corner_board if x > 0 and -14 <= y <= -8)
+        nominal |= sh.box(tip, -14 + setback, 8.5, -8 - setback)
+    return nominal.buffer(delta, 32)
+
+
+def board(p, profile, thickness):
+    section = geom.section(np.array(sh.orient_polygons(profile).exterior.coords)[:-1])
+    return geom.prism(section - corner.board_holes(p), p.corner_datum, p.corner_datum + thickness)
+
+
+def clear(label, gauge, target):
+    hit = abs((gauge ^ target).volume())
+    require(hit < EPS, f"{label} の干渉 {hit:.5f} mm³")
+    return hit
+
+
+def capture(card, journal, datum):
+    """Require a continuous 4 mm wide strip on *each* side of the notch."""
+    band = sh.box(5, -13, 7, -9)
+    tongue = geom.planar_slice(card, datum + .1) & band
+    require(not tongue.is_empty, "04L の突起がない")
+    x = tongue.bounds[0]
+    strip = sh.box(x, -13, x + .25, -9)
+    for z in (datum - .5, datum + 2.2):
+        common = tongue & geom.planar_slice(journal, z)
+        require((strip - common).area < 1e-5, "04L の抜け止めの掛かりが 0.25 mm 未満")
+
+
+def seats(p, module, card, profile, washer):
+    z = p.corner_datum
+    supported = module.slice(z - .001) ^ card.slice(z + .001)
+    for k in corner.keys(p):
+        # Check each seat independently: a missing corner is easy to
+        # overlook in the total area of the four switch surrounds.
+        area = (supported ^ geom.rect(k.u, k.v, 17, 17)).area()
+        require(area >= 40, f"04L {k.name} の座面 {area:.2f} mm²")
+    for q in p.corner_locators:
+        hole = p.dowel_d / 2 + p.dowel_gap
+        wall = profile.boundary.distance(sh.Point(q)) - hole
+        pin = fasteners.disc(q, p.dowel_d)
+        require(profile.covers(sh.Point(q)) and wall >= .5 and
+                all((pin - module.slice(h)).area() < .001 for h in (z + .01, z + 1.39)),
+                f"04L 位置決めボスと穴壁 {q} {wall:.3f} mm")
+    for q in p.corner_screws:
+        land = washer.slice(washer.bounding_box()[5] - .01).translate(q)
+        seat = module.slice(z + 3.99) ^ fasteners.disc(q, p.insert_boss_d)
+        pilot = seat ^ fasteners.disc(q, p.insert_hole_d)
+        require((land ^ supported).area() >= 25 and seat.area() >= 20 and pilot.area() < .001,
+                f"04L M2 ネジ座 {q}")
+
+
+def controls(p, solid):
+    for k in corner.keys(p):
+        cap = solid(keycaps.FILES[keycaps.kind(k)]).rotate((0, 180, k.rot))
+        for press in (0., p.travel_max + p.sw_stem_tol):
+            yield cap.translate((k.u, k.v, p.corner_sink + press))
+
+
+def motion(p, wheel, obstacles):
+    """Check the actual teeth against both circumscribed envelopes."""
+    require(satellite_checks.rim_contains(wheel), "ドラムの歯先が回転包絡を超えた")
+    running = satellite_checks.tilted_rim(0, 0)
+    # Full thrust travel and float plus tooth tilt, as in satellite_checks.
+    tilted = satellite_checks.tilted_rim(front=.36 + .12 + .276)
+    gap = min(running.min_gap(q, 3) for q in obstacles)
+    tilt = min(tilted.min_gap(q, 3) for q in obstacles)
+    require(gap >= .50 and tilt > 1e-5, f"ドラム回転 {gap:.3f} mm、傾き {tilt:.3f} mm")
+    return gap, tilt
+
+
+def guides(p, module, frame, saddle, radial):
+    """05L seats against the retainer, with two lateral stops on 04a.
+
+    Thickness grows along the shaft. Measure the accessible slot on the
+    actual card face, both screw lands and the leading-edge stop.
+    """
+    transform = corner.encoder_transform(p)
+    host = local(saddle, transform)
+    for site in corner.ear_sites(p):
+        seat = host.slice(-.01) ^ fasteners.disc(site, 6)
+        require(seat.area() >= 16 and (seat ^ fasteners.disc(site, p.insert_hole_d)).area() < .001,
+                f"05L M2 ネジ座 {site}")
+    w, depth, _ = p.encoder_board
+    carrier = local(module, transform)
+    front = p.encoder_front
+    require(corner.card_outline(p).area() >= w * depth - .001, "05L 外形")
+    gaps = []
+    for t in (THICKNESS[0], 1.54, 1.62, THICKNESS[1]):
+        card = geom.move(geom.prism(corner.card_outline(p), 0, t), *transform)
+        for name, target in (("04a", module), ("04b", frame), ("押さえ", saddle)):
+            clear(f"05L {t:.2f} mm と {name}", card, target)
+        gap = min(card.min_gap(target, 1) for target in (module, frame))
+        require(gap > 1e-5, f"05L {t:.2f} mm のクランプ溝")
+        if t in (1.54, 1.62):
+            # The guide walls engage both the back and front of the card.
+            for z in (.15, t - .10):
+                stops = []
+                for sign in (-1, 1):
+                    y = front - .8
+                    hit = carrier.ray_cast((0, y, z), (sign * (w / 2 + 1), y, z))
+                    require(bool(hit), "05L の側面ガイドがない")
+                    stops.append(abs(hit[0].position[0]) - w / 2)
+                # The leading ledge ends 1.45 mm from the saddle face.
+                lead_z = min(z, 1.4)
+                lead = carrier.ray_cast((0, front, lead_z), (0, front + 1, lead_z))
+                require(bool(lead), "05L の前縁ガイドがない")
+                stops.append(lead[0].position[1] - front)
+                # Compare each guide excursion with the measured running
+                # clearance. This is a one-axis-at-a-time alignment test.
+                margin = radial - max(stops)
+                require(min(stops) > 0 and margin > 0, f"05L 軸心の余裕 {margin:.4f} mm")
+                gaps.append((gap, margin))
+    return np.min(gaps, axis=0)
+
+
+def inspect(rep, p, solid, radial):
+    module = solid("left_corner_module")
+    frame = solid("left_control_frame").translate((0, 0, -HEIGHT))
+    saddle = corner.saddle_seat(p, solid("left_encoder_retainer"))
+    washer = solid("left_corner_washer")
+    journal = solid("left_wheel_journal").translate((0, 0, -corner.JOURNAL_BED)).rotate((0, -90, 0))
+    wheel = geom.move(corner.dial_print(p, solid("left_wheel")), *corner.dial_frame(p))
+    caps = list(controls(p, solid))
+    for cap in caps:
+        require(min(cap.min_gap(q, 1) for q in (module, frame)) > 1e-5, "コーナーキーの接触")
+    rep.add("## 公開ケースの取付公差")
+    reference = board(p, outline(p, EDGE, setback=0), max(THICKNESS))
+    rep.add(f"- 公開輪郭をそのまま {EDGE:.2f} mm 広げると、板厚 1.76 mm で "
+            f"04a と {abs((reference ^ module).volume()):.3f} mm³ 干渉する。"
+            f"以下は受け壁側を {SETBACK:.2f} mm 内側に寄せた試験用輪郭での結果。")
+    cards = []
+    hits = []
+    for delta, t in product((-EDGE, EDGE), THICKNESS):
+        profile = outline(p, delta)
+        card = board(p, profile, t)
+        pin = journal.translate((-SLIDE if delta > 0 else 0., 0, 0))
+        for name, fixed in (("04a", module), ("04b", frame), ("軸受", pin), ("押さえ", saddle)):
+            hits.append(clear(f"04L {delta:+.2f}/{t:.2f} と {name}", card, fixed))
+        seats(p, module, card, profile, washer)
+        capture(card, pin, p.corner_datum)
+        require(min(cap.min_gap(card, 2) for cap in caps) > 1e-5, "04L とキーキャップの接触")
+        cards.append(card)
+    gap, tilt = motion(p, wheel, [module, frame, saddle, journal, *caps, *cards])
+    clamp, margin = guides(p, module, frame, saddle, radial)
+    rep.add(f"- 04L の外形 ±0.20 mm と板厚 1.44／1.76 mm の全組合せで最大干渉 {max(hits):.3f} mm³。"
+            f"抜け止めの両側で 0.25 mm 以上掛かり、回転時 {gap:.3f} mm、傾き時 {tilt:.3f} mm。")
+    rep.add(f"- 05L の板厚 1.44〜1.76 mm で構造干渉なし。1.54／1.62 mm で溝まで {clamp:.3f} mm、"
+            f"各方向に片寄ったときの軸心の余裕 {margin:.3f} mm。")
