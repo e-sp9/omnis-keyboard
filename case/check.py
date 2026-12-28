@@ -1535,6 +1535,17 @@ def main() -> None:
     fixture_checks.inspect(rep, p, stl, files, read, args.plate14)
     from omnis_case import left_checks
     stiffness = left_checks.inspect(rep, p, stl, files, read)
+    import corner_fit
+    import print_fit
+
+    def printed(name):
+        return read(stl / files[name])[1]
+
+    try:
+        radial = print_fit.inspect(rep, p, printed)
+        corner_fit.inspect(rep, p, printed, radial)
+    except ValueError as error:
+        rep.expect(False, f"積層と取付公差の検査　{error}")
     from omnis_case import dial_fit, foam_checks, joint_checks, pad_checks, rear_checks, satellite_checks
     from omnis_case import seam_checks
     halves = []
