@@ -16,8 +16,8 @@ use omnis_core::{
     calibration::recalibrate,
     light::{Measurement, Output, Radio, since},
     power::{
-        Battery, CELL_EVERY_S, CELL_RECHECK_S, Channel, Link, Monitor, OpticalGate, Reading,
-        Source, under_load,
+        Battery, CELL_EVERY_S, CELL_RECHECK_S, Channel, FAINT_MV, Link, Monitor, OpticalGate,
+        Reading, Source, under_load,
     },
     schedule::Stall,
     sensor::{Delta, MotionBuffer, Rotation},
@@ -535,7 +535,7 @@ pub async fn run(
                 let level = cell.and_then(|v| battery.update(v, host.usb));
                 LEVEL.signal(level);
                 light::reading(cell);
-                if !host.usb && cell.is_none_or(|v| v < omnis_core::light::FAINT_MV) {
+                if !host.usb && cell.is_none_or(|v| v < FAINT_MV) {
                     light::cut()
                 }
                 last_cell = now();
@@ -591,7 +591,7 @@ pub async fn run(
             && let Some(board) = s.idle()
             && let Some(sample) = board.measure_cell(Measurement::Light)
         {
-            light::cell(sample, Some(id));
+            light::cell(sample, id);
         }
         light::watch();
         let current = slot::THREAD_TICK.load(Acquire);

@@ -135,7 +135,7 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
                 .and_then(|r| r.mv)
                 .map(omnis_core::power::Reading::floor)
         });
-        if cell.is_none_or(|mv| mv < 1150) && !powered() {
+        if cell.is_none_or(|mv| mv < omnis_core::power::FAINT_MV) && !powered() {
             board::system_off(RIGHT)
         }
     }
@@ -173,7 +173,7 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
     spawner.spawn(slot::scheduler().unwrap());
     spawner.spawn(power::bridge(m, RIGHT).unwrap());
     spawner.spawn(power::thermometer(m, RIGHT).unwrap());
-    // Light only once prototypes have passed the board's qualification.
+    // On by default. Without the feature both pins stay low.
     #[cfg(feature = "status-light-qualified")]
     spawner.spawn(light::run(RIGHT, lamp, boot).unwrap());
     #[cfg(not(feature = "status-light-qualified"))]

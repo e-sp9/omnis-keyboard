@@ -5,8 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-# Lets the normal images light the status lamp. Off until prototypes have
-# passed the board's qualification; the bench images light it either way.
+default = ["status-light-qualified"]
+# Lets the normal images light the status lamp. `--no-default-features` builds
+# images that keep it dark; the bench images light it either way.
 status-light-qualified = []
 
 [dependencies]

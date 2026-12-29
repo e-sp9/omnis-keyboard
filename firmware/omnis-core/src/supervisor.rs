@@ -4,8 +4,8 @@ use crate::calibration::{self, DIE_START_LEFT_US, RUN_SPAN, START_SPAN, STOP_SPA
 use crate::journal::{self, Boot, Flash, Rotation, Step};
 use crate::light::{Dark, OPTICAL_AFTER_LIGHT_US};
 use crate::power::{
-    Channel, Channel::*, Reading, SENSOR_MV, SENSOR_OFF_MV, SYSTEM_MIN_MV, Source, Stop,
-    StoreWindow, Supply, VBUS_ABSENT_MV, sensor_window,
+    Channel, Channel::*, Holder, Reading, SENSOR_EVERY_US, SENSOR_MV, SENSOR_OFF_MV, SYSTEM_MIN_MV,
+    Source, Stop, StoreWindow, Supply, VBUS_ABSENT_MV, sensor_window,
 };
 use crate::sensor::{self, Bus, Delta, Diagnostics, Fault};
 
@@ -40,8 +40,11 @@ pub trait Port: Bus + Flash {
     /// The gains in use come from a sealed record read back at boot. A
     /// bench preview is not a calibration.
     fn calibrated(&self) -> bool;
-    /// SAADC offset calibration, waited for with a limit. False leaves
-    /// every later conversion failing until a calibration succeeds.
+    /// SAADC offset calibration, waited for with a limit, and on the right
+    /// the zero reading of the optical supply that belongs to it, see
+    /// `power::Zero`. Only with that supply down. No start may follow on
+    /// false. What did not succeed leaves its readings failing until a later
+    /// try does.
     fn refresh_offset(&mut self) -> bool;
     fn sample(&mut self, c: Channel) -> Option<Reading>;
     /// The die, in 0.25 °C. `None` without a reading that is recent now and
@@ -142,6 +145,8 @@ pub struct Supervisor<P> {
     /// `start_range` has not told yet.
     left_range: bool,
     last_calibration_sample: u32,
+    /// When the last conversion of the optical rail ended.
+    sensed: u32,
     pub fault: Option<Fault>,
     pub last_sensor: Option<Reading>,
 }
@@ -162,6 +167,7 @@ impl<P: Port> Supervisor<P> {
             lamp_rises: 0,
             left_range: false,
             last_calibration_sample: 0,
+            sensed: 0,
             fault: None,
             last_sensor: None,
             active,
@@ -265,9 +271,15 @@ impl<P: Port> Supervisor<P> {
     pub fn sample(&mut self, c: Channel) -> Option<Reading> {
         let v = self.port.sample(c);
         if c == Sensor {
-            self.last_sensor = v
+            self.last_sensor = v;
+            self.sensed = self.now()
         }
         v
+    }
+    /// Another conversion of the optical rail may follow, see
+    /// `SENSOR_EVERY_US`.
+    fn rested(&self) -> bool {
+        self.now().wrapping_sub(self.sensed) >= SENSOR_EVERY_US
     }
     /// Other flash clients may run only while optics are off and no close
     /// or rotation is in progress.
@@ -509,6 +521,25 @@ impl<P: Port> Supervisor<P> {
             if steady { why } else { s.disturbance() }
         });
     }
+    /// The bench looks for a cell while its optics are up: with one in, or if
+    /// its input does not read, they go off at once. Call it after
+    /// `tick_bench`, so that whatever that finds comes first. A change of the
+    /// supply, which leaves no reading, is a fault of its own.
+    pub fn watch_holder(&mut self, look: impl FnOnce(&mut P) -> Holder) {
+        if !self.bench || !self.powered() {
+            return;
+        }
+        let why = match look(&mut self.port) {
+            Holder::Empty => return,
+            Holder::Taken
+                if self.supply().same_session(self.active) && !self.port.interrupted() =>
+            {
+                Fault::Cell
+            }
+            _ => self.disturbance(),
+        };
+        self.fail(why)
+    }
     /// `judge` has the last word on why `poll` ends the session.
     #[inline(always)]
     fn step(
@@ -606,6 +637,9 @@ impl<P: Port> Supervisor<P> {
                 if elapsed >= 150_000 {
                     return Err(Fault::Timeout);
                 }
+                if !self.rested() {
+                    return Ok(None);
+                }
                 let v = self.sample(Sensor).ok_or(Fault::Voltage)?;
                 if !v.at_most(window.1) {
                     return Err(Fault::Voltage);
@@ -614,8 +648,9 @@ impl<P: Port> Supervisor<P> {
                     self.enter(State::Settling)
                 }
             }
+            State::Settling if !self.rested() => (),
             State::Settling if self.bench && elapsed < 10_000 => {
-                // No optical IC is mounted. Watch the rising rail continuously.
+                // No optical IC is mounted. Watch the rising rail.
                 if self.sample(Sensor).is_none_or(|v| !v.at_most(window.1)) {
                     return Err(Fault::Voltage);
                 }

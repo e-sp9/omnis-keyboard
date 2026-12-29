@@ -71,6 +71,48 @@ fn any_single_reason_forbids_light() {
 }
 
 #[test]
+fn the_bench_lights_on_usb_only() {
+    // It runs with a probe of fixed 3.3 V signals, never on the cell. So no
+    // reading of the cell counts, and none lets it light on battery.
+    let good = Permit {
+        bench: true,
+        usb: true,
+        supply_gen: GEN,
+        ..Permit::default()
+    };
+    assert!(good.allows(T));
+    let cell = Some(sample(Measurement::Light, 1500, T));
+    for sample in [None, cell] {
+        for usb in [false, true] {
+            let p = Permit {
+                sample,
+                usb,
+                ..good
+            };
+            assert_eq!(p.allows(T + 100), usb);
+            // The normal image is the exact opposite.
+            let normal = Permit { bench: false, ..p };
+            assert_eq!(normal.allows(T + 100), !usb && sample.is_some());
+        }
+    }
+    for bad in [
+        Permit { low: true, ..good },
+        Permit { held: true, ..good },
+        Permit { dead: true, ..good },
+        Permit {
+            suspended: true,
+            ..good
+        },
+        Permit {
+            transition: true,
+            ..good
+        },
+    ] {
+        assert!(!bad.allows(T), "{bad:?}");
+    }
+}
+
+#[test]
 fn renewed_eligibility_needs_a_complete_acquisition_in_one_generation() {
     let s = sample(Measurement::Light, 1300, T);
     let fresh = permit(s);

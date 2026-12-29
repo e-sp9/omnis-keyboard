@@ -1,4 +1,7 @@
-use omnis_core::{light::*, power::Battery};
+use omnis_core::{
+    light::*,
+    power::{Battery, EMPTY_MV},
+};
 
 const AWAKE: Boot = Boot {
     reset: Reset::Wake,
@@ -185,7 +188,7 @@ fn random_events_never_break_the_cap_or_the_gap() {
                         },
                         now,
                     ),
-                    4 => sim.battery(Some(1100 + random(200) as u16)),
+                    4 => sim.battery(Some(FAINT_MV - 50 + random(200) as u16)),
                     5 => sim.light.peer_battery(random(2) == 0),
                     6 => sim.light.usb(random(4) == 0),
                     _ => {
@@ -442,7 +445,7 @@ fn nothing_lights_in_the_first_two_seconds() {
     sim.light.peer_battery(true);
     sim.run(20_000);
     assert!(sim.trace[..T0].iter().all(|s| s.1 == 0));
-    // The greeting fails its 1200 mV test. The next request needs a
+    // The greeting fails its own, higher limit. The next request needs a
     // separate reading on the next poll.
     assert_eq!(sim.sessions()[0].0, T0 + 1);
     assert!(sim.sessions().len() >= 3);
@@ -493,20 +496,21 @@ fn own_cell_warning_comes_before_the_replace_level() {
             n => panic!("{n} flashes"),
         }
     };
-    assert!(warns(&[1199, 1175, 1150], false));
-    assert!(!warns(&[1199, 1175, 1150], true), "dark on USB");
-    assert!(!warns(&[1200, 1200, 1200], false));
-    assert!(!warns(&[1149, 1149, 1149], false), "too low to light");
-    assert!(!warns(&[1199, 1199], false), "three readings in a row");
-    assert!(!warns(&[1199, 1199, 1200, 1199, 1199], false));
-    assert!(!warns(&[1199, 1199, 1149, 1199, 1199], false));
+    let (faint, near, fair) = (FAINT_MV - 1, WARN_MV - 1, WARN_MV);
+    assert!(warns(&[near, near - 25, FAINT_MV], false));
+    assert!(!warns(&[near, near - 25, FAINT_MV], true), "dark on USB");
+    assert!(!warns(&[fair; 3], false));
+    assert!(!warns(&[faint; 3], false), "too low to light");
+    assert!(!warns(&[near; 2], false), "three readings in a row");
+    assert!(!warns(&[near, near, fair, near, near], false));
+    assert!(!warns(&[near, near, faint, near, near], false));
 }
 
 #[test]
 fn battery_warning_is_dim_brief_and_ten_minutes_apart() {
     let mut sim = Sim::settled();
     for minute in 0..35 {
-        sim.battery(Some(1180));
+        sim.battery(Some(FAINT_MV + 30));
         sim.run(60_000);
         assert_eq!(sim.dark(), minute < 2, "third reading in a row");
     }
@@ -523,7 +527,7 @@ fn battery_warning_is_dim_brief_and_ten_minutes_apart() {
     // A healthy reading in between ends the warning without resetting
     // the ten minutes.
     sim.trace.clear();
-    sim.battery(Some(1250));
+    sim.battery(Some(WARN_MV + 50));
     sim.run(60_000);
     sim.low_cell();
     sim.run(WARN_EVERY_MS);
@@ -784,8 +788,10 @@ fn thresholds_follow_the_battery_monitor() {
         let mut battery = Battery::default();
         (0..3).map(|_| battery.update(mv, false)).last().unwrap()
     };
-    // The monitor asks for a new cell below 1150 mV and stops at 1100 mV.
-    assert_eq!(after_three(1100), Some(0));
+    // The monitor asks for a new cell below `FAINT_MV`, and stops the half
+    // at `EMPTY_MV`.
+    assert_eq!(after_three(EMPTY_MV), Some(0));
+    assert_eq!(after_three(EMPTY_MV + 1), Some(5));
     assert_eq!(after_three(FAINT_MV - 1), Some(5));
     assert!(after_three(FAINT_MV).unwrap() > 5);
     assert_eq!((GREET_MV, WARN_MV), (FAINT_MV + 50, FAINT_MV + 50));
@@ -803,7 +809,7 @@ fn usb_darkens_a_running_cue_and_the_next_one_needs_a_new_reading() {
     sim.run(BOOT_MS + 20);
     assert!(sim.light.lit());
     sim.light.usb(true);
-    sim.revoke(Some(1100));
+    sim.revoke(Some(EMPTY_MV));
     sim.run(1);
     assert_eq!(
         (sim.trace.last(), sim.light.lit()),
@@ -825,9 +831,9 @@ fn usb_darkens_a_running_cue_and_the_next_one_needs_a_new_reading() {
     assert_eq!((sim.asked, sim.sessions().len()), (asked, 1));
     // Back on a cell that is too low: still dark.
     sim.light.peer_battery(false);
-    sim.battery(Some(1100));
+    sim.battery(Some(EMPTY_MV));
     sim.light.usb(false);
-    sim.revoke(Some(1100));
+    sim.revoke(Some(EMPTY_MV));
     sim.switch_profile(2);
     sim.run(5_000);
     assert_eq!(sim.sessions().len(), 1);
