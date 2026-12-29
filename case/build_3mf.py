@@ -98,9 +98,56 @@ def layer_ranges(part):
     return xml(root)
 
 
+def cap_profiles(names):
+    # Studio indexes both files by distinct object, starting at one (not by instance or XML id).
+    root, lines = ET.Element("objects"), []
+    for i, part in enumerate(names, 1):
+        name = keycaps.KINDS[part]
+        group = ET.SubElement(root, "object", id=str(i))
+        points = [0, cap_stand.LAYER]
+        for lo, hi, options in cap_plates.bands(name):
+            band = ET.SubElement(group, "range", min_z=str(lo), max_z=str(hi))
+            for field, value in options.items():
+                ET.SubElement(band, "option", opt_key=field).text = value
+            if (lo, hi) in cap_plates.BANDS:
+                points.extend([lo, 0.08, lo, 0.12, hi, 0.12, hi, 0.08])
+        points.extend([cap_stand.printable(name).bounding_box()[-1], 0.08])
+        lines.append(f"object_id={i}|" + ";".join(map(str, points)) + "\n")
+    return {RANGES: xml(root), PROFILE: "".join(lines).encode()}
+
+
+def cap_preset(settings, journal):
+    if not journal:
+        root = estimate.APP.parents[1] / "Resources/profiles/BBL"
+        preset = estimate.resolve("filament", cap_plates.MATERIAL, root=root)
+        require(estimate.MACHINE in preset["compatible_printers"], "Incompatible filament")
+        # Replace the complete single-filament profile, retaining Studio's project encoding.
+        for key, value in preset.items():
+            if isinstance(settings.get(key), list) and isinstance(value, list) and len(value) == 1:
+                settings[key] = value
+        for key in ("pre_start_fan_time", "fins_extrude_safe_temp"):
+            if key not in preset:
+                settings.pop(key, None)
+        settings["filament_ids"] = [preset["filament_id"]]
+        settings["filament_settings_id"] = [cap_plates.MATERIAL]
+        settings["filament_colour"] = [cap_plates.CHARCOAL]
+        settings.update({key: [str(cap_plates.BED_TEMP)] for key in cap_plates.BED_KEYS})
+    for slot, group in enumerate(cap_plates.presets(journal)):
+        keys = group
+        if not journal and slot == 1:
+            keys = cap_plates.BED_OVERRIDES
+            require(group.items() <= settings.items(), "PolyTerra profile changed")
+        settings["different_settings_to_system"][slot] = ";".join(sorted(keys))
+        settings.update(group)
+
+
 def object_settings(part, values):
     if part in keycaps.KINDS:
-        return {}
+        if keycaps.KINDS[part] in keycaps.LETTERS:
+            return {"min_bead_width": "80%", "min_feature_size": "90%"}
+        if keycaps.KINDS[part] == "voice":
+            return {"min_bead_width": "70%", "min_feature_size": "75%"}
+        return {"min_bead_width": "75%", "min_feature_size": "85%"}
     if part in CUPS:
         return values | dict(xy_hole_compensation="0.035", elefant_foot_compensation="0.1",
                              outer_wall_line_width="0.59", brim_type="outer_only", brim_width="5",
@@ -132,7 +179,7 @@ def profile(part):
 def walls(items, pilot_d=DEFAULT.insert_hole_d):
     if items[0][0] in keycaps.KINDS:
         require(all(name in keycaps.KINDS for name, _, _ in items) or items == voice_journal_items(), "Mixed cap presets")
-        return {k: v[0] if isinstance(v, list) else v for k, v in cap_plates.PROCESS.items()}
+        return {k: v[0] if isinstance(v, list) else v for k, v in cap_plates.presets(items == voice_journal_items())[0].items()}
     settings = estimate.reinforcement(items[0][0], pilot_d)
     part = items[0][0]
     if part == SMALL:
@@ -355,11 +402,12 @@ def project_entries(raw, name, items, pilot_d):
                 settings["different_settings_to_system"][slot] = ";".join(overrides)
     for key, value in values.items():
         settings[key] = [value] if isinstance(settings[key], list) else value
-    if part in keycaps.KINDS:
-        for slot, group in enumerate((cap_plates.PROCESS, cap_plates.FILAMENT, cap_plates.MACHINE)):
-            settings["different_settings_to_system"][slot] = ";".join(sorted(group))
-            settings.update(group)
     settings["filament_colour"] = [FILAMENT_COLOUR]
+    if part in keycaps.KINDS:
+        journal = items == voice_journal_items()
+        cap_preset(settings, journal)
+        if not journal:
+            entries.update(cap_profiles(names))
     entries[SETTINGS] = json.dumps(settings, sort_keys=True, indent=1).encode()
 
     # Resolve all old references before assigning new IDs. Each input is a single-volume STL.
@@ -473,20 +521,29 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d):
     check_entries(entries)
     settings = json.loads(entries[SETTINGS])
     values = walls(items, pilot_d)
-    for key, value in dict(values, printer_settings_id=estimate.MACHINE, print_settings_id=estimate.PROCESS,
-                           filament_settings_id=[estimate.FILAMENT],
-                           filament_colour=[FILAMENT_COLOUR]).items():
-        require(settings[key] == ([value] if key in values and isinstance(settings[key], list) else value), key)
     part = items[0][0]
-    if part in keycaps.KINDS:
-        for slot, group in enumerate((cap_plates.PROCESS, cap_plates.FILAMENT, cap_plates.MACHINE)):
+    caps = part in keycaps.KINDS
+    journal = caps and items == voice_journal_items()
+    fast = caps and not journal
+    for key, value in dict(values, printer_settings_id=estimate.MACHINE, print_settings_id=estimate.PROCESS,
+                           filament_settings_id=[cap_plates.MATERIAL if fast else estimate.FILAMENT],
+                           filament_colour=[cap_plates.CHARCOAL if fast else FILAMENT_COLOUR]).items():
+        require(settings[key] == ([value] if key in values and isinstance(settings[key], list) else value), key)
+    if caps:
+        for slot, group in enumerate(cap_plates.presets(journal)):
+            keys = cap_plates.BED_OVERRIDES if fast and slot == 1 else group
             require(group.items() <= settings.items() and
-                    set(settings["different_settings_to_system"][slot].split(";")) == set(group), "Cap overrides")
+                    set(settings["different_settings_to_system"][slot].split(";")) == set(keys), "Cap overrides")
     if part in estimate.UPPER_CASES:
         require(settings["reduce_crossing_wall"] == "0", "reduce_crossing_wall")
-    require(entries.get(PROFILE) == (profile(part) if part in (*VARIABLE, *CUPS, BEZEL) else None), "Layer profile")
-    require(entries.get(RANGES) == (layer_ranges(part) if part in (*CUPS, BEZEL) else None), "Layer ranges")
-    require(settings["curr_bed_type"] == "Textured PEI Plate", "Bed type")
+    expected = cap_profiles(dict.fromkeys(n for n, _, _ in items)) if fast else {}
+    if part in (*VARIABLE, *CUPS, BEZEL):
+        expected[PROFILE] = profile(part)
+    if part in (*CUPS, BEZEL):
+        expected[RANGES] = layer_ranges(part)
+    for field, label in ((PROFILE, "Layer profile"), (RANGES, "Layer ranges")):
+        require(entries.get(field) == expected.get(field), label)
+    require(settings["curr_bed_type"] == (cap_plates.BED if fast else "Textured PEI Plate"), "Bed type")
     for key, value in machine_settings(part).items():
         require(settings[key] == [value] and key in settings["different_settings_to_system"][1 if key.startswith("slow_down_") else 2].split(";"), key)
     different = settings["different_settings_to_system"][0].split(";")
@@ -855,15 +912,15 @@ def verify_plate(args):
     path = folder / f"{name}.3mf"
     offsets = check_project(path, items, p.insert_hole_d)
     sliced = slice_project(path, workdir.scratch("roundtrip", name).resolve())
-    with zipfile.ZipFile(sliced) as archive:
-        with archive.open("Metadata/plate_1.gcode") as code:
-            require(any(re.match(rb"M190 S65(?:;|\s|$)", line) for line in code), f"{name}: expected M190 S65")
     if name in cap_plates.ROWS:
         summary = estimate.audit_caps(path, sliced)
         by_seat = {seat: part for seat, (part, _, _) in zip(cap_plates.seats(name), items, strict=True)}
         results = [(by_seat[tuple(o["item"])], o) for o in summary["objects"]]
         print(name, summary["seconds"], summary["grams"], flush=True)
         return name, results, summary
+    with zipfile.ZipFile(sliced) as archive:
+        with archive.open("Metadata/plate_1.gcode") as code:
+            require(any(re.match(rb"M190 S65(?:;|\s|$)", line) for line in code), f"{name}: expected M190 S65")
     with zipfile.ZipFile(sliced) as z:
         results, summary = inspect_plate(z, items, offsets, p, stl)
         negative_controls(path, items, offsets, p, z.read("Metadata/plate_1.gcode").decode(), stl)
@@ -1260,7 +1317,7 @@ def render_preview(folder, readme, output):
             draw = ImageDraw.Draw(image)
             # Keep the model label and make room for the total beside the printer label.
             draw.rectangle((400, 0, image.width, 65), fill=image.getpixel((0, 0)))
-            draw.text((669, 39), "A1 mini   /   180 x 180 mm   /   PLA Basic   /   variable layers",
+            draw.text((669, 39), "A1 mini  /  180 x 180 mm  /  PLA Basic  +  PolyTerra (06)",
                       font=ImageFont.load_default(18), fill="#193344", anchor="mm")
             draw.text((1137, 39), f"Total    {duration}    {weight} g",
                       font=ImageFont.load_default(20), fill="#193344", anchor="mm")
@@ -1321,7 +1378,7 @@ def main():
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
     _, p, files = manifest.load_intact_set(stl, None, None)
-    fingerprints = {3.22: "4c75a6360b3b", 3.24: "f4ae45519494", 3.25: "cb3eca0ab732"}
+    fingerprints = {3.22: "0837df419892", 3.24: "52aab5804fd2", 3.25: "2791b6c55604"}
     require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:

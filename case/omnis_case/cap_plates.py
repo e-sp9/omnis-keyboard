@@ -7,7 +7,7 @@ import shapely as sh
 
 from . import cap_stand as stand, keycaps
 
-PROCESS = {
+JOURNAL_PROCESS = {
     "layer_height": "0.08",
     "initial_layer_print_height": "0.12",
     "wall_loops": "24",
@@ -49,17 +49,87 @@ PROCESS = {
     "top_one_wall_type": "not apply",
     "small_perimeter_speed": ["80%"],
 }
-FILAMENT = {
+JOURNAL_FILAMENT = {
     "slow_down_layer_time": ["6"],
     "textured_plate_temp": ["65"],
     "textured_plate_temp_initial_layer": ["65"],
 }
-MACHINE = {
+JOURNAL_MACHINE = {
     "wipe": ["0"],
     "z_hop": ["0.6"],
     "z_hop_types": ["Normal Lift"],
     "retraction_minimum_travel": ["0"],
 }
+
+
+BANDS = ((1.24, 3.16), (4.20, 4.68), (11.32, 12.28), (13.08, 15.48))
+# The A1 mini only applies its texture offset to Textured PEI. Use Studio's
+# internal spelling of Smooth PEI Plate / High Temp Plate for the Glacier.
+BED = "High Temp Plate"
+BED_TEMP = 45
+BED_KEYS = {
+    f"{plate}_plate_temp{suffix}"
+    for plate in ("hot", "supertack", "cool", "eng", "textured", "effect")
+    for suffix in ("", "_initial_layer")
+}
+PROCESS = JOURNAL_PROCESS | {
+    "curr_bed_type": BED,
+    "outer_wall_speed": ["130"],
+    "inner_wall_speed": ["200"],
+    "small_perimeter_speed": ["100%"],
+    "outer_wall_acceleration": "6000",
+    "inner_wall_acceleration": "7000",
+    "top_shell_layers": "8",
+    "bottom_shell_layers": "8",
+}
+MACHINE = JOURNAL_MACHINE | {"z_hop": ["0.26"], "retraction_minimum_travel": ["0"]}
+
+
+def slow_bands(n):
+    """Layer boundaries enclosing the short socket bridges and the first roads above the prop."""
+    if n == "macro":
+        return [(0.12, 0.20), (4.84, 5.40), (6.92, 7.00), (8.20, 8.28), (9.56, 9.96)]
+    if n == "voice":
+        return [(5.56, 6.04), (8.92, 9.00), (10.20, 10.68)]
+    if n in keycaps.THUMB:
+        return [(0.12, 0.20), (5.56, 6.04), (7.56, 7.64), (8.84, 8.92), (10.20, 10.68), (10.92, 11.00)]
+    return [(5.40, 5.96), (9.16, 9.24), (10.04, 10.52)]
+
+
+MATERIAL = "PolyTerra PLA @BBL A1M"
+CHARCOAL = "#29292A"
+
+
+FILAMENT = {key: [str(BED_TEMP)] for key in sorted(BED_KEYS)}
+FILAMENT.update(
+    filament_settings_id=[MATERIAL], filament_ids=["GFL01"], filament_colour=[CHARCOAL],
+    filament_vendor=["Polymaker"], filament_density=["1.31"], filament_diameter=["1.75"],
+    filament_max_volumetric_speed=["22"], filament_flow_ratio=["0.98"],
+    nozzle_temperature=["220"], nozzle_temperature_initial_layer=["220"],
+    slow_down_layer_time=["8"], slow_down_min_speed=["20"], fan_min_speed=["60"],
+    fan_max_speed=["80"], close_fan_the_first_x_layers=["1"], overhang_fan_speed=["100"],
+)
+BED_OVERRIDES = BED_KEYS - {"supertack_plate_temp", "supertack_plate_temp_initial_layer"}
+
+
+def presets(journal):
+    # Keep the journal's qualified fixed layer schedule and filament.
+    if journal:
+        return JOURNAL_PROCESS, JOURNAL_FILAMENT, JOURNAL_MACHINE
+    return PROCESS, FILAMENT, MACHINE
+
+
+def bands(name):
+    for lo, hi in sorted((*BANDS, *slow_bands(name))):
+        if (lo, hi) in BANDS:
+            yield lo, hi, {"layer_height": "0.12"}
+            continue
+        options = {"layer_height": "0.08", "outer_wall_speed": "30"}
+        if lo in (4.84, 5.56, 9.56, 10.04, 10.20):
+            options["inner_wall_speed"] = "30"
+        if lo in (9.56, 10.04, 10.20):
+            options.update(outer_wall_line_width="0.46", inner_wall_line_width="0.46")
+        yield lo, hi, options
 
 
 ROWS = {

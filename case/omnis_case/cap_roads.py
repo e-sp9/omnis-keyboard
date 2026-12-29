@@ -14,7 +14,7 @@ from manifold3d import Manifold
 from omnis_case import bezel_support, roof_audit
 
 from . import cap_plates as plates, cap_stand as stand, cap_mechanics
-from .keycaps import ARM, CROSSES, DOWN, GAP, RING, require, POST, ROOF, TIP, KINDS, P
+from .keycaps import ARM, CROSSES, DOWN, GAP, RING, require, POST, roof, TIP, KINDS, P
 
 PITCH = 0.025  # distance of the samples along a road
 LEAST = 0.60  # share of the width of a road that must lie on the layer below
@@ -22,13 +22,13 @@ CLEAR_FROM = 2.0  # above this height the nozzle may not cross a wall or travel 
 SLOW = 30.0  # mm/s, for every stretch longer than FREE with less than half of its width on plastic
 FREE = 0.50
 LONG = 1.0
-LIFT = 0.52  # the first lift after a layer change is one layer shorter than 0.60
+
 
 
 # ---- G-code ----------------------------------------------------------------------------
 
 
-def read(archive):
+def read(archive, *, bed_temperature=plates.BED_TEMP):
     """Header, roads as (start, end, width, feature, mm/s) by object and height, and moves without a lift."""
     with ZipFile(archive) as z:
         raw = z.read("Metadata/plate_1.gcode").decode()
@@ -55,7 +55,8 @@ def read(archive):
             travels.append((float(np.hypot(b[0] - a[0], b[1] - a[1])), z, a[:2], b[:2]))
         elif z >= CLEAR_FROM:
             lifts[f"{min(a[2], b[2]) - z:.2f}"] += 1
-    require(bed and bed[0][0] < first and all(t == 65 for i, t in bed if i <= last), "bed temperature", bed)
+    require(bed and bed[0][0] < first and all(t == bed_temperature for i, t in bed if i <= last),
+            "bed temperature", bed)
     return header, {k: dict(v) for k, v in layers.items()}, travels, dict(lifts)
 
 
@@ -297,7 +298,7 @@ def apart(owned, item):
                 stack, blocked = min(stack, k - 1), True
         if z > flat:
             box = sh.box(item[1] - 2.0, item[2] - 9.0, item[1] + 2.0, item[2] + 4.0).bounds
-            mine = [r for r in owned["key"][z] if near(r, box, 0) and to_key(item, (*np.add(r[0], r[1]) / 2, z))[2] < ROOF - 0.35]
+            mine = [r for r in owned["key"][z] if near(r, box, 0) and to_key(item, (*np.add(r[0], r[1]) / 2, z))[2] < roof(item[0]) - 0.35]
             for k in range(1, min(i, 4) + 1):
                 rest = [r for r in owned["stand"][levels[i - k]] if near(r, box, 0)]
                 if mine and rest and levels[i - k] > flat:
@@ -566,7 +567,7 @@ def ring(layers, item):
     least, where = np.inf, None
     for z, mid, roads in middles(layers):
         lines = np.array([r[:2] for r in roads]).reshape(-1, 2, 2) - item[1:]
-        half = HALF if z > stand.FIRST else stand.FIRST / 2
+        half = round(z - mid, 6)
         w = np.array([r[2] for r in roads]) / 2 - half
         t = np.linspace(0, 1, 21)[:, None, None]
         along = lines[:, 0] + t * (lines[:, 1] - lines[:, 0])
@@ -647,7 +648,7 @@ def housing(layers, item):
     for z, mid, roads in middles(layers):
         if not roads:
             continue
-        half = HALF if z > stand.FIRST else stand.FIRST / 2
+        half = round(z - mid, 6)
         xy, idx, _ = roof_audit.samples(roads, 0.10)
         ends = np.array([p for r in roads for p in r[:2]])
         xy, idx = np.vstack([xy, ends]), np.r_[idx, np.repeat(np.arange(len(roads)), 2)]
@@ -674,7 +675,7 @@ def housing(layers, item):
     }
 
 
-def fragmented_post_wall(cap, post, height, section, core, ink):
+def fragmented_post_wall(cap, post, height, section, core, ink, layer=stand.LAYER):
     """A wall can break into separate beads even when the gap is narrower than one road.
 
     Count connected deposits at full extrusion width. The prop can enter the search
@@ -688,7 +689,7 @@ def fragmented_post_wall(cap, post, height, section, core, ink):
     if pieces <= sh.get_num_geometries(design):
         return False
     return all(pieces > sh.get_num_geometries(outline(cap, z) & outline(post, z))
-               for z in (height - stand.LAYER, height))
+               for z in (height - layer, height))
 
 
 def shape(layers, item):
@@ -704,7 +705,7 @@ def shape(layers, item):
     for height, z, roads in middles(layers):
         ink = roof_audit.ink(roads)
         section, core = outline(cap, z), outline(post, z)
-        if fragmented_post_wall(cap, post, height, section, core, ink):
+        if fragmented_post_wall(cap, post, height, section, core, ink, 2 * (height - z)):
             breaks.append(height)
         gone = section - ink
         missing = max(missing, thickness(gone - core))
@@ -771,9 +772,85 @@ def match(groups, plate, seats=None):
         yield layers, left.pop(int(np.argmin(away)))
 
 
+def check_project_bed(path):
+    """Check both the editable project and the slicer's re-export."""
+    import build_3mf as bs
+    from xml.etree import ElementTree as ET
+
+    with ZipFile(path) as z:
+        cfg = json.loads(z.read(bs.SETTINGS))
+        model = ET.fromstring(z.read(bs.CONFIG))
+    (plate,) = model.findall("plate")
+    require(cfg["curr_bed_type"] == plates.BED, path, cfg["curr_bed_type"])
+    require(cfg["filament_settings_id"] == [plates.MATERIAL], path, "material")
+    changed = cfg["different_settings_to_system"][1].split(";")
+    require({"hot_plate_temp", "hot_plate_temp_initial_layer"} <= set(changed), path, "overrides")
+    for key in plates.BED_KEYS:
+        require(cfg[key] == [str(plates.BED_TEMP)], path, key)
+    # A per-plate selection could take precedence over the project setting.
+    overrides = bs.metadata(plate).keys() & (plates.BED_KEYS | {"bed_type", "curr_bed_type"})
+    require(not overrides, path, overrides)
+
+
+def check_bed_cycle(raw):
+    """Inspect executable lines, not the commented copy of the machine profile."""
+    first = raw.index("; CHANGE_LAYER\n")
+    second = raw.index("; CHANGE_LAYER\n", first + 1)
+    end = raw.index("; MACHINE_END_GCODE_START")
+    commands = re.finditer(
+        r"^[ \t]*(?:N\d+[ \t]*)?(G29\.1(?!\d)|M140|M190|M851|M206|M290|G92)(?!\d)([^;\r\n]*)",
+        raw,
+        re.MULTILINE | re.IGNORECASE,
+    )
+    bed = []
+    for match in commands:
+        command, args = match[1].upper(), match[2].strip().upper()
+        if command in ("M140", "M190"):
+            bed.append((command, args, match.start()))
+        else:
+            require(command != "G29.1" and "Z" not in args, "Z offset", match[0])
+    target = f"S{plates.BED_TEMP}"
+    require(
+        [(cmd, args) for cmd, args, _ in bed] == [("M140", target), ("M190", target), ("M140", "S0")]
+        and bed[1][2] < first < second < end < bed[2][2],
+        "bed cycle",
+        bed,
+    )
+    require(f";curr_bed_type={plates.BED}\n" in raw[:first], "start plate")
+    require(re.search(r"^M109 S220\b", raw[:first], re.MULTILINE), "nozzle")
+    # P3 is chamber ventilation. Check actual print cooling independently.
+    last = max(raw.rfind("; object ids of this layer", second, end), raw.rfind("; OBJECT_ID:", second, end))
+    fan = list(re.compile(r"^[ \t]*M106 (?:P1 )?S([\d.]+)", re.MULTILINE).finditer(raw, first, last))
+    require(fan and fan[0].start() < second and float(fan[0][1]) == 0, "first layer fan")
+    require(
+        len(fan) > 1
+        and second < fan[1].start() < raw.index("; OBJECT_ID:", second)
+        and all(float(m[1]) > 0 for m in fan[1:]),
+        "part fan stopped",
+    )
+    return {"bed_commands": [f"{cmd} {args}" for cmd, args, _ in bed], "second_fan": fan[1][0]}
+
+
+def check_layers(raw, items, variable):
+    levels = np.array([float(s) for s in re.findall(r"^; Z_HEIGHT: (.+)$", raw, re.MULTILINE)])
+    require(len(levels) == raw.count("; CHANGE_LAYER\n") == int(re.search(r"total layer number: (\d+)", raw)[1]),
+            "layer count")
+    steps = np.diff(np.r_[0.0, levels]).round(3)
+    require(steps[0] == stand.FIRST, "first layer")
+    for height, step in zip(levels[1:], steps[1:], strict=True):
+        thick = variable and any(a < height <= b for a, b in plates.BANDS)
+        require(step == (0.12 if thick else stand.LAYER), "layer height", height, step)
+    for layers, item in items:
+        require(np.array_equal(sorted(layers), levels[:len(layers)]), "empty layer", item)
+        require(abs(max(layers) - stand.printable(item[0]).bounding_box()[-1]) < 1.5 * stand.LAYER,
+                item, "height")
+    return dict(layers=len(levels), heights_mm=Counter(steps.tolist()))
+
+
 def settings(path, header, companion=None):
     import build_3mf as bs
-    wanted = plates.PROCESS | plates.FILAMENT | plates.MACHINE
+    process, filament, machine = plates.presets(companion is not None)
+    wanted = process | filament | machine
     with ZipFile(path) as project:
         config = json.loads(project.read(bs.SETTINGS))
         objects = bs.ET.fromstring(project.read(bs.CONFIG)).findall("object")
@@ -783,10 +860,7 @@ def settings(path, header, companion=None):
         own = bs.metadata(obj)
         part = own.pop("name").removesuffix(".stl")
         own.pop("extruder")
-        if part == companion:
-            require(own == bs.object_settings(part, {}), part, own)
-        else:
-            require(part in KINDS and not own, part, own)
+        require((part in KINDS or part == companion) and own == bs.object_settings(part, process), part, own)
     wanted |= {
         "nozzle_diameter": "0.4",
         "printer_model": "Bambu Lab A1 mini",
@@ -824,7 +898,17 @@ def cap_groups(groups, archive, companion):
 def verify(path, archive, result, seats=None, *, companion=None):
     """Check every copy on a sliced project, matching actual footprints to switch seats."""
     seats = plates.seats(path.stem) if seats is None else seats
-    header, groups, travels, lifts = read(archive)
+    variable = companion is None
+    header, groups, travels, lifts = read(archive, bed_temperature=plates.BED_TEMP if variable else 65)
+    with ZipFile(archive) as z:
+        raw = z.read("Metadata/plate_1.gcode").decode()
+    checks = {}
+    if variable:
+        check_project_bed(path)
+        check_project_bed(archive)
+        require((archive.parent / "plate_1.gcode").read_bytes() == raw.encode(), "G-code mismatch")
+        checks.update(check_bed_cycle(raw))
+        require(result["filaments"][0]["filament_id"] == "GFL01", result["filaments"])
     settings(path, header, companion)
     caps = cap_groups(groups, archive, companion)
     items = list(match(caps, path.stem, seats))
@@ -833,11 +917,12 @@ def verify(path, archive, result, seats=None, *, companion=None):
     features = Counter(r[3] for layers, _ in items for roads in layers.values() for r in roads)
     require(result["warning_message"] == "", result["warning_message"])
     require(not any("support" in f.lower() for f in features), features)
+    checks.update(check_layers(raw, items, variable))
     for layers, item in items:
-        z = np.array(sorted(layers))
-        require(max(r[4] for group in layers.values() for r in group if "wall" in r[3].lower()) <= SLOW,
-                item, "fast wall")
-        require(z[0] == 0.12 and np.allclose(np.diff(z), 0.08), item, "layers")
+        for feature in ("Inner wall", "Outer wall"):
+            limit = float(header[feature.lower().replace(" ", "_") + "_speed"])
+            require(all(r[4] <= limit + 1e-4 for group in layers.values() for r in group if r[3] == feature),
+                    item, "fast wall", feature)
     ink, separation = first_layer([layers[min(layers)] for layers in groups.values()])
     fastest = max(r[4] for r in first)
     require(fastest <= 25.0, "first layer", fastest)
@@ -850,7 +935,8 @@ def verify(path, archive, result, seats=None, *, companion=None):
         "lifts_mm": lifts,
     }
     require(not move["without_lift_1mm"] and not move["walls_crossed"], move)
-    require(lifts and min(map(float, lifts)) >= LIFT, lifts)
+    # A layer change consumes one layer of the programmed hop.
+    require(lifts and min(map(float, lifts)) >= float(header["z_hop"]) - max(checks["heights_mm"]) - 1e-6, lifts)
     if len(items) == 1:
         objects = [one(items[0])]
     else:
@@ -862,6 +948,7 @@ def verify(path, archive, result, seats=None, *, companion=None):
     contact_area = (ink.area if companion is None else roof_audit.ink(first).area) / len(items)
     require(contact_area >= 500, "bed contact", contact_area)
     return {
+        **checks,
         "minutes": round(result["total_predication"] / 60, 1),
         "printing_minutes": round(result["main_predication"] / 60, 1),
         "grams": round(result["filaments"][0]["total_used_g"], 1),

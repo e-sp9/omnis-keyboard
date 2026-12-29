@@ -12,9 +12,10 @@ import shapely as sh
 from manifold3d import CrossSection, Error, Manifold, Mesh64
 from omnis_case import assembly, battery, cap_checks, fasteners, fixture_checks, left_checks, left_corner, parts, shell
 
-from . import cap_stand as stand, cap_plates
+from . import cap_stand as stand, cap_plates, rear_checks, satellite_checks
 from .keycaps import (
     FILES as CAPS,
+    LETTERS, SEAT, RELIEF,
     roof,
     hem,
     POST,
@@ -212,6 +213,73 @@ def click_play(p):
     return cap_checks.stem_play((p.stem_slot[0], sum(own("c1", "arms")[1:])), (3.95, CROSSES[0]))
 
 
+ROCK = ((0, 0, 0), (3, 0, 0), (-3, 0, 0), (0, 3, 0), (0, -3, 0))
+
+
+def edge_poses(cap):
+    """Pitch and roll about the bottom of the socket, the datum used for end presses."""
+    for angle in ROCK:
+        yield cap.translate((0, 0, -POST)).rotate(angle).translate((0, 0, POST))
+
+
+def edge_hull(cap):
+    """Conservative hulls of the shell and post over all five poses and every travel height."""
+    pts = np.vstack([m.to_mesh64().vert_properties[:, :3] for m in edge_poses(cap)])
+    post = np.hypot(*pts[:, :2].T) < 3.5
+
+    def swept(points):
+        return Manifold.hull_points(np.vstack([points + [0, 0, UP], points - [0, 0, DOWN]]))
+
+    return swept(pts[~post]) + swept(pts[post])
+
+
+def edge_switch(name, cap):
+    """Sweep the actual housing and inner guide relative to the tilted key."""
+    up, low = parts.switch(P, P.sw_height_tol)
+    clearance = Manifold.cylinder(20, 3.25, 3.25, 48).translate((0, 0, -10))
+    housing = rear_checks.travel((up + low) - clearance, 2, -UP, DOWN)
+    bore = Manifold.cylinder(20, RING / 2, RING / 2, 96).translate((0, 0, -1))
+    ring = rear_checks.travel(Manifold.cylinder(P.sw_top + P.sw_height_tol, 3.3, 3.3, 96) - bore, 2, -UP, DOWN)
+    gaps = []
+    for angle, pose in zip(ROCK, edge_poses(cap), strict=True):
+        hit, gap = spacing(pose, housing)
+        guide, radial = spacing(pose, ring)
+        require(max(hit, guide) < 1e-7 and gap > 0 and radial > 0, name, "edge press", angle, hit, guide)
+        if name in LETTERS:
+            require(gap >= GAP, name, "edge margin", angle, gap)
+        gaps.append((gap, radial))
+    return np.min(gaps, axis=0).round(5).tolist()
+
+
+def edge_fit(side, p, stl, obstacles, switches, compare):
+    """Check adjacent keys even when both are tilted and pressed independently."""
+    caps = {n: scarred(n, stl) for n in WIDTH if side == "left" or n not in ("voice", "macro")}
+    poses = dict(on_keys(side, {n: edge_hull(m) for n, m in caps.items()}, p))
+    targets = dict(obstacles)
+    if side == "left":
+        lay = assembly.layout(p, side)
+        frame = shell.ball_cup_frame(p, lay)
+        tilted = satellite_checks.tilted_rim(front=0.36 + 0.12 + 0.276)
+        targets["drum_motion"] = g.move(tilted, *frame)
+        # The mounting bosses enter the cavities. Reverse the full stroke of the
+        # module, preserving the actual recesses that a convex hull fills in.
+        from .interfaces import local
+        module = rear_checks.travel(local(targets["corner_module"], frame), 2, -DOWN, UP)
+    for key, body in poses.items():
+        for label, target in targets.items():
+            if label == "corner_module" and key.kind in ("voice", "macro"):
+                for pose in edge_poses(caps[kind(key)]):
+                    cap = pose.rotate((0, 180, key.rot)).translate((key.u, key.v, p.corner_sink))
+                    compare("edge_" + label, cap, module, key.name)
+            else:
+                compare("edge_" + label, body, target, key.name)
+        for other, target in switches.items():
+            if other != key.name:
+                compare("edge_other_switches", body, target, key.name, other)
+    for (key, a), (other, b) in combinations(poses.items(), 2):
+        compare("edge_neighbours", a, b, key.name, other.name)
+
+
 def half(side, p, stl, files):
     """Compare the envelopes of all keys with the parts of the half and with each other.
 
@@ -240,6 +308,7 @@ def half(side, p, stl, files):
         least[label] = min(least.get(label, REACH), gap)
 
     switches = {k.name: m for k, m in on_keys(side, dict.fromkeys(WIDTH, housing), p)}
+    edge_fit(side, p, stl, obstacles, switches, compare)
     posed = {k: m for k, m in on_keys(side, solids, p)}
     for key, cap in posed.items():
         places[key.name] = [kind(key), *np.round([key.u, key.v, key.rot], 3).tolist()]
@@ -306,6 +375,30 @@ def surface(name, stl):
     return report
 
 
+def unmarked(name, cap):
+    """The inner roof must be flat on both sides of the socket, across the whole central strip."""
+    for lo, hi in ((-6.0, -2.8), (2.8, 6.0)):
+        skin = g.box(-3.0, 3.0, lo, hi, roof(name) + .001, roof(name) + .10)
+        require(abs((skin - cap).volume()) < 1e-7, name, "roof dimple")
+    # A solid millimetre above the full socket, including the arm-end relief.
+    disk = Manifold.cylinder(1.0, 2.30, 2.30, 96).translate((0, 0, TIP + SEAT + RELIEF + .001))
+    require(abs((disk - cap).volume()) < 1e-7, name, "socket roof")
+
+
+def blade_clearance(name):
+    """Insert a 0.40 × 0.20 mm nipper tip from below the skirt to the inside of each tie."""
+    whole = stand.to_cap(stand.printable(name), name)
+    gaps = []
+    for label, x, z in stand.ties(name):
+        q = np.r_[x, stand.at(name, .2, z + stand.size(name, z)[1] / 2)]
+        u, v, w = stand.pose(name).T @ (q - stand.offset(name))
+        x0, x1 = sorted((u - np.sign(u) * .72, u - np.sign(u) * 1.12))
+        blade = g.box(x0, x1, v - .10, v + .10, hem(name) - .6, w)
+        require(abs((whole ^ blade).volume()) < 1e-7, name, label, "blade")
+        gaps.append(blade.min_gap(whole, .5))
+    return round(min(gaps), 4)
+
+
 def switches(name, stl):
     mesh, cap = exported(name, stl)
     bad = int(np.sum(np.bincount(mesh.edges_unique_inverse.ravel()) != 2))
@@ -321,7 +414,10 @@ def switches(name, stl):
         "scars": scars(name),
         "scars_cut_from_3mf": scars(name, cut_off(name, stl)),
     }
+    unmarked(name, cap)
+    data["blade_gap_mm"] = blade_clearance(name)
     worn = scarred(name, stl)
+    data["edge_gap_mm"], data["edge_ring_mm"] = edge_switch(name, worn)
     for label, press, tall in (("rest", 0, 0), ("full", P.sw_travel, 0), ("limit", DOWN, P.sw_height_tol)):
         top, low = parts.switch(P, tall)
         housing = (top + low) - Manifold.cylinder(20, 3.25, 3.25, 48).translate((0, 0, -10))

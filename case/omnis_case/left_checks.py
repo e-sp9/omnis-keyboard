@@ -311,7 +311,8 @@ def dial_access(rep, p, wheel, frame, module):
     rim = max(parts.keycap(p, k).bounding_box()[5] for k in c.clicks(p)) - p.corner_sink
     proud = tip - rim
     rep.expect(projection >= 6.0, f"ドラムの山先の出代不足 {projection:.3f} mm")
-    rep.expect(2.5 <= proud <= 3.2, f"クリックの縁とドラムの山先の段差 {proud:.3f} mm")
+    # V1 raises the highest rim by 0.668 mm on the unchanged 35° module.
+    rep.expect(abs(proud - 1.90) <= .01, f"クリックの縁とドラムの山先の段差 {proud:.3f} mm")
 
     def aperture(z):
         # The closed hole round the drum, excluding the key windows.

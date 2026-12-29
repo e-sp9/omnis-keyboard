@@ -13,18 +13,17 @@ from omnis_case.params import DEFAULT
 
 BEFORE_FOAM = "7e101d8607d8c33565f2f40975913d64efae575d"
 BEFORE_STAGGER = "d5f379f6411e5ca4c4ae03d49da5befc0ad27873"
-BASE = "05f357488899b48a23857ff6785f91261a46df5a"
-ADDED = {"keycap_macro.stl"}
+BASE = "5cb43a36fb1434138812bf6664a710da1dc63324"
 PILOTS = {
-    "keycap_macro.stl": "aa95361457fae50e25907c8a6334ec3a76498957c49b8672a9bcd64229d8f011",
-    "keycap_thumb_main.stl": "182d01cb533c07b33dfab3a43ab5531f15051747534cfdb78457e44b61d736ae",
-    "left_control_frame.stl": "f87fc6f498fcd80150c59d50c47aba71546ca43a7535d8cc81d1cf2ccdf8cd7f",
-    "left_corner_module.stl": "66fe6cc068c15da924c3378c084f0af72209bfcff91323dd77d4163b486717d2",
+    "keycap_1u.stl": "4267ebafb624d6a7e7ca1d2d335e7cc53755565664f9341d5eb830f1b35a7c86",
+    "keycap_home.stl": "e43a81bc315fcc9802517cb209b0858a4448da04d7abb8ca48ce179219a8021a",
+    "keycap_macro.stl": "750ae7c93cb1096a9e831b99fd75c98aa51a248be69df91e64097ff811ae8e9a",
+    "keycap_thumb_main.stl": "a82415c810d591d58d561f0fde202b5ef89f85699c8587fc4d96bb4377ba2200",
+    "keycap_thumb_sub.stl": "e05b5759a01685c2ce9c140d568147fd6b70530b0995ba3d2ae61bf5ad18d1d0",
+    "keycap_voice.stl": "085dcc2556169831d1903162abcec0327fe743afe529b8e6dba9651246717cc6",
 }
 PROJECTS_CHANGED = {
-    "04a_left_corner_module.3mf": "08ba3b151a35c87547c9750cc0ed31c338e32bd4a85ef4c0a3526a1648384d6b",
-    "04b_left_corner_bezel.3mf": "881bf50c694e7409cb5a54fde805554f8d98f2e2087736c20e532537e67debda",
-    "06_keycaps.3mf": "b44eeac6fc66f9afced281caad94f0c3412164d9de87237d683e441a026ed607",
+    "06_keycaps.3mf": "ecd921aa4f5a799f574009cf854f6e92d2524082d0328fa39e8006e75608745f",
 }
 HERE = Path(__file__).resolve().parent
 
@@ -120,7 +119,7 @@ def verify(folder, repeat):
     expected = set(files.values())
     if p != DEFAULT or len(expected) != 29:
         raise ValueError("既定値の29点が必要です")
-    verify_corner_changes(folder, expected, PILOTS.keys() - ADDED, added=ADDED)
+    verify_corner_changes(folder, expected, PILOTS.keys())
     # Recreate the exact former STLs before using their solids as the datum in check.py.
     import build
     from omnis_case import assembly, foam, geom, plate
@@ -147,10 +146,6 @@ def verify(folder, repeat):
     if json.loads((folder / manifest.NAME).read_text()).get("code_digest") != manifest.code_digest():
         raise ValueError("Stale geometry code digest")
     for name in sorted(expected):
-        if name in ADDED:
-            if manifest.digest(folder / name) != PILOTS[name]:
-                raise ValueError(f"Unexpected new mesh: {name}")
-            continue
         original = subprocess.check_output(["git", "show", f"{BASE}:case/stl/{name}"], cwd=HERE.parent)
         digest = hashlib.sha256(original).hexdigest()
         data = (folder / name).read_bytes()

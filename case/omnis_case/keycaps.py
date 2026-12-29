@@ -18,6 +18,7 @@ WIDTH = {
     "macro": 34.66,
     "voice": 29.25,
 }
+LETTERS = ("c1", "home")
 THUMB = ("thumb_main", "thumb_sub")
 
 FILES = {k: "keycap_" + ("1u" if k == "c1" else k) for k in WIDTH}
@@ -42,7 +43,7 @@ TAPER = 0.34
 VOICE_TAPER = 0.303
 CORNER = 1.75
 SOFT = 0.20  # 45-degree break on the outside of the hem
-FLOOR = 8.22  # lowest point of the letter dishes
+FLOOR = 8.52  # lowest point of the letter dishes
 
 FIT = {
     "edge": 0.81,  # shoulder radius
@@ -61,22 +62,22 @@ FIT = {
     "arms": (1.325, 0.700, 0.660),
 }
 OWN = {
-    "c1": {"round": 2.600, "edge": 0.85, "flat": 2.49},
-    "home": {"round": 2.600, "edge": 0.85, "flat": 2.49},
+    "c1": {"round": 2.600, "edge": 0.85, "flat": 2.49, "arms": (1.345, 0.700, 0.660)},
+    "home": {"round": 2.600, "edge": 0.85, "flat": 2.49, "arms": (1.345, 0.700, 0.660)},
     "thumb_main": {"visor": 0.14, "edge": 0.814, "lift": 0.012, "flat": 2.54, "mouth": (0, 0.1), "arms": (1.325, 0.710, 0.670)},
     "thumb_sub": {"edge": 0.815, "lift": 0.014, "flat": 2.54, "mouth": (0, 0.1), "arms": (1.325, 0.710, 0.670)},
 }
 
 
-OWN["voice"] = {**OWN["thumb_main"]}
+OWN["voice"] = dict(OWN["thumb_main"], flat=2.49)
 OWN["macro"] = dict(OWN["thumb_main"], visor=0., edge=.85, flat=2.49)
 # In the print frame +Y is the long rear edge. The cross is closer to
 # that edge, clearing the encoder's two soldered mounting tabs.
 MACRO_OFFSET = .76
 MACRO_TAPER = .305
 MACRO_CLIP = 6.20
-RISE = {"voice": 0.48, "macro": 1.56}
-HEM_RELIEF = 0.36
+RISE = {"c1": 0.36, "home": 0.36, "thumb_main": 0.03, "thumb_sub": 0.06, "voice": 0.48, "macro": 1.56}
+HEM_RELIEF = 0.33
 
 
 def roof(name):
@@ -97,10 +98,12 @@ def span(name):
     return WIDTH[name] / 2 - r, depth(name) / 2 - r
 
 
-# Dish depth at the middle of a side, and how much of the slope is moved from the rim to the finger.
-BOWL = {"c1": 0.76, "home": 0.76}
-EASE = 0.50
-SQUIRCLE = 0.80
+# V1 cradle. Central radius = span² / (2 × depth × exponent).
+BOWL = dict.fromkeys(LETTERS, 1.18)
+EXPONENT = 1.38
+# Rear wall datum retained from the original support and first-layer tabs.
+REAR_SHOULDER = 9.052036043456589
+LETTER_LEAN = float(np.degrees(np.arctan(TAPER / (REAR_SHOULDER - 0.85 - LIP - SOFT))))
 HOME_BAR = dict(y=-4.10, half=1.35, r=0.62, h=0.34)
 
 
@@ -127,8 +130,8 @@ def height(name, x, y):
         return 8.63 + RISE[name] + .37 * eased(side, .5) + .52 * (abs(x) / a) ** 2 * (1 - .87 * side)
     if name in THUMB:
         t, (one, two, side) = (7.25 - y) / 14.5, fit(name, "slope")
-        return 9.61 + fit(name, "lift") - one * t - two * t * t + side * eased(u2, 0.3)
-    z = FLOOR + fit(name, "lift") + BOWL[name] * eased(u2 + v2 - SQUIRCLE * u2 * v2, EASE)
+        return 9.61 + RISE[name] + fit(name, "lift") - one * t - two * t * t + side * eased(u2, 0.3)
+    z = FLOOR + BOWL[name] * (1 - (np.maximum(0, 1 - u2) * np.maximum(0, 1 - v2)) ** EXPONENT)
     if name == "home":
         bar = HOME_BAR
         run = np.maximum(0, abs(x) - bar["half"])
@@ -236,6 +239,14 @@ def external(name, rings=56):
     faces = np.vstack(
         [np.c_[a, b, b + n], np.c_[a, b + n, a + n], np.c_[j, i, top - 1], np.c_[i + s, j + s, top]]
     )
+    if name in LETTERS:
+        slope = np.tan(np.radians(LETTER_LEAN))
+        extra = np.interp(verts[:, 2], [skirt_origin(name) + SOFT, height(name, 0, 8) - edge],
+                          [RISE[name], height(name, 0, 8) - REAR_SHOULDER])
+        verts[:, 1] -= slope * extra * np.clip((verts[:, 1] - 7.1) / .5, 0, 1)
+        # Narrow only the skirt and outer shoulder to leave room during a tilted stroke.
+        verts[:, 0] -= .08 * np.sign(verts[:, 0]) * np.clip((abs(verts[:, 0])-7.1)/.5, 0, 1)
+        verts[:, 1] -= np.where(verts[:, 1] > 0, .08 * np.hypot(1, slope), -.11) * np.clip((abs(verts[:, 1])-7.1)/.5, 0, 1)
     return Manifold(Mesh64(verts, faces.astype(np.uint64))).simplify(fit(name, "smooth"))
 
 
@@ -261,7 +272,8 @@ def cavity(name):
 
     w, d = WIDTH[name] / 2, depth(name) / 2
 
-    def inside(side, front, z, r=0.60):
+    def inside(side, front, z):
+        r = 0.76 if name in LETTERS else 0.60
         x, y0, y1 = w - side - r, -d + front + 0.05, d - side - r
         t = np.linspace(0, np.pi / 2, 9)
         arc = np.c_[x + r * np.cos(t), y1 + r * np.sin(t)]
@@ -271,17 +283,8 @@ def cavity(name):
     # Both ends go on beyond the hem and the roof side is flat, so that the hull has the two slopes.
     grow = (np.subtract(WALL[1], WALL[0]) / (ROOF - LIP), np.subtract(FRONT[1], FRONT[0]) / (ROOF - LIP))
     low = inside(WALL[0] - 0.05 * grow[0], FRONT[0] - 0.05 * grow[1] - 0.05, LIP - 0.05)
-    return Manifold.hull_points(np.vstack([low, inside(WALL[1], FRONT[1] - 0.05, ROOF)]))
-
-
-DOT = dict(radius=0.88, sphere=1.90)
-
-
-def marks(name):
-    """One shallow dimple in the roof, on the far side of the socket."""
-    r, big = DOT["radius"], DOT["sphere"]
-    ball = Manifold.sphere(big, 96).translate((0, 0, ROOF - np.sqrt(big * big - r * r)))
-    return ball.translate((0, 4.9, 0))
+    inside_shell = Manifold.hull_points(np.vstack([low, inside(WALL[1], FRONT[1] - 0.05, ROOF)]))
+    return inside_shell.translate((0, 0, RISE[name]))
 
 
 SEAT = 0.04  # socket depth beyond the switch cross, in the middle
@@ -292,7 +295,11 @@ TENT = 0.05, 30.0  # flat end and rise of the ceiling of the lateral arm
 def stem(name, top):
     """The post. Its rear side, the lowest in the print, is flat: room for the sag above the prop."""
     r = fit(name, "round")
-    post = Manifold.cylinder(top - POST, r, r, 96).translate((0, 0, POST))
+    # Clear the inner guide when the key rocks about the foot of the cross.
+    join, end = 5.18, 6.94
+    post = Manifold.cylinder(join - POST, r, r, 96).translate((0, 0, POST))
+    post += Manifold.cylinder(end - join, r, 2.519, 96).translate((0, 0, join))
+    post += Manifold.cylinder(top - end, 2.519, 2.519, 96).translate((0, 0, end))
     for x in (-1, 1):
         post = post.trim_by_plane((x, 0, 0), -fit(name, "cheek"))
     return post.trim_by_plane((0, -1, 0), -fit(name, "flat"))
@@ -331,8 +338,6 @@ def slot(name):
 def nominal(name):
     """The cap before the pockets of the ties are cut."""
     body = external(name) - cavity(name)
-    if name not in ("voice", "macro"):
-        body -= marks(name)
     result = tidy((stem(name, roof(name) + 0.12) + body) - slot(name), 1e-6)
     if len(result.decompose()) != 1:
         raise ValueError(name, result.status())
