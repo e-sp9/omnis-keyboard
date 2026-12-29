@@ -42,9 +42,11 @@ def check_cap_sizes(p: Params, stl, files, read) -> int:
     for side, key, target in positions:
         name = keycaps.kind(key)
         width, depth = sizes[name]
-        # The 0.36 mm relief trims the tapered sides at the new bevel.
+        if key.kind == "alpha":
+            target = (target[0] - 0.16, target[1] - 0.23)
+        # The 0.33 mm relief trims the tapered sides at the new bevel.
         if key.name in ("space", "enter"):
-            target = (target[0] - 0.15, target[1] - 0.08)
+            target = (target[0] - 0.14, target[1] - 0.07)
         tolerance = (0.01, 0.01)
         if not np.allclose((width, depth), target, rtol=0, atol=tolerance):
             raise ValueError(f"{side} {key.name}: {keycaps.FILES[name]}.stl "
@@ -433,6 +435,7 @@ def inspect(rep, p, stl, files):
                 f"光源面の直視 {light['direct']}/{light['rays']} 本。")
     for k, v in report["caps"].items():
         rep.add(f"- {keycaps.FILES[k]} 公差端のハウジングとのすき間 {v['limit_gap_mm']:.4f} mm、"
+                f"端押し時の最小すき間 {v['edge_gap_mm']:.4f} mm、"
                 f"軸筒とリングのすき間 {v['post_in_ring_mm']:.3f} mm。")
     click = report["caps"]["c1"]
     gaps = report["case"]["left"]["clearance_mm"]

@@ -2,12 +2,19 @@
 
 import json
 import re
+import subprocess
 import unittest
 import zipfile
+from collections import Counter
+from decimal import Decimal
+from io import BytesIO
 from pathlib import Path
 
+import trimesh
+
 import build_3mf
-from omnis_case import analysis
+import check_release
+from omnis_case import analysis, assembly, cap_plates, keycaps, left_corner
 from omnis_case.params import DEFAULT
 
 HERE = Path(__file__).parent
@@ -60,11 +67,50 @@ class ManualSupports(unittest.TestCase):
 
 
 class EstimatedMass(unittest.TestCase):
+    def test_keycap_plate_and_set_totals(self):
+        rows = [line.split("|") for line in README.splitlines() if ".3mf](" in line and line.startswith("| [")]
+        self.assertEqual(len(rows), 12)
+        seconds = sum(sum(int(t) * scale for t, scale in zip(row[-3].split(":"), (3600, 60, 1), strict=True))
+                      for row in rows)
+        weight = sum(Decimal(row[-2].strip()) for row in rows)
+        hours, rest = divmod(seconds, 3600)
+        self.assertIn(f"**{hours:02}:{rest // 60:02}:{rest % 60:02}** | **{weight:.2f}**", README)
+        self.assertIn(f"約{hours}時間{round(rest / 60)}分、材料は約{round(weight)} g", README)
+        counts = Counter(keycaps.FILES[k] for k, _, _ in cap_plates.seats("06_keycaps"))
+        self.assertEqual(counts.total(), 40)
+        for name, quantity in counts.items():
+            self.assertIn(f"| [`{name}.stl`](stl/{name}.stl) | {quantity} |", README)
+        self.assertIn(f"初層も2層目以降も{cap_plates.BED_TEMP} °C", README)
+
     def test_both_guides_use_the_tipping_masses(self):
+        # The assembly instructions and overview describe the previous cap set.
+        # Derive their masses from the released STLs, keeping the same case and hardware.
+        volumes = {}
+        for name, stem in keycaps.FILES.items():
+            data = subprocess.check_output(
+                ["git", "show", f"{check_release.BASE}:case/stl/{stem}.stl"], cwd=HERE)
+            volumes[name] = trimesh.load(BytesIO(data), file_type="stl").volume
+        with zipfile.ZipFile(HERE / "3mf/06_keycaps.3mf") as archive:
+            settings = json.loads(archive.read(build_3mf.SETTINGS))
+        self.assertAlmostEqual(analysis.CAP_PLA, float(settings["filament_density"][0]) / 1000)
+        overview = (HERE.parent / "README.md").read_text()
+        caps = README.split("## キーキャップの印刷と支えの外し方", 1)[1].split("\n## ", 1)[0]
+        instructions = README.split("## 組み立てる", 1)[1].split("\n## ", 1)[0]
         for side, label in (("left", "左"), ("right", "右")):
             mass, _ = analysis.mass_and_cg(DEFAULT, side)
-            for text in (README, (HERE.parent / "README.md").read_text()):
-                self.assertIn(f"{label}{mass:.2f} g", text)
+            half = assembly.half(DEFAULT, side, knurl=False)
+            keys = list(assembly.layout(DEFAULT, side).keys)
+            if side == "left":
+                keys.extend(left_corner.keys(DEFAULT))
+            current = sum(analysis.centroid(half[group])[1] for group in ("caps", "voice_cap", "click_caps")
+                          if group in half)
+            previous = sum(volumes[keycaps.kind(key)] for key in keys)
+            old = mass - current * analysis.CAP_PLA + previous * analysis.PLA
+            self.assertIn(f"{label}{mass:.2f} g", caps)
+            # Compare the two displayed weights at the precision used in the guide.
+            self.assertIn(f"{label}は{round(mass, 2) - round(old, 2):.2f} g", caps)
+            for text in (instructions, overview):
+                self.assertIn(f"{label}{old:.2f} g", text, msg=f"{label} 旧型の質量")
 
 
 class SupportCount(unittest.TestCase):

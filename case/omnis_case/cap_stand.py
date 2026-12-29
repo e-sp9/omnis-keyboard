@@ -12,7 +12,7 @@ import numpy as np
 import shapely as sh
 from manifold3d import CrossSection, JoinType, Manifold
 
-from .keycaps import POST, roof, TAPER, WIDTH, depth, fit, g, height, hem, nominal, skirt_origin
+from .keycaps import LETTERS, LETTER_LEAN, POST, roof, TAPER, WIDTH, depth, fit, g, height, hem, nominal, skirt_origin
 
 LAYER, FIRST = 0.08, 0.12
 PLY = 5  # layers of the pad above the first
@@ -37,6 +37,8 @@ GUSSET = 3.0, 1.0  # height at the handle of the ribs that stiffen the pad, and 
 @cache
 def lean(name):
     """Angle at which the flat of the rear wall lies on the bed, so that the open side looks up a little."""
+    if name in LETTERS:
+        return LETTER_LEAN
     if name == "macro":
         return 5.82
     low, d = skirt_origin(name) + 0.20, depth(name) / 2

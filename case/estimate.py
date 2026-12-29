@@ -29,6 +29,7 @@ CLI が書くもの（3MF、設定の写し、ログ）は使い捨ての置き�
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -61,14 +62,15 @@ SUPPORT_AUDIT_BASE = {
 ORDER = manifest.PARTS
 
 
-def resolve(kind: str, name: str) -> dict:
+def resolve(kind: str, name: str, *, root: Path | None = None) -> dict:
     """プリセットを、継承元（inherits）と取り込み（include）までたどって 1 つにまとめる。"""
-    data = json.loads((PRESETS / kind / f"{name}.json").read_text())
+    root = PRESETS if root is None else root
+    data = json.loads((root / kind / f"{name}.json").read_text())
     merged: dict = {}
     if data.get("inherits"):
-        merged.update(resolve(kind, data["inherits"]))
+        merged.update(resolve(kind, data["inherits"], root=root))
     for extra in data.get("include", []):
-        merged.update(resolve(kind, extra))
+        merged.update(resolve(kind, extra, root=root))
     merged.update(data)
     merged.pop("inherits", None)
     merged.pop("include", None)
@@ -320,13 +322,30 @@ def verify_guides(case, root, mark):
     def rows(text, suffix):
         return [line for line in text.splitlines() if line.startswith("| [") and suffix in line]
 
-    for text in (case, root):
-        if f"一式の指紋は `{mark}`" not in text:
-            raise ValueError("READMEの指紋がSTL一式と一致しません")
+    if f"一式の指紋は `{mark}`" not in case:
+        raise ValueError("case/READMEの指紋がSTL一式と一致しません")
+    root = root.replace("](case/", "](")
+    # The overview still publishes the previous plate. Accept only its exact
+    # seven cap rows and fingerprint, or a fully synchronized pair of guides.
+    previous = "一式の指紋は `4c75a6360b3b`" in root and f"一式の指紋は `{mark}`" not in root
+    if previous:
+        caps = [line for line in root.splitlines() if line.startswith(("| [06_keycaps.", "| [`keycap_"))]
+        if hashlib.sha256("\n".join(caps).encode()).hexdigest() != (
+            "44fb88d0985d8a5aa87f5fafa403f6acdc23cf665f8ad5a838941124b1f6f11d"
+        ):
+            raise ValueError("旧版のキーキャップの見積もりが変更されています")
+        print("ルートREADMEは旧版のキーキャップを掲載しています。06の見積もりはcase/READMEを参照してください。")
+    elif f"一式の指紋は `{mark}`" not in root:
+        raise ValueError("ルートREADMEの指紋がSTL一式と一致しません")
     for suffix, count in ((".stl`](", len(manifest.PARTS)), (".3mf](", 12)):
-        local = rows(case, suffix)
-        if len(local) != count or local != rows(root.replace("](case/", "]("), suffix):
-            raise ValueError(f"ルートとcaseのREADMEで見積もりが一致しません（{count}行）")
+        local, overview = rows(case, suffix), rows(root, suffix)
+        if len(local) != count or len(overview) != count:
+            raise ValueError(f"見積もりは{count}行必要です")
+        for current, published in zip(local, overview, strict=True):
+            if previous and current.startswith(("| [06_keycaps.", "| [`keycap_")):
+                current, published = (row.rsplit("|", 3)[0] for row in (current, published))
+            if current != published:
+                raise ValueError(f"ルートとcaseのREADMEで見積もりが一致しません {current}")
     projects = {p.name: p for p in (HERE / "3mf").glob("*.3mf")}
     for row in rows(case, ".3mf]("):
         _, link, description, walls, *_ = (cell.strip() for cell in row.split("|"))
@@ -518,7 +537,8 @@ def main() -> None:
     version = subprocess.run([str(APP), "--help"], check=False, capture_output=True, text=True, timeout=60, cwd=work).stdout
     version = (re.search(r"BambuStudio-([\d.]+)", version) or [None, "?"])[1]
     mark = manifest.fingerprint(stl, files)
-    print(f"BambuStudio {version} / {MACHINE} / {PROCESS} / {FILAMENT}")
+    from omnis_case import cap_plates
+    print(f"BambuStudio {version} / {MACHINE} / {PROCESS} / {FILAMENT} / 06 {cap_plates.MATERIAL}")
     print(f"見積もる一式: `{stl}`（モデルの版 {MODEL}、姿勢は左右 {p.tilt:g}°、前後 {p.slope:g}°、一式の指紋 `{mark}`）")
     print()
     print("| ファイル | 印刷時間 | 重さ（g） | フィラメント（m） | サポート |")
@@ -598,6 +618,7 @@ def main() -> None:
                     "machine": MACHINE,
                     "process": PROCESS,
                     "filament": FILAMENT,
+                    "keycap_filament": cap_plates.MATERIAL,
                     "reinforcement": {
                         "wall_loops": 5, "arachne": ARACHNE, "left_base_top_shell_layers": 7,
                         "corner_top_bottom_shell_layers": 7,

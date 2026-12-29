@@ -42,7 +42,11 @@ def owned():
 def on_bed(item, x, y, z):
     """A point of the key on the bed, and the layer that holds it."""
     p = stand.pose(item[0]) @ [x, y, z] + audit.shift(item)
-    return p, round(0.12 + 0.08 * np.ceil(round((p[2] - 0.12) / 0.08, 6)), 2)
+    level = stand.FIRST
+    while level < p[2] - 1e-7:
+        thick = any(a <= level < b for a, b in plates.BANDS)
+        level = round(level + (0.12 if thick else stand.LAYER), 2)
+    return p, level
 
 
 class Rests(unittest.TestCase):
@@ -270,12 +274,12 @@ class Paths(unittest.TestCase):
             self.assertAlmostEqual(deep, reach, delta=0.006)
 
     def test_post_that_nearly_fills_the_ring(self):
-        """A road that leaves 0.0969 mm on the 1u post: its round end, just above the edge of the bore."""
+        """A road that leaves 0.0997 mm on the 1u post: its round end, just above the edge of the bore."""
         item = ("c1", 0.0, 0.0)
         a, b, width = (-2.352, -6.793), (-2.370, -7.040), 0.599781
         layers = {7.80: [], 7.88: [road(a, b, width, "Outer wall", 30.0)]}
         least, where = audit.ring(layers, item)
-        self.assertAlmostEqual(least, 0.096901, delta=2e-6)
+        self.assertAlmostEqual(least, 0.099735, delta=2e-6)
         self.assertGreater(where[2], audit.RING_TOP)
         with self.assertRaisesRegex(ValueError, "switch"):
             audit.housing(layers, item)
@@ -289,7 +293,7 @@ class Paths(unittest.TestCase):
         gap = audit.RING / 2 - np.hypot(p[:, 0], p[:, 1]) - np.sqrt(audit.HALF**2 - over**2)
         self.assertAlmostEqual(least, gap.min(), delta=1e-6)
         # A value that only looks like 0.100 after rounding is no pass either.
-        for off, fine in ((0.0030, False), (0.0040, True)):
+        for off, fine in ((0.0002, False), (0.0004, True)):
             moved = {7.80: [], 7.88: [road((a[0] + off, a[1]), (b[0] + off, b[1]), width, "Outer wall", 30.0)]}
             self.assertEqual(audit.ring(moved, item)[0] >= audit.RING_GAP, fine, off)
 
@@ -382,7 +386,7 @@ class Fit(unittest.TestCase):
         for position in ("click1", "click2"):
             with self.subTest(position), mock.patch.object(
                 keycaps, "kind", side_effect=lambda k: "voice" if k.name == position else original(k)
-            ), self.assertRaisesRegex(ValueError, rf"{position}: keycap_voice.*29\.25.*16\.50"):
+            ), self.assertRaisesRegex(ValueError, rf"{position}: keycap_voice.*29\.25.*16\.34"):
                 cap_checks.check_cap_sizes(p, stl, files, keycaps.load_stl)
 
     def test_well_sizes_check_the_short_axis_of_the_export(self):
@@ -395,7 +399,7 @@ class Fit(unittest.TestCase):
                 mesh.apply_scale([1, 0.9, 1])
             return mesh, solid
 
-        with self.assertRaisesRegex(ValueError, r"space: keycap_thumb_main.*14\.79.*16\.42"):
+        with self.assertRaisesRegex(ValueError, r"space: keycap_thumb_main.*14\.79.*16\.43"):
             cap_checks.check_cap_sizes(p, stl, files, shortened)
 
     def test_plates_are_apart(self):
