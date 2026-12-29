@@ -47,10 +47,14 @@ class PublishedGuides(unittest.TestCase):
 
     def test_drift(self):
         estimate.verify_guides(self.case, self.root, self.mark)
-        for old, new in (("（上下各7層）", ""), ("06_keycaps", "stale"), (self.mark, "stale"),
+        for old, new in (("（上下各7層）", ""), ("06_keycaps", "stale"), ("一式の指紋は", "stale"),
                          ("left_encoder_retainer.stl`]", "wrong.stl`]")):
             with self.subTest(old=old), self.assertRaises(ValueError):
                 estimate.verify_guides(self.case, self.root.replace(old, new), self.mark)
+
+    def test_case_fingerprint(self):
+        with self.assertRaisesRegex(ValueError, "指紋"):
+            estimate.verify_guides(self.case.replace(self.mark, "stale"), self.root, self.mark)
 
     def test_plate_times(self):
         row = "| [04a_left_corner_module.3mf](3mf/04a_left_corner_module.3mf) | 1 | 5 | 01:00:00 | 22.17 |"

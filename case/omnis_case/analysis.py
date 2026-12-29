@@ -15,6 +15,7 @@ from . import assembly, geom, parts, shell
 from .params import Params
 
 PLA = 1.24e-3        # g/mm³
+CAP_PLA = 1.31e-3    # PolyTerra PLA, plate 06 only
 SWITCH_G = 1.8       # Choc V2 1個のおおよその重さ
 BALL_DENSITY = 1.35e-3
 # 印刷物は中が粗く埋まるので、体積から出した重さより軽い。BambuStudio の見積もり
@@ -116,10 +117,10 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
     # Exclude the cell, hatch, receiver, contacts, fasteners and leads.
     items = []
     for name, density in (("plate", PLA * FILL["plate"]), ("base", PLA * FILL["base"]),
-                          ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("ball_bezel", PLA), ("caps", PLA),
-                          ("voice_cap", PLA), ("wheel", PLA), ("ball", BALL_DENSITY),
+                          ("foot", PLA * FILL["foot"]), ("ball_cup", PLA), ("ball_bezel", PLA), ("caps", CAP_PLA),
+                          ("voice_cap", CAP_PLA), ("wheel", PLA), ("ball", BALL_DENSITY),
                           ("main_pcb", PLA), ("ball_pcb", PLA), ("rear_pcb", PLA),
-                          ("control_frame", PLA), ("corner_module", PLA), ("click_caps", PLA), ("corner_pcb", PLA), ("clamps", PLA),
+                          ("control_frame", PLA), ("corner_module", PLA), ("click_caps", CAP_PLA), ("corner_pcb", PLA), ("clamps", PLA),
                           ("encoder", PLA), ("journal", PLA), ("saddle", PLA), ("washer", PLA), ("sensor_chip", PLA)):
         # The caps have solid walls and their detachable stands are removed before assembly.
         if name in half and not (loose and name in ("foot", "ball_pcb", "rear_pcb", "battery", "sensor_chip")):
