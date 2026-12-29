@@ -17,7 +17,7 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 
 50°に傾けた状態で指が届きやすいように、左右とも小指の列を奥へ、人差し指の2列を手前へ移しました。前後のキーピッチは小指が16.80 mm、人差し指が16.85 mm、薬指と中指が17.00 mmです。[列ごとの移動量と旧版との互換性](case/README.md#文字キーの配置と旧版との互換性)
 
-指先が中央に収まるよう、文字キーの縁を前後左右とも0.76 mm高くしました。FとJには指で探せる突起があります。親指キーは手前へなだらかに下がり、左Spaceと右Enterは幅1.25uです。
+文字キーと左のクリックキーには、指先が中央に収まる深皿のキーキャップ（V1）を使います。皿の深さは1.18 mm、中央の曲率半径は15.30 mmです。FとJには指で探せる突起があります。親指キーは手前へなだらかに下がり、左Spaceと右Enterは幅1.25uです。
 
 | 位置 | 操作 |
 | --- | --- |
@@ -37,16 +37,19 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 | --- | --- |
 | ケースの外寸（片側） | 幅110.5 × 奥行き99.5 × 高さ82.45 mm。アッパーケース、スイッチプレート、ボトムベースを組み合わせた寸法で、キーキャップとゴム足を除く |
 | 傾き | 左右50°、前後0°で固定 |
-| 推定質量 | 左420.10 g、右428.97 g。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足、フォームを除く |
+| 推定質量 | V1を含む40個を取り付けた場合は左421.88 g、右430.44 g（旧型は左420.10 g、右428.97 g）。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足、フォームを除く |
 | 熱圧入インサートとネジ | uxcellのM2 × 長さ3.0 mm × 外径3.5 mmを32個、M2×5を26本、M2×6を14本使います。ネジの有効なかかりは最短2.00 mm（5山）です。電池受けの8本だけはM2×5を樹脂に直接ねじ込みます。[ネジの本数と組み立て方](case/README.md#ネジと熱圧入インサート) |
 | キースイッチ | Kailh Choc V2を40個 |
 | ファームウェア | Rustと[RMK](https://github.com/rmk-rs/rmk)を使用。キー入力、接続先の切り替え、トラックボール、スクロール、電源監視などを実装。実機での動作は未確認 |
 
 ## 1台分を造形する
 
-Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06の1枚にキーキャップ40個をまとめました。1u（C1）が30個、HomeとThumb_Mainが各2個、Thumb_Subが4個、VoiceとMacroが各1個です。01aと01bにはツリーサポートを指定しました。印刷前に[プレート配置図](case/preview/bambu_plates.png)と[サポートの外し方](case/README.md#サポートを外す)を確認してください。
+Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06の1枚にキーキャップ40個をまとめました。1u（V1）が30個、HomeとThumb_Mainが各2個、Thumb_Subが4個、VoiceとMacroが各1個です。01aと01bにはツリーサポートを指定しました。印刷前に[プレート配置図](case/preview/bambu_plates.png)と[サポートの外し方](case/README.md#サポートを外す)を確認してください。
 
-次の表はBambuStudio 02.09.02.65で実際にスライスした見積もりです。ノズルは0.4 mm、材料はBambu PLA Basicです。全12枚で `Textured PEI Plate` を使い、ベッド温度を65 °Cに設定します。実際の造形時間と使用量は環境によって変わります。
+次の表はBambuStudio 02.09.02.65で実際にスライスした見積もりです。ノズル径は0.4 mmです。実際の造形時間と使用量は環境によって変わります。
+
+- 01a〜05の11枚はBambu PLA Basicを使い、`Textured PEI Plate` を65 °Cに設定します。
+- 06のキーキャップはPolymaker Panchroma Matte PLAを使います。フィラメント設定は `PolyTerra PLA @BBL A1M`、プレートは `Smooth PEI Plate / High Temp Plate` を選び、ベッド温度は初層から最後まで45 °Cにします。[積層ピッチと支えの外し方](case/README.md#キーキャップの印刷と支えの外し方)も確認してください。
 
 | 3MF | 造形する部品 | 壁の周数・生成方法 | 時間（時:分:秒） | 重さ（g） |
 | --- | --- | --- | ---: | ---: |
@@ -61,8 +64,8 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06
 | [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne  | 00:22:45 | 3.29 |
 | [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ドラム・手前の軸受・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:54:16 | 14.66 |
 | [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 00:57:23 | 16.42 |
-| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ6種類40個（音声入力・マクロを含む） | 24・Arachne  | 15:51:09 | 63.49 |
-| **合計** | **12枚** | | **33:05:07** | **440.70** |
+| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ6種類40個（音声入力・マクロを含む） | 24・Arachne  | 07:47:50 | 67.38 |
+| **合計** | **12枚** | | **25:01:48** | **444.59** |
 
 02a・02bはジグザグで90%充填します。裏面には深さ0.80 mmのくぼみがあり、SlimFlex（旧PORON）の薄いフォームを入れても、入れずに組んでも基板の取付高さは同じです。プレートと基板の間のフォームにテープは不要です。底面シートは貼ってはがせる薄手の両面テープで固定し、固定できない場合は入れないでください。[材料の選び方と原寸型紙](case/README.md#吸音フォームを使う場合)を参照してください。
 
@@ -77,7 +80,7 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06
 <details>
 <summary>STL全29種類の必要数と1個あたりの見積もり</summary>
 
-[部品一覧](case/preview/parts.jpg)の一式の指紋は `4c75a6360b3b` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
+[部品一覧](case/preview/parts.jpg)の一式の指紋は `0837df419892` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
 
 | STL | 必要数 | 設定 | 1個の時間（時:分:秒） | 1個の重さ（g） |
 | --- | ---: | --- | ---: | ---: |
@@ -104,12 +107,12 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06
 | [`right_battery_cap.stl`](case/stl/right_battery_cap.stl) | 1 | 壁ループ4 ＋ Arachne | 00:12:31 | 3.12 |
 | [`right_battery_roof.stl`](case/stl/right_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:15 | 7.73 |
 | [`right_battery_leaf.stl`](case/stl/right_battery_leaf.stl) | 1 | 壁ループ4 ＋ Arachne | 00:07:13 | 0.24 |
-| [`keycap_1u.stl`](case/stl/keycap_1u.stl) | 30 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:53 | 1.59 |
-| [`keycap_home.stl`](case/stl/keycap_home.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:35:52 | 1.59 |
-| [`keycap_thumb_main.stl`](case/stl/keycap_thumb_main.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み）  | 00:38:53 | 1.92 |
-| [`keycap_thumb_sub.stl`](case/stl/keycap_thumb_sub.stl) | 4 | 壁ループ24 ＋ Arachne（支え込み） | 00:36:10 | 1.68 |
-| [`keycap_macro.stl`](case/stl/keycap_macro.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み） | 00:46:33 | 2.67 |
-| [`keycap_voice.stl`](case/stl/keycap_voice.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み）  | 00:41:46 | 2.18 |
+| [`keycap_1u.stl`](case/stl/keycap_1u.stl) | 30 | 壁ループ24 ＋ Arachne（支え込み） | 00:31:37 | 1.70 |
+| [`keycap_home.stl`](case/stl/keycap_home.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み） | 00:31:41 | 1.70 |
+| [`keycap_thumb_main.stl`](case/stl/keycap_thumb_main.stl) | 2 | 壁ループ24 ＋ Arachne（支え込み）  | 00:32:37 | 2.00 |
+| [`keycap_thumb_sub.stl`](case/stl/keycap_thumb_sub.stl) | 4 | 壁ループ24 ＋ Arachne（支え込み） | 00:31:24 | 1.75 |
+| [`keycap_macro.stl`](case/stl/keycap_macro.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み） | 00:36:29 | 2.77 |
+| [`keycap_voice.stl`](case/stl/keycap_voice.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み）  | 00:34:49 | 2.26 |
 
 </details>
 
