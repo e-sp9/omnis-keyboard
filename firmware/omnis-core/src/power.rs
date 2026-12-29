@@ -73,6 +73,11 @@ impl Reading {
             hi: u16::try_from(x.div_ceil(d)).ok()?,
         })
     }
+    /// A sensor code less the zero reading of the same offset calibration.
+    /// `None` for a code outside the converter's range, as in `convert`.
+    pub fn above(zero: Zero, raw: i16, gain_ppm: u32) -> Option<Self> {
+        Self::mean(Channel::Sensor, zero.net(raw)?, ZERO_SAMPLES, gain_ppm)
+    }
     /// A whole-mV value, as a test or a simulated fault gives.
     pub const fn mv(v: u16) -> Self {
         Self { lo: v, hi: v }
@@ -99,43 +104,100 @@ impl Reading {
     }
 }
 
+/// Conversions behind one zero reading.
+pub const ZERO_SAMPLES: u32 = 8;
+/// A good board's zero reading lies within this many codes: the offset left
+/// by the calibration, the INL, the charge of the sampling capacitor and
+/// 10 nA of leakage together stay below 23.
+pub const ZERO_CODES: i32 = 25;
+/// The optical supply has been down this long before a zero reading. Both
+/// its discharge and the filter of its divider take 1.5 ms at most per
+/// factor of e.
+pub const ZERO_SETTLE_US: u64 = 50_000;
+/// SENS_MON with the optical supply down, right after an offset calibration
+/// of the SAADC, as the sum of `ZERO_SAMPLES` codes. Every later sensor
+/// reading takes it off. The offset the calibration leaves behind then
+/// drops out of the readings, which a tester of 1 % needs: without this the
+/// good rails and those to refuse would overlap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Zero(i32);
+impl Zero {
+    /// `None` when the sum tells of a rail that is not down, or a fault.
+    pub fn new(sum: i32) -> Option<Self> {
+        (sum.unsigned_abs() <= ZERO_CODES as u32 * ZERO_SAMPLES).then_some(Self(sum))
+    }
+    /// `ZERO_SAMPLES` times the code less the zero, never negative.
+    fn net(self, raw: i16) -> Option<u32> {
+        (-32..4095)
+            .contains(&raw)
+            .then(|| (i32::from(raw) * ZERO_SAMPLES as i32 - self.0).max(0) as u32)
+    }
+    /// Nominal value of a code in whole mV, as `Channel::mv`.
+    pub fn mv(self, raw: i16) -> Option<u16> {
+        let (num, den) = Channel::Sensor.scale();
+        let d = u64::from(den) * 4096 * u64::from(ZERO_SAMPLES);
+        let n = u64::from(self.net(raw)?) * u64::from(num);
+        Some(((n + d / 2) / d) as u16)
+    }
+}
+
 /// SENS_MON limits for the right optics, inclusive, on calibrated
 /// readings. Every check uses them: the rise, the check 10 ms later, the
-/// check every 950 ms and the stop. With calibration and use erring
-/// independently and in opposite directions, a rail of 1,840 to 1,958 mV
-/// always passes, and one at or below 1,700 mV or at or above 2,100 mV is
-/// always refused. That holds for a chip and divider up to 25 K away from
-/// the calibration, which `calibration::holds` enforces. See
-/// `tests/power.rs` for the error model.
-pub const SENSOR_MV: (u16, u16) = (1769, 2029);
+/// check every 950 ms and the stop. The calibration takes an ordinary tester
+/// of 1 % and three digits. With calibration and use erring independently
+/// and in opposite directions, a rail of 1,840 to 1,958 mV, all that the
+/// regulator's data sheet allows, always passes, and one at or below
+/// 1,700 mV or at or above 2,100 mV is always refused. That holds for a chip
+/// and divider up to 25 K away from the calibration, which
+/// `calibration::holds` enforces. See `tests/budget.rs` for the error model.
+pub const SENSOR_MV: (u16, u16) = (1769, 2028);
 /// The bench before an optical gain is sealed: the same readings at gain
-/// 1.0. Wide enough for a rail of 1,842 to 1,958 mV with every converter
+/// 1.0. Wide enough for a rail of 1,840 to 1,958 mV with every converter
 /// and divider tolerance, so that a good board can always be calibrated. A
-/// shorted rail and one of 2,240 mV or more are refused. Between that and
-/// the 2.2 V limit only the oscilloscope of the bench procedure tells, with
-/// no sensor connected. A normal start always needs the sealed gain.
-pub const SENSOR_RAW_MV: (u16, u16) = (1729, 2100);
+/// shorted rail and one of 2,220 mV or more are refused. No sensor is
+/// connected yet, and the calibration refuses what the tester shows above
+/// `SENSOR_REFERENCE_MV`. A normal start always needs the sealed gain.
+pub const SENSOR_RAW_MV: (u16, u16) = (1734, 2091);
 /// SENS_MON below this: the sensor supply is down and discharged.
 pub const SENSOR_OFF_MV: u16 = 100;
 pub const fn sensor_window(calibrated: bool) -> (u16, u16) {
     if calibrated { SENSOR_MV } else { SENSOR_RAW_MV }
 }
-/// Tester readings of the optical rail a calibration accepts: 1,842 to
-/// 1,958 mV with the tester's 0.1 % + 2 mV and its last digit.
-pub const SENSOR_REFERENCE_MV: (u16, u16) = (1838, 1962);
+/// Tester readings of the optical rail a calibration accepts: 1,840 to
+/// 1,958 mV with the tester's 1 % and three digits of 1 mV.
+pub const SENSOR_REFERENCE_MV: (u16, u16) = (1818, 1981);
+/// Tester readings of the chip's VBUS a calibration accepts, 1 % and three
+/// digits of 10 mV off: what a port of 4.75 V to 5.25 V gives there.
+pub const VBUS_REFERENCE_MV: (u16, u16) = (4600, 5200);
+/// The system voltage on USB, 3,211 to 3,333 mV by the data sheets of the
+/// regulator and the switch behind it, as one value in the middle. No tester
+/// at hand knows it better, so the calibration takes this value.
+pub const SYSTEM_REFERENCE_MV: u16 = 3272;
+/// The bench starts the optical supply only with the system voltage in that
+/// range, as a calibrated reading shows it with all errors.
+pub const SYSTEM_BENCH_MV: (u16, u16) = (3110, 3440);
 
-/// VBUS_MON readings without a test load. Every reading of the connect
-/// burst and the readings that keep D+ must be at least `VBUS_KEEP_MV`:
-/// the board's keep limit, 4,629.8503 mV, rounded up. The board's formula
-/// already holds a host and cable of up to 2.500 Ω and up to 0.590 Ω of
-/// board and harness. USB flash work, erase included, and the bench pulse
-/// use the same window, as the board asks.
-pub const VBUS_KEEP_MV: u16 = 4630;
-pub const VBUS_MAX_MV: u16 = 5214;
+/// VBUS_MON readings without a test load, calibrated with a tester of 1 %
+/// and three digits. Every reading of the connect burst, with D+ still off,
+/// must reach this. A port of 4.75 V, less the drop to the chip, always
+/// does.
+pub const VBUS_CONNECT_MV: u16 = 4475;
+/// The readings that keep D+, under the load of the USB core. The same port
+/// always holds this too. At worst the chip then sees 4.17 V, less than the
+/// 4.35 V it is specified for: USB may fail there, but nothing is damaged.
+/// USB flash work, erase included, and the bench pulse use this window: they
+/// need the 3.3 V regulator and not the USB core.
+pub const VBUS_KEEP_MV: u16 = 4385;
+/// No good board reads more, and 5.65 V or more is always refused. The chip
+/// stands 5.8 V.
+pub const VBUS_MAX_MV: u16 = 5365;
 /// Readings in one connect burst.
 pub const CONNECT_SAMPLES: usize = 8;
 pub fn vbus_ok(v: Reading) -> bool {
     v.within((VBUS_KEEP_MV, VBUS_MAX_MV))
+}
+fn vbus_connects(v: Reading) -> bool {
+    v.within((VBUS_CONNECT_MV, VBUS_MAX_MV))
 }
 
 /// Radio output for every role: advertising, scan requests, connection
@@ -152,10 +214,19 @@ pub const TX_POWER_DBM: i8 = 0;
 pub const POFCON: u32 = 1 | 12 << 1;
 pub const POF_MV: (u16, u16) = (2375, 2625);
 /// VSYS on the cell. Below this the optics never start, a running session
-/// ends at once and a lit lamp goes dark. The warning comes only later.
-pub const SYSTEM_MIN_MV: u16 = 2750;
+/// ends at once and a lit lamp goes dark. The warning comes only later. The
+/// lowest good supply, 2,818 mV, always reads more.
+pub const SYSTEM_MIN_MV: u16 = 2725;
 /// The same on USB. The bench checks the keys on USB only.
 pub const SYSTEM_USB_MIN_MV: u16 = 2860;
+/// Flash work starts only from these readings of VSYS on, both above the
+/// whole band of the comparator.
+pub const FLASH_MV: u16 = 2715;
+pub const FLASH_USB_MV: u16 = 2781;
+/// The least true VSYS, in µV, behind a calibrated reading in mV.
+pub const fn least_system(mv: u16) -> u32 {
+    (mv as u32 * 973).saturating_sub(13_000)
+}
 /// VBUS_MON from here on is a plug coming in, also below the level at which
 /// the chip detects USB (3.4 to 4.3 V). A session on the cell ends on it.
 pub const VBUS_ABSENT_MV: u16 = 120;
@@ -187,9 +258,9 @@ impl Supply {
     pub fn flash_ok(self, sys: Reading, vbus: Reading, calibrated: bool) -> bool {
         self.usable()
             && if self.usb {
-                calibrated && sys.at_least(2781) && vbus_ok(vbus)
+                calibrated && sys.at_least(FLASH_USB_MV) && vbus_ok(vbus)
             } else {
-                sys.at_least(2741) && !vbus.at_least(VBUS_ABSENT_MV)
+                sys.at_least(FLASH_MV) && !vbus.at_least(VBUS_ABSENT_MV)
             }
     }
     /// On the cell alone: no USB and no power-fail warning. A normal
@@ -226,9 +297,9 @@ pub enum Source {
 }
 impl Source {
     /// One missing or out-of-window reading refuses D+, and so does a
-    /// missing calibration: the nominal gain could read 4 % high.
+    /// missing calibration: the nominal gain could read 6 % high.
     pub fn qualify(calibrated: bool, readings: [Option<Reading>; CONNECT_SAMPLES]) -> Self {
-        if calibrated && readings.iter().all(|v| v.is_some_and(vbus_ok)) {
+        if calibrated && readings.iter().all(|v| v.is_some_and(vbus_connects)) {
             Self::Qualified
         } else {
             Self::Unknown
@@ -321,18 +392,18 @@ impl Stop {
         // VSYS on the cell falls this fast, in µV/µs: the full load until
         // the cut has taken effect, and the steady load from then on.
         let (full, steady) = (3800, 1056);
-        let worst = |v: u16| u32::from(v.saturating_sub(if v <= 2830 { 31 } else { 34 })) * 1000;
-        let at_cut = worst(self.last.floor()).checked_sub(5 * full)?;
-        if at_cut < 2_700_000 {
+        if !self.last.at_least(SYSTEM_MIN_MV) {
             return None;
         }
-        // Preserve a strict > 2360 mV bound even on exact division. A rail
-        // that falls that far meets the power-fail comparator first. NVMC
-        // then refuses the word, and the open record locks the next boot.
+        let at_cut = least_system(self.last.floor()).checked_sub(5 * full)?;
+        // Preserve a strict > 2275 mV bound even on exact division. The
+        // flash can be written down to 1.7 V. A rail that falls that far
+        // meets the power-fail comparator first. NVMC then refuses the word,
+        // and the open record locks the next boot.
         // 25 us at 90 mA then 25 mA is a qualification target. The fresh
         // sample must independently cover the full 90 mA to completion.
-        let planned = 25 + at_cut.checked_sub(2_360_001 + 25 * full)? / steady;
-        let live = worst(fresh.floor()).checked_sub(2_360_001)? / full;
+        let planned = 25 + at_cut.checked_sub(2_275_001 + 25 * full)? / steady;
+        let live = least_system(fresh.floor()).checked_sub(2_275_001)? / full;
         Some((ticks(planned)?, ticks(live)?))
     }
     pub fn hold(self, elapsed: u32, fresh: Reading, sample_age: u32) -> bool {
@@ -395,6 +466,16 @@ pub fn under_load(rest: Option<u16>, usb: bool) -> Option<u16> {
 /// towards empty.
 pub const CELL_EVERY_S: u32 = 60;
 pub const CELL_RECHECK_S: u32 = 1;
+/// The normal image boots, and the lamp lights, only from this reading of
+/// the cell on. The gain of this channel is never measured, so the cell then
+/// has at least 1.08 V, and one of 1.30 V or more always passes.
+pub const FAINT_MV: u16 = 1190;
+/// M_load at or below this counts towards empty. The cell then still has
+/// over 1.0 V in a radio burst, whatever the errors.
+pub const EMPTY_MV: u16 = 1105;
+/// The periodic reading on USB below this: no cell is in. The bench drives
+/// the optics and saves a calibration only then.
+pub const CELL_ABSENT_MV: u16 = 300;
 #[derive(Default)]
 pub struct Battery {
     warn: u8,
@@ -408,23 +489,24 @@ impl Battery {
         self.empty > 0
     }
     /// `mv` is M_load on battery, see `under_load`, and the periodic
-    /// reading on USB. Samples below 300 mV on USB denote an absent cell.
+    /// reading on USB. Samples below `CELL_ABSENT_MV` on USB denote an
+    /// absent cell.
     pub fn update(&mut self, mv: u16, usb: bool) -> Option<u8> {
-        self.warn = if mv < 1150 {
+        self.warn = if mv < FAINT_MV {
             self.warn.saturating_add(1)
         } else {
             0
         };
-        self.empty = if !usb && mv <= 1100 {
+        self.empty = if !usb && mv <= EMPTY_MV {
             self.empty.saturating_add(1)
         } else {
             0
         };
-        if usb && mv < 300 {
+        if usb && mv < CELL_ABSENT_MV {
             None
         } else if self.empty >= 3 {
             Some(0)
-        } else if self.warn >= 3 || (usb && mv < 1150) {
+        } else if self.warn >= 3 || (usb && mv < FAINT_MV) {
             Some(5)
         } else {
             Some((mv.saturating_sub(1000) / 5).clamp(6, 100) as u8)

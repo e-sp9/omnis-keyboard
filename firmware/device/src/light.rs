@@ -10,11 +10,11 @@
 //! after it started, whatever the tasks are doing. A power-fail warning and
 //! USB detection stop it through PPI, without the CPU.
 //!
-//! The normal image lights the lamp only when built with the
-//! `status-light-qualified` feature, once prototypes have passed the
-//! board's qualification. Without it the lamp task never runs and both pins
-//! stay low. The bench image always drives the lamp on command. No image
-//! lights it on USB.
+//! The normal image lights the lamp on battery only, never on USB. Built
+//! without the `status-light-qualified` feature, which is on by default, its
+//! lamp task never runs and both pins stay low. The bench image drives the
+//! lamp on command and on USB only: its probe has fixed 3.3 V signals and
+//! must never see a board on the cell.
 use crate::board::{self, Board, SLEEP, mode, now, pof_seen, set};
 use core::{
     cell::Cell,
@@ -33,18 +33,20 @@ use embassy_sync::{
 use embassy_time::Instant;
 use omnis_core::{
     light::{
-        CUTOFF_TICKS, CYCLE_TICKS, CYCLES, Dark, FAINT_MV, Key, LED_ON_CNF, LED_PUMP_CNF, LIT_NOTE,
-        Link, Permit, Reset, Sample, Sequencer, Step, TABLE, dark_elapsed, overdue, window,
+        CUTOFF_TICKS, CYCLE_TICKS, CYCLES, Dark, Key, LED_ON_CNF, LED_PUMP_CNF, LIT_NOTE, Link,
+        Permit, Reset, Sample, Sequencer, Step, TABLE, dark_elapsed, overdue, window,
     },
     pins::{LED_ON, side},
 };
 
 /// 0 dark, 1 lit, 2 held by the power task, 3 kept dark after a brownout
 /// with the lamp on, 4 cut off and kept dark until reset, 5 no permit from
-/// the supply: battery reading missing or below 1150 mV, 6 normal image
+/// the supply: battery reading missing or below `FAINT_MV`, 6 normal image
 /// built without `status-light-qualified`, 7 dark because of USB.
 #[unsafe(no_mangle)]
 pub static OMNIS_LIGHT: AtomicU32 = AtomicU32::new(0);
+/// The bench image. Set once, before the lamp can light.
+static BENCH: AtomicBool = AtomicBool::new(false);
 /// The pump runs. Changes only with interrupts masked, with the PWM.
 static LIT: AtomicBool = AtomicBool::new(false);
 /// `now()` at which the pump started, valid while `LIT`.
@@ -74,6 +76,7 @@ static WORDS: [AtomicU32; TABLE.len()] = {
 };
 static SAMPLE: Mutex<Cell<Option<Sample>>> = Mutex::new(Cell::new(None));
 static ANSWER: Mutex<Cell<Option<u32>>> = Mutex::new(Cell::new(None));
+#[cfg(feature = "status-light-qualified")]
 static REQUEST: Mutex<Cell<Option<u32>>> = Mutex::new(Cell::new(None));
 static PEER_CUE: AtomicBool = AtomicBool::new(false);
 /// Latest own-cell reading: a sequence number in the high half, the mV in
@@ -125,36 +128,36 @@ fn edge() -> bool {
 }
 
 /// The power task answers this request with a battery reading.
+#[cfg(feature = "status-light-qualified")]
 pub fn need() -> Option<u32> {
     free(|cs| REQUEST.borrow(cs).get())
 }
 
-pub fn cell(sample: Sample, request: Option<u32>) -> bool {
-    let valid = free(|cs| {
+#[cfg(feature = "status-light-qualified")]
+pub fn cell(sample: Sample, request: u32) {
+    free(|cs| {
         if !sample.current(micros(), generation())
             || edge()
             || POWER.usbregstatus().read().vbusdetect()
             // A replacement request needs its own conversion.
-            || (request.is_some() && need() != request)
+            || need() != Some(request)
         {
-            return false;
+            return;
         }
-        let good = sample.mv.is_some_and(|v| v.at_least(FAINT_MV));
-        if let Some(id) = request {
-            if good {
-                guard(true)
-            }
-            ANSWER.borrow(cs).set(Some(id));
-            REQUEST.borrow(cs).set(None);
+        let good = sample
+            .mv
+            .is_some_and(|v| v.at_least(omnis_core::light::FAINT_MV));
+        if good {
+            guard(true)
         }
+        ANSWER.borrow(cs).set(Some(request));
+        REQUEST.borrow(cs).set(None);
         SAMPLE.borrow(cs).set(Some(sample));
         if !good && lit() {
             darken()
         }
-        good
     });
-    POKE.signal(());
-    valid
+    POKE.signal(())
 }
 /// Power task: a new own-cell reading, for the warning.
 pub fn reading(mv: Option<u16>) {
@@ -300,6 +303,7 @@ pub fn dark_for() -> Option<Dark> {
 fn permit(cs: &CriticalSection) -> Permit {
     let usb = POWER.usbregstatus().read().vbusdetect();
     Permit {
+        bench: BENCH.load(Acquire),
         dead: DEAD.load(Acquire) || TRIPPED.load(Acquire) || board::STOP.load(Acquire),
         held: HELD.load(Acquire),
         usb,
@@ -379,6 +383,7 @@ impl Lamp {
         edges: Peri<'static, peripherals::TIMER3>,
         cuts: Cuts,
     ) -> (Self, Reset, bool) {
+        BENCH.store(board.bench(), Release);
         let pump = side(board.right()).led_pump;
         let reason = POWER.resetreas().read().0;
         POWER.resetreas().write(|w| w.0 = reason);

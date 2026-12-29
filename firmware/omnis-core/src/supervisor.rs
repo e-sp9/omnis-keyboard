@@ -40,8 +40,11 @@ pub trait Port: Bus + Flash {
     /// The gains in use come from a sealed record read back at boot. A
     /// bench preview is not a calibration.
     fn calibrated(&self) -> bool;
-    /// SAADC offset calibration, waited for with a limit. False leaves
-    /// every later conversion failing until a calibration succeeds.
+    /// SAADC offset calibration, waited for with a limit, and on the right
+    /// the zero reading of the optical supply that belongs to it, see
+    /// `power::Zero`. Only with that supply down. No start may follow on
+    /// false. What did not succeed leaves its readings failing until a later
+    /// try does.
     fn refresh_offset(&mut self) -> bool;
     fn sample(&mut self, c: Channel) -> Option<Reading>;
     /// The die, in 0.25 °C. `None` without a reading that is recent now and

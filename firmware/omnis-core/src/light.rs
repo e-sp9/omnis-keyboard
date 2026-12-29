@@ -1,10 +1,11 @@
 //! Status light under Space (left) and Enter (right). Dark unless an event
-//! asks for a cue, and always dark on USB. `Light` picks the cue and its
-//! levels, in milliseconds since boot, with levels in permille of the
-//! standard cue brightness as the eye sees it. `Sequencer` decides when the
-//! pump may run, in microseconds, for the normal image and the bench alike.
-//! `Pump` fixes what the two pins do in every half cycle. All board facts
-//! and tunables are in this file.
+//! asks for a cue, and in the normal image always dark on USB. `Light` picks
+//! the cue and its levels, in milliseconds since boot, with levels in
+//! permille of the standard cue brightness as the eye sees it. `Sequencer`
+//! decides when the pump may run, in microseconds, for the normal image and
+//! the bench alike. `Pump` fixes what the two pins do in every half cycle.
+//! All board facts and tunables are in this file.
+pub use crate::power::FAINT_MV;
 use crate::power::Reading;
 
 /// The two outputs of the lamp in one half of a pump cycle. A charge pump
@@ -194,20 +195,21 @@ pub const FULL: u16 = 1000;
 pub const SOFT: u16 = 693;
 /// 27 of 100 cycles.
 pub const DIM: u16 = 516;
-/// No cue at all unless the reading that permits light is at least this:
-/// the level at which the battery monitor asks for a new cell. Each cue,
-/// including the delayed greeting, needs a new reading taken after it was
-/// asked for, with the lamp dark. The boot reading only decides whether to
-/// boot. While the lamp is lit the cell is not read: the pump would disturb
-/// the reading, and its input filter would hide a short sag. VSYS, the
-/// power-fail comparator and USB detection turn a lit lamp off instead.
-pub const FAINT_MV: u16 = 1150;
-/// No greeting below this cell voltage, 50 mV above `FAINT_MV`.
-pub const GREET_MV: u16 = 1200;
+/// No cue at all unless the reading that permits light is at least
+/// `FAINT_MV`, the level at which the battery monitor asks for a new cell.
+/// Each cue, including the delayed greeting, needs a new reading taken after
+/// it was asked for, with the lamp dark. The boot reading only decides
+/// whether to boot. While the lamp is lit the cell is not read: the pump
+/// would disturb the reading, and its input filter would hide a short sag.
+/// VSYS, the power-fail comparator and USB detection turn a lit lamp off
+/// instead.
+///
+/// No greeting below this cell voltage.
+pub const GREET_MV: u16 = FAINT_MV + 50;
 /// The own-cell warning shows while the cell reads from `FAINT_MV` up to
 /// this, on `WARN_SAMPLES` readings in a row. Below `FAINT_MV` the lamp
 /// must stay dark, so the warning has to come before that.
-pub const WARN_MV: u16 = 1200;
+pub const WARN_MV: u16 = FAINT_MV + 50;
 pub const WARN_SAMPLES: u8 = 3;
 pub const WARN_EVERY_MS: u64 = 600_000;
 pub const SEEK_EVERY_MS: u64 = 60_000;
@@ -775,6 +777,8 @@ impl Sample {
 /// What the device knows each time it starts, dims or keeps the pump.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Permit {
+    /// The bench image, which runs on USB without a cell.
+    pub bench: bool,
     pub dead: bool,
     pub held: bool,
     pub usb: bool,
@@ -786,22 +790,25 @@ pub struct Permit {
     pub supply_gen: u32,
 }
 impl Permit {
-    /// The lamp may start, and a lit lamp may stay lit: on battery, nothing
-    /// excludes light, and a reading taken for the lamp under the present
-    /// supply is high enough. Any supply edge and any turn-off drop the
-    /// reading.
+    /// The lamp may start, and a lit lamp may stay lit, while nothing
+    /// excludes light. The normal image needs the battery and a reading
+    /// taken for the lamp under the present supply that is high enough. Any
+    /// supply edge and any turn-off drop the reading. The bench image needs
+    /// USB instead: it is meant for a probe with fixed 3.3 V signals, which
+    /// must never see a board on the cell.
     pub fn allows(self, now: u64) -> bool {
         !self.dead
             && !self.held
-            && !self.usb
+            && self.usb == self.bench
             && !self.low
             && !self.suspended
             && !self.transition
-            && self.sample.is_some_and(|s| {
-                s.kind == Measurement::Light
-                    && s.current(now, self.supply_gen)
-                    && s.mv.is_some_and(|v| v.at_least(FAINT_MV))
-            })
+            && (self.bench
+                || self.sample.is_some_and(|s| {
+                    s.kind == Measurement::Light
+                        && s.current(now, self.supply_gen)
+                        && s.mv.is_some_and(|v| v.at_least(FAINT_MV))
+                }))
     }
 }
 /// One full 32,768 Hz tick plus the clock tolerance. Timestamp differences

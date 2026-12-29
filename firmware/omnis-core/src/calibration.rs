@@ -1,6 +1,7 @@
 //! A sealed, side-specific one-point calibration record. Gain is in ppm, the
-//! die temperature of the optical capture in 0.25 °C.
-use crate::power::{Channel, SENSOR_REFERENCE_MV};
+//! die temperature of the optical capture in 0.25 °C. All of it comes from
+//! one session on USB without a cell, with an ordinary tester.
+use crate::power::{Channel, SENSOR_REFERENCE_MV, SYSTEM_REFERENCE_MV, VBUS_REFERENCE_MV};
 pub const CHANNELS: [Channel; 4] = [
     Channel::System,
     Channel::Usb,
@@ -8,9 +9,27 @@ pub const CHANNELS: [Channel; 4] = [
     Channel::Sensor,
 ];
 pub const WORDS: usize = 13;
-/// Records without a temperature had another seal. They no longer decode, so
-/// such a half counts as uncalibrated.
-const SEAL: u32 = 0x4144_4303;
+/// Records without a temperature, or with an optical gain captured without
+/// the zero reading, had other seals. They no longer decode, so such a half
+/// counts as uncalibrated.
+const SEAL: u32 = 0x4144_4304;
+/// The gains a good board can need, in the order of `CHANNELS`: the
+/// converter's gain, the divider and the error of the reference together.
+/// Anything else is a slip of the pen or a fault. No cell is in during the
+/// calibration, so the battery channel keeps its nominal gain, and the
+/// limits of the cell allow for the whole tolerance.
+const GAIN_PPM: [(u32, u32); 4] = [
+    (940_000, 1_060_000),
+    (910_000, 1_090_000),
+    (NOMINAL_PPM, NOMINAL_PPM),
+    (930_000, 1_070_000),
+];
+const NOMINAL_PPM: u32 = 1_000_000;
+fn plausible(ppm: [u32; 4]) -> bool {
+    ppm.iter()
+        .zip(GAIN_PPM)
+        .all(|(v, (lo, hi))| (lo..=hi).contains(v))
+}
 
 /// Die temperatures at which the optical gain may be captured, inclusive:
 /// 15 to 30 °C.
@@ -76,40 +95,54 @@ pub struct Gains {
     /// Zero on the left, which has no optics.
     temperature: i32,
 }
+/// One channel at the moment of the capture, in whole mV: the nominal word
+/// of the bench and what the tester showed at that time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Point {
+    pub nominal: u32,
+    pub tester: u32,
+}
+/// All that a record is derived from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Capture {
+    /// The nominal word of the system voltage, on USB.
+    pub system: u32,
+    pub usb: Point,
+    /// The optical rail and the die at that time. The left has no optics
+    /// and ignores both.
+    pub sensor: Point,
+    pub temperature: i32,
+}
 impl Gains {
-    /// `temperature`: the die when the optical rail was captured. The left
-    /// ignores it.
-    pub fn derive(
-        right: bool,
-        nominal: [u32; 4],
-        reference: [u32; 4],
-        temperature: i32,
-    ) -> Option<Self> {
-        if right && !capture_temperature(temperature) {
+    pub fn derive(right: bool, c: Capture) -> Option<Self> {
+        if right && !capture_temperature(c.temperature) {
             return None;
         }
-        let mut gains = [1_000_000; 4];
-        let sensor = u32::from(SENSOR_REFERENCE_MV.0)..=u32::from(SENSOR_REFERENCE_MV.1);
-        for (i, range) in [(2700..=3400), (4500..=5250), (1000..=1650), sensor]
-            .into_iter()
-            .enumerate()
+        let within = |v: u32, (lo, hi): (u16, u16)| (u32::from(lo)..=u32::from(hi)).contains(&v);
+        if !within(c.usb.tester, VBUS_REFERENCE_MV)
+            || right && !within(c.sensor.tester, SENSOR_REFERENCE_MV)
         {
-            if !right && i == 3 {
-                break;
-            }
-            let m = nominal[i];
-            let r = reference[i];
-            if !range.contains(&r) || !(500..=6000).contains(&m) {
-                return None;
-            }
-            gains[i] = ((u64::from(r) * 1_000_000 + u64::from(m / 2)) / u64::from(m)) as u32;
-            if !(940_000..=1_060_000).contains(&gains[i]) {
-                return None;
-            }
+            return None;
         }
-        Some(Self {
-            ppm: gains,
-            temperature: if right { temperature } else { 0 },
+        let gain = |nominal: u32, reference: u32| {
+            let (n, r) = (u64::from(nominal), u64::from(reference));
+            (500..=6000)
+                .contains(&n)
+                .then(|| ((r * 1_000_000 + n / 2) / n) as u32)
+        };
+        let ppm = [
+            gain(c.system, SYSTEM_REFERENCE_MV.into())?,
+            gain(c.usb.nominal, c.usb.tester)?,
+            NOMINAL_PPM,
+            if right {
+                gain(c.sensor.nominal, c.sensor.tester)?
+            } else {
+                NOMINAL_PPM
+            },
+        ];
+        plausible(ppm).then_some(Self {
+            ppm,
+            temperature: if right { c.temperature } else { 0 },
         })
     }
     /// The stored gain for one channel, in ppm. `Reading::convert` applies
@@ -144,7 +177,7 @@ impl Gains {
             temperature: w[10] as i32,
         };
         (g.encode(right) == w
-            && g.ppm.iter().all(|v| (940_000..=1_060_000).contains(v))
+            && plausible(g.ppm)
             && if right {
                 capture_temperature(g.temperature)
             } else {

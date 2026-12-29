@@ -1,13 +1,13 @@
 use omnis_core::{
     calibration::{
-        CAPTURE_TEMP, DIE_MAX_AGE_US, DIE_START_LEFT_US, Die, Gains, RUN_SPAN, START_SPAN,
-        STOP_SPAN,
+        CAPTURE_TEMP, Capture, DIE_MAX_AGE_US, DIE_START_LEFT_US, Die, Gains, Point, RUN_SPAN,
+        START_SPAN, STOP_SPAN,
     },
     journal::{self, Boot, CHECK, END, Flash, Rotation, START, Step, WORDS},
     light::{Dark, OPTICAL_AFTER_LIGHT_US},
     power::{
-        CONNECT_SAMPLES, Channel, OpticalGate, Reading, SENSOR_MV, SENSOR_RAW_MV, Source, Supply,
-        VBUS_ABSENT_MV, VBUS_KEEP_MV,
+        CONNECT_SAMPLES, Channel, OpticalGate, Reading, SENSOR_MV, SENSOR_RAW_MV, SYSTEM_MIN_MV,
+        Source, Supply, VBUS_ABSENT_MV, VBUS_CONNECT_MV, VBUS_KEEP_MV, VBUS_MAX_MV,
     },
     sensor::{self, Bus, Clock, Delta, Diagnostics, Fault},
     supervisor::{Port, REGULATOR_US, Rail, State, Supervisor},
@@ -448,7 +448,7 @@ impl Fixture {
         self.delay(10);
         match c {
             Channel::System if self.samples.drop_at_start.get() && self.words[4] == START => {
-                Some(2749)
+                Some(SYSTEM_MIN_MV - 1)
             }
             Channel::System if self.samples.sag.get() && self.words[5] == END => Some(2490),
             Channel::System => Some(self.samples.vsys.get()),
@@ -756,15 +756,23 @@ fn stop_before_first_motion_never_completes_record() {
 fn connect_burst_reads_unloaded_usb_only_while_idle() {
     let mut f = Fixture::new();
     f.usb = true;
-    f.samples.bus.set(VBUS_KEEP_MV);
+    f.samples.bus.set(VBUS_CONNECT_MV);
     let h = f.samples.clone();
     let mut s = Supervisor::new(f);
     assert_eq!(s.qualify_source(), Source::Qualified);
     assert_eq!(h.samples.get(), CONNECT_SAMPLES);
-    h.bus.set(VBUS_KEEP_MV - 1);
+    // What would keep D+ is not enough to connect it.
+    for mv in [VBUS_CONNECT_MV - 1, VBUS_KEEP_MV, VBUS_MAX_MV + 1] {
+        h.bus.set(mv);
+        assert_eq!(s.qualify_source(), Source::Unknown);
+        assert_eq!(s.source, Source::Unknown);
+    }
+    assert_eq!(h.samples.get(), 4 * CONNECT_SAMPLES);
+    // Nor is any voltage before the calibration.
+    h.bus.set(5000);
+    h.uncalibrated.set(true);
     assert_eq!(s.qualify_source(), Source::Unknown);
-    assert_eq!(s.source, Source::Unknown);
-    assert_eq!(h.samples.get(), 2 * CONNECT_SAMPLES);
+    h.uncalibrated.set(false);
     h.bus.set(5000);
     assert!(!s.start(false));
     assert!(s.start(true));
@@ -1275,12 +1283,11 @@ fn locked_by_temperature(s: &mut Supervisor<Fixture>, h: &Stimulus, case: &str) 
 }
 #[test]
 fn a_rail_that_reads_good_only_by_the_heat_never_closes_clean() {
-    // The review's case: sealed at 15 °C and now at 35 °C, up to 30 K apart
-    // with both sensor errors. A rail of 2,100 mV gives code 1,685 there and
-    // reads 2,028.8 mV, inside the window.
-    let g = Gains::derive(true, [3300, 5000, 1500, 1800], [3300, 5000, 1500, 1851], 60).unwrap();
-    let v = Reading::convert(Channel::Sensor, 1685, g.ppm(Channel::Sensor)).unwrap();
-    assert!(v.within(SENSOR_MV) && (v.floor(), v.ceil()) == (2028, 2029));
+    // Sealed at 15 °C and now at 35 °C, up to 30 K apart with both sensor
+    // errors. A rail of 2,100 mV can read 2,026.3 mV there, inside the
+    // window: the worst board of `tests/budget.rs`.
+    let v = Reading::mv(2027);
+    assert!(v.within(SENSOR_MV));
     for die in [None, Some(60 + 80), Some(60 + RUN_SPAN + 1)] {
         // By the tick, and by a stop that anything else asked for first.
         for asked in [false, true] {
@@ -1394,8 +1401,8 @@ fn a_start_called_off_closes_clean_only_on_a_quiet_supply() {
     }
     // (VSYS, VBUS_MON, SENS_MON)
     for (vsys, bus, leak, clean) in [
-        (2750, 119, 99, true),
-        (2749, 0, 0, false),
+        (SYSTEM_MIN_MV, 119, 99, true),
+        (SYSTEM_MIN_MV - 1, 0, 0, false),
         (3050, 120, 0, false),
         (3050, 0, 100, false),
     ] {
@@ -1780,9 +1787,9 @@ fn a_warning_during_the_last_checks_leaves_no_clean_record() {
 }
 #[test]
 fn a_sagging_rail_cuts_the_optics_before_the_warning() {
-    // In every state on the first reading below 2,750 mV.
+    // In every state on the first reading below the limit.
     for steps in 0..6 {
-        for (vsys, runs) in [(2750, true), (2749, false)] {
+        for (vsys, runs) in [(SYSTEM_MIN_MV, true), (SYSTEM_MIN_MV - 1, false)] {
             let f = Fixture::new();
             let h = f.samples.clone();
             let mut s = Supervisor::new(f);
@@ -1932,7 +1939,14 @@ fn opposite_calibration_and_use_errors_trip_at_the_first_check() {
     // The review's case: a 2,101 mV rail calibrated with its errors one way
     // and read with them the other way, 2,044 mV after the stored gain.
     // The old 2,050 mV limit let it run. The rise already refuses it now.
-    let gain = Gains::derive(true, [3300, 5000, 1300, 1914], [3300, 5000, 1300, 1896], 96).unwrap();
+    let point = |nominal, tester| Point { nominal, tester };
+    let capture = Capture {
+        system: 3272,
+        usb: point(5000, 5000),
+        sensor: point(1914, 1896),
+        temperature: 96,
+    };
+    let gain = Gains::derive(true, capture).unwrap();
     assert_eq!(gain.ppm(Channel::Sensor), 990_596);
     let read = Reading::convert(Channel::Sensor, 1762, 990_596).unwrap();
     assert_eq!((read.floor(), read.ceil()), (2043, 2044));
@@ -1952,9 +1966,9 @@ fn opposite_calibration_and_use_errors_trip_at_the_first_check() {
     s.tick(false);
     assert_eq!(s.fault, Some(Fault::Voltage));
     assert!(cut(&h));
-    // And one at 2,029.x mV, a fraction over the limit, is not rounded in.
-    let over = (0..4095)
-        .map(|c| Reading::convert(Channel::Sensor, c, 1_000_000).unwrap())
+    // And one a fraction of 1 mV over the limit is not rounded in.
+    let over = (0..8 * 4095)
+        .map(|sum| Reading::mean(Channel::Sensor, sum, 8, 1_000_000).unwrap())
         .find(|r| r.floor() == SENSOR_MV.1 && r.ceil() == SENSOR_MV.1 + 1)
         .unwrap();
     let (mut s, h) = running();

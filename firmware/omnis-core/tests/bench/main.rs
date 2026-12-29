@@ -1,8 +1,9 @@
-//! Runs `device/src/bench.rs` on the host, for the check of all keys: from
-//! the commands and words that the tester sees over SWD down to the pins of
-//! the matrix. The board and the lamp are stand-ins. Each write to a column
-//! asserts that the optics and the lamp are off and that USB is steady.
-//! Time is that of embassy's mock clock, so a run is the same every time.
+//! Runs `device/src/bench.rs` on the host: the check of all keys, the lamp
+//! and the calibration, from the commands and words that the tester sees over
+//! SWD down to the pins of the matrix. The board and the lamp are stand-ins.
+//! Each write to a column asserts that the optics and the lamp are off and
+//! that USB is steady. Time is that of embassy's mock clock, so a run is the
+//! same every time.
 extern crate self as embassy_nrf;
 
 #[path = "../../../device/src/bench.rs"]
@@ -32,13 +33,19 @@ use core::{
 };
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, MockDriver, Timer};
-use omnis_core::{pins::position, supervisor::Rail};
+use omnis_core::{
+    calibration::{CHANNELS, Gains},
+    pins::position,
+    supervisor::Rail,
+};
 use std::sync::{Mutex, PoisonError};
 
 const KEYS: u32 = 0x4b45_5953;
 const TEST: u32 = 0x5445_5354;
 const MEASURE: u32 = 0x5450_3132;
 const SERVICE: u32 = 0x5345_5256;
+const PREVIEW: u32 = 0x4341_4c31;
+const SAVE: u32 = 0x4341_4c32;
 const LIGHT: u32 = 0x4c45_0000;
 /// What the README asks for once every key of a hand has been pressed.
 const ALL: [u32; 2] = [0xfd_f7ff, 0x71_f7df];
@@ -142,7 +149,7 @@ fn without_the_command_no_pin_of_the_matrix_is_touched() {
             }
             assert_eq!([27, 28, 29, 30].map(word), [0; 4]);
             // The words before them are where they were.
-            assert_eq!([2, 3, 4, 24].map(word), [3270, 5000, 1500, 96]);
+            assert_eq!([2, 3, 4, 24].map(word), [3270, 5000, 0, 96]);
             assert_eq!(word(1), u32::from(right))
         })
     }
@@ -275,13 +282,17 @@ fn faults_of_the_board_show() {
     })
 }
 
+/// Dark, and long enough for any other command to start at once.
+async fn lamp_off() {
+    assert_eq!(command(LIGHT).await, 8);
+    assert!(!light::lit());
+    pass(400).await
+}
+
 #[test]
-fn it_is_refused_without_usb_and_puts_out_a_lit_lamp() {
+fn it_puts_out_a_lit_lamp_and_waits() {
     for right in [false, true] {
         run(right, async move || {
-            with(Bench::unplug);
-            pass(20).await;
-            assert_eq!(command(KEYS).await, 10);
             assert_eq!(command(LIGHT | 50).await, 7);
             assert!(light::lit());
             // The lamp goes out at once, and the command waits for 350 ms.
@@ -290,19 +301,50 @@ fn it_is_refused_without_usb_and_puts_out_a_lit_lamp() {
             assert_eq!(word(0), KEYS);
             pass(300).await;
             assert_eq!(word(0), KEYS);
-            pass(100).await;
-            assert_eq!([word(0), word(9)], [0, 10]);
             assert!(with(Bench::untouched));
-            // USB does not start a command that waits. It ends the wait.
+            pass(100).await;
+            assert_eq!([word(0), word(9)], [0, 22]);
+            assert!(scanning());
+            // A plug or an unplug does not start a command that waits. It
+            // ends the wait.
             assert_eq!(command(LIGHT | 50).await, 7);
             command(KEYS).await;
             assert_eq!(word(0), KEYS);
-            with(Bench::plug);
+            with(Bench::unplug);
             pass(5).await;
             assert_eq!([word(0), word(9)], [0, 23]);
-            pass(500).await;
-            assert!(with(Bench::untouched));
+            at_rest().await;
+            with(Bench::plug);
+            pass(20).await;
+            at_rest().await;
             assert_eq!(command(KEYS).await, 22)
+        })
+    }
+}
+
+/// The probe must never see a board on the cell, so nothing there needs it.
+#[test]
+fn without_usb_nothing_starts() {
+    for right in [false, true] {
+        run(right, async move || {
+            // The cell carries the board on. Whether the holder reads like
+            // one or not, every command is refused.
+            with(Bench::unplug);
+            pass(20).await;
+            for cell in [Some(1500), Some(0), None] {
+                with(|b| b.cell.set(cell));
+                for v in [KEYS, PREVIEW, SAVE, TEST, MEASURE, SERVICE, 1] {
+                    assert_eq!(command(v).await, 10, "{v:#x}")
+                }
+                for v in [LIGHT | 1, LIGHT | 100] {
+                    assert_eq!(command(v).await, 19);
+                    assert!(!light::lit())
+                }
+                assert_eq!(command(LIGHT).await, 8)
+            }
+            assert!(with(Bench::untouched));
+            assert!(with(|b| b.acts.borrow().is_empty()));
+            assert_eq!(with(|b| (b.previewed.get(), b.saved.get())), (None, None))
         })
     }
 }
@@ -313,6 +355,7 @@ fn it_is_refused_while_the_optics_are_not_at_rest() {
         // A supply that has not discharged.
         with(|b| b.leak.set(100));
         assert_eq!(command(KEYS).await, 12);
+        assert_eq!(command(LIGHT | 1).await, 19);
         with(|b| b.leak.set(99));
         // The record is locked at first, as on any new board.
         assert_eq!(word(1), 2);
@@ -328,19 +371,23 @@ fn it_is_refused_while_the_optics_are_not_at_rest() {
         // At any moment of a test pulse, which goes on to its end.
         acts();
         for n in [0, 1, 5, 30, 35, 40, 100, 200] {
-            with(|b| {
-                b.send.set(Some((n, KEYS)));
-                b.answer.set(None)
-            });
-            command(TEST).await;
-            pass(60).await;
-            assert_eq!(with(|b| b.send.get()), None, "{n}");
-            assert_eq!(with(|b| b.answer.get()), Some(11), "{n}");
-            assert_eq!([word(0), word(1), word(9)], [0, 2, 1], "{n}");
-            assert_eq!(acts(), [Act::Optics; 2]);
-            command(SERVICE).await;
-            while word(1) != 1 {
-                pass(1).await
+            // Nor does the lamp light meanwhile.
+            for (v, result) in [(KEYS, 11), (LIGHT | 1, 19), (SAVE, 11)] {
+                with(|b| {
+                    b.send.set(Some((n, v)));
+                    b.answer.set(None)
+                });
+                command(TEST).await;
+                pass(60).await;
+                assert_eq!(with(|b| b.send.get()), None, "{n}");
+                assert_eq!(with(|b| b.answer.get()), Some(result), "{n}");
+                assert_eq!([word(0), word(1), word(9)], [0, 2, 1], "{n}");
+                assert_eq!(acts(), [Act::Optics; 2]);
+                assert!(!light::lit());
+                command(SERVICE).await;
+                while word(1) != 1 {
+                    pass(1).await
+                }
             }
         }
     });
@@ -357,9 +404,9 @@ fn every_command_ends_the_check_with_all_columns_low() {
         run(right, async move || {
             for (v, result) in [
                 (LIGHT, 8),
-                (LIGHT | 1, 19),
+                (LIGHT | 1, 7),
                 (1, 16),
-                (0x4341_4c32, 17),
+                (SAVE, 17),
                 (TEST, if right { 11 } else { 16 }),
                 (SERVICE, if right { 0 } else { 16 }),
             ] {
@@ -369,7 +416,11 @@ fn every_command_ends_the_check_with_all_columns_low() {
                 assert!(scanning());
                 assert_eq!(command(v).await, result, "{v:#x}");
                 assert_eq!(found(), [1; 3]);
-                at_rest().await
+                assert_eq!(light::lit(), v == LIGHT | 1);
+                at_rest().await;
+                if light::lit() {
+                    lamp_off().await
+                }
             }
             if right {
                 // The optics rise only with the columns low, which the board
@@ -521,8 +572,6 @@ fn one_wrong_reading_of_the_system_voltage_ends_the_check() {
 fn a_wrong_reading_also_drops_a_check_that_waits() {
     for right in [false, true] {
         run(right, async move || {
-            with(Bench::unplug);
-            pass(20).await;
             assert_eq!(command(LIGHT | 50).await, 7);
             command(KEYS).await;
             assert_eq!(word(0), KEYS);
@@ -623,7 +672,7 @@ fn a_command_together_with_a_fault_does_not_start() {
     }
 }
 
-/// A fault alone changes no result, and on battery the lamp still answers.
+/// A fault alone changes no result, and the lamp answers without USB too.
 #[test]
 fn a_fault_without_a_command_leaves_the_result() {
     for right in [false, true] {
@@ -635,15 +684,17 @@ fn a_fault_without_a_command_leaves_the_result() {
             pass(200).await;
             assert_eq!(word(9), 16);
             assert_eq!(command(KEYS).await, 10);
-            assert_eq!(command(LIGHT | 1).await, 7);
-            assert_eq!(command(LIGHT).await, 8)
+            assert_eq!(command(LIGHT | 1).await, 19);
+            assert_eq!(command(LIGHT).await, 8);
+            with(Bench::plug);
+            pass(20).await;
+            assert_eq!(command(LIGHT | 1).await, 7)
         })
     }
 }
 
-/// On battery, with the lamp lit or waiting to light again.
+/// The lamp lit, or waiting to light again.
 async fn lamp_on(lit: bool) {
-    with(Bench::unplug);
     pass(500).await;
     assert_eq!(command(LIGHT | 50).await, 7);
     if !lit {
@@ -657,21 +708,13 @@ async fn lamp_on(lit: bool) {
 /// dark for that reason too, but word 9 tells of the dropped command.
 #[test]
 fn a_dropped_command_keeps_its_result_when_the_lamp_goes_out() {
-    let faults: [fn(&Bench); 4] = [
-        Bench::plug,
-        |b| {
-            b.plug();
-            b.unplug()
-        },
-        |b| b.warned.set(true),
-        // The system voltage is still too low for either supply.
-        |b| {
-            b.plug();
-            b.system.set(Some(2700))
-        },
-    ];
+    // Without a cell the system voltage goes with USB.
+    let fall: fn(&Bench) = |b| {
+        b.unplug();
+        b.system.set(Some(2500))
+    };
     for right in [false, true] {
-        for fault in faults {
+        for fault in FAULTS.into_iter().chain([fall]) {
             for lit in [true, false] {
                 for v in [0, KEYS, TEST, MEASURE, SERVICE, LIGHT, LIGHT | 1, 1] {
                     run(right, async move || {
@@ -858,13 +901,13 @@ fn a_wrong_reading_during_a_test_keeps_the_lock_whatever_the_command() {
                             };
                             trip(test, what, 2).await;
                             assert!(with(|b| b.dip.get().is_none()));
-                            // The lock is still closed for a test and the
-                            // lamp, and the check of the keys leaves it.
+                            // The lock is still closed for a test, and the
+                            // check of the keys and the lamp leave it.
                             assert_eq!(self::command(test).await, 11);
-                            assert_eq!(self::command(LIGHT | 1).await, 19);
                             assert_eq!(self::command(KEYS).await, 22);
+                            assert_eq!(self::command(LIGHT | 1).await, 7);
                             assert_eq!(word(1), 2);
-                            assert_eq!(self::command(LIGHT).await, 8)
+                            lamp_off().await
                         }
                     }
                 })
@@ -935,10 +978,9 @@ fn a_fault_right_after_a_test_does_not_make_it_fail() {
     }
 }
 
-/// On battery too the limit of a check that waits for the lamp is that of
-/// USB, not the lower one of the lamp.
+/// The reading every 100 ms also counts for a check that waits for the lamp.
 #[test]
-fn a_check_that_waits_needs_the_system_voltage_of_usb() {
+fn a_check_that_waits_needs_the_system_voltage() {
     let dip = |reads, command| {
         with(|b| {
             b.dip.set(Some(Dip {
@@ -949,13 +991,7 @@ fn a_check_that_waits_needs_the_system_voltage_of_usb() {
         })
     };
     for right in [false, true] {
-        for (reads, result) in [
-            (Some(2860), 10),
-            (Some(2859), 23),
-            (Some(2750), 23),
-            (Some(2749), 23),
-            (None, 23),
-        ] {
+        for (reads, result) in [(Some(2860), 22), (Some(2859), 23), (None, 23)] {
             run(right, async move || {
                 // The command waits when the reading comes.
                 lamp_on(true).await;
@@ -971,6 +1007,7 @@ fn a_check_that_waits_needs_the_system_voltage_of_usb() {
                 assert_eq!(waits, if result == 23 { [0, 23] } else { [KEYS, 7] });
                 pass(500).await;
                 assert_eq!([word(0), word(9)], [0, result]);
+                assert_eq!(scanning(), result == 22);
                 // The command comes together with the reading. Dropped or
                 // not, it puts out the lamp.
                 lamp_on(true).await;
@@ -982,21 +1019,275 @@ fn a_check_that_waits_needs_the_system_voltage_of_usb() {
                 pass(5).await;
                 assert!(!light::lit());
                 pass(5_000).await;
-                assert_eq!([word(0), word(9)], [0, result]);
-                assert!(with(Bench::untouched))
+                assert_eq!([word(0), word(9)], [0, result])
             })
         }
-        // Other commands wait on, and the lamp itself needs only 2750 mV.
+    }
+}
+/// The lamp goes by the same limit, before it lights and while it is lit.
+#[test]
+fn the_lamp_needs_the_system_voltage_of_usb() {
+    for right in [false, true] {
+        for low in [Some(2859), Some(2725), None] {
+            run(right, async move || {
+                with(|b| b.system.set(low));
+                assert_eq!(command(LIGHT | 50).await, 20);
+                assert!(!light::lit());
+                with(|b| b.system.set(Some(2860)));
+                assert_eq!(command(LIGHT | 50).await, 7);
+                pass(1_000).await;
+                assert!(light::lit());
+                assert_eq!(word(9), 7);
+                with(|b| b.system.set(low));
+                pass(3).await;
+                assert!(!light::lit());
+                assert_eq!(word(9), 20);
+                // It does not light again by itself.
+                with(|b| b.system.set(Some(3270)));
+                for _ in 0..1_000 {
+                    pass(1).await;
+                    assert!(!light::lit())
+                }
+                // Another command does it, and the lamp ends by itself.
+                assert_eq!(command(LIGHT | 100).await, 7);
+                pass(4_500).await;
+                assert!(light::lit());
+                pass(200).await;
+                assert!(!light::lit());
+                assert_eq!(word(9), 8);
+                assert_eq!(command(LIGHT | 101).await, 16)
+            })
+        }
+    }
+}
+
+/// What the tester writes: USB, and on the right the optical rail and the
+/// die at that time.
+fn write(usb: [u32; 2], rail: [u32; 2], die: u32) {
+    let words = [
+        (21, usb[0]),
+        (17, usb[1]),
+        (23, rail[0]),
+        (19, rail[1]),
+        (26, die),
+    ];
+    for (i, v) in words {
+        OMNIS_BENCH[i].store(v, Ordering::Release)
+    }
+}
+fn records() -> [Option<Gains>; 2] {
+    with(|b| [b.previewed.get(), b.saved.get()])
+}
+/// All of the README's procedure for the right, up to the measured rail.
+/// Returns the words for the tester to copy.
+async fn measured() -> (u32, u32) {
+    ready().await;
+    write([word(13), 4950], [0; 2], 0);
+    assert_eq!(command(PREVIEW).await, 3);
+    pulse(TEST, 1, &"test").await;
+    ready().await;
+    pulse(MEASURE, 5, &"measure").await;
+    (word(15), word(25))
+}
+
+/// One session on USB with an ordinary tester seals each hand, without a
+/// cell and without anything in its place.
+#[test]
+fn one_session_on_usb_seals_the_calibration() {
+    run(false, async || {
+        write([word(13), 4950], [0; 2], 0);
+        assert_eq!(command(PREVIEW).await, 3);
+        assert_eq!(records()[1], None);
+        assert_eq!(word(10) & 4, 0);
+        OMNIS_BENCH[0].store(SAVE, Ordering::Release);
+        pass(300).await;
+        assert_eq!(word(9), 4);
+        let [preview, saved] = records();
+        assert_eq!(preview, saved);
+        let g = saved.unwrap();
+        let ppm = CHANNELS.map(|c| g.ppm(c));
+        assert_eq!(ppm, [1_000_612, 990_000, 1_000_000, 1_000_000]);
+        assert_eq!(Gains::decode(false, g.encode(false)), Some(g));
+        assert_eq!(word(10) & 4, 4)
+    });
+    run(true, async || {
+        let (nominal, die) = measured().await;
+        assert_eq!((nominal, die), (1900, 96));
+        write([5000, 4950], [nominal, 1881], die);
+        OMNIS_BENCH[0].store(SAVE, Ordering::Release);
+        pass(300).await;
+        assert_eq!(word(9), 4);
+        let g = records()[1].unwrap();
+        let ppm = CHANNELS.map(|c| g.ppm(c));
+        assert_eq!(ppm, [1_000_612, 990_000, 1_000_000, 990_000]);
+        assert_eq!(g.temperature(), 96);
+        assert_eq!(Gains::decode(true, g.encode(true)), Some(g))
+    })
+}
+
+/// A cell in the holder, or a channel that does not read, stops everything
+/// that a calibration needs. So does a cell that goes in just then.
+#[test]
+fn a_voltage_in_the_holder_refuses_the_calibration_and_the_optics() {
+    for right in [false, true] {
         run(right, async move || {
-            with(|b| b.system.set(Some(2750)));
-            lamp_on(true).await;
-            pass(1_000).await;
-            assert!(light::lit());
-            command(TEST).await;
-            pass(300).await;
-            assert_eq!([word(0), word(9)], [TEST, 7]);
+            if right {
+                let (nominal, die) = measured().await;
+                write([5000; 2], [nominal, 1900], die);
+                ready().await
+            } else {
+                write([5000; 2], [0; 2], 0)
+            }
+            let commands: &[u32] = if right {
+                &[PREVIEW, SAVE, TEST, MEASURE]
+            } else {
+                &[PREVIEW, SAVE]
+            };
+            with(|b| b.previewed.set(None));
+            for cell in [Some(300), Some(1100), Some(1500), Some(3300), None] {
+                for &v in commands {
+                    with(|b| b.cell.set(cell));
+                    assert_eq!(command(v).await, 24, "{v:#x} {cell:?}");
+                    with(|b| {
+                        b.cell.set(Some(0));
+                        b.at_cell.set(Some(|b| b.cell.set(Some(1500))))
+                    });
+                    assert_eq!(command(v).await, 24, "{v:#x} {cell:?}")
+                }
+            }
+            // The tester sees the voltage.
             pass(200).await;
-            assert_eq!([word(0), word(9)], [0, 10])
+            assert_eq!(word(4), 1500);
+            // USB that goes at this reading is what it is, not a cell.
+            for &v in commands {
+                with(|b| {
+                    b.cell.set(Some(0));
+                    b.at_cell.set(Some(Bench::unplug))
+                });
+                assert_eq!(command(v).await, 10, "{v:#x}");
+                with(Bench::plug);
+                pass(20).await
+            }
+            assert_eq!(records(), [None; 2]);
+            assert!(acts().is_empty() && with(|b| !b.powered()));
+            // What the input reads without a cell is allowed.
+            with(|b| b.cell.set(Some(299)));
+            assert_eq!(command(PREVIEW).await, 3);
+            OMNIS_BENCH[0].store(SAVE, Ordering::Release);
+            pass(300).await;
+            assert_eq!(word(9), 4)
         })
     }
+}
+
+#[test]
+fn wrong_values_and_faults_never_seal() {
+    run(true, async || {
+        let (nominal, die) = measured().await;
+        let good = ([5000, 5000], [nominal, 1900], die);
+        for (usb, rail, die) in [
+            // Never written, or the tester shows a voltage no good board has.
+            ([0; 2], [0; 2], 0),
+            ([5000, 0], good.1, die),
+            ([5000, 4590], good.1, die),
+            ([5000, 5210], good.1, die),
+            (good.0, [nominal, 0], die),
+            (good.0, [nominal, 1700], die),
+            (good.0, [nominal, 2100], die),
+            // The nominal words fit no converter.
+            ([5600, 5000], good.1, die),
+            ([65535, 5000], good.1, die),
+            (good.0, [1700, 1900], die),
+            (good.0, [65535, 1900], die),
+            // The die was too cold or too warm, or was not copied.
+            (good.0, good.1, 59),
+            (good.0, good.1, 121),
+            (good.0, good.1, 65535),
+        ] {
+            write(usb, rail, die);
+            assert_eq!(command(SAVE).await, 17, "{usb:?} {rail:?} {die}")
+        }
+        write(good.0, good.1, good.2);
+        // The system voltage does not fit the regulator, or does not read.
+        for system in [Some(3000), Some(3500), None] {
+            with(|b| b.system.set(system));
+            assert_eq!(command(SAVE).await, 17, "{system:?}")
+        }
+        with(|b| b.system.set(Some(3270)));
+        assert_eq!(records()[1], None);
+        // The flash refuses the record, or USB goes while it is written.
+        let save = async || {
+            OMNIS_BENCH[0].store(SAVE, Ordering::Release);
+            pass(300).await;
+            word(9)
+        };
+        with(|b| b.saves.set(false));
+        assert_eq!(save().await, 18);
+        with(|b| b.saves.set(true));
+        assert_eq!(records()[1], None);
+        assert_eq!(save().await, 4)
+    })
+}
+
+/// Before the optics rise the supplies, the zero reading and the die must be
+/// right.
+#[test]
+fn a_test_needs_its_supplies_and_a_zero_reading() {
+    run(true, async || {
+        ready().await;
+        for test in [TEST, MEASURE] {
+            for (system, vbus, result) in [
+                (Some(3109), 5000, 13),
+                (Some(3441), 5000, 13),
+                (None, 5000, 13),
+                (Some(3270), 4384, 14),
+                (Some(3270), 5366, 14),
+            ] {
+                with(|b| {
+                    b.system.set(system);
+                    b.vbus.set(vbus)
+                });
+                assert_eq!(command(test).await, result)
+            }
+            with(|b| {
+                b.system.set(Some(3270));
+                b.vbus.set(5000);
+                b.refreshes.set(false)
+            });
+            assert_eq!(command(test).await, 15);
+            // It is tried again every 100 ms. Until then the rail has no
+            // reading, and so counts as up.
+            pass(200).await;
+            assert_eq!(word(5), 65535);
+            for v in [test, KEYS] {
+                assert_eq!(command(v).await, 12)
+            }
+            assert_eq!(command(LIGHT | 1).await, 19);
+            with(|b| b.refreshes.set(true));
+            pass(200).await;
+            assert_eq!(word(5), 3);
+            // The rail fell only now, so the last zero reading stays. It
+            // does for the display, but not for a start.
+            with(|b| b.settled.set(false));
+            assert_eq!(command(test).await, 15);
+            assert_eq!(word(5), 3);
+            with(|b| b.settled.set(true));
+            // The capture range of the die, 15 to 30 °C.
+            for die in [Some(59), Some(121), None] {
+                with(|b| b.degrees.set(die));
+                assert_eq!(command(test).await, 21, "{die:?}")
+            }
+            with(|b| b.degrees.set(Some(96)))
+        }
+        assert_eq!(word(1), 1);
+        assert!(acts().is_empty());
+        for (system, vbus) in [(3110, 4385), (3440, 5365)] {
+            with(|b| {
+                b.system.set(Some(system));
+                b.vbus.set(vbus)
+            });
+            pulse(TEST, 1, &(system, vbus)).await;
+            ready().await
+        }
+    })
 }

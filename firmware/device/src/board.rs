@@ -11,13 +11,17 @@ use embassy_nrf::{
     pac::*,
     peripherals,
 };
+use embassy_time::Instant;
 use omnis_core::{
     calibration::{Die, Gains, WORDS as CAL_WORDS},
     journal::{Flash, WORDS},
     light::{Measurement, Sample},
     matrix::Pins,
     pins::*,
-    power::{Channel, Grant, POFCON, Reading, StoreWindow, Supply, word_fits},
+    power::{
+        Channel, Grant, POFCON, Reading, StoreWindow, Supply, ZERO_SAMPLES, ZERO_SETTLE_US, Zero,
+        word_fits,
+    },
     sensor::{self, Bus, Clock, Wire},
     supervisor::{Port, Rail},
 };
@@ -124,7 +128,7 @@ impl Pins for Matrix {
 // Long intervals use the low-frequency RTC. TIMER2 is stopped between
 // synchronous measurement windows unless a USB deadline is armed.
 pub fn now() -> u32 {
-    embassy_time::Instant::now().as_micros() as u32
+    Instant::now().as_micros() as u32
 }
 static BASE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 fn fine() -> u32 {
@@ -356,11 +360,14 @@ pub struct Board {
     provisional: bool,
     /// The last SAADC offset calibration finished in time.
     offset_ok: bool,
+    /// The zero reading of the optical supply that belongs to it.
+    zero: Option<Zero>,
+    /// Since when the optical supply is down, `None` while it may be up.
+    down: Option<Instant>,
     /// The last flash permit, for one word or erase pulse.
     grant: Option<Grant>,
     cut: u32,
     pub nominal: [u32; 4],
-    last_code: i16,
     _adc: Peri<'static, peripherals::SAADC>,
     _flash: Peri<'static, peripherals::NVMC>,
     _timer: Peri<'static, peripherals::TIMER2>,
@@ -442,10 +449,12 @@ impl Board {
             gains: read_gains(right),
             provisional: false,
             offset_ok,
+            // It may have been up until this reset.
+            zero: None,
+            down: Some(Instant::now()),
             grant: None,
             cut: 0,
             nominal: [65535; 4],
-            last_code: 0,
             _adc: adc,
             _flash: flash,
             _timer: timer,
@@ -453,6 +462,25 @@ impl Board {
         }
     }
     fn convert(&mut self, c: Channel, cut: bool) -> Option<(Reading, u32)> {
+        let i = match c {
+            Channel::System => 0,
+            Channel::Usb => 1,
+            Channel::Battery => 2,
+            Channel::Sensor => 3,
+        };
+        self.nominal[i] = u32::from(u16::MAX);
+        let (code, elapsed) = self.code(c, cut)?;
+        let (nominal, reading) = if c == Channel::Sensor {
+            let zero = self.zero?;
+            (zero.mv(code), Reading::above(zero, code, self.ppm(c)))
+        } else {
+            (c.mv(code), Reading::convert(c, code, self.ppm(c)))
+        };
+        self.nominal[i] = u32::from(nominal?);
+        Some((reading?, elapsed))
+    }
+    /// The code of one conversion, and with `cut` how long the cut took.
+    fn code(&mut self, c: Channel, cut: bool) -> Option<(i16, u32)> {
         use saadc::vals::{Gain, Psel, Tacq};
         let (source, gain) = match c {
             Channel::System => (Psel::Vdd, Gain::Gain16),
@@ -467,13 +495,6 @@ impl Board {
             20 => Tacq::_20us,
             _ => return None,
         };
-        let i = match c {
-            Channel::System => 0,
-            Channel::Usb => 1,
-            Channel::Battery => 2,
-            Channel::Sensor => 3,
-        };
-        self.nominal[i] = u32::from(u16::MAX);
         let a = SAADC;
         a.ch(0).pselp().write(|w| w.set_pselp(source));
         a.ch(0).config().write(|w| {
@@ -503,15 +524,18 @@ impl Board {
             (false, 0)
         };
         stop_adc();
-        if !valid || a.result().amount().read().0 != 1 {
+        if !valid || a.result().amount().read().0 != 1 || !self.offset_ok {
             return None;
         }
-        if !self.offset_ok {
-            return None;
+        Some((sample, elapsed))
+    }
+    /// SENS_MON right after an offset calibration, with its supply down.
+    fn measure_zero(&mut self) -> Option<Zero> {
+        let mut sum = 0;
+        for _ in 0..ZERO_SAMPLES {
+            sum += i32::from(self.code(Channel::Sensor, false)?.0)
         }
-        self.nominal[i] = u32::from(c.mv(sample)?);
-        self.last_code = sample;
-        Some((Reading::convert(c, sample, self.ppm(c))?, elapsed))
+        Zero::new(sum)
     }
     fn ppm(&self, c: Channel) -> u32 {
         self.gains.map_or(1_000_000, |g| g.ppm(c))
@@ -519,8 +543,12 @@ impl Board {
     pub fn right(&self) -> bool {
         self.right
     }
+    pub fn bench(&self) -> bool {
+        self.bench
+    }
+    /// The offset calibration and what follows it have succeeded.
     pub fn offset_ok(&self) -> bool {
-        self.offset_ok
+        self.offset_ok && (!self.right || self.zero.is_some())
     }
     /// No supply edge, stop request or missed USB deadline since `session`
     /// and `generation` were read.
@@ -540,7 +568,7 @@ impl Board {
         let supply_gen = crate::light::generation();
         let session = self.supply();
         let mut calm = kind.allowed(session) && !crate::light::lit();
-        let sampled_start_us = embassy_time::Instant::now().as_micros();
+        let sampled_start_us = Instant::now().as_micros();
         let mut codes = Some(0u32);
         for _ in 0..8 {
             calm = calm && self.steady(session, supply_gen);
@@ -548,11 +576,12 @@ impl Board {
                 break;
             };
             codes = self
-                .convert(Channel::Battery, false)
-                .map(|_| sum + self.last_code.max(0) as u32);
+                .code(Channel::Battery, false)
+                .filter(|&(code, _)| Channel::Battery.mv(code).is_some())
+                .map(|(code, _)| sum + code.max(0) as u32);
         }
         calm = calm && self.steady(session, supply_gen);
-        let sampled_end_us = embassy_time::Instant::now().as_micros();
+        let sampled_end_us = Instant::now().as_micros();
         let (num, den) = Channel::Battery.scale();
         // Never leave a previous nominal value in bench word 14.
         let codes = codes.filter(|_| calm);
@@ -871,8 +900,21 @@ impl Port for Board {
         self.gains.is_some() && !self.provisional
     }
     fn refresh_offset(&mut self) -> bool {
+        // A rail that is still falling would count as zero. Until it has
+        // settled, the calibration and the zero in use stay as they are.
+        if self.right
+            && self
+                .down
+                .is_none_or(|t| t.elapsed().as_micros() < ZERO_SETTLE_US)
+        {
+            return false;
+        }
+        self.zero = None;
         self.offset_ok = offset();
-        self.offset_ok
+        if self.right && self.offset_ok {
+            self.zero = self.measure_zero()
+        }
+        self.offset_ok()
     }
     fn reset_ok(&self) -> bool {
         self.right && (0..2).all(|i| UICR.pselreset(i).read().0 == u32::from(RESET_N))
@@ -921,6 +963,7 @@ impl Port for Board {
     #[inline(always)]
     fn set_rail(&mut self, rail: Rail) {
         assert!(self.right);
+        self.down = None;
         let (channel, pin) = match rail {
             Rail::Logic => (V18_CH, V18_EN),
             Rail::Sensor => (SENS_CH, SENS_EN),
@@ -932,6 +975,7 @@ impl Port for Board {
     fn off(&mut self) {
         if self.right {
             emergency();
+            self.fell();
             MOTION.store(false, Ordering::Release);
             crate::light::optics(false)
         }
@@ -960,6 +1004,7 @@ impl Port for Board {
             count.store(0, Ordering::Relaxed);
         }
         let result = self.convert(Channel::System, true);
+        self.fell();
         mode(MOTION_MCU, 2);
         result.map(|(v, c)| (v, c, self.cut))
     }
@@ -1052,6 +1097,11 @@ impl Board {
     }
     pub fn stored(&self) -> bool {
         read_gains(self.right).is_some()
+    }
+    /// Both enables of the optical supply have just gone low, if one of them
+    /// was up.
+    fn fell(&mut self) {
+        self.down.get_or_insert_with(Instant::now);
     }
     // Bench only, without radio. Save a complete record, seal last. Never
     // replace the installed gains until a reset reloads the readback.

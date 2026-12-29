@@ -1,4 +1,7 @@
-//! SWD mailbox. No USB enumeration, radio or automatic test pulse.
+//! SWD mailbox. No USB enumeration, radio or automatic test pulse. It works
+//! on USB without a cell, from the first power-up to the sealed calibration.
+//! The probe's signals are fixed at 3.3 V, more than a board on the cell
+//! stands, so nothing here needs or accepts a cell.
 use crate::{
     board::{Board, Matrix, clear_edges, die, now, pof_clear},
     light::{self, Lamp},
@@ -6,17 +9,25 @@ use crate::{
 use core::sync::atomic::{AtomicU32, Ordering::*};
 use embassy_time::Timer;
 use omnis_core::{
-    calibration::{CAPTURE_TEMP, Gains, recalibrate},
+    calibration::{CAPTURE_TEMP, Capture, Gains, Point, recalibrate},
     light::{CYCLES, Measurement, OPTICAL_AFTER_LIGHT_US},
     matrix::{Check, Found},
     pins::side,
-    power::{Channel::*, Reading, SYSTEM_USB_MIN_MV, vbus_ok},
+    power::{
+        CELL_ABSENT_MV, Channel::*, Reading, SENSOR_OFF_MV, SYSTEM_BENCH_MV, SYSTEM_USB_MIN_MV,
+        vbus_ok,
+    },
     sensor::Fault,
     supervisor::{State, Supervisor},
 };
 
 const TEST: u32 = 0x5445_5354;
 const MEASURE: u32 = 0x5450_3132;
+/// Derive the gains for this session only, then with the optical rail and
+/// into the flash.
+const PREVIEW: u32 = 0x4341_4c31;
+const SAVE: u32 = 0x4341_4c32;
+const SERVICE: u32 = 0x5345_5256;
 /// High half of a lamp command. The low half is 0 for dark or the number of
 /// pump cycles, 1..=100, in each dimming period of 100.
 const LIGHT: u32 = 0x4c45;
@@ -25,9 +36,10 @@ const KEYS: u32 = 0x4b45_5953;
 
 // Single-command protocol: command, status, system, USB, battery, optical,
 // peak, settled, elapsed-to-discharge, result, flags, sequence, then
-// four nominal readings, four reference values, four captured readings and
+// four nominal readings, four tester values, four captured readings and
 // the die in 0.25 °C: now, at the end of the last pulse, and as captured,
 // then the keys as `matrix::Found`: raw, stable, seen and number of scans.
+// Of the tester values and the captured readings only USB and optical count.
 #[unsafe(no_mangle)]
 pub static OMNIS_BENCH: [AtomicU32; 31] = [const { AtomicU32::new(0) }; 31];
 /// Also makes the reading current for the supervisor.
@@ -46,6 +58,45 @@ fn temperature() -> i32 {
     raw
 }
 
+/// The holder of the cell is empty. Any voltage there, or a reading that
+/// fails, refuses the command: a cell must never meet the probe, and with a
+/// fault in this channel nothing may be sealed.
+fn holder_empty(s: &mut Supervisor<Board>) -> bool {
+    s.idle()
+        .and_then(|board| board.measure_cell(Measurement::Periodic))
+        .and_then(|sample| sample.mv)
+        .is_some_and(|v| !v.at_least(CELL_ABSENT_MV))
+}
+fn rail_up(s: &mut Supervisor<Board>) -> bool {
+    s.sample(Sensor).is_none_or(|v| v.at_least(SENSOR_OFF_MV))
+}
+/// The gains from what the tester wrote and the system voltage right now.
+fn derive(s: &mut Supervisor<Board>, right: bool, preview: bool) -> Option<Gains> {
+    let word = |i: usize| OMNIS_BENCH[i].load(Acquire);
+    s.sample(System)?;
+    let mut capture = Capture {
+        system: s.idle()?.nominal[0],
+        usb: Point {
+            nominal: word(21),
+            tester: word(17),
+        },
+        sensor: Point {
+            nominal: word(23),
+            tester: word(19),
+        },
+        temperature: word(26) as i32,
+    };
+    if preview {
+        // Not measured yet. The preview never reaches the optics or the
+        // flash.
+        capture.sensor = Point {
+            nominal: 1900,
+            tester: 1900,
+        };
+        capture.temperature = CAPTURE_TEMP.0;
+    }
+    Gains::derive(right, capture)
+}
 fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
     let supply = s.supply();
     if !supply.usb || supply.transition {
@@ -54,27 +105,19 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
     if s.idle().is_none() {
         return 11;
     }
-    if right && s.sample(Sensor).is_none_or(|v| v.at_least(100)) {
+    if right && rail_up(s) {
         return 12;
     }
     if command == KEYS {
         return 22;
     }
-    if command == 0x4341_4c31 || command == 0x4341_4c32 {
-        let preview = command == 0x4341_4c31;
-        let mut nominal = core::array::from_fn(|i| OMNIS_BENCH[20 + i].load(Acquire));
-        let mut reference = core::array::from_fn(|i| OMNIS_BENCH[16 + i].load(Acquire));
-        if preview {
-            nominal[2..].copy_from_slice(&[1300, 1900]);
-            reference[2..].copy_from_slice(&[1300, 1900]);
-        }
-        // The preview never reaches the optics or the flash.
-        let captured = if preview {
-            CAPTURE_TEMP.0
-        } else {
-            OMNIS_BENCH[26].load(Acquire) as i32
-        };
-        let Some(g) = Gains::derive(right, nominal, reference, captured) else {
+    if matches!(command, PREVIEW | SAVE | TEST | MEASURE) && !holder_empty(s) {
+        // A change of the supply also leaves no reading.
+        return if steady(s) { 24 } else { 10 };
+    }
+    if matches!(command, PREVIEW | SAVE) {
+        let preview = command == PREVIEW;
+        let Some(g) = derive(s, right, preview) else {
             return 17;
         };
         let b = s.idle().unwrap();
@@ -88,7 +131,7 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
         return 16;
     }
     match command {
-        0x5345_5256 if s.state() == State::Locked => {
+        SERVICE if s.state() == State::Locked => {
             s.service(true);
             if s.state() == State::Servicing { 0 } else { 15 }
         }
@@ -102,13 +145,13 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
             if !s.temperature_ok(command == MEASURE) {
                 return 21;
             }
-            // Offset calibration with the optical rail down, right before
-            // the readings that decide the start and, for MEASURE, the
-            // calibration capture.
+            // Offset calibration and zero reading with the optical rail
+            // down, right before the readings that decide the start and, for
+            // MEASURE, the calibration capture.
             if !s.refresh_offset() {
                 return 15;
             }
-            if s.sample(System).is_none_or(|v| !v.within((3211, 3333))) {
+            if s.sample(System).is_none_or(|v| !v.within(SYSTEM_BENCH_MV)) {
                 return 13;
             }
             if s.sample(Usb).is_none_or(|v| !vbus_ok(v)) {
@@ -127,50 +170,28 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
                 None => 15,
             }
         }
-        TEST | MEASURE | 0x5345_5256 => 11,
+        TEST | MEASURE | SERVICE => 11,
         _ => 16,
     }
 }
-/// The cell, on battery also as the reading that permits light.
-fn measure(s: &mut Supervisor<Board>) -> (Option<u16>, bool) {
-    let kind = if s.supply().usb {
-        Measurement::Periodic
-    } else {
-        Measurement::Light
-    };
-    // A supply edge during the reading leaves no reading at all.
-    let Some(sample) = s.idle().and_then(|board| board.measure_cell(kind)) else {
-        return (None, false);
-    };
-    let good = kind == Measurement::Light && light::cell(sample, None);
-    (sample.mv.map(Reading::floor), good)
-}
 
-/// On battery only, as in the normal image, and never with the optical rail
-/// up. Only after a reading of at least 1150 mV, taken just now with the
-/// lamp dark. Returns the result code and the wanted pump cycles.
-fn lamp_command(
-    s: &mut Supervisor<Board>,
-    right: bool,
-    lamp: &Lamp,
-    arg: u16,
-) -> (u32, Option<u16>) {
+/// On USB only, unlike the normal image, and never with the optical rail up.
+/// Returns the result code and the wanted pump cycles.
+fn lamp_command(s: &mut Supervisor<Board>, right: bool, arg: u16) -> (u32, Option<u16>) {
     match arg {
         0 => return (8, None),
         1..=CYCLES => (),
         _ => return (16, None),
     }
-    let supply = s.supply();
-    if supply.transition
-        || supply.usb
-        || s.idle().is_none()
-        || (right && s.sample(Sensor).is_none_or(|v| v.at_least(100)))
-    {
+    if !steady(s) || s.idle().is_none() || right && rail_up(s) {
         return (19, None);
     }
-    if !lamp.lit() && !measure(s).1 {
+    if !enough(s.sample(System)) {
         return (20, None);
     }
+    // On the right the event of the plug that feeds the board stays latched
+    // and is no change, see `Board::supply`. The lamp goes by the latch.
+    clear_edges();
     (7, Some(arg))
 }
 /// Dark at once. The sequencer learns of it here, so that the rest of the
@@ -181,12 +202,12 @@ fn put_out(lamp: &mut Lamp, want: &mut Option<u16>) -> bool {
     lamp.drive(0);
     want.take().is_some()
 }
-/// This reading of the system voltage permits the check of the keys. The
-/// limit is that of USB on battery too, where a check may wait for the lamp.
+/// This reading of the system voltage permits the check of the keys, and the
+/// lamp.
 fn enough(system: Option<Reading>) -> bool {
     system.is_some_and(|v| v.at_least(SYSTEM_USB_MIN_MV))
 }
-/// The supply still permits the check of the keys.
+/// The supply permits the check of the keys, and the lamp.
 fn steady(s: &Supervisor<Board>) -> bool {
     let supply = s.supply();
     supply.usb && !supply.transition && !supply.low
@@ -255,8 +276,8 @@ pub async fn run(
         // event is dealt with here and must not stay latched.
         let changed = supply.transition || supply.low || supply.usb != usb;
         usb = supply.usb;
-        // Any supply change darkens the lamp at once. It then waits for a
-        // new reading on battery. The result of a command dropped below
+        // Any supply change darkens the lamp at once, and only another
+        // command lights it again. The result of a command dropped below
         // replaces this one.
         if changed && put_out(&mut lamp, &mut want) {
             out(9, 20)
@@ -283,7 +304,7 @@ pub async fn run(
             }
         }
         if command >> 16 == LIGHT {
-            let (code, next) = lamp_command(&mut s, right, &lamp, command as u16);
+            let (code, next) = lamp_command(&mut s, right, command as u16);
             want = next;
             out(9, code)
         } else if command != 0 {
@@ -342,11 +363,10 @@ pub async fn run(
         if right && discharge.is_some() && s.state() != State::Calibrating {
             let mv = s.sample(Sensor).map_or(u16::MAX, Reading::floor);
             out(5, u32::from(mv));
-            if mv < 100 {
+            if mv < SENSOR_OFF_MV {
                 out(8, now().wrapping_sub(discharge.take().unwrap()))
             }
         }
-        // The cell is not read while the lamp is lit.
         if lamp.lit() {
             let floor = supply.threshold();
             if s.sample(System).is_none_or(|v| !v.at_least(floor)) {
@@ -361,7 +381,8 @@ pub async fn run(
             out(24, temp as u32);
             // The optical rail is down here. A calibration that did not
             // finish, at boot, before TEST or MEASURE or here, runs again
-            // every 100 ms until one does, at any temperature.
+            // every 100 ms until one does, at any temperature. On the right
+            // so does one without its zero reading, which boot leaves out.
             let failed = s.idle().is_some_and(|b| !b.offset_ok());
             if (failed || recalibrate(baseline, temp)) && s.refresh_offset() {
                 baseline = temp
@@ -377,8 +398,12 @@ pub async fn run(
                 cancel(&mut keys, running, 0)
             }
             out(3, u32::from(s.sample(Usb).map_or(u16::MAX, Reading::floor)));
-            let cell = if lamp.lit() { None } else { measure(&mut s).0 };
-            out(4, u32::from(cell.unwrap_or(u16::MAX)));
+            // No reading while the lamp is lit.
+            let cell = s
+                .idle()
+                .and_then(|board| board.measure_cell(Measurement::Periodic))
+                .and_then(|sample| sample.mv);
+            out(4, u32::from(cell.map_or(u16::MAX, Reading::floor)));
             if right {
                 out(
                     5,
@@ -414,16 +439,7 @@ pub async fn run(
         let step = lamp.drive(want.unwrap_or(0));
         if want.is_some() && !step.shown {
             want = None;
-            out(
-                9,
-                if step.capped {
-                    8
-                } else if !s.supply().usb {
-                    20
-                } else {
-                    19
-                },
-            )
+            out(9, if step.capped { 8 } else { 20 })
         }
         if keys.on() {
             // As for the lamp, the system voltage is read before each scan.

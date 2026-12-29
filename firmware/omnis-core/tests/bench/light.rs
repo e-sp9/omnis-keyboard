@@ -1,14 +1,13 @@
 //! The lamp, with the device's sequencer and permit but without its pins.
-use crate::board::supply;
+use crate::board::{BENCH, Bench, supply};
 use embassy_time::Instant;
-use omnis_core::light::{Dark, Permit, Sample, Sequencer, Step, dark_elapsed};
+use omnis_core::light::{Dark, Permit, Sequencer, Step, dark_elapsed};
 use std::cell::Cell;
 
 thread_local! {
     static LIT: Cell<bool> = const { Cell::new(false) };
     static FELL: Cell<u64> = const { Cell::new(0) };
     static CUTS: Cell<u32> = const { Cell::new(0) };
-    static SAMPLE: Cell<Option<Sample>> = const { Cell::new(None) };
 }
 fn micros() -> u64 {
     Instant::now().as_micros()
@@ -23,12 +22,7 @@ pub fn cut() {
     if LIT.replace(false) {
         FELL.set(micros())
     }
-    CUTS.set(CUTS.get() + 1);
-    SAMPLE.set(None)
-}
-pub fn cell(sample: Sample, _request: Option<u32>) -> bool {
-    SAMPLE.set(Some(sample));
-    true
+    CUTS.set(CUTS.get() + 1)
 }
 pub fn dark_for() -> Option<Dark> {
     (!lit()).then(|| Dark {
@@ -64,15 +58,19 @@ impl Lamp {
         }
         let supply = supply();
         let permit = Permit {
+            bench: true,
             usb: supply.usb,
             low: supply.low,
-            transition: supply.transition,
-            sample: SAMPLE.get(),
+            // The lamp goes by the latches themselves, on either hand.
+            transition: BENCH.with(|b| b.detected.get() || b.removed.get()),
             supply_gen: generation(),
             ..Permit::default()
         };
         let allowed = !cut && permit.allows(micros());
         self.seq.drive(micros(), cycles, allowed, |n| {
+            if n > 0 {
+                BENCH.with(Bench::may_light)
+            }
             if LIT.replace(n > 0) && n == 0 {
                 FELL.set(micros())
             }

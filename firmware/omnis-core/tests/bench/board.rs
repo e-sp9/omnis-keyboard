@@ -9,7 +9,7 @@ use omnis_core::{
     light::{Dark, Measurement, Sample},
     matrix::Pins,
     pins::{Side, side},
-    power::{Channel, Reading, Supply},
+    power::{Channel, Reading, SYSTEM_USB_MIN_MV, Supply},
     sensor::{Bus, Clock},
     supervisor::{Port, Rail},
 };
@@ -72,6 +72,24 @@ pub struct Bench {
     pub die: Cell<bool>,
     /// SENS_MON with the optical supplies down.
     pub leak: Cell<u16>,
+    /// The chip's VBUS with USB in, and the holder of the cell.
+    pub vbus: Cell<u16>,
+    pub cell: Cell<Option<u16>>,
+    /// This happens while the holder is read.
+    pub at_cell: Cell<Option<fn(&Bench)>>,
+    /// The next offset calibrations succeed, and one has. Boot leaves out
+    /// the zero reading of the right.
+    pub refreshes: Cell<bool>,
+    pub refreshed: Cell<bool>,
+    /// The optical supply has been down long enough for a new calibration.
+    /// Otherwise the last one stays in use.
+    pub settled: Cell<bool>,
+    /// The die in 0.25 °C, if it reads.
+    pub degrees: Cell<Option<i32>>,
+    /// The flash takes a record. The last preview and the record.
+    pub saves: Cell<bool>,
+    pub previewed: Cell<Option<Gains>>,
+    pub saved: Cell<Option<Gains>>,
     /// USB goes when this many more columns have gone high.
     pub unplug_after: Cell<Option<u32>>,
     /// Closed switches as (row, column).
@@ -102,13 +120,24 @@ thread_local! {
         Bench {
             right: Cell::new(false),
             usb: Cell::new(true),
-            detected: Cell::new(false),
+            // The plug was in at reset.
+            detected: Cell::new(true),
             removed: Cell::new(false),
             warned: Cell::new(false),
             system: Cell::new(Some(3270)),
             dip: Cell::new(None),
             die: Cell::new(false),
             leak: Cell::new(3),
+            vbus: Cell::new(5000),
+            cell: Cell::new(Some(0)),
+            at_cell: Cell::new(None),
+            refreshes: Cell::new(true),
+            refreshed: Cell::new(false),
+            settled: Cell::new(true),
+            degrees: Cell::new(Some(96)),
+            saves: Cell::new(true),
+            previewed: Cell::new(None),
+            saved: Cell::new(None),
             unplug_after: Cell::new(None),
             closed: RefCell::new(Vec::new()),
             reversed: Cell::new(None),
@@ -156,6 +185,14 @@ impl Bench {
     }
     pub fn powered(&self) -> bool {
         self.optics.get() != [false; 2]
+    }
+    /// The lamp never overlaps with anything else. It needs USB and the
+    /// system voltage.
+    pub fn may_light(&self) {
+        assert!(self.usb.get(), "on the cell");
+        assert!(self.system.get() >= Some(SYSTEM_USB_MIN_MV), "too low");
+        assert!(!self.powered(), "the optics are up");
+        assert_eq!(self.high.get(), 0, "a column is high")
     }
     fn at_edge(&self, rail: Option<Rail>) {
         if let Some(snap) = self.snap.get().filter(|s| s.rail == rail) {
@@ -329,23 +366,38 @@ impl Board {
             words: vec![u32::MAX; 2 * WORDS],
         }
     }
-    pub fn preview(&mut self, _gains: Gains) {}
-    pub fn save_calibration(&mut self, _gains: Gains) -> bool {
-        false
+    pub fn preview(&mut self, gains: Gains) {
+        BENCH.with(|b| b.previewed.set(Some(gains)))
+    }
+    pub fn save_calibration(&mut self, gains: Gains) -> bool {
+        // Erasing the page takes 86 ms at least.
+        pass(100_000);
+        BENCH.with(|b| {
+            let ok = b.saves.get() && supply().usb && supply().usable();
+            if ok {
+                b.saved.set(Some(gains))
+            }
+            ok
+        })
     }
     pub fn stored(&self) -> bool {
-        false
+        BENCH.with(|b| b.saved.get().is_some())
     }
     pub fn offset_ok(&self) -> bool {
-        true
+        BENCH.with(|b| b.refreshed.get() || !b.right.get())
     }
     pub fn measure_cell(&mut self, kind: Measurement) -> Option<Sample> {
-        let supply = supply();
+        assert_eq!(kind, Measurement::Periodic, "the one allowed on USB");
         let sampled_start_us = Instant::now().as_micros();
         pass(200);
-        (kind.allowed(supply) && !light::lit()).then(|| Sample {
+        BENCH.with(|b| {
+            if let Some(event) = b.at_cell.take() {
+                event(b)
+            }
+        });
+        (kind.allowed(supply()) && !light::lit()).then(|| Sample {
             kind,
-            mv: Some(Reading::mv(1500)),
+            mv: BENCH.with(|b| b.cell.get()).map(Reading::mv),
             sampled_start_us,
             sampled_end_us: Instant::now().as_micros(),
             supply_gen: light::generation(),
@@ -399,24 +451,36 @@ impl Port for Board {
         false
     }
     fn refresh_offset(&mut self) -> bool {
-        true
+        BENCH.with(|b| {
+            assert!(!b.powered(), "no zero reading with the optics up");
+            if !b.settled.get() {
+                return false;
+            }
+            b.refreshed.set(b.refreshes.get());
+            b.refreshes.get()
+        })
     }
     fn sample(&mut self, c: Channel) -> Option<Reading> {
         pass(30);
         BENCH.with(Bench::at_reading);
-        BENCH
-            .with(|b| match c {
-                Channel::System => b.system(),
-                Channel::Usb => Some(if b.usb.get() { 5000 } else { 0 }),
-                Channel::Battery => Some(1500),
-                Channel::Sensor if !b.right.get() => None,
-                Channel::Sensor if b.optics.get()[Rail::Sensor as usize] => Some(1900),
-                Channel::Sensor => Some(b.leak.get()),
-            })
-            .map(Reading::mv)
+        let v = BENCH.with(|b| match c {
+            Channel::System => b.system(),
+            Channel::Usb => Some(if b.usb.get() { b.vbus.get() } else { 0 }),
+            Channel::Battery => panic!("only as a whole, by `measure_cell`"),
+            Channel::Sensor if !b.right.get() || !b.refreshed.get() => None,
+            Channel::Sensor if b.optics.get()[Rail::Sensor as usize] => Some(1900),
+            Channel::Sensor => Some(b.leak.get()),
+        });
+        self.nominal[match c {
+            Channel::System => 0,
+            Channel::Usb => 1,
+            Channel::Battery => 2,
+            Channel::Sensor => 3,
+        }] = v.unwrap_or(u16::MAX).into();
+        v.map(Reading::mv)
     }
     fn temperature_lasting(&self, _left: u32) -> Option<i32> {
-        Some(96)
+        BENCH.with(|b| b.degrees.get())
     }
     fn calibrated_at(&self) -> Option<i32> {
         None
