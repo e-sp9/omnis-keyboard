@@ -4,12 +4,12 @@
 use crate::{bench::OMNIS_BENCH, light};
 use embassy_time::{Duration, Instant, MockDriver};
 use omnis_core::{
-    calibration::Gains,
-    journal::{Flash, WORDS},
+    calibration::{self, Gains, PAGE_WORDS, Page},
+    journal::{ERASE_STEPS, Flash, WORDS},
     light::{Dark, Measurement, Sample},
     matrix::Pins,
     pins::{Side, side},
-    power::{Channel, Reading, SYSTEM_USB_MIN_MV, Supply},
+    power::{CELL_SETTLE_US, Channel, Holder, Reading, SYSTEM_USB_MIN_MV, Supply},
     sensor::{Bus, Clock},
     supervisor::{Port, Rail},
 };
@@ -27,6 +27,10 @@ pub enum Act {
 /// A row falls below the input threshold this long after its last column,
 /// at worst.
 const FALL_US: u32 = 16;
+/// What happens to the bench at some moment.
+pub type Event = fn(&Bench);
+/// The input of the cell follows this slowly, in µs per factor of e.
+const FILTER_US: f64 = 9_090.0;
 /// One wrong reading of the system voltage, with the next one right again.
 #[derive(Clone, Copy)]
 pub struct Dip {
@@ -72,11 +76,16 @@ pub struct Bench {
     pub die: Cell<bool>,
     /// SENS_MON with the optical supplies down.
     pub leak: Cell<u16>,
-    /// The chip's VBUS with USB in, and the holder of the cell.
+    /// The chip's VBUS with USB in.
     pub vbus: Cell<u16>,
+    /// What the input of the cell reads without the filter, if it does.
     pub cell: Cell<Option<u16>>,
-    /// This happens while the holder is read.
-    pub at_cell: Cell<Option<fn(&Bench)>>,
+    /// A cell of 1.5 V went in at this time in µs.
+    pub inserted: Cell<Option<u64>>,
+    /// Looks at that input so far. This happens at the one that comes after
+    /// so many others.
+    pub looks: Cell<u32>,
+    pub at_look: Cell<Option<(u32, Event)>>,
     /// The next offset calibrations succeed, and one has. Boot leaves out
     /// the zero reading of the right.
     pub refreshes: Cell<bool>,
@@ -86,10 +95,12 @@ pub struct Bench {
     pub settled: Cell<bool>,
     /// The die in 0.25 °C, if it reads.
     pub degrees: Cell<Option<i32>>,
-    /// The flash takes a record. The last preview and the record.
+    /// The flash does what it is told. The last preview, the page of the
+    /// record and how often it has been erased since the last word.
     pub saves: Cell<bool>,
     pub previewed: Cell<Option<Gains>>,
-    pub saved: Cell<Option<Gains>>,
+    page: RefCell<Vec<u32>>,
+    wiped: Cell<usize>,
     /// USB goes when this many more columns have gone high.
     pub unplug_after: Cell<Option<u32>>,
     /// Closed switches as (row, column).
@@ -107,6 +118,8 @@ pub struct Bench {
     high: Cell<u32>,
     fell: Cell<[Option<u32>; 4]>,
     optics: Cell<[bool; 2]>,
+    /// When the optics last went off, in µs, and after how many looks.
+    pub cut: Cell<(u64, u32)>,
     pub acts: RefCell<Vec<Act>>,
     /// While the optics are up the loop never sleeps. This command comes at
     /// the reading with this number, and the result is noted one loop later.
@@ -130,14 +143,17 @@ thread_local! {
             leak: Cell::new(3),
             vbus: Cell::new(5000),
             cell: Cell::new(Some(0)),
-            at_cell: Cell::new(None),
+            inserted: Cell::new(None),
+            looks: Cell::new(0),
+            at_look: Cell::new(None),
             refreshes: Cell::new(true),
             refreshed: Cell::new(false),
             settled: Cell::new(true),
             degrees: Cell::new(Some(96)),
             saves: Cell::new(true),
             previewed: Cell::new(None),
-            saved: Cell::new(None),
+            page: RefCell::new(Vec::new()),
+            wiped: Cell::new(0),
             unplug_after: Cell::new(None),
             closed: RefCell::new(Vec::new()),
             reversed: Cell::new(None),
@@ -148,6 +164,7 @@ thread_local! {
             high: Cell::new(0),
             fell: Cell::new([None; 4]),
             optics: Cell::new([false; 2]),
+            cut: Cell::new((0, 0)),
             acts: RefCell::new(Vec::new()),
             send: Cell::new(None),
             answer: Cell::new(None),
@@ -170,6 +187,23 @@ impl Bench {
     pub fn unplug(&self) {
         self.usb.set(false);
         self.removed.set(true)
+    }
+    /// A new cell went in 0.3 ms ago. Its input hardly shows it yet.
+    pub fn insert(&self) {
+        self.inserted.set(Some(Instant::now().as_micros() - 300))
+    }
+    pub fn take_out(&self) {
+        self.inserted.set(None)
+    }
+    /// The record that the next reset would find.
+    pub fn saved(&self) -> Option<Gains> {
+        let page = self.page.borrow();
+        Gains::decode(self.right.get(), core::array::from_fn(|i| page[i]))
+    }
+    /// The page holds something else, for the next save to erase.
+    pub fn spoil(&self) {
+        *self.page.borrow_mut() = vec![0; PAGE_WORDS];
+        self.wiped.set(0)
     }
     /// No pin of the matrix has been touched since reset.
     pub fn untouched(&self) -> bool {
@@ -232,6 +266,13 @@ impl Bench {
                 .set(Some(OMNIS_BENCH[9].load(Ordering::Acquire))),
             None => (),
         }
+    }
+    pub fn holder(&self) -> Option<u16> {
+        let filtered = self.inserted.get().map_or(0, |at| {
+            let t = (Instant::now().as_micros() - at) as f64;
+            (1500.0 * (1.0 - (-t / FILTER_US).exp())).round() as u16
+        });
+        self.cell.get().map(|v| v.max(filtered))
     }
     fn system(&self) -> Option<u16> {
         let periodic = self.die.take();
@@ -361,6 +402,7 @@ pub struct Board {
 impl Board {
     /// A new board: no calibration and no record.
     pub fn new() -> Self {
+        BENCH.with(Bench::spoil);
         Self {
             nominal: [65535; 4],
             words: vec![u32::MAX; 2 * WORDS],
@@ -369,19 +411,8 @@ impl Board {
     pub fn preview(&mut self, gains: Gains) {
         BENCH.with(|b| b.previewed.set(Some(gains)))
     }
-    pub fn save_calibration(&mut self, gains: Gains) -> bool {
-        // Erasing the page takes 86 ms at least.
-        pass(100_000);
-        BENCH.with(|b| {
-            let ok = b.saves.get() && supply().usb && supply().usable();
-            if ok {
-                b.saved.set(Some(gains))
-            }
-            ok
-        })
-    }
     pub fn stored(&self) -> bool {
-        BENCH.with(|b| b.saved.get().is_some())
+        BENCH.with(|b| b.saved().is_some())
     }
     pub fn offset_ok(&self) -> bool {
         BENCH.with(|b| b.refreshed.get() || !b.right.get())
@@ -391,17 +422,65 @@ impl Board {
         let sampled_start_us = Instant::now().as_micros();
         pass(200);
         BENCH.with(|b| {
-            if let Some(event) = b.at_cell.take() {
-                event(b)
+            b.looks.set(b.looks.get() + 1);
+            match b.at_look.get() {
+                Some((0, event)) => {
+                    b.at_look.set(None);
+                    event(b)
+                }
+                Some((n, event)) => b.at_look.set(Some((n - 1, event))),
+                None => (),
             }
         });
         (kind.allowed(supply()) && !light::lit()).then(|| Sample {
             kind,
-            mv: BENCH.with(|b| b.cell.get()).map(Reading::mv),
+            mv: BENCH.with(Bench::holder).map(Reading::mv),
             sampled_start_us,
             sampled_end_us: Instant::now().as_micros(),
             supply_gen: light::generation(),
         })
+    }
+}
+/// The page takes the full number of partial erases. Until then its words
+/// are neither what they were nor blank.
+impl Page for Board {
+    fn holder(&mut self) -> Holder {
+        Holder::judge(self.measure_cell(Measurement::Periodic).map(|s| s.mv))
+    }
+    fn settle(&mut self) {
+        pass(CELL_SETTLE_US)
+    }
+    fn wipe(&mut self) -> bool {
+        BENCH.with(|b| {
+            if !b.saves.get() || !supply().usb || !supply().usable() {
+                return false;
+            }
+            pass(2_150);
+            b.wiped.set(b.wiped.get() + 1);
+            let v = if b.wiped.get() < ERASE_STEPS {
+                0x5a5a_5a5a
+            } else {
+                u32::MAX
+            };
+            b.page.borrow_mut().fill(v);
+            true
+        })
+    }
+    fn put(&mut self, index: usize, word: u32) -> bool {
+        BENCH.with(|b| {
+            assert!(index < calibration::WORDS);
+            if !b.saves.get() || !supply().usb || !supply().usable() {
+                return false;
+            }
+            pass(100);
+            b.wiped.set(0);
+            let page = &mut b.page.borrow_mut();
+            page[index] &= word;
+            page[index] == word
+        })
+    }
+    fn at(&self, index: usize) -> u32 {
+        BENCH.with(|b| b.page.borrow()[index])
     }
 }
 impl Clock for Board {
@@ -506,7 +585,8 @@ impl Port for Board {
     fn off(&mut self) {
         BENCH.with(|b| {
             if b.powered() {
-                b.at_edge(None)
+                b.at_edge(None);
+                b.cut.set((Instant::now().as_micros(), b.looks.get()))
             }
             b.optics.set([false; 2])
         })

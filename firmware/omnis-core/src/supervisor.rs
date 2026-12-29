@@ -4,7 +4,7 @@ use crate::calibration::{self, DIE_START_LEFT_US, RUN_SPAN, START_SPAN, STOP_SPA
 use crate::journal::{self, Boot, Flash, Rotation, Step};
 use crate::light::{Dark, OPTICAL_AFTER_LIGHT_US};
 use crate::power::{
-    Channel, Channel::*, Reading, SENSOR_MV, SENSOR_OFF_MV, SYSTEM_MIN_MV, Source, Stop,
+    Channel, Channel::*, Holder, Reading, SENSOR_MV, SENSOR_OFF_MV, SYSTEM_MIN_MV, Source, Stop,
     StoreWindow, Supply, VBUS_ABSENT_MV, sensor_window,
 };
 use crate::sensor::{self, Bus, Delta, Diagnostics, Fault};
@@ -511,6 +511,25 @@ impl<P: Port> Supervisor<P> {
             });
             if steady { why } else { s.disturbance() }
         });
+    }
+    /// The bench looks for a cell while its optics are up: with one in, or if
+    /// its input does not read, they go off at once. Call it after
+    /// `tick_bench`, so that whatever that finds comes first. A change of the
+    /// supply, which leaves no reading, is a fault of its own.
+    pub fn watch_holder(&mut self, look: impl FnOnce(&mut P) -> Holder) {
+        if !self.bench || !self.powered() {
+            return;
+        }
+        let why = match look(&mut self.port) {
+            Holder::Empty => return,
+            Holder::Taken
+                if self.supply().same_session(self.active) && !self.port.interrupted() =>
+            {
+                Fault::Cell
+            }
+            _ => self.disturbance(),
+        };
+        self.fail(why)
     }
     /// `judge` has the last word on why `poll` ends the session.
     #[inline(always)]

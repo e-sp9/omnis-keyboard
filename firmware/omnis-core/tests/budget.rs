@@ -2,6 +2,11 @@
 //! own arithmetic. The calibration takes one session on USB without a cell
 //! and an ordinary tester. It and every later reading draw each error on
 //! their own, in either direction, so the errors can add instead of cancel.
+//!
+//! What the tester shows and the converter's codes are whole numbers, so all
+//! calibrations there are can be gone through one by one. Each bounds the
+//! gain of the converter and the true voltages behind a code, and those
+//! bounds are exact. No proof below depends on how fine a scan is.
 use omnis_core::calibration::{
     CAPTURE_TEMP, Capture, Gains, MODEL_SPAN, Point, RUN_SPAN, START_SPAN, STOP_SPAN, TEMP_ERROR,
     holds,
@@ -22,6 +27,10 @@ const OFFSET_MOVES: f64 = 1.0;
 const GAIN_6: (f64, f64) = (0.97, 1.03);
 const GAIN_1: (f64, f64) = (0.97, 1.04);
 const GAIN_PER_K: f64 = 200e-6;
+/// The die at the calibration is this far from the 25 °C of the data sheets
+/// at most: `CAPTURE_TEMP` and the 5 °C its sensor may be off. The README
+/// asks for the same range with USB.
+const FROM_25: f64 = 15.0;
 /// From the calibration to the use.
 const KELVIN: f64 = MODEL_SPAN as f64 / 4.0;
 
@@ -38,47 +47,94 @@ fn steps((lo, hi): (f64, f64), n: u32) -> impl Iterator<Item = f64> {
     (0..=n).map(move |i| lo + (hi - lo) * f64::from(i) / f64::from(n))
 }
 
+/// The work for every number of a range, on all processors.
+fn each(range: std::ops::RangeInclusive<u32>, work: impl Fn(u32) + Sync) {
+    let next = std::sync::atomic::AtomicU32::new(*range.start());
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(1, |n| n.get()) {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if !range.contains(&i) {
+                        break;
+                    }
+                    work(i)
+                }
+            });
+        }
+    })
+}
+
 /// A channel whose offset stays in the readings.
 struct Plain {
     channel: Channel,
-    /// Converter and divider together.
+    /// Converter and divider together, at 25 °C.
     gain: (f64, f64),
     /// Gain and divider, per kelvin.
     drift: f64,
     /// Fixed error of one reading in mV.
     fixed: f64,
 }
+/// All boards that one calibration fits.
+#[derive(Clone, Copy, Debug)]
+struct Sealed {
+    ppm: u32,
+    /// The gain of the channel at that time.
+    gain: (f64, f64),
+}
 impl Plain {
-    /// The lowest and the highest code of a true voltage.
-    fn codes(&self, gain: f64, v: f64, kelvin: f64) -> (i16, i16) {
+    /// Offset, INL and rounding of one code.
+    const CODE: f64 = OFFSET + INL + HALF;
+    /// One code in mV.
+    fn lsb(&self) -> f64 {
         let (num, den) = self.channel.scale();
-        let lsb = f64::from(num) / f64::from(den) / 4096.0;
-        let err = OFFSET + INL + HALF + gain * self.fixed / lsb;
-        let drift = self.drift * kelvin;
-        let lo = gain * (1.0 - drift) * v / lsb - err;
-        let hi = gain * (1.0 + drift) * v / lsb + err;
+        f64::from(num) / f64::from(den) / 4096.0
+    }
+    /// Every gain a good board has at the calibration.
+    fn captured(&self) -> (f64, f64) {
+        let drift = self.drift * FROM_25;
+        (self.gain.0 * (1.0 - drift), self.gain.1 * (1.0 + drift))
+    }
+    /// What the gain moves by from then to the use, as a share of itself.
+    fn moves(&self) -> f64 {
+        self.drift * KELVIN / (1.0 - self.drift * FROM_25)
+    }
+    /// The lowest and the highest code of a true voltage, with a gain that
+    /// has moved by this share.
+    fn codes(&self, gain: f64, v: f64, moved: f64) -> (i16, i16) {
+        let err = Self::CODE + gain * self.fixed / self.lsb();
+        let lo = gain * (1.0 - moved) * v / self.lsb() - err;
+        let hi = gain * (1.0 + moved) * v / self.lsb() + err;
         ((lo - 1e-6).ceil() as i16, (hi + 1e-6).floor() as i16)
     }
-    /// The lowest and the highest reading with the gains a calibration may
-    /// have left. `None` where the code is out of range, which is a fault.
-    fn reads(&self, gain: f64, v: f64, ppm: (u32, u32)) -> (Option<Reading>, Option<Reading>) {
-        let (lo, hi) = self.codes(gain, v, KELVIN);
+    /// The other way round: the lowest and the highest true voltage that can
+    /// give this code in use, on any of these boards.
+    fn behind(&self, gain: (f64, f64), code: i16) -> (f64, f64) {
+        let at = |err: f64, gain: f64| (f64::from(code) + err) * self.lsb() / gain;
         (
-            Reading::convert(self.channel, lo, ppm.0),
-            Reading::convert(self.channel, hi, ppm.1),
+            (at(-Self::CODE, gain.1) - self.fixed) / (1.0 + self.moves()) - 1e-6,
+            (at(Self::CODE, gain.0) + self.fixed) / (1.0 - self.moves()) + 1e-6,
         )
     }
-    fn nominal(&self, gain: f64, v: f64) -> (u32, u32) {
-        let (lo, hi) = self.codes(gain, v, 0.0);
-        let mv = |code| u32::from(self.channel.mv(code).unwrap());
-        (mv(lo), mv(hi))
+    /// The gains that can give this code at the calibration, for a true
+    /// voltage in this range. `None`: no good board does.
+    fn fits(&self, v: (f64, f64), code: i16) -> Option<(f64, f64)> {
+        let at = |err: f64| (f64::from(code) + err) * self.lsb();
+        let most = self.captured();
+        let gain = (
+            most.0.max(at(-Self::CODE) / (v.1 + self.fixed) - 1e-9),
+            most.1.min(at(Self::CODE) / (v.0 - self.fixed) + 1e-9),
+        );
+        (v.0 <= v.1 && gain.0 <= gain.1).then_some(gain)
     }
-}
-fn low(r: (Option<Reading>, Option<Reading>)) -> Reading {
-    r.0.unwrap()
-}
-fn high(r: (Option<Reading>, Option<Reading>)) -> Reading {
-    r.1.unwrap()
+    /// The lowest and the highest reading in use, in mV without rounding.
+    fn reads(&self, board: Sealed, v: f64) -> (f64, f64) {
+        let mv = |code: i16| f64::from(code) * self.lsb() * f64::from(board.ppm) / 1e6;
+        (
+            mv(self.codes(board.gain.0, v, self.moves()).0),
+            mv(self.codes(board.gain.1, v, self.moves()).1),
+        )
+    }
 }
 
 /// VSYS straight at the converter.
@@ -118,38 +174,46 @@ fn system_ppm(nominal: u32) -> u32 {
         .expect("a good board calibrates")
         .ppm(Channel::System)
 }
-/// The lowest and highest gain of the system channel for each converter.
-fn system() -> impl Iterator<Item = (f64, (u32, u32))> {
-    steps(SYSTEM.gain, 60).map(|gain| {
-        (
-            gain,
-            (
-                system_ppm(SYSTEM.nominal(gain, ON_USB.1).1),
-                system_ppm(SYSTEM.nominal(gain, ON_USB.0).0),
-            ),
-        )
-    })
+/// Every calibration of the system channel. No tester takes part in it.
+fn system() -> Vec<Sealed> {
+    (0..4095i16)
+        .filter_map(|code| {
+            let gain = SYSTEM.fits(ON_USB, code)?;
+            let ppm = system_ppm(SYSTEM.channel.mv(code).unwrap().into());
+            Some(Sealed { ppm, gain })
+        })
+        .collect()
 }
 #[test]
 fn the_system_voltage_needs_no_tester() {
     // The middle of the range the parts allow, so the error is the least.
     assert_eq!(f64::from(SYSTEM_REFERENCE_MV), (ON_USB.0 + ON_USB.1) / 2.0);
-    for (gain, ppm) in system() {
-        // A good board always works, on the cell and on USB.
-        for v in steps(ON_CELL, 20) {
-            let lowest = low(SYSTEM.reads(gain, v, ppm));
-            assert!(lowest.at_least(SYSTEM_MIN_MV), "{gain} {v} {lowest:?}");
-        }
-        for v in steps(ON_USB, 20) {
-            let r = SYSTEM.reads(gain, v, ppm);
-            assert!(low(r).within(SYSTEM_BENCH_MV) && high(r).within(SYSTEM_BENCH_MV));
-            assert!(low(r).at_least(SYSTEM_USB_MIN_MV));
-        }
-        // No reading claims more than there is. The time to close the stop
-        // record is budgeted from this.
-        for v in (2200..=3400).map(f64::from) {
-            let highest = high(SYSTEM.reads(gain, v, ppm)).floor();
-            assert!(f64::from(least_system(highest)) <= v * 1000.0, "{gain} {v}");
+    let boards = system();
+    assert!(boards.len() > 300);
+    for board in &boards {
+        for code in -32..=4095 {
+            // Every voltage that gives this code on such a board.
+            let (least, most) = SYSTEM.behind(board.gain, code);
+            let r = Reading::convert(Channel::System, code, board.ppm);
+            let within = |v: (f64, f64)| least <= v.1 && most >= v.0;
+            let what = format!("{board:?} {code} {least} {most}");
+            // A good board always works, on the cell and on USB.
+            if within(ON_CELL) {
+                assert!(r.unwrap().at_least(SYSTEM_MIN_MV), "{what}");
+            }
+            if within(ON_USB) {
+                assert!(r.unwrap().within(SYSTEM_BENCH_MV), "{what}");
+                assert!(r.unwrap().at_least(SYSTEM_USB_MIN_MV), "{what}");
+            }
+            // No reading claims more than there is, up to 3.4 V, more
+            // than either supply gives. The time to close the stop record is
+            // budgeted from this.
+            if let Some(r) = r.filter(|_| least <= 3400.0) {
+                assert!(
+                    f64::from(least_system(r.floor())) <= least.max(0.0) * 1000.0,
+                    "{what}"
+                );
+            }
         }
     }
     // So every limit lies above the whole band of the power-fail comparator.
@@ -168,84 +232,160 @@ const VBUS: Plain = Plain {
     // The converter's input resistance, and 10 nA of leakage.
     fixed: 11.1,
 };
+/// The regulator before the chip gives this much at most.
+const VBUS_TOP: f64 = 5110.0;
 /// The chip's VBUS on an ordinary port, 4.75 to 5.25 V at the connector of
 /// the keyboard. The board, the flat cable and the harness take up to
-/// 1.600 Ω, and the regulator before the chip gives 5.11 V at most and drops
-/// 10 mV per mA of the USB core.
+/// 1.600 Ω, and that regulator drops 10 mV per mA of the USB core.
 fn port(milliamps: f64, core: f64) -> (f64, f64) {
-    (4750.0 - milliamps * 1.6 - core * 10.0, 5110.0)
+    (4750.0 - milliamps * 1.6 - core * 10.0, VBUS_TOP)
 }
-/// The lowest and highest gain of the VBUS channel for a converter
-/// calibrated at `v`, `None` where the bench refuses every value.
-fn vbus_ppm(gain: f64, v: f64) -> Option<(u32, u32)> {
-    let nominal = VBUS.nominal(gain, v);
-    let shown = tester(v, 10.0);
-    let (least, most) = VBUS_REFERENCE_MV;
-    let shown = (shown.0.max(least.into()), shown.1.min(most.into()));
-    let ppm = |nominal, tester| {
-        let c = Capture {
-            usb: Point { nominal, tester },
-            ..middling()
-        };
-        Gains::derive(false, c)
-            .expect("a good board calibrates")
-            .ppm(Channel::Usb)
+/// Before D+: the keyboard alone.
+fn idle() -> (f64, f64) {
+    port(27.5, 0.0)
+}
+/// After it: the USB core as well.
+fn busy() -> (f64, f64) {
+    port(40.0, 7.5)
+}
+fn vbus_ppm(nominal: u32, tester: u32) -> Option<u32> {
+    let c = Capture {
+        usb: Point { nominal, tester },
+        ..middling()
     };
-    (shown.0 <= shown.1).then(|| (ppm(nominal.1, shown.0), ppm(nominal.0, shown.1)))
+    Gains::derive(false, c).map(|g| g.ppm(Channel::Usb))
 }
+/// Every good board behind this reading of a tester with digits of `digit`
+/// mV, one for each code.
+fn vbus(shown: u32, digit: f64) -> impl Iterator<Item = (i16, Sealed)> {
+    let r = f64::from(shown);
+    // The true voltages the tester can show like this.
+    let v = (
+        (r - 3.0 * digit) / 1.01,
+        ((r + 3.0 * digit) / 0.99).min(VBUS_TOP),
+    );
+    (0..4095i16).filter_map(move |code| {
+        let gain = VBUS.fits(v, code)?;
+        let nominal = Channel::Usb.mv(code).unwrap().into();
+        let ppm = vbus_ppm(nominal, shown).expect("a good board calibrates");
+        Some((code, Sealed { ppm, gain }))
+    })
+}
+/// The digit of the tester for a value in this range: 10 mV, or 1 mV on a
+/// finer one.
+fn digits(shown: u32) -> impl Iterator<Item = f64> {
+    [1.0, 10.0]
+        .into_iter()
+        .filter(move |&d| shown.is_multiple_of(d as u32))
+}
+/// Every calibration there is against every code there is. For each code the
+/// board can have any voltage in one range, and what the firmware says of
+/// the code must be right for all of that range.
 #[test]
-fn an_ordinary_port_connects_and_holds() {
-    // Before D+: the keyboard alone. After it: the USB core as well.
-    let (idle, busy) = (port(27.5, 0.0), port(40.0, 7.5));
+fn an_ordinary_port_connects_and_holds_and_no_other_does() {
+    let (idle, busy) = (idle(), busy());
     assert_eq!((idle.0, busy.0), (4706.0, 4611.0));
     // Whatever such a port gives, the tester shows a value the bench takes.
     let (lo, hi) = (tester(idle.0, 10.0).0, tester(idle.1, 10.0).1);
-    assert!(lo >= VBUS_REFERENCE_MV.0.into() && hi <= VBUS_REFERENCE_MV.1.into());
-    let mut cases = 0;
-    for gain in steps(VBUS.gain, 60) {
-        for calibrated in (4500..=5110).step_by(10).map(f64::from) {
-            let Some(ppm) = vbus_ppm(gain, calibrated) else {
-                continue;
-            };
-            cases += 1;
-            let reads = |v| VBUS.reads(gain, v, ppm);
-            for v in steps(idle, 40) {
-                for r in [low(reads(v)), high(reads(v))] {
-                    let burst = [Some(r); CONNECT_SAMPLES];
-                    assert_eq!(
-                        Source::qualify(true, burst),
-                        Source::Qualified,
-                        "{gain} {calibrated} {v} {r:?}"
-                    );
-                }
+    let (least, most) = VBUS_REFERENCE_MV;
+    assert!(lo >= least.into() && hi <= most.into());
+    // This much never connects, or does not hold, and this much never does
+    // either, well below the 5.8 V the chip stands.
+    let (unplugged, sagging, over) = (4235.0, 4150.0, 5650.0);
+    let cases = std::sync::atomic::AtomicU32::new(0);
+    each(least.into()..=most.into(), |shown| {
+        for (_, board) in digits(shown).flat_map(|digit| vbus(shown, digit)) {
+            for code in -32..=4095 {
+                let r = Reading::convert(Channel::Usb, code, board.ppm);
+                let connects = Source::qualify(true, [r; CONNECT_SAMPLES]) == Source::Qualified;
+                let keeps = r.is_some_and(|r| Source::Qualified.keep(r));
+                let (least, most) = VBUS.behind(board.gain, code);
+                let within = |v: (f64, f64)| least <= v.1 && most >= v.0;
+                let what = || format!("{shown} {board:?} {code} {r:?} {least} {most}");
+                assert!(connects || !within(idle), "{}", what());
+                assert!(keeps || !within(busy), "{}", what());
+                assert!(!connects || least > unplugged && most < over, "{}", what());
+                assert!(!keeps || least > sagging && most < over, "{}", what());
             }
-            for v in steps(busy, 40) {
-                for r in [low(reads(v)), high(reads(v))] {
-                    assert!(Source::Qualified.keep(r), "{gain} {calibrated} {v} {r:?}");
-                }
-            }
-            // Too little never connects, and does not hold.
-            for v in (0..=4240).step_by(20).map(f64::from) {
-                assert!(!high(reads(v)).at_least(VBUS_CONNECT_MV), "{gain} {v}");
-            }
-            for v in (0..=4160).step_by(20).map(f64::from) {
-                assert!(!Source::Qualified.keep(high(reads(v))), "{gain} {v}");
-            }
-            // Too much never does either, well below the 5.8 V the chip
-            // stands. The highest code of the converter is far above.
-            for v in (5650..=8000).step_by(50).map(f64::from) {
-                let r = low(reads(v));
-                assert!(!vbus_ok(r), "{gain} {calibrated} {v} {r:?}");
-                assert_eq!(
-                    Monitor::default().observe(Source::Qualified, Some(r), false),
-                    Link::Disconnect
-                );
-            }
+            cases.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-    }
-    assert!(cases > 3000);
+    });
+    println!("{cases:?} calibrations");
+    assert!(cases.into_inner() > 100_000);
+    // A reading out of range breaks a connection at the first look.
+    let over = Some(Reading::mv(VBUS_MAX_MV + 1));
+    assert_eq!(
+        Monitor::default().observe(Source::Qualified, over, false),
+        Link::Disconnect
+    );
     // What keeps D+ also connects or keeps, never the other way round.
     const { assert!(VBUS_KEEP_MV < VBUS_CONNECT_MV && VBUS_CONNECT_MV < VBUS_MAX_MV) };
+}
+/// The figures behind the limits, and the room that is left.
+#[test]
+fn the_usb_limits_lie_where_the_worst_boards_read() {
+    let found = std::sync::Mutex::new([f64::MAX, f64::MAX, 0.0, 0.0, 0.0, f64::MAX]);
+    let (least, most) = VBUS_REFERENCE_MV;
+    each(least.into()..=most.into(), |shown| {
+        for (_, board) in digits(shown).flat_map(|digit| vbus(shown, digit)) {
+            let low = |v| VBUS.reads(board, v).0;
+            let high = |v| VBUS.reads(board, v).1;
+            let mut f = found.lock().unwrap();
+            f[0] = f[0].min(low(idle().0));
+            f[1] = f[1].min(low(busy().0));
+            f[2] = f[2].max(high(VBUS_TOP));
+            f[3] = f[3].max(high(4235.0));
+            f[4] = f[4].max(high(4150.0));
+            f[5] = f[5].min(low(5650.0));
+        }
+    });
+    let found = found.into_inner().unwrap();
+    println!("{found:.2?} mV");
+    assert_eq!(
+        found.map(|v| (v * 100.0).round() / 100.0),
+        [4474.9, 4382.01, 5370.33, 4460.77, 4372.55, 5382.15]
+    );
+}
+/// Two boards with everything in the 25 K model at its end, which narrower
+/// limits (4,475, 4,385 and 5,365 mV) turned away.
+#[test]
+fn two_boards_at_the_ends_of_the_model_keep_their_usb() {
+    for (gain, true_mv, shown, captured, nominal, ppm, used_mv, code, exact) in [
+        (
+            0.95724, 4706.29, 4630, 1397, 4559, 1_015_574, 4611.0, 1323, 4384.43,
+        ),
+        (
+            0.95164, 4712.9, 4790, 1358, 4431, 1_081_020, 5110.0, 1521, 5365.43,
+        ),
+    ] {
+        // The model allows all of it.
+        let (lo, hi) = tester(true_mv, 10.0);
+        assert!((lo..=hi).contains(&shown));
+        let at = VBUS.codes(gain, true_mv, 0.0);
+        assert!((at.0..=at.1).contains(&captured), "{at:?}");
+        let at = VBUS.codes(gain, used_mv, VBUS.moves());
+        assert!((at.0..=at.1).contains(&code), "{at:?}");
+        assert!(
+            vbus(shown, 10.0).any(|(c, board)| {
+                c == captured && (board.gain.0..=board.gain.1).contains(&gain)
+            })
+        );
+        // So does the firmware.
+        assert_eq!(Channel::Usb.mv(captured), Some(nominal));
+        assert_eq!(vbus_ppm(nominal.into(), shown), Some(ppm));
+        let r = Reading::convert(Channel::Usb, code, ppm).unwrap();
+        assert!((f64::from(r.floor())..=f64::from(r.ceil())).contains(&exact));
+        let mut monitor = Monitor::default();
+        for _ in 0..10 {
+            let link = monitor.observe(Source::Qualified, Some(r), false);
+            assert_eq!(link, Link::Keep, "{r:?}");
+        }
+        if used_mv == VBUS_TOP {
+            // This one also has to connect.
+            let burst = [Some(r); CONNECT_SAMPLES];
+            assert_eq!(Source::qualify(true, burst), Source::Qualified);
+        }
+    }
 }
 
 /// The cell through a divider of two 1 % arms. Nobody measures the gain of
@@ -258,27 +398,33 @@ const CELL: Plain = Plain {
     // 10 nA of leakage.
     fixed: 10.0,
 };
+/// The lowest and the highest reading at the nominal gain. Both only move
+/// one way with the gain and with the voltage, so the ends of a range decide.
+fn cell(gain: f64, v: f64) -> (Reading, Reading) {
+    let (lo, hi) = CELL.codes(gain, v, CELL.drift * KELVIN);
+    let r = |code| Reading::convert(CELL.channel, code, 1_000_000).unwrap();
+    (r(lo), r(hi))
+}
 #[test]
 fn the_cell_limits_hold_without_a_calibration() {
     let g = Gains::derive(false, middling()).unwrap();
     let nominal = g.ppm(Channel::Battery);
     assert_eq!(nominal, 1_000_000);
-    let reads = |gain, v| CELL.reads(gain, v, (nominal, nominal));
     for gain in steps(CELL.gain, 200) {
         // A half that boots has at least 1.08 V.
-        assert!(!high(reads(gain, 1080.0)).at_least(FAINT_MV), "{gain}");
+        assert!(!cell(gain, 1080.0).1.at_least(FAINT_MV), "{gain}");
         // A cell from 1.30 V on always boots it.
         for v in steps((1300.0, 1700.0), 20) {
-            assert!(low(reads(gain, v)).at_least(FAINT_MV), "{gain} {v}");
+            assert!(cell(gain, v).0.at_least(FAINT_MV), "{gain} {v}");
         }
         // While M_load does not count towards empty, the cell keeps over
         // 1.0 V in a radio burst.
         let load = |r: Reading| under_load(Some(r.floor()), false).unwrap();
         let v = 1000.0 + f64::from(TX_SAG_MV);
-        assert!(load(high(reads(gain, v))) <= EMPTY_MV, "{gain}");
+        assert!(load(cell(gain, v).1) <= EMPTY_MV, "{gain}");
         // One from 1.25 V on never counts.
         for v in steps((1250.0, 1700.0), 20) {
-            assert!(load(low(reads(gain, v))) > EMPTY_MV, "{gain} {v}");
+            assert!(load(cell(gain, v).0) > EMPTY_MV, "{gain} {v}");
         }
     }
     // The greeting and the warning keep their distance from the limit.
@@ -291,10 +437,43 @@ fn a_cell_in_the_holder_is_never_taken_for_none() {
     // this. An alkaline cell is flat long before, and the holder without a
     // cell reads zero.
     for gain in steps(CELL.gain, 60) {
-        let at = |v| CELL.reads(gain, v, (1_000_000, 1_000_000));
-        assert!(low(at(400.0)).at_least(CELL_ABSENT_MV), "{gain}");
-        assert!(!high(at(200.0)).at_least(CELL_ABSENT_MV), "{gain}");
+        assert!(cell(gain, 400.0).0.at_least(CELL_ABSENT_MV), "{gain}");
+        assert!(!cell(gain, 200.0).1.at_least(CELL_ABSENT_MV), "{gain}");
     }
+}
+/// The input of the cell follows through a filter. This much of the time
+/// constant in ms is nominal, and with the tolerances of its parts.
+const FILTER_MS: [f64; 2] = [9.09, 12.0];
+fn filtered(v: f64, tau: f64, ms: f64) -> f64 {
+    v * (1.0 - (-ms / tau).exp())
+}
+#[test]
+fn a_cell_that_just_went_in_shows_at_the_second_look() {
+    let settle = f64::from(CELL_SETTLE_US) / 1000.0;
+    // The first look 0.3 ms after a new cell went in sees 49 mV. One look
+    // alone would let the bench go on.
+    let first = filtered(1500.0, FILTER_MS[0], 0.3);
+    assert_eq!(first.round(), 49.0);
+    for gain in steps(CELL.gain, 60) {
+        let (lo, hi) = cell(gain, first);
+        for r in [lo, hi] {
+            assert_eq!(Holder::judge(Some(Some(r))), Holder::Empty, "{gain}");
+        }
+        // The next one sees any cell from 0.7 V on, far below a flat one.
+        for tau in FILTER_MS {
+            for v in [700.0, 900.0, 1500.0, 1700.0] {
+                let (lo, _) = cell(gain, filtered(v, tau, settle));
+                let look = Holder::judge(Some(Some(lo)));
+                assert_eq!(look, Holder::Taken, "{gain} {tau} {v} {lo:?}");
+            }
+        }
+    }
+    // A reading that failed tells of no empty holder, and one that the
+    // supply ended tells nothing.
+    assert_eq!(Holder::judge(Some(None)), Holder::Taken);
+    assert_eq!(Holder::judge(None), Holder::Unknown);
+    let at = |mv| Holder::judge(Some(Some(Reading::mv(mv))));
+    assert_eq!((at(299), at(300)), (Holder::Empty, Holder::Taken));
 }
 
 /// SENS_MON. Its zero reading takes the offset out, see `Zero`.
@@ -317,23 +496,27 @@ mod sensor {
         SWING * v / FULL
     }
     pub const ZERO_ABOVE: f64 = SWING;
-    /// Leakage change of 10 nA through the divider, at the rail. A leak to
-    /// ground does not show with the rail down, so the zero reading is not
-    /// credited with it.
+    /// 10 nA through the divider, at the rail. A leak of that much, in or out
+    /// of the pin, may be there at the calibration, and it may change by as
+    /// much until the use. With the rail down it need not show, so the zero
+    /// reading is not credited with it.
     pub const LEAK: f64 = 10.0;
     /// Upper arm of the divider over its total, the weight of an error in
     /// either arm.
     const ARM: f64 = 1000.0 / 1143.0;
     /// The gain, and the divider at 100 ppm/K for the upper arm and
     /// 25 ppm/K for the lower one.
-    pub fn drift(kelvin: f64) -> f64 {
-        kelvin * (GAIN_PER_K + ARM * 125e-6)
-    }
-    /// Converter times divider, of 1 % and 0.1 % arms.
+    pub const PER_K: f64 = GAIN_PER_K + ARM * 125e-6;
+    /// Converter times divider, of 1 % and 0.1 % arms: every gain there is at
+    /// a calibration, up to `FROM_25` away from the data sheets.
     pub const GAIN: (f64, f64) = (
-        GAIN_1.0 * (1.0 - ARM * 0.011),
-        GAIN_1.1 * (1.0 + ARM * 0.0112),
+        GAIN_1.0 * (1.0 - ARM * 0.011) * (1.0 - PER_K * FROM_25),
+        GAIN_1.1 * (1.0 + ARM * 0.0112) * (1.0 + PER_K * FROM_25),
     );
+    /// What the gain moves by from then on, as a share of itself.
+    pub fn moves(kelvin: f64) -> f64 {
+        kelvin * PER_K / (1.0 - PER_K * FROM_25)
+    }
     /// The error of a code less its zero, without INL at the zero: INL at
     /// the code and two roundings.
     pub const NET: f64 = INL + HALF + HALF;
@@ -346,27 +529,6 @@ const RAIL: (f64, f64) = (1840.0, 1958.0);
 const LOW: f64 = 1700.0;
 const HIGH: f64 = 2100.0;
 
-/// The lowest and the highest `ZERO_SAMPLES`-fold net code of a true rail.
-/// `zero_inl` is the INL at the zero code. It is the same in every zero
-/// reading of one chip, at the calibration and later.
-fn net(gain: f64, v: f64, zero_inl: f64, used: bool, kelvin: f64) -> (f64, f64) {
-    let (drift, leak, moves) = if used {
-        (sensor::drift(kelvin), LEAK, OFFSET_MOVES)
-    } else {
-        (0.0, 0.0, 0.0)
-    };
-    let e = NET + moves;
-    let least = (1.0 - drift) * v - sensor::below(v) - ZERO_ABOVE - leak;
-    let most = (1.0 + drift) * v + sensor::above(v) + leak;
-    let n = f64::from(ZERO_SAMPLES);
-    (
-        n * (gain * least / LSB - e - zero_inl),
-        n * (gain * most / LSB + e - zero_inl),
-    )
-}
-fn exact(net: f64, ppm: u32) -> f64 {
-    net * LSB * f64::from(ppm) / 1e6 / f64::from(ZERO_SAMPLES)
-}
 /// The gain the bench seals for a nominal word and a tester reading.
 fn sealed_ppm(nominal: u32, tester: u32) -> Option<u32> {
     let c = Capture {
@@ -375,15 +537,70 @@ fn sealed_ppm(nominal: u32, tester: u32) -> Option<u32> {
     };
     Gains::derive(true, c).map(|g| g.ppm(Channel::Sensor))
 }
-/// The nominal word for a net sum, by the board's scale.
+/// The nominal word for a net sum of `ZERO_SAMPLES` codes.
 fn word(sum: u32) -> u32 {
-    let zero = Zero::new(0).unwrap();
-    let code = sum.div_euclid(ZERO_SAMPLES);
-    // Whole codes go through the firmware. The rest is the same formula.
-    if sum == code * ZERO_SAMPLES {
-        return zero.mv(code as i16).unwrap().into();
+    let raw = sum.div_ceil(ZERO_SAMPLES);
+    let zero = Zero::new((raw * ZERO_SAMPLES - sum) as i32).unwrap();
+    zero.mv(raw as i16).unwrap().into()
+}
+/// All boards behind one calibration: this net code, with the rail anywhere
+/// in this range. Everything here is in mV at the converter, that is before
+/// the gain is taken out. The gain, the rail, the leak and the INL at the
+/// zero are free within their limits as long as they give the code. The INL
+/// at the zero is the same in every zero reading of one chip, so what it can
+/// be here bounds what it can be later.
+struct Boards {
+    code: f64,
+    /// The rail with the charge of the sampling capacitor, without a leak.
+    rail: (f64, f64),
+    gain: (f64, f64),
+}
+/// Net error of a code at the calibration, and the INL.
+const NET_MV: f64 = NET * LSB;
+const INL_MV: f64 = INL * LSB;
+impl Boards {
+    /// `None`: no good board gives this code there.
+    fn new(sum: u32, v: (f64, f64)) -> Option<Self> {
+        if v.0 > v.1 {
+            return None;
+        }
+        let code = f64::from(sum) / f64::from(ZERO_SAMPLES) * LSB;
+        let rail = (
+            v.0 - sensor::below(v.0) - ZERO_ABOVE,
+            v.1 + sensor::above(v.1),
+        );
+        let gain = (
+            GAIN.0.max((code - NET_MV - INL_MV) / (rail.1 + LEAK)),
+            GAIN.1.min((code + NET_MV + INL_MV) / (rail.0 - LEAK)),
+        );
+        (gain.0 <= gain.1).then_some(Self { code, rail, gain })
     }
-    (f64::from(sum) * LSB / f64::from(ZERO_SAMPLES)).round() as u32
+    /// The gains that decide: both ends, and where the INL at the zero gets
+    /// to its limit. In between the reading is a straight line.
+    fn gains(&self, bend: f64) -> [f64; 3] {
+        let (lo, hi) = self.gain;
+        [lo, hi, bend.clamp(lo, hi)]
+    }
+    /// The lowest reading of a rail in use, before the gain in ppm.
+    fn least(&self, v: f64, kelvin: f64) -> f64 {
+        let seen = (1.0 - sensor::moves(kelvin)) * v - sensor::below(v) - ZERO_ABOVE - LEAK;
+        self.gains((self.code - NET_MV + INL_MV) / self.rail.1)
+            .map(|g| g * seen - (g * self.rail.1 + NET_MV - self.code).min(INL_MV))
+            .into_iter()
+            .fold(f64::MAX, f64::min)
+            - NET_MV
+            - OFFSET_MOVES * LSB
+    }
+    /// The highest.
+    fn most(&self, v: f64, kelvin: f64) -> f64 {
+        let seen = (1.0 + sensor::moves(kelvin)) * v + sensor::above(v) + LEAK;
+        self.gains((self.code + NET_MV - INL_MV) / self.rail.0)
+            .map(|g| g * seen - (g * self.rail.0 - NET_MV - self.code).max(-INL_MV))
+            .into_iter()
+            .fold(f64::MIN, f64::max)
+            + NET_MV
+            + OFFSET_MOVES * LSB
+    }
 }
 
 /// Room in mV, never rounded: a good rail over the lower and under the upper
@@ -393,90 +610,56 @@ type Margins = [f64; 4];
 fn worst(a: Margins, b: Margins) -> Margins {
     core::array::from_fn(|i| a[i].min(b[i]))
 }
-fn room(least: f64, most: f64, zero_inl: f64, kelvin: f64, ppm: u32) -> Margins {
-    let (lo, hi) = (f64::from(SENSOR_MV.0), f64::from(SENSOR_MV.1));
-    let low = |v| exact(net(least, v, zero_inl, true, kelvin).0, ppm);
-    let high = |v| exact(net(most, v, zero_inl, true, kelvin).1, ppm);
-    [
-        low(RAIL.0) - lo,
-        hi - high(RAIL.1),
-        lo - high(LOW),
-        low(HIGH) - hi,
-    ]
-}
-/// The worst margins over every converter gain and calibration rail. The
-/// calibration is a whole net sum and a whole mV of the tester, so there are
-/// finitely many. Each one bounds the converter gain that can have given it,
-/// and a reading only moves one way with the gain, so the ends of that range
-/// are the worst cases. In the INL at the zero the margins are straight
-/// lines with at most one bend, where an end meets the converter's own
-/// range, so the ends and the bends decide.
-fn margins(kelvin: f64) -> Margins {
-    let n = f64::from(ZERO_SAMPLES);
+/// The worst margins over every calibration the bench takes, and the lowest
+/// and the highest gain it seals for a good rail. Every one of those must be
+/// taken. A tester that shows a good rail can also stand on one that is just
+/// not good. The bench may take that too, and must then still refuse the bad
+/// ones. A reading only moves one way with the rail, so 1,700 mV stands for
+/// all below it and 2,100 mV for all above.
+fn margins(kelvin: f64) -> (Margins, (u32, u32)) {
     let (from, to) = SENSOR_REFERENCE_MV;
-    let next = std::sync::atomic::AtomicU32::new(from.into());
-    let work = || {
-        let mut m = [f64::MAX; 4];
-        loop {
-            let shown = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if shown > to.into() {
-                return m;
-            }
-            // True rails that the tester can show like this.
-            let r = f64::from(shown);
-            let (vmin, vmax) = ((r - 3.0) / 1.01 - 1e-6, (r + 3.0) / 0.99 + 1e-6);
-            let least_at = |c: f64, inl: f64| (c - NET + inl) * LSB / (vmax + sensor::above(vmax));
-            let most_at = |c: f64, inl: f64| {
-                (c + NET + inl) * LSB / (vmin - sensor::below(vmin) - ZERO_ABOVE)
+    let (lo, hi) = (f64::from(SENSOR_MV.0), f64::from(SENSOR_MV.1));
+    let found = std::sync::Mutex::new(([f64::MAX; 4], (u32::MAX, 0)));
+    each(from.into()..=to.into(), |shown| {
+        // True rails that the tester can show like this.
+        let r = f64::from(shown);
+        let v = ((r - 3.0) / 1.01 - 1e-6, (r + 3.0) / 0.99 + 1e-6);
+        let good = (v.0.max(RAIL.0), v.1.min(RAIL.1));
+        let (mut m, mut ppms) = ([f64::MAX; 4], (u32::MAX, 0));
+        for sum in 0..4095 * ZERO_SAMPLES {
+            let Some(any) = Boards::new(sum, v) else {
+                continue;
             };
-            for sum in 1400 * ZERO_SAMPLES..1900 * ZERO_SAMPLES {
-                let c = f64::from(sum) / n;
-                if least_at(c, -INL) > GAIN.1 || most_at(c, INL) < GAIN.0 {
-                    continue;
-                }
-                let Some(ppm) = sealed_ppm(word(sum), shown) else {
-                    continue;
-                };
-                // Where each end reaches the converter's range.
-                let bend = |at: &dyn Fn(f64, f64) -> f64, g: f64| {
-                    let (a, b) = (at(c, 0.0), at(c, 1.0));
-                    ((g - a) / (b - a)).clamp(-INL, INL)
-                };
-                for inl in [
-                    -INL,
-                    INL,
-                    bend(&least_at, GAIN.0),
-                    bend(&least_at, GAIN.1),
-                    bend(&most_at, GAIN.0),
-                    bend(&most_at, GAIN.1),
-                ] {
-                    let (least, most) = (least_at(c, inl), most_at(c, inl));
-                    if least > GAIN.1 + 1e-9 || most < GAIN.0 - 1e-9 {
-                        continue;
-                    }
-                    let (least, most) = (least.max(GAIN.0), most.min(GAIN.1));
-                    m = worst(m, room(least, most, inl, kelvin, ppm));
-                }
+            let ppm = sealed_ppm(word(sum), shown);
+            if let Some(boards) = Boards::new(sum, good) {
+                let ppm = ppm.unwrap_or_else(|| panic!("refused: {shown} {sum}"));
+                ppms = (ppms.0.min(ppm), ppms.1.max(ppm));
+                let share = f64::from(ppm) / 1e6;
+                m[0] = m[0].min(boards.least(RAIL.0, kelvin) * share - lo);
+                m[1] = m[1].min(hi - boards.most(RAIL.1, kelvin) * share);
+            }
+            if let Some(ppm) = ppm {
+                let share = f64::from(ppm) / 1e6;
+                m[2] = m[2].min(lo - any.most(LOW, kelvin) * share);
+                m[3] = m[3].min(any.least(HIGH, kelvin) * share - hi);
             }
         }
-    };
-    std::thread::scope(|s| {
-        let threads: Vec<_> = (0..std::thread::available_parallelism().map_or(1, |n| n.get()))
-            .map(|_| s.spawn(work))
-            .collect();
-        threads
-            .into_iter()
-            .map(|t| t.join().unwrap())
-            .fold([f64::MAX; 4], worst)
-    })
+        let mut f = found.lock().unwrap();
+        *f = (worst(f.0, m), (f.1.0.min(ppms.0), f.1.1.max(ppms.1)));
+    });
+    found.into_inner().unwrap()
 }
 
 /// One conversion as the board makes it: the worst codes, rounded as the
 /// converter rounds them, for an offset and an INL at the zero.
 struct Chip {
+    /// At the calibration.
     gain: f64,
     offset: f64,
     zero_inl: f64,
+    /// The leak at the calibration in mV at the rail, always in the bad
+    /// direction for what follows. Later it is `LEAK` further the other way.
+    leak: f64,
 }
 impl Chip {
     /// Eight equal codes. `up`: with the sampling capacitor full before it.
@@ -491,9 +674,9 @@ impl Chip {
     }
     fn code(&self, v: f64, up: bool, used: bool) -> i16 {
         let (drift, leak, moves) = if used {
-            (sensor::drift(KELVIN), LEAK, OFFSET_MOVES)
+            (sensor::moves(KELVIN), LEAK - self.leak, OFFSET_MOVES)
         } else {
-            (0.0, 0.0, 0.0)
+            (0.0, self.leak, 0.0)
         };
         let x = if up {
             self.gain * ((1.0 + drift) * v + sensor::above(v) + leak) / LSB + INL + moves
@@ -520,16 +703,50 @@ fn a_good_rail_always_passes_and_a_bad_one_never() {
     // The firmware lets the die move this far, by a sensor that may be off
     // by 5 °C each time: together the 25 K of the model.
     assert_eq!((RUN_SPAN, TEMP_ERROR, MODEL_SPAN), (60, 40, 100));
-    assert_eq!(KELVIN, 25.0);
+    assert_eq!((FROM_25, KELVIN), (15.0, 25.0));
+    // The capture range with the error of the sensor in one reading.
+    let off = f64::from(TEMP_ERROR) / 8.0;
+    let (cold, warm) = CAPTURE_TEMP;
+    assert_eq!(25.0 - (f64::from(cold) / 4.0 - off), FROM_25);
+    assert!(f64::from(warm) / 4.0 + off - 25.0 <= FROM_25);
     // At every change up to that, each side keeps room.
     let mut last = [f64::MAX; 4];
     for kelvin in [0.0, 5.0, 10.0, 15.0, 20.0, 25.0] {
-        let m = margins(kelvin);
-        println!("{kelvin} K: {m:.2?} mV");
+        let (m, ppms) = margins(kelvin);
+        println!("{kelvin} K: {m:.2?} mV, {ppms:?} ppm");
         assert!(m.iter().all(|&v| v > 0.0), "{kelvin} K: {m:?}");
         assert!((0..4).all(|i| m[i] <= last[i]), "{kelvin} K: {m:?}");
         last = m;
     }
+}
+/// A good board with everything at the end of its range that a narrower
+/// limit of the gain (0.93 to 1.07) refused with result 17: the lowest rail,
+/// the tester 1 % and three digits too high, the die 15 K from the data
+/// sheets and a leak of 10 nA.
+#[test]
+fn a_board_at_the_end_of_the_capture_range_calibrates() {
+    let (rail, shown, raw) = (1840.0, 1861, 1489);
+    assert_eq!(tester(rail, 1.0).1, shown);
+    let zero = Zero::new(5 * ZERO_SAMPLES as i32).unwrap();
+    // The model has boards like this one, with a gain of 0.960745 at 25 °C.
+    let sum = (raw - 5) * ZERO_SAMPLES;
+    let boards = Boards::new(sum, (rail, rail)).unwrap();
+    let gain = 0.960745 * (1.0 - sensor::PER_K * FROM_25);
+    assert!((boards.gain.0..=boards.gain.1).contains(&gain), "{gain}");
+    // It passes all three seconds of the measurement at gain 1.0.
+    let r = Reading::above(zero, raw as i16, 1_000_000).unwrap();
+    assert!(r.within(SENSOR_RAW_MV), "{r:?}");
+    let nominal = zero.mv(raw as i16).unwrap();
+    assert_eq!((nominal, word(sum)), (1738, 1738));
+    let ppm = sealed_ppm(nominal.into(), shown);
+    assert_eq!(ppm, Some(1_070_771));
+    // Sealed, it still tells good rails from bad ones 25 K later.
+    let share = 1.070771;
+    let (lo, hi) = (f64::from(SENSOR_MV.0), f64::from(SENSOR_MV.1));
+    assert!(boards.least(RAIL.0, KELVIN) * share >= lo);
+    assert!(boards.most(RAIL.1, KELVIN) * share <= hi);
+    assert!(boards.most(LOW, KELVIN) * share < lo);
+    assert!(boards.least(HIGH, KELVIN) * share > hi);
 }
 #[test]
 fn the_firmware_judges_simulated_boards_right() {
@@ -542,12 +759,16 @@ fn the_firmware_judges_simulated_boards_right() {
             (OFFSET, OFFSET),
         ] {
             for zero_inl in [-INL, 0.0, INL] {
-                let at = |offset| Chip {
-                    gain,
-                    offset,
-                    zero_inl,
-                };
-                for rail in (1840..=1958).step_by(2).map(f64::from) {
+                for (rail, leak) in (1840..=1958)
+                    .step_by(2)
+                    .flat_map(|rail| [(f64::from(rail), 0.0), (f64::from(rail), LEAK)])
+                {
+                    let at = |offset| Chip {
+                        gain,
+                        offset,
+                        zero_inl,
+                        leak,
+                    };
                     // The next offset calibration may leave another offset.
                     let (bench, normal) = (at(offset), at(later));
                     let [low, high] = [false, true].map(|up| {
@@ -594,8 +815,8 @@ fn the_firmware_judges_simulated_boards_right() {
     // Rounded to whole mV here, so up to 1 mV less than exact. No board
     // comes out worse than the bound of the test above.
     println!("{cases} boards: {found:?} mV");
-    assert_eq!(cases, 41 * 4 * 3 * 60);
-    let bound = margins(KELVIN);
+    assert_eq!(cases, 41 * 4 * 3 * 60 * 2);
+    let (bound, _) = margins(KELVIN);
     assert!((0..4).all(|i| bound[i] <= found[i] + 1.0), "{bound:?}");
 }
 #[test]
@@ -609,6 +830,7 @@ fn the_zero_reading_and_the_temperature_limit_are_both_needed() {
             gain,
             offset,
             zero_inl: 0.0,
+            leak: 0.0,
         };
         for rail in (1840..=1958).step_by(2).map(f64::from) {
             for (up, offset) in [(true, OFFSET), (false, -OFFSET)] {
@@ -628,7 +850,7 @@ fn the_zero_reading_and_the_temperature_limit_are_both_needed() {
     println!("without a zero: good up to {good}, bad from {bad} mV");
     assert!(good > bad + 10);
     // Nor would 30 K instead of 25 K.
-    let far = margins(30.0);
+    let (far, _) = margins(30.0);
     println!("30 K: {far:.2?} mV");
     assert!(far[1] < 0.0 && far[3] < 0.0);
     // Neither a reading nor the calibration tells. The checks refuse by the
@@ -671,6 +893,7 @@ fn a_zero_reading_is_the_board_s_own_or_none() {
                     gain,
                     offset: -OFFSET,
                     zero_inl,
+                    leak: 0.0,
                 };
                 let ppm = chip.seal(rail, false).unwrap();
                 let most = Zero::new(limit).unwrap();
@@ -692,7 +915,7 @@ fn a_reading_above_the_zero_is_exact() {
                 (net as f64 * LSB / 8.0).round(),
                 "{sum} {raw}"
             );
-            for ppm in [930_000, 1_000_000, 1_070_000] {
+            for ppm in [920_000, 1_000_000, 1_080_000] {
                 let v = Reading::above(zero, raw, ppm).unwrap();
                 let n = net * u128::from(num) * u128::from(ppm);
                 let d = u128::from(den) * 4096 * 8 * 1_000_000;
@@ -718,28 +941,20 @@ fn a_reading_above_the_zero_is_exact() {
 }
 #[test]
 fn every_good_rail_passes_the_bench_before_its_calibration() {
-    let (lo, hi) = SENSOR_RAW_MV;
-    let one = 1_000_000;
-    // The bench works between 15 and 30 °C, by a sensor that may be off by
-    // 5 °C: within 15 K of the 25 °C of the data sheets.
-    let kelvin = 15.0;
-    let (mut least, mut most) = (f64::MAX, 0f64);
-    for gain in steps(GAIN, 60) {
-        for zero_inl in [-INL, INL] {
-            let low = |v| exact(net(gain, v, zero_inl, true, kelvin).0, one);
-            let high = |v| exact(net(gain, v, zero_inl, true, kelvin).1, one);
-            least = least.min(low(RAIL.0));
-            most = most.max(high(RAIL.1));
-            // A short and a rail far too high are refused whatever the
-            // converter's gain.
-            assert!(high(1500.0) < f64::from(lo), "{gain}");
-            assert!(low(2220.0) > f64::from(hi), "{gain}");
-        }
-    }
+    let (lo, hi) = (f64::from(SENSOR_RAW_MV.0), f64::from(SENSOR_RAW_MV.1));
+    // The bench works in the capture range of the die, which `GAIN` allows
+    // for. A reading only moves one way with the gain and with the rail, so
+    // the ends decide.
+    let error = NET_MV + INL_MV + OFFSET_MOVES * LSB;
+    let low = |v| GAIN.0 * (v - sensor::below(v) - ZERO_ABOVE - LEAK) - error;
+    let high = |v| GAIN.1 * (v + sensor::above(v) + LEAK) + error;
+    let (least, most) = (low(RAIL.0), high(RAIL.1));
     println!("gain 1.0: {least:.1} to {most:.1} mV");
-    assert!(f64::from(lo) <= least && most <= f64::from(hi));
+    assert!(lo <= least && most <= hi);
+    // A short and a rail far too high are refused whatever the gain.
+    assert!(high(1500.0) < lo && low(2220.0) > hi);
     // The sealed limits are narrower on both sides.
-    assert!(SENSOR_MV.0 > lo && SENSOR_MV.1 < hi);
+    const { assert!(SENSOR_MV.0 > SENSOR_RAW_MV.0 && SENSOR_MV.1 < SENSOR_RAW_MV.1) };
 }
 #[test]
 fn the_calibration_takes_every_good_board_and_nothing_far_off() {
@@ -757,8 +972,8 @@ fn the_calibration_takes_every_good_board_and_nothing_far_off() {
         point(1900, 2100),
         point(1900, 0),
         // The nominal word does not fit the tester's.
-        point(1775, 1900),
-        point(2044, 1900),
+        point(1759, 1900),
+        point(2066, 1900),
         point(0, 1900),
         point(65535, 1900),
         point(u32::MAX, 1900),

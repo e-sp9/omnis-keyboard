@@ -1284,7 +1284,7 @@ fn locked_by_temperature(s: &mut Supervisor<Fixture>, h: &Stimulus, case: &str) 
 #[test]
 fn a_rail_that_reads_good_only_by_the_heat_never_closes_clean() {
     // Sealed at 15 °C and now at 35 °C, up to 30 K apart with both sensor
-    // errors. A rail of 2,100 mV can read 2,026.3 mV there, inside the
+    // errors. A rail of 2,100 mV can read 2,025.0 mV there, inside the
     // window: the worst board of `tests/budget.rs`.
     let v = Reading::mv(2027);
     assert!(v.within(SENSOR_MV));

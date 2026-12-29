@@ -1,7 +1,9 @@
 //! SWD mailbox. No USB enumeration, radio or automatic test pulse. It works
 //! on USB without a cell, from the first power-up to the sealed calibration.
 //! The probe's signals are fixed at 3.3 V, more than a board on the cell
-//! stands, so nothing here needs or accepts a cell.
+//! stands, so nothing here needs or accepts a cell. The input of the cell
+//! takes milliseconds to show one that has just gone in, so it is read
+//! before, during and after everything that needs an empty holder.
 use crate::{
     board::{Board, Matrix, clear_edges, die, now, pof_clear},
     light::{self, Lamp},
@@ -9,13 +11,13 @@ use crate::{
 use core::sync::atomic::{AtomicU32, Ordering::*};
 use embassy_time::Timer;
 use omnis_core::{
-    calibration::{CAPTURE_TEMP, Capture, Gains, Point, recalibrate},
+    calibration::{CAPTURE_TEMP, Capture, Gains, Page, Point, Saved, recalibrate},
     light::{CYCLES, Measurement, OPTICAL_AFTER_LIGHT_US},
     matrix::{Check, Found},
     pins::side,
     power::{
-        CELL_ABSENT_MV, Channel::*, Reading, SENSOR_OFF_MV, SYSTEM_BENCH_MV, SYSTEM_USB_MIN_MV,
-        vbus_ok,
+        CELL_LOOK_US, CELL_SETTLE_US, Channel::*, Holder, Reading, SENSOR_OFF_MV, SYSTEM_BENCH_MV,
+        SYSTEM_USB_MIN_MV, vbus_ok,
     },
     sensor::Fault,
     supervisor::{State, Supervisor},
@@ -33,6 +35,14 @@ const SERVICE: u32 = 0x5345_5256;
 const LIGHT: u32 = 0x4c45;
 /// Scan the keys until the next command, on either hand.
 const KEYS: u32 = 0x4b45_5953;
+/// Results that end a test early, or replace its good one. They drop every
+/// command written up to then: a fault, and a cell in the holder.
+const FAILED: u32 = 2;
+const CELL: u32 = 24;
+/// The good result of a test and when its optics went off. It is out only
+/// once a look at the holder `CELL_SETTLE_US` later has shown that no cell
+/// went in before the end.
+type Passed = Option<(u32, u32)>;
 
 // Single-command protocol: command, status, system, USB, battery, optical,
 // peak, settled, elapsed-to-discharge, result, flags, sequence, then
@@ -58,14 +68,21 @@ fn temperature() -> i32 {
     raw
 }
 
-/// The holder of the cell is empty. Any voltage there, or a reading that
-/// fails, refuses the command: a cell must never meet the probe, and with a
-/// fault in this channel nothing may be sealed.
+/// These need an empty holder. Any voltage there, or a reading that fails,
+/// refuses them: a cell must never meet the probe, and with a fault in this
+/// channel nothing may be sealed.
+fn needs_no_cell(command: u32) -> bool {
+    matches!(command, PREVIEW | SAVE | TEST | MEASURE)
+}
+/// No cell was in when the command came. That takes two looks: the second
+/// one, `CELL_SETTLE_US` later, also shows a cell that had just gone in.
 fn holder_empty(s: &mut Supervisor<Board>) -> bool {
-    s.idle()
-        .and_then(|board| board.measure_cell(Measurement::Periodic))
-        .and_then(|sample| sample.mv)
-        .is_some_and(|v| !v.at_least(CELL_ABSENT_MV))
+    s.idle().is_some_and(|board| {
+        board.holder() == Holder::Empty && {
+            board.settle();
+            board.holder() == Holder::Empty
+        }
+    })
 }
 fn rail_up(s: &mut Supervisor<Board>) -> bool {
     s.sample(Sensor).is_none_or(|v| v.at_least(SENSOR_OFF_MV))
@@ -111,9 +128,9 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
     if command == KEYS {
         return 22;
     }
-    if matches!(command, PREVIEW | SAVE | TEST | MEASURE) && !holder_empty(s) {
+    if needs_no_cell(command) && !holder_empty(s) {
         // A change of the supply also leaves no reading.
-        return if steady(s) { 24 } else { 10 };
+        return if steady(s) { CELL } else { 10 };
     }
     if matches!(command, PREVIEW | SAVE) {
         let preview = command == PREVIEW;
@@ -125,7 +142,11 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
             b.preview(g);
             return 3;
         }
-        return if b.save_calibration(g) { 4 } else { 18 };
+        return match g.save(right, b) {
+            Saved::Sealed => 4,
+            Saved::Cell => CELL,
+            Saved::Failed => 18,
+        };
     }
     if !right {
         return 16;
@@ -166,7 +187,7 @@ fn accept(s: &mut Supervisor<Board>, right: bool, command: u32) -> u32 {
             // supply changed around the first edge.
             match s.fault {
                 _ if started => 0,
-                Some(_) => 2,
+                Some(_) => FAILED,
                 None => 15,
             }
         }
@@ -214,8 +235,9 @@ fn steady(s: &Supervisor<Board>) -> bool {
 }
 /// A fault of the supply has ended the check, or come together with a
 /// command. No command written up to now may start once the fault has passed,
-/// not even one that waits for the lamp. The tester writes it again.
-fn cancel(keys: &mut Check, running: bool, taken: u32) {
+/// not even one that waits for the lamp. The tester writes it again. What
+/// this tells of a command replaces the result of a test before it.
+fn cancel(keys: &mut Check, passed: &mut Passed, running: bool, taken: u32) {
     keys.stop(&mut Matrix);
     let command = match OMNIS_BENCH[0].swap(0, AcqRel) {
         0 => taken,
@@ -228,6 +250,7 @@ fn cancel(keys: &mut Check, running: bool, taken: u32) {
         _ if command >> 16 == LIGHT => 19,
         _ => 10,
     };
+    *passed = None;
     OMNIS_BENCH[9].store(code, Release)
 }
 fn publish(keys: Found) {
@@ -252,10 +275,17 @@ pub async fn run(
     let mut last = now().wrapping_sub(100_000);
     let mut warned = false;
     let mut usb = s.supply().usb;
+    let mut passed: Passed = None;
+    // The last look at the holder during a test.
+    let mut looked = last;
     loop {
-        // This pass has ended a test with result 2.
-        let mut failed = false;
-        let mut command = OMNIS_BENCH[0].swap(0, AcqRel);
+        // `FAILED` or `CELL`, once this pass has ended a test with it.
+        let mut failed = None;
+        // A test goes on until its result is out. Commands wait until then.
+        let mut command = match passed {
+            None => OMNIS_BENCH[0].swap(0, AcqRel),
+            Some(_) => 0,
+        };
         let running = keys.on();
         if command != 0 {
             // Any command ends the check, so nothing else ever runs with a
@@ -294,13 +324,13 @@ pub async fn run(
                 // of a command, and the end of this pass drops what is in
                 // the mailbox.
                 command = 0;
-                failed = true;
-                discharge = Some(now());
-                out(9, 2)
+                failed = Some(FAILED);
+                discharge = Some(now())
             } else if changed || running {
                 // Only now, so that a command written before the latches
                 // were clear is dropped too.
-                cancel(&mut keys, running, core::mem::take(&mut command))
+                let command = core::mem::take(&mut command);
+                cancel(&mut keys, &mut passed, running, command)
             }
         }
         if command >> 16 == LIGHT {
@@ -328,7 +358,7 @@ pub async fn run(
                 if command == KEYS && code == 22 {
                     publish(keys.start(&mut Matrix))
                 }
-                failed = code == 2;
+                failed = (code == FAILED).then_some(code);
                 out(9, code)
             }
         }
@@ -342,6 +372,12 @@ pub async fn run(
         if energized {
             let before = now();
             s.tick_bench();
+            // Only then, so that a fault of the supply or of the optics has
+            // the first word.
+            if s.powered() && now().wrapping_sub(looked) >= CELL_LOOK_US {
+                looked = now();
+                s.watch_holder(Board::holder)
+            }
             let mv = u32::from(s.last_sensor.map_or(u16::MAX, Reading::floor));
             peak = peak.max(mv);
             out(6, peak);
@@ -351,13 +387,26 @@ pub async fn run(
                 out(15, s.idle().unwrap().nominal[3]);
                 out(25, temperature() as u32);
                 out(7, mv);
-                let result = match s.fault {
-                    Some(Fault::Simulated) => 1,
-                    Some(Fault::MeasurementComplete) => 5,
-                    _ => 2,
-                };
-                failed = result == 2;
-                out(9, result);
+                match s.fault {
+                    Some(Fault::Simulated) => passed = Some((1, now())),
+                    Some(Fault::MeasurementComplete) => passed = Some((5, now())),
+                    Some(Fault::Cell) => failed = Some(CELL),
+                    _ => failed = Some(FAILED),
+                }
+            }
+        }
+        if let Some((result, cut)) = passed
+            && now().wrapping_sub(cut) >= CELL_SETTLE_US
+        {
+            match s.idle().map_or(Holder::Unknown, Board::holder) {
+                Holder::Empty => {
+                    passed = None;
+                    out(9, result)
+                }
+                Holder::Taken => failed = Some(CELL),
+                // The next pass deals with the change of the supply. One of
+                // those after it can read again, with or without USB.
+                Holder::Unknown => (),
             }
         }
         if right && discharge.is_some() && s.state() != State::Calibrating {
@@ -383,8 +432,8 @@ pub async fn run(
             // finish, at boot, before TEST or MEASURE or here, runs again
             // every 100 ms until one does, at any temperature. On the right
             // so does one without its zero reading, which boot leaves out.
-            let failed = s.idle().is_some_and(|b| !b.offset_ok());
-            if (failed || recalibrate(baseline, temp)) && s.refresh_offset() {
+            let again = s.idle().is_some_and(|b| !b.offset_ok());
+            if (again || recalibrate(baseline, temp)) && s.refresh_offset() {
                 baseline = temp
             }
             let system = s.sample(System);
@@ -395,15 +444,33 @@ pub async fn run(
             if !enough(system) && (keys.on() || OMNIS_BENCH[0].load(Acquire) == KEYS) {
                 let running = keys.on();
                 put_out(&mut lamp, &mut want);
-                cancel(&mut keys, running, 0)
+                cancel(&mut keys, &mut passed, running, 0)
             }
             out(3, u32::from(s.sample(Usb).map_or(u16::MAX, Reading::floor)));
             // No reading while the lamp is lit.
             let cell = s
                 .idle()
                 .and_then(|board| board.measure_cell(Measurement::Periodic))
-                .and_then(|sample| sample.mv);
-            out(4, u32::from(cell.map_or(u16::MAX, Reading::floor)));
+                .map(|sample| sample.mv);
+            out(
+                4,
+                u32::from(cell.flatten().map_or(u16::MAX, Reading::floor)),
+            );
+            if Holder::judge(cell) == Holder::Taken {
+                // For a result that is not out yet, and for a command that
+                // waits for the lamp.
+                let waits = OMNIS_BENCH[0].load(Acquire);
+                if passed.is_some() {
+                    failed = Some(CELL)
+                } else if needs_no_cell(waits)
+                    && steady(&s)
+                    && OMNIS_BENCH[0]
+                        .compare_exchange(waits, 0, AcqRel, Acquire)
+                        .is_ok()
+                {
+                    out(9, CELL)
+                }
+            }
             if right {
                 out(
                     5,
@@ -446,14 +513,15 @@ pub async fn run(
             let system = enough(s.sample(System));
             match keys.scan(&mut Matrix, || system && steady(&s)) {
                 Some(found) => publish(found),
-                None => cancel(&mut keys, true, 0),
+                None => cancel(&mut keys, &mut passed, true, 0),
             }
         }
-        if failed {
+        if let Some(result) = failed {
             // Whatever ended the test, with or without a latch: no command
             // written up to now may lift the lock or start anything. The
             // tester writes it again after seeing the result.
-            out(9, 2);
+            passed = None;
+            out(9, result);
             OMNIS_BENCH[0].store(0, Release)
         }
         light::guard(want.is_some());

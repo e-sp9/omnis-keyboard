@@ -146,7 +146,7 @@ fn the_burst_asks_for_more_than_the_monitor() {
         b
     };
     let (connect, keep, max) = (VBUS_CONNECT_MV, VBUS_KEEP_MV, VBUS_MAX_MV);
-    assert_eq!((connect, keep, max, CONNECT_SAMPLES), (4475, 4385, 5365, 8));
+    assert_eq!((connect, keep, max, CONNECT_SAMPLES), (4465, 4375, 5380, 8));
     let q = |b| Source::qualify(true, b);
     assert_eq!(q(burst(connect, Some(connect))), Source::Qualified);
     assert_eq!(q(burst(max, Some(max))), Source::Qualified);
@@ -440,7 +440,7 @@ fn calibration_is_side_specific_and_sealed() {
         (2, 940_000, 1_060_000),
         (4, 910_000, 1_090_000),
         (6, 1_000_000, 1_000_000),
-        (8, 930_000, 1_070_000),
+        (8, 920_000, 1_080_000),
     ] {
         for (ppm, ok) in [(lo - 1, false), (lo, true), (hi, true), (hi + 1, false)] {
             let mut w = words;

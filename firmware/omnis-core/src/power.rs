@@ -179,18 +179,19 @@ pub const SYSTEM_BENCH_MV: (u16, u16) = (3110, 3440);
 
 /// VBUS_MON readings without a test load, calibrated with a tester of 1 %
 /// and three digits. Every reading of the connect burst, with D+ still off,
-/// must reach this. A port of 4.75 V, less the drop to the chip, always
-/// does.
-pub const VBUS_CONNECT_MV: u16 = 4475;
+/// must reach this. A port of 4.75 V, less the drop to the chip, reads
+/// 4,474.9 mV at the very least. `tests/budget.rs` finds that and the two
+/// figures below from every code and every tester reading there is.
+pub const VBUS_CONNECT_MV: u16 = 4465;
 /// The readings that keep D+, under the load of the USB core. The same port
-/// always holds this too. At worst the chip then sees 4.17 V, less than the
-/// 4.35 V it is specified for: USB may fail there, but nothing is damaged.
-/// USB flash work, erase included, and the bench pulse use this window: they
-/// need the 3.3 V regulator and not the USB core.
-pub const VBUS_KEEP_MV: u16 = 4385;
-/// No good board reads more, and 5.65 V or more is always refused. The chip
-/// stands 5.8 V.
-pub const VBUS_MAX_MV: u16 = 5365;
+/// then reads 4,382.0 mV or more. At worst this lets the chip see 4.15 V,
+/// less than the 4.35 V it is specified for: USB may fail there, but nothing
+/// is damaged. USB flash work, erase included, and the bench pulse use this
+/// window: they need the 3.3 V regulator and not the USB core.
+pub const VBUS_KEEP_MV: u16 = 4375;
+/// No good board on such a port reads more than 5,370.4 mV, and 5.65 V or
+/// more is always refused. The chip stands 5.8 V.
+pub const VBUS_MAX_MV: u16 = 5380;
 /// Readings in one connect burst.
 pub const CONNECT_SAMPLES: usize = 8;
 pub fn vbus_ok(v: Reading) -> bool {
@@ -474,8 +475,37 @@ pub const FAINT_MV: u16 = 1190;
 /// over 1.0 V in a radio burst, whatever the errors.
 pub const EMPTY_MV: u16 = 1105;
 /// The periodic reading on USB below this: no cell is in. The bench drives
-/// the optics and saves a calibration only then.
+/// the optics and saves a calibration only then, see `Holder`.
 pub const CELL_ABSENT_MV: u16 = 300;
+/// The input of the cell follows through a filter of 9.1 ms per factor of e,
+/// 12 ms at most. A cell of 0.7 V or more that has been in for this long
+/// always reads `CELL_ABSENT_MV` or more. One of 1.5 V that went in 0.3 ms
+/// ago reads 49 mV, so a single reading proves nothing about now, only
+/// about this long ago.
+pub const CELL_SETTLE_US: u32 = 10_000;
+/// While the bench drives the optics it looks at that input this often.
+pub const CELL_LOOK_US: u32 = 1_000;
+/// What one look at the input of the cell tells the bench.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holder {
+    /// No cell was in `CELL_SETTLE_US` ago.
+    Empty,
+    /// A cell, or a reading that failed: with a fault in this channel
+    /// nobody can tell.
+    Taken,
+    /// The supply changed meanwhile, so there is no reading at all.
+    Unknown,
+}
+impl Holder {
+    /// `reading`: `None` if the supply ended it, `Some(None)` if it failed.
+    pub fn judge(reading: Option<Option<Reading>>) -> Self {
+        match reading {
+            None => Self::Unknown,
+            Some(Some(v)) if !v.at_least(CELL_ABSENT_MV) => Self::Empty,
+            Some(_) => Self::Taken,
+        }
+    }
+}
 #[derive(Default)]
 pub struct Battery {
     warn: u8,

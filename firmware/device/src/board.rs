@@ -13,14 +13,14 @@ use embassy_nrf::{
 };
 use embassy_time::Instant;
 use omnis_core::{
-    calibration::{Die, Gains, WORDS as CAL_WORDS},
+    calibration::{Die, Gains, Page},
     journal::{Flash, WORDS},
     light::{Measurement, Sample},
     matrix::Pins,
     pins::*,
     power::{
-        Channel, Grant, POFCON, Reading, StoreWindow, Supply, ZERO_SAMPLES, ZERO_SETTLE_US, Zero,
-        word_fits,
+        CELL_SETTLE_US, Channel, Grant, Holder, POFCON, Reading, StoreWindow, Supply, ZERO_SAMPLES,
+        ZERO_SETTLE_US, Zero, word_fits,
     },
     sensor::{self, Bus, Clock, Wire},
     supervisor::{Port, Rail},
@@ -1103,24 +1103,23 @@ impl Board {
     fn fell(&mut self) {
         self.down.get_or_insert_with(Instant::now);
     }
-    // Bench only, without radio. Save a complete record, seal last. Never
-    // replace the installed gains until a reset reloads the readback.
-    pub fn save_calibration(&mut self, gains: Gains) -> bool {
-        for _ in 0..omnis_core::journal::ERASE_STEPS {
-            if !self.supply().usb || !self.permit(true) || !self.partial(CALIBRATION) {
-                return false;
-            }
-        }
-        if (0..1024).any(|i| read_word(CALIBRATION + 4 * i) != u32::MAX) {
-            return false;
-        }
-        let words: [u32; CAL_WORDS] = gains.encode(self.right);
-        for (i, w) in words.into_iter().enumerate() {
-            if !self.supply().usb || !self.permit(false) || !self.program_at(CALIBRATION + i * 4, w)
-            {
-                return false;
-            }
-        }
-        read_gains(self.right) == Some(gains)
+}
+/// `Gains::save` runs on this, in the bench image only. Every step checks the
+/// supply right before it, and USB must be in.
+impl Page for Board {
+    fn holder(&mut self) -> Holder {
+        Holder::judge(self.measure_cell(Measurement::Periodic).map(|s| s.mv))
+    }
+    fn settle(&mut self) {
+        wait(CELL_SETTLE_US)
+    }
+    fn wipe(&mut self) -> bool {
+        self.supply().usb && self.permit(true) && self.partial(CALIBRATION)
+    }
+    fn put(&mut self, index: usize, word: u32) -> bool {
+        self.supply().usb && self.permit(false) && self.program_at(CALIBRATION + index * 4, word)
+    }
+    fn at(&self, index: usize) -> u32 {
+        read_word(CALIBRATION + index * 4)
     }
 }

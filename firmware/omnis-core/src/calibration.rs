@@ -1,7 +1,8 @@
 //! A sealed, side-specific one-point calibration record. Gain is in ppm, the
 //! die temperature of the optical capture in 0.25 °C. All of it comes from
 //! one session on USB without a cell, with an ordinary tester.
-use crate::power::{Channel, SENSOR_REFERENCE_MV, SYSTEM_REFERENCE_MV, VBUS_REFERENCE_MV};
+use crate::journal::ERASE_STEPS;
+use crate::power::{Channel, Holder, SENSOR_REFERENCE_MV, SYSTEM_REFERENCE_MV, VBUS_REFERENCE_MV};
 pub const CHANNELS: [Channel; 4] = [
     Channel::System,
     Channel::Usb,
@@ -9,20 +10,23 @@ pub const CHANNELS: [Channel; 4] = [
     Channel::Sensor,
 ];
 pub const WORDS: usize = 13;
+/// The page that holds a record.
+pub const PAGE_WORDS: usize = 1024;
 /// Records without a temperature, or with an optical gain captured without
 /// the zero reading, had other seals. They no longer decode, so such a half
 /// counts as uncalibrated.
 const SEAL: u32 = 0x4144_4304;
 /// The gains a good board can need, in the order of `CHANNELS`: the
-/// converter's gain, the divider and the error of the reference together.
-/// Anything else is a slip of the pen or a fault. No cell is in during the
-/// calibration, so the battery channel keeps its nominal gain, and the
-/// limits of the cell allow for the whole tolerance.
+/// converter's gain, the divider and the error of the reference together,
+/// anywhere in the capture range of the die. `tests/budget.rs` derives every
+/// one there is. Anything else is a slip of the pen or a fault. No cell is in
+/// during the calibration, so the battery channel keeps its nominal gain, and
+/// the limits of the cell allow for the whole tolerance.
 const GAIN_PPM: [(u32, u32); 4] = [
     (940_000, 1_060_000),
     (910_000, 1_090_000),
     (NOMINAL_PPM, NOMINAL_PPM),
-    (930_000, 1_070_000),
+    (920_000, 1_080_000),
 ];
 const NOMINAL_PPM: u32 = 1_000_000;
 fn plausible(ppm: [u32; 4]) -> bool {
@@ -184,6 +188,76 @@ impl Gains {
                 g.temperature == 0
             })
         .then_some(g)
+    }
+}
+/// The flash page of the record and the holder of the cell, for `Gains::save`.
+pub trait Page {
+    /// One look at the input of the cell.
+    fn holder(&mut self) -> Holder;
+    /// Wait for `CELL_SETTLE_US`.
+    fn settle(&mut self);
+    /// One of `ERASE_STEPS` partial erases, with a check of the supply right
+    /// before it.
+    fn wipe(&mut self) -> bool;
+    /// Write one word after the same check, and read it back.
+    fn put(&mut self, index: usize, word: u32) -> bool;
+    fn at(&self, index: usize) -> u32;
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Saved {
+    /// In the flash and read back. No cell was in when the seal was written.
+    Sealed,
+    /// A cell, or no reading of its input. The page holds no valid record.
+    Cell,
+    /// The supply or the flash refused a step.
+    Failed,
+}
+impl Gains {
+    /// Bench only, without radio. Saves a complete record with the seal last.
+    /// The gains in use stay as they are until a reset reads it back.
+    ///
+    /// The input of the cell is read before every step. It follows a cell
+    /// only after some milliseconds, longer than all words take. So the last
+    /// look comes that long after the seal, and voids it if a cell went in
+    /// meanwhile.
+    pub fn save(self, right: bool, page: &mut impl Page) -> Saved {
+        for _ in 0..ERASE_STEPS {
+            if let Err(why) = vacant(page) {
+                return why;
+            }
+            if !page.wipe() {
+                return Saved::Failed;
+            }
+        }
+        if (0..PAGE_WORDS).any(|i| page.at(i) != u32::MAX) {
+            return Saved::Failed;
+        }
+        for (i, word) in self.encode(right).into_iter().enumerate() {
+            if let Err(why) = vacant(page) {
+                return why;
+            }
+            if !page.put(i, word) {
+                return Saved::Failed;
+            }
+        }
+        page.settle();
+        if let Err(why) = vacant(page) {
+            // Bits only go from 1 to 0, so this needs no erase.
+            page.put(WORDS - 1, 0);
+            return why;
+        }
+        if Self::decode(right, core::array::from_fn(|i| page.at(i))) == Some(self) {
+            Saved::Sealed
+        } else {
+            Saved::Failed
+        }
+    }
+}
+fn vacant(page: &mut impl Page) -> Result<(), Saved> {
+    match page.holder() {
+        Holder::Empty => Ok(()),
+        Holder::Taken => Err(Saved::Cell),
+        Holder::Unknown => Err(Saved::Failed),
     }
 }
 /// The SAADC offset is calibrated again after 10 K.

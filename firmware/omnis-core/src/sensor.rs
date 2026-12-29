@@ -77,6 +77,9 @@ pub enum Fault {
     /// The die left the range of the sealed optical gain, or its
     /// temperature became unknown, with the optics powered.
     Temperature,
+    /// Bench only: a cell went in during a test, or its input stopped
+    /// reading.
+    Cell,
 }
 #[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
 pub struct Delta {
