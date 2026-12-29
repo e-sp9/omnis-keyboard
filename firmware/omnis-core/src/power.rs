@@ -108,21 +108,70 @@ impl Reading {
 pub const ZERO_SAMPLES: u32 = 8;
 /// A good board's zero reading lies within this many codes: the offset left
 /// by the calibration, the INL, the charge of the sampling capacitor and
-/// 10 nA of leakage together stay below 23.
-pub const ZERO_CODES: i32 = 25;
+/// what a leak of 10 nA adds in `ZERO_HOLD_US` together stay below 16.
+pub const ZERO_CODES: i32 = 16;
+/// Without the pull to ground a good board stays within this many codes, a
+/// leak of 10 nA in full included. More tells of a rail that is not down.
+pub const DOWN_CODES: i16 = 25;
 /// The optical supply has been down this long before a zero reading. Both
-/// its discharge and the filter of its divider take 1.5 ms at most per
+/// its discharge and the filter of its divider take 1.6 ms at most per
 /// factor of e.
 pub const ZERO_SETTLE_US: u64 = 50_000;
-/// SENS_MON with the optical supply down, right after an offset calibration
-/// of the SAADC, as the sum of `ZERO_SAMPLES` codes. Every later sensor
-/// reading takes it off. The offset the calibration leaves behind then
-/// drops out of the readings, which a tester of 1 % needs: without this the
-/// good rails and those to refuse would overlap.
+/// The pin pulls its input to ground for this long. The filter behind it
+/// then discharges in 10 µs at most per factor of e.
+pub const ZERO_PULL_US: u32 = 100;
+/// The conversion ends within this time after the pin has let go. It takes
+/// about 30 µs, more only with an interrupt in between.
+pub const ZERO_HOLD_US: u32 = 45;
+/// So many pulls at most for one zero reading.
+pub const ZERO_TRIES: u32 = 4 * ZERO_SAMPLES;
+/// SENS_MON on the board, for `Zero::measure`.
+pub trait Input {
+    /// One code of the input as it is.
+    fn plain(&mut self) -> Option<i16>;
+    /// The pin pulls its input to ground for `ZERO_PULL_US` and lets go,
+    /// then one conversion. The code, and the time from letting go to the
+    /// end of the conversion in µs, rounded up. The pin has always let go on
+    /// return.
+    fn grounded(&mut self) -> Option<(i16, u32)>;
+}
+/// The code of SENS_MON at 0 V, right after an offset calibration of the
+/// SAADC, as the sum of `ZERO_SAMPLES` codes. Every later sensor reading
+/// takes it off. The offset the calibration leaves behind then drops out of
+/// the readings, which a tester of 1 % needs: without this the good rails
+/// and those to refuse would overlap.
+///
+/// A leak at the pin would spoil it. With the supply down 10 nA still make
+/// 10 mV of the rail, in either direction, and nobody can tell them from
+/// the offset. What leaks then need not leak with the supply up, nor at the
+/// next zero reading. So the pin first pulls its input to ground. The filter
+/// of the divider holds that, and in `ZERO_HOLD_US` the same leak adds no
+/// more than 0.5 mV.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Zero(i32);
 impl Zero {
-    /// `None` when the sum tells of a rail that is not down, or a fault.
+    /// Only with the optical supply down. `None` if it is not, or with a
+    /// fault: then the readings of this supply fail until a later try gives
+    /// a zero.
+    pub fn measure(input: &mut impl Input) -> Option<Self> {
+        if input.plain()?.unsigned_abs() > DOWN_CODES as u16 {
+            // Never pull at a voltage that something else holds.
+            return None;
+        }
+        let (mut sum, mut left) = (0, ZERO_SAMPLES);
+        for _ in 0..ZERO_TRIES {
+            let (code, held) = input.grounded()?;
+            if held <= ZERO_HOLD_US {
+                sum += i32::from(code);
+                left -= 1
+            }
+            if left == 0 {
+                return Self::new(sum);
+            }
+        }
+        None
+    }
+    /// `None` for a sum that no good board gives.
     pub fn new(sum: i32) -> Option<Self> {
         (sum.unsigned_abs() <= ZERO_CODES as u32 * ZERO_SAMPLES).then_some(Self(sum))
     }
@@ -148,8 +197,10 @@ impl Zero {
 /// and in opposite directions, a rail of 1,840 to 1,958 mV, all that the
 /// regulator's data sheet allows, always passes, and one at or below
 /// 1,700 mV or at or above 2,100 mV is always refused. That holds for a chip
-/// and divider up to 25 K away from the calibration, which
-/// `calibration::holds` enforces. See `tests/budget.rs` for the error model.
+/// and divider up to 20 K away from the calibration, which
+/// `calibration::holds` enforces, and for a leak at the pin of up to 10 nA
+/// that changes by as much between the two. See `tests/budget.rs` for the
+/// error model.
 pub const SENSOR_MV: (u16, u16) = (1769, 2028);
 /// The bench before an optical gain is sealed: the same readings at gain
 /// 1.0. Wide enough for a rail of 1,840 to 1,958 mV with every converter
@@ -158,6 +209,10 @@ pub const SENSOR_MV: (u16, u16) = (1769, 2028);
 /// connected yet, and the calibration refuses what the tester shows above
 /// `SENSOR_REFERENCE_MV`. A normal start always needs the sealed gain.
 pub const SENSOR_RAW_MV: (u16, u16) = (1734, 2091);
+/// Between two readings of a rail that rises or settles, at least. Each one
+/// leaves a charge in the filter of the divider, and only one more may
+/// still be there at the next. The normal image looks every 950 µs.
+pub const SENSOR_EVERY_US: u32 = 900;
 /// SENS_MON below this: the sensor supply is down and discharged.
 pub const SENSOR_OFF_MV: u16 = 100;
 pub const fn sensor_window(calibrated: bool) -> (u16, u16) {
@@ -180,16 +235,16 @@ pub const SYSTEM_BENCH_MV: (u16, u16) = (3110, 3440);
 /// VBUS_MON readings without a test load, calibrated with a tester of 1 %
 /// and three digits. Every reading of the connect burst, with D+ still off,
 /// must reach this. A port of 4.75 V, less the drop to the chip, reads
-/// 4,474.9 mV at the very least. `tests/budget.rs` finds that and the two
+/// 4,475.1 mV at the very least. `tests/budget.rs` finds that and the two
 /// figures below from every code and every tester reading there is.
 pub const VBUS_CONNECT_MV: u16 = 4465;
 /// The readings that keep D+, under the load of the USB core. The same port
-/// then reads 4,382.0 mV or more. At worst this lets the chip see 4.15 V,
+/// then reads 4,383.1 mV or more. At worst this lets the chip see 4.15 V,
 /// less than the 4.35 V it is specified for: USB may fail there, but nothing
 /// is damaged. USB flash work, erase included, and the bench pulse use this
 /// window: they need the 3.3 V regulator and not the USB core.
 pub const VBUS_KEEP_MV: u16 = 4375;
-/// No good board on such a port reads more than 5,370.4 mV, and 5.65 V or
+/// No good board on such a port reads more than 5,371.4 mV, and 5.65 V or
 /// more is always refused. The chip stands 5.8 V.
 pub const VBUS_MAX_MV: u16 = 5380;
 /// Readings in one connect burst.

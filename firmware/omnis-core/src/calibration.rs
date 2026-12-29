@@ -10,10 +10,12 @@ pub const CHANNELS: [Channel; 4] = [
     Channel::Sensor,
 ];
 pub const WORDS: usize = 13;
+/// The last word, which holds `SEAL`.
+const SEALED: usize = WORDS - 1;
 /// The page that holds a record.
 pub const PAGE_WORDS: usize = 1024;
 /// Records without a temperature, or with an optical gain captured without
-/// the zero reading, had other seals. They no longer decode, so such a half
+/// a zero reading, had other seals. They no longer decode, so such a half
 /// counts as uncalibrated.
 const SEAL: u32 = 0x4144_4304;
 /// The gains a good board can need, in the order of `CHANNELS`: the
@@ -36,23 +38,23 @@ fn plausible(ppm: [u32; 4]) -> bool {
 }
 
 /// Die temperatures at which the optical gain may be captured, inclusive:
-/// 15 to 30 °C.
-pub const CAPTURE_TEMP: (i32, i32) = (15 * 4, 30 * 4);
+/// 18 to 28 °C.
+pub const CAPTURE_TEMP: (i32, i32) = (18 * 4, 28 * 4);
 /// The sensor's own error, ±5 °C in each of the two readings compared.
 pub const TEMP_ERROR: i32 = 2 * 5 * 4;
 /// The error model behind `SENSOR_MV` covers this much from the calibration
-/// to the use: 25 K.
-pub const MODEL_SPAN: i32 = 25 * 4;
+/// to the use: 20 K.
+pub const MODEL_SPAN: i32 = 20 * 4;
 /// The readings of the optical rail count only while the die reads within
-/// this of the calibration: 15 K, so that the true change stays inside the
+/// this of the calibration: 10 K, so that the true change stays inside the
 /// model even with both readings off in opposite directions. Further away,
 /// or without a reading, no voltage check proves anything any more. Powered
 /// optics are then cut at once and the session ends as abnormal.
 pub const RUN_SPAN: i32 = MODEL_SPAN - TEMP_ERROR;
-/// Running optics stop when the die has moved further than this, 14 K. The
+/// Running optics stop when the die has moved further than this, 9 K. The
 /// last checks then still run inside `RUN_SPAN`, so the session ends clean.
 pub const STOP_SPAN: i32 = RUN_SPAN - 4;
-/// A start asks for 1 K more room, 13 K, so that the optics do not stop and
+/// A start asks for 1 K more room, 8 K, so that the optics do not stop and
 /// start over and over at the limit.
 pub const START_SPAN: i32 = STOP_SPAN - 4;
 // Within the capture range a sealed record is never too far away, so a new
@@ -63,7 +65,7 @@ pub fn capture_temperature(t: i32) -> bool {
 }
 /// The stored gain still describes the converter and its divider. The
 /// calibration lies in the capture range, so within `RUN_SPAN` the die is
-/// also between 0 and 45 °C.
+/// also between 8 and 38 °C.
 pub fn holds(calibrated_at: i32, now: i32, span: i32) -> bool {
     capture_temperature(calibrated_at) && now.abs_diff(calibrated_at) <= span.unsigned_abs()
 }
@@ -172,7 +174,7 @@ impl Gains {
         }
         w[10] = self.temperature as u32;
         w[11] = !w[10];
-        w[12] = SEAL;
+        w[SEALED] = SEAL;
         w
     }
     pub fn decode(right: bool, w: [u32; WORDS]) -> Option<Self> {
@@ -199,58 +201,70 @@ pub trait Page {
     /// One of `ERASE_STEPS` partial erases, with a check of the supply right
     /// before it.
     fn wipe(&mut self) -> bool;
-    /// Write one word after the same check, and read it back.
+    /// Write one word after the same check, and read it back. False also if
+    /// the supply warned meanwhile, whether or not the word got there.
     fn put(&mut self, index: usize, word: u32) -> bool;
     fn at(&self, index: usize) -> u32;
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Saved {
-    /// In the flash and read back. No cell was in when the seal was written.
+    /// The page holds the record, complete and read back. No cell was in
+    /// `CELL_SETTLE_US` before its last word.
     Sealed,
-    /// A cell, or no reading of its input. The page holds no valid record.
+    /// A cell, or no reading of its input.
     Cell,
     /// The supply or the flash refused a step.
     Failed,
 }
 impl Gains {
-    /// Bench only, without radio. Saves a complete record with the seal last.
-    /// The gains in use stay as they are until a reset reads it back.
+    /// Bench only, without radio. The gains in use stay as they are until a
+    /// reset reads the page back.
+    ///
+    /// The seal is the last word, and the only one that makes a record. It
+    /// goes in after every check has passed, so there is never anything to
+    /// take back: USB may go at any moment, and with it the means to write.
+    /// Whatever ends the save before the seal leaves a page without a
+    /// record. Only a save that ends before it has changed anything leaves
+    /// the record that was there.
     ///
     /// The input of the cell is read before every step. It follows a cell
     /// only after some milliseconds, longer than all words take. So the last
-    /// look comes that long after the seal, and voids it if a cell went in
-    /// meanwhile.
+    /// look comes that long after the words before the seal.
     pub fn save(self, right: bool, page: &mut impl Page) -> Saved {
+        match self.write(right, page) {
+            Ok(()) => Saved::Sealed,
+            Err(why) => why,
+        }
+    }
+    fn write(self, right: bool, page: &mut impl Page) -> Result<(), Saved> {
+        let done = |ok: bool| ok.then_some(()).ok_or(Saved::Failed);
+        if Self::stored(right, page).is_some() {
+            // Half erased, an old record could still read as a whole one.
+            // Bits go from 1 to 0 without an erase, and this is the second
+            // and last write that a word stands.
+            vacant(page)?;
+            done(page.put(SEALED, 0))?
+        }
         for _ in 0..ERASE_STEPS {
-            if let Err(why) = vacant(page) {
-                return why;
-            }
-            if !page.wipe() {
-                return Saved::Failed;
-            }
+            vacant(page)?;
+            done(page.wipe())?
         }
-        if (0..PAGE_WORDS).any(|i| page.at(i) != u32::MAX) {
-            return Saved::Failed;
-        }
-        for (i, word) in self.encode(right).into_iter().enumerate() {
-            if let Err(why) = vacant(page) {
-                return why;
-            }
-            if !page.put(i, word) {
-                return Saved::Failed;
-            }
+        done((0..PAGE_WORDS).all(|i| page.at(i) == u32::MAX))?;
+        let words = self.encode(right);
+        for (i, &word) in words[..SEALED].iter().enumerate() {
+            vacant(page)?;
+            done(page.put(i, word))?
         }
         page.settle();
-        if let Err(why) = vacant(page) {
-            // Bits only go from 1 to 0, so this needs no erase.
-            page.put(WORDS - 1, 0);
-            return why;
-        }
-        if Self::decode(right, core::array::from_fn(|i| page.at(i))) == Some(self) {
-            Saved::Sealed
-        } else {
-            Saved::Failed
-        }
+        vacant(page)?;
+        // The page alone tells what became of the seal. Should the supply
+        // warn during this word, the next boot goes by what is there too.
+        page.put(SEALED, words[SEALED]);
+        done(Self::stored(right, page) == Some(self))
+    }
+    /// The record in the page.
+    fn stored(right: bool, page: &impl Page) -> Option<Self> {
+        Self::decode(right, core::array::from_fn(|i| page.at(i)))
     }
 }
 fn vacant(page: &mut impl Page) -> Result<(), Saved> {

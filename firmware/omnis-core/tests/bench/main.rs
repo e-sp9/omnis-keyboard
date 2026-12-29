@@ -617,7 +617,7 @@ fn dip(b: &Bench, reads: Option<u16>) {
 const COMMANDS: [u32; 8] = [0, KEYS, TEST, MEASURE, SERVICE, LIGHT, LIGHT | 1, 1];
 /// Both tests of the optics, with the number of readings in the whole pulse
 /// and the result. The last two are the system and the sensor supply.
-const PULSES: [(u32, u32, u32); 2] = [(TEST, 306, 1), (MEASURE, 80_742, 5)];
+const PULSES: [(u32, u32, u32); 2] = [(TEST, 328, 1), (MEASURE, 80_787, 5)];
 /// The result of a command that a fault of the supply has dropped.
 fn refused(v: u32) -> u32 {
     match v {
@@ -1244,9 +1244,12 @@ fn stumble(b: &Bench) {
     b.cell.set(None);
     b.at_look.set(Some((0, |b| b.cell.set(Some(0)))))
 }
-/// Looks at the holder from the command to the end of a save: two at first,
-/// one before each partial erase and each word, and one after the seal.
-const SAVE_LOOKS: u32 = 2 + 45 + 13 + 1;
+/// Looks at the holder from the command to the end of a save over an old
+/// record: two at first, one before that loses its seal, one before each
+/// partial erase and each word but the seal, and one before that, 10 ms
+/// later. The words are 0 to 12, and the last one is the seal.
+const SAVE_LOOKS: u32 = 2 + 1 + 45 + 12 + 1;
+const SEALED: usize = 12;
 /// A cell goes in at any moment of a save, or its input stops reading. The
 /// page then never holds a record. Before the first erase the old one stays.
 #[test]
@@ -1270,8 +1273,9 @@ fn a_cell_during_a_save_leaves_no_record() {
                     let result = save().await;
                     assert!(with(|b| b.at_look.get().is_none()), "{look}");
                     // A look does not show a new cell yet, but the next one
-                    // does. The last look comes 10 ms after the seal, so a
-                    // cell that is new then went in after the record.
+                    // does. The last look comes 10 ms after the last word
+                    // but the seal, so a cell that is new then went in after
+                    // all that the record is made of.
                     let new = u32::from(i == 0);
                     let over = look + new >= SAVE_LOOKS;
                     assert_eq!(result, if over { 4 } else { 24 }, "{i} {look}");
@@ -1288,24 +1292,134 @@ fn a_cell_during_a_save_leaves_no_record() {
         }
     }
 }
-/// USB goes at any moment of a save. That is result 18 and no cell. Without
-/// USB no word may be written, so a seal that is just in stays.
+/// USB goes at any moment of a save, or the flash refuses the next step.
+/// That is result 18 and no cell. Without USB no word may be written, not
+/// even one that takes a record back. The page then holds none, whatever a
+/// page reads that is only partly erased. Before the first change the old
+/// record stays.
 #[test]
 fn usb_that_goes_during_a_save_leaves_no_half_record() {
+    let faults: [Event; 3] = [
+        Bench::unplug,
+        |b| b.warned.set(true),
+        |b| b.saves.set(false),
+    ];
+    for right in [false, true] {
+        for lingers in [false, true] {
+            for (i, fault) in faults.into_iter().enumerate() {
+                run(right, async move || {
+                    all_set(right).await;
+                    with(|b| b.lingers.set(lingers));
+                    for look in 0..SAVE_LOOKS {
+                        for after in [false, true] {
+                            assert_eq!(save().await, 4);
+                            let old = records()[1];
+                            let at = Some((look, fault));
+                            with(|b| if after { &b.after_look } else { &b.at_look }.set(at));
+                            let result = save().await;
+                            let what = format!("{i} {look} {after}");
+                            let early = i < 2 && look < 2 && !(look == 1 && after);
+                            assert_eq!(result, if early { 10 } else { 18 }, "{what}");
+                            assert_eq!(records()[1], old.filter(|_| look <= 2), "{what}");
+                            with(|b| {
+                                b.plug();
+                                b.saves.set(true)
+                            });
+                            pass(200).await;
+                            assert_eq!(word(10) & 4, u32::from(look <= 2) * 4, "{what}")
+                        }
+                    }
+                })
+            }
+        }
+    }
+}
+/// The last look before the seal finds a cell, and in the same moment the
+/// means to write are gone: USB, the permit or the voltage. There is nothing
+/// to take back, so the next boot finds no record. The same without a cell.
+#[test]
+fn the_seal_waits_for_every_check() {
+    let faults: [Option<Event>; 4] = [
+        None,
+        Some(Bench::unplug),
+        Some(|b| b.saves.set(false)),
+        Some(|b| b.warned.set(true)),
+    ];
     for right in [false, true] {
         run(right, async move || {
             all_set(right).await;
-            for look in 0..SAVE_LOOKS {
-                assert_eq!(save().await, 4);
-                let old = records()[1];
-                with(|b| b.at_look.set(Some((look, Bench::unplug))));
-                assert_eq!(save().await, if look < 2 { 10 } else { 18 }, "{look}");
-                let kept = look <= 2 || look == SAVE_LOOKS - 1;
-                assert_eq!(records()[1], old.filter(|_| kept), "{look}");
-                with(Bench::plug);
-                pass(20).await
+            for old in [false, true] {
+                for cell in [false, true] {
+                    for (i, fault) in faults.into_iter().enumerate() {
+                        let what = format!("{old} {cell} {i}");
+                        if old {
+                            assert_eq!(save().await, 4)
+                        } else {
+                            with(Bench::spoil)
+                        }
+                        // One look less without an old record.
+                        let last = SAVE_LOOKS - 1 - u32::from(!old);
+                        with(|b| {
+                            b.written.borrow_mut().clear();
+                            if cell {
+                                b.at_look.set(Some((last, |b| b.cell.set(Some(1500)))))
+                            }
+                            b.after_look.set(fault.map(|f| (last, f)))
+                        });
+                        let result = save().await;
+                        let good = !cell && fault.is_none();
+                        let expected = match (good, cell) {
+                            (true, _) => 4,
+                            (_, true) => 24,
+                            _ => 18,
+                        };
+                        assert_eq!(result, expected, "{what}");
+                        // It was the look right before the seal: all other
+                        // words are in, and the seal only if all is well.
+                        let mut words: Vec<_> = (0..SEALED + usize::from(good)).collect();
+                        if old {
+                            words.insert(0, SEALED)
+                        }
+                        assert_eq!(with(|b| b.written.borrow().clone()), words, "{what}");
+                        assert_eq!(records()[1].is_some(), good, "{what}");
+                        with(|b| {
+                            b.cell.set(Some(0));
+                            b.saves.set(true);
+                            b.plug()
+                        });
+                        pass(200).await;
+                        assert_eq!(word(10) & 4, u32::from(good) * 4, "{what}")
+                    }
+                }
             }
         })
+    }
+}
+/// The supply warns while a word is being written. The word may be there or
+/// not, and the flash says no in either case. The result tells what the page
+/// holds: with the seal in, a record that passed every check.
+#[test]
+fn the_result_of_a_save_is_what_the_page_holds() {
+    let faults: [Event; 2] = [|b| b.warned.set(true), Bench::unplug];
+    for right in [false, true] {
+        for fault in faults {
+            run(right, async move || {
+                all_set(right).await;
+                for index in 0..=SEALED {
+                    with(|b| {
+                        b.spoil();
+                        b.at_word.set(Some((index, fault)))
+                    });
+                    let result = save().await;
+                    let sealed = records()[1].is_some();
+                    assert_eq!(sealed, index == SEALED, "{index}");
+                    assert_eq!(result, if sealed { 4 } else { 18 }, "{index}");
+                    with(Bench::plug);
+                    pass(200).await;
+                    assert_eq!(word(10) & 4, u32::from(sealed) * 4, "{index}")
+                }
+            })
+        }
     }
 }
 
@@ -1513,8 +1627,8 @@ fn wrong_values_and_faults_never_seal() {
             (good.0, [1700, 1900], die),
             (good.0, [65535, 1900], die),
             // The die was too cold or too warm, or was not copied.
-            (good.0, good.1, 59),
-            (good.0, good.1, 121),
+            (good.0, good.1, 71),
+            (good.0, good.1, 113),
             (good.0, good.1, 65535),
         ] {
             write(usb, rail, die);
@@ -1585,8 +1699,8 @@ fn a_test_needs_its_supplies_and_a_zero_reading() {
             assert_eq!(command(test).await, 15);
             assert_eq!(word(5), 3);
             with(|b| b.settled.set(true));
-            // The capture range of the die, 15 to 30 °C.
-            for die in [Some(59), Some(121), None] {
+            // The capture range of the die, 18 to 28 °C.
+            for die in [Some(71), Some(113), None] {
                 with(|b| b.degrees.set(die));
                 assert_eq!(command(test).await, 21, "{die:?}")
             }

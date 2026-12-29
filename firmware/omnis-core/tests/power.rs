@@ -460,7 +460,7 @@ fn calibration_is_side_specific_and_sealed() {
     assert_eq!(Gains::decode(false, left.encode(false)), Some(left));
     // The right stores the one of the capture, inside its range only.
     let (cold, warm) = CAPTURE_TEMP;
-    assert_eq!((cold, warm), (60, 120));
+    assert_eq!((cold, warm), (72, 112));
     for (t, ok) in [
         (cold - 1, false),
         (cold, true),
@@ -711,16 +711,17 @@ fn both_sides_block_flash_and_cut_below_the_power_fail_threshold() {
 #[test]
 fn the_last_checks_need_the_temperature_of_the_calibration() {
     // Neither the reading nor the calibration tells, so a good reading does
-    // not count without the die, known and within 15 K before and after.
+    // not count without the die, known and within 10 K before and after.
+    let at = CAPTURE_TEMP.0;
     let good = Stop {
         sensor: r(1900),
-        calibrated_at: Some(60),
-        die: [Some(60); 2],
+        calibrated_at: Some(at),
+        die: [Some(at); 2],
         ..stop(false)
     };
     assert!(good.valid());
-    for bad in [None, Some(60 + 80), Some(60 + RUN_SPAN + 1)] {
-        for die in [[bad, Some(60)], [Some(60), bad], [bad; 2]] {
+    for bad in [None, Some(at + 80), Some(at + RUN_SPAN + 1)] {
+        for die in [[bad, Some(at)], [Some(at), bad], [bad; 2]] {
             let s = Stop { die, ..good };
             assert!(!s.warranted() && !s.valid(), "{die:?}");
         }

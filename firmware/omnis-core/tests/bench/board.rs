@@ -86,6 +86,8 @@ pub struct Bench {
     /// so many others.
     pub looks: Cell<u32>,
     pub at_look: Cell<Option<(u32, Event)>>,
+    /// This happens right after the reading of such a look, too late for it.
+    pub after_look: Cell<Option<(u32, Event)>>,
     /// The next offset calibrations succeed, and one has. Boot leaves out
     /// the zero reading of the right.
     pub refreshes: Cell<bool>,
@@ -98,6 +100,14 @@ pub struct Bench {
     /// The flash does what it is told. The last preview, the page of the
     /// record and how often it has been erased since the last word.
     pub saves: Cell<bool>,
+    /// A word that is written while the supply warns gets there, but counts
+    /// as refused. This happens during the write of the word with this index.
+    pub at_word: Cell<Option<(usize, Event)>>,
+    /// Until the last partial erase of a page its words read as before. If
+    /// not, they are neither what they were nor blank.
+    pub lingers: Cell<bool>,
+    /// Words written since boot, by index.
+    pub written: RefCell<Vec<usize>>,
     pub previewed: Cell<Option<Gains>>,
     page: RefCell<Vec<u32>>,
     wiped: Cell<usize>,
@@ -146,11 +156,15 @@ thread_local! {
             inserted: Cell::new(None),
             looks: Cell::new(0),
             at_look: Cell::new(None),
+            after_look: Cell::new(None),
             refreshes: Cell::new(true),
             refreshed: Cell::new(false),
             settled: Cell::new(true),
             degrees: Cell::new(Some(96)),
             saves: Cell::new(true),
+            at_word: Cell::new(None),
+            lingers: Cell::new(false),
+            written: RefCell::new(Vec::new()),
             previewed: Cell::new(None),
             page: RefCell::new(Vec::new()),
             wiped: Cell::new(0),
@@ -421,28 +435,31 @@ impl Board {
         assert_eq!(kind, Measurement::Periodic, "the one allowed on USB");
         let sampled_start_us = Instant::now().as_micros();
         pass(200);
+        let due = |b: &Bench, at: &Cell<Option<(u32, Event)>>| match at.get() {
+            Some((0, event)) => {
+                at.set(None);
+                event(b)
+            }
+            Some((n, event)) => at.set(Some((n - 1, event))),
+            None => (),
+        };
         BENCH.with(|b| {
             b.looks.set(b.looks.get() + 1);
-            match b.at_look.get() {
-                Some((0, event)) => {
-                    b.at_look.set(None);
-                    event(b)
-                }
-                Some((n, event)) => b.at_look.set(Some((n - 1, event))),
-                None => (),
-            }
+            due(b, &b.at_look)
         });
-        (kind.allowed(supply()) && !light::lit()).then(|| Sample {
+        let sample = (kind.allowed(supply()) && !light::lit()).then(|| Sample {
             kind,
             mv: BENCH.with(Bench::holder).map(Reading::mv),
             sampled_start_us,
             sampled_end_us: Instant::now().as_micros(),
             supply_gen: light::generation(),
-        })
+        });
+        BENCH.with(|b| due(b, &b.after_look));
+        sample
     }
 }
-/// The page takes the full number of partial erases. Until then its words
-/// are neither what they were nor blank.
+/// The page takes the full number of partial erases. What it reads until
+/// then is open, see `Bench::lingers`.
 impl Page for Board {
     fn holder(&mut self) -> Holder {
         Holder::judge(self.measure_cell(Measurement::Periodic).map(|s| s.mv))
@@ -457,12 +474,11 @@ impl Page for Board {
             }
             pass(2_150);
             b.wiped.set(b.wiped.get() + 1);
-            let v = if b.wiped.get() < ERASE_STEPS {
-                0x5a5a_5a5a
-            } else {
-                u32::MAX
-            };
-            b.page.borrow_mut().fill(v);
+            if b.wiped.get() >= ERASE_STEPS {
+                b.page.borrow_mut().fill(u32::MAX)
+            } else if !b.lingers.get() {
+                b.page.borrow_mut().fill(0x5a5a_5a5a)
+            }
             true
         })
     }
@@ -474,9 +490,14 @@ impl Page for Board {
             }
             pass(100);
             b.wiped.set(0);
+            b.written.borrow_mut().push(index);
             let page = &mut b.page.borrow_mut();
             page[index] &= word;
-            page[index] == word
+            if let Some((_, event)) = b.at_word.get().filter(|w| w.0 == index) {
+                b.at_word.set(None);
+                event(b)
+            }
+            page[index] == word && !b.warned.get()
         })
     }
     fn at(&self, index: usize) -> u32 {

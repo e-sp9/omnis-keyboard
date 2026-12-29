@@ -19,8 +19,8 @@ use omnis_core::{
     matrix::Pins,
     pins::*,
     power::{
-        CELL_SETTLE_US, Channel, Grant, Holder, POFCON, Reading, StoreWindow, Supply, ZERO_SAMPLES,
-        ZERO_SETTLE_US, Zero, word_fits,
+        CELL_SETTLE_US, Channel, Grant, Holder, Input, POFCON, Reading, StoreWindow, Supply,
+        ZERO_PULL_US, ZERO_SETTLE_US, Zero, word_fits,
     },
     sensor::{self, Bus, Clock, Wire},
     supervisor::{Port, Rail},
@@ -529,14 +529,6 @@ impl Board {
         }
         Some((sample, elapsed))
     }
-    /// SENS_MON right after an offset calibration, with its supply down.
-    fn measure_zero(&mut self) -> Option<Zero> {
-        let mut sum = 0;
-        for _ in 0..ZERO_SAMPLES {
-            sum += i32::from(self.code(Channel::Sensor, false)?.0)
-        }
-        Zero::new(sum)
-    }
     fn ppm(&self, c: Channel) -> u32 {
         self.gains.map_or(1_000_000, |g| g.ppm(c))
     }
@@ -597,6 +589,26 @@ impl Board {
             sampled_end_us,
             supply_gen,
         })
+    }
+}
+/// Right only, with the optical supply down.
+impl Input for Board {
+    fn plain(&mut self) -> Option<i16> {
+        self.code(Channel::Sensor, false).map(|(code, _)| code)
+    }
+    fn grounded(&mut self) -> Option<(i16, u32)> {
+        // Only one of the two ever has the pin: the converter, or the port.
+        SAADC
+            .ch(0)
+            .pselp()
+            .write(|w| w.set_pselp(saadc::vals::Psel::Nc));
+        drive(SENS_MON, false, false);
+        wait(ZERO_PULL_US);
+        let start = cycles();
+        mode(SENS_MON, 2);
+        let code = self.plain();
+        let held = cycles().wrapping_sub(start).div_ceil(MHZ);
+        Some((code?, held))
     }
 }
 impl Clock for Board {
@@ -912,7 +924,7 @@ impl Port for Board {
         self.zero = None;
         self.offset_ok = offset();
         if self.right && self.offset_ok {
-            self.zero = self.measure_zero()
+            self.zero = Zero::measure(self)
         }
         self.offset_ok()
     }
