@@ -338,10 +338,10 @@ def encoder_saddle(p):
         )
     for x, y in screws:
         # The bore prints on its side: a steep gable on its upper half only.
-        r0, slope = p.m2_clear_d / 2, 1.25
+        r0, slope = p.retainer_clear_d / 2, 1.25
         t = r0 / np.hypot(1, slope)
         gable = geom.section([(x + t, y - t * slope), (x + r0 * np.hypot(1, slope), y), (x + t, y + t * slope)])
-        body -= geom.prism(gable + fasteners.disc((x, y), p.m2_clear_d), low - 1, low + p.retainer_grip + 0.5)
+        body -= geom.prism(gable + fasteners.disc((x, y), p.retainer_clear_d), low - 1, low + p.retainer_grip + 0.5)
     body -= geom.box(lx - width / 2 - 0.18, 32, ly - 6, -21.80, low - 1, z1 + 1)
     # The solder joints, the tails and the leads pass below the bar.
     body -= geom.box(seat - 1, 33.0, -14.75, 3.30, 0, z0)

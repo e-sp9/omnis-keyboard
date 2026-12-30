@@ -89,7 +89,22 @@ RANGES = "Metadata/layer_config_ranges.xml"
 
 BEZEL = "left_control_frame"
 SMALL = "plate_key"
+KEY_ITEMS = row(SMALL, 6, pitch=9)
 VOICE_SEAT = ("voice", 77, 90)
+
+
+def key_presets():
+    process = estimate.KEY_SETTINGS | dict(
+        curr_bed_type=cap_plates.BED, enable_support="0", brim_type="no_brim", brim_width="0",
+        # The A1 mini reports a warning for traditional timelapse or a missing purge tower.
+        timelapse_type="1", enable_prime_tower="1", prime_tower_width="18", prime_tower_brim_width="0",
+        initial_layer_speed="20", initial_layer_infill_speed="25", small_perimeter_speed="100%",
+        bottom_shell_layers="6", top_shell_layers="6", reduce_infill_retraction_mode="Disabled",
+    )
+    speeds = {"initial_layer_speed", "initial_layer_infill_speed", "small_perimeter_speed",
+              "outer_wall_speed", "inner_wall_speed"}
+    return ({k: [v] if k in speeds else v for k, v in process.items()}, cap_plates.FILAMENT,
+            dict(z_hop=["0.4"], z_hop_types=["Normal Lift"], retraction_minimum_travel=["0"]))
 
 
 def voice_journal_items():
@@ -132,7 +147,7 @@ def cap_profiles(names):
     return {RANGES: xml(root), PROFILE: "".join(lines).encode()}
 
 
-def cap_preset(settings, journal, *, storage=False):
+def apply_presets(settings, groups, *, journal=False):
     if not journal:
         root = estimate.APP.parents[1] / "Resources/profiles/BBL"
         preset = estimate.resolve("filament", cap_plates.MATERIAL, root=root)
@@ -148,7 +163,7 @@ def cap_preset(settings, journal, *, storage=False):
         settings["filament_settings_id"] = [cap_plates.MATERIAL]
         settings["filament_colour"] = [cap_plates.CHARCOAL]
         settings.update({key: [str(cap_plates.BED_TEMP)] for key in cap_plates.BED_KEYS})
-    for slot, group in enumerate(tray_presets() if storage else cap_plates.presets(journal)):
+    for slot, group in enumerate(groups):
         keys = group
         if not journal and slot == 1:
             keys = cap_plates.BED_OVERRIDES
@@ -158,6 +173,8 @@ def cap_preset(settings, journal, *, storage=False):
 
 
 def object_settings(part, values):
+    if part == SMALL:
+        return estimate.reinforcement(part) | estimate.KEY_SETTINGS | {"initial_layer_speed": values["initial_layer_speed"]}
     if part in TRAYS:
         return {}
     if part in keycaps.KINDS:
@@ -195,6 +212,10 @@ def profile(part):
 
 
 def walls(items, pilot_d=DEFAULT.insert_hole_d):
+    if items == KEY_ITEMS:
+        return estimate.reinforcement(SMALL) | {
+            k: v[0] if isinstance(v, list) else v for k, v in key_presets()[0].items()
+        }
     if items[0][0] in TRAYS:
         require(items == row(items[0][0]), "Expected one centred tray")
         return {k: v[0] if isinstance(v, list) else v for k, v in tray_presets()[0].items()}
@@ -417,7 +438,7 @@ def project_entries(raw, name, items, pilot_d):
     settings["curr_bed_type"] = "Textured PEI Plate"
     if part in (*VARIABLE, *CUPS, BEZEL):
         entries[PROFILE] = profile(part)
-    if machine_settings(part):
+    if machine_settings(part) and items != KEY_ITEMS:
         for key, value in machine_settings(part).items():
             settings[key] = [value]
         for slot, keys in ((1, ["slow_down_layer_time", "slow_down_min_speed"]), (2, ["z_hop", "z_hop_types", "retraction_minimum_travel"])):
@@ -428,10 +449,13 @@ def project_entries(raw, name, items, pilot_d):
         settings[key] = [value] if isinstance(settings[key], list) else value
     settings["filament_colour"] = [FILAMENT_COLOUR]
     if part in TRAYS:
-        cap_preset(settings, False, storage=True)
+        apply_presets(settings, tray_presets())
+    if items == KEY_ITEMS:
+        apply_presets(settings, key_presets())
+        settings.update(wipe_tower_x=["81"], wipe_tower_y=["110"])
     if part in keycaps.KINDS:
         journal = items == voice_journal_items()
-        cap_preset(settings, journal)
+        apply_presets(settings, cap_plates.presets(journal), journal=journal)
         if not journal:
             entries.update(cap_profiles(names))
     entries[SETTINGS] = json.dumps(settings, sort_keys=True, indent=1).encode()
@@ -554,16 +578,19 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d):
     journal = caps and items == voice_journal_items()
     storage = part in TRAYS
     fast = caps and not journal
-    polyterra = fast or storage
+    polyterra = fast or storage or items == KEY_ITEMS
     for key, value in dict(values, printer_settings_id=estimate.MACHINE, print_settings_id=estimate.PROCESS,
                            filament_settings_id=[cap_plates.MATERIAL if polyterra else estimate.FILAMENT],
                            filament_colour=[cap_plates.CHARCOAL if polyterra else FILAMENT_COLOUR]).items():
         require(settings[key] == ([value] if key in values and isinstance(settings[key], list) else value), key)
+    if items == KEY_ITEMS:
+        require(settings["wipe_tower_x"] == ["81"] and settings["wipe_tower_y"] == ["110"], "Tower position")
     if storage:
         obj, = ET.fromstring(entries[CONFIG]).findall("object")
         require(metadata(obj).keys() == {"name", "extruder"}, "Unexpected tray object overrides")
-    if caps or storage:
-        for slot, group in enumerate(tray_presets() if storage else cap_plates.presets(journal)):
+    if caps or polyterra:
+        groups = key_presets() if items == KEY_ITEMS else tray_presets() if storage else cap_plates.presets(journal)
+        for slot, group in enumerate(groups):
             keys = cap_plates.BED_OVERRIDES if polyterra and slot == 1 else group
             require(group.items() <= settings.items() and
                     set(settings["different_settings_to_system"][slot].split(";")) == set(keys), "Cap overrides")
@@ -577,7 +604,7 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d):
     for field, label in ((PROFILE, "Layer profile"), (RANGES, "Layer ranges")):
         require(entries.get(field) == expected.get(field), label)
     require(settings["curr_bed_type"] == (cap_plates.BED if polyterra else "Textured PEI Plate"), "Bed type")
-    for key, value in machine_settings(part).items():
+    for key, value in ({} if items == KEY_ITEMS else machine_settings(part)).items():
         require(settings[key] == [value] and key in settings["different_settings_to_system"][1 if key.startswith("slow_down_") else 2].split(";"), key)
     different = settings["different_settings_to_system"][0].split(";")
     for key, default in (("wall_generator", "classic"), ("wall_loops", "2")):
@@ -642,11 +669,11 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d):
     return offsets
 
 
-def check_header(gcode, values):
+def check_header(gcode, values, filament=estimate.FILAMENT):
     settings = dict(re.findall(r"^; (\w+) = (.*)$", gcode, re.M))
     for key, value in dict({"enable_support": "0", **values}, initial_layer_line_width="0.5", nozzle_diameter="0.4", layer_height="0.2",
                            printable_area="0x0,180x0,180x180,0x180", print_settings_id=estimate.PROCESS,
-                           printer_settings_id=estimate.MACHINE, filament_settings_id=estimate.FILAMENT).items():
+                           printer_settings_id=estimate.MACHINE, filament_settings_id=filament).items():
         require(settings[key].strip('"') == value, f"G-code {key}: expected {value}, got {settings[key]}")
 
 
@@ -775,12 +802,20 @@ def inspect_plate(z, items, offsets, p, stl):
                 ["normal_part"] + ["support_enforcer"] * len(boxes), "Lost support enforcers on re-export")
     supports = defaultdict(list)
     gcode = z.read("Metadata/plate_1.gcode").decode()
-    expected = walls(items, p.insert_hole_d) | machine_settings(host)
-    if variable:
-        expected["reduce_crossing_wall"] = "0"
-    expected.update(curr_bed_type="Textured PEI Plate", textured_plate_temp="65",
-                    textured_plate_temp_initial_layer="65")
-    check_header(gcode, expected)
+    expected = walls(items, p.insert_hole_d)
+    if items == KEY_ITEMS:
+        from omnis_case import cap_roads
+        cap_roads.check_bed_cycle(gcode)
+        expected.update(hot_plate_temp="45", hot_plate_temp_initial_layer="45",
+                        nozzle_temperature="220", nozzle_temperature_initial_layer="220")
+        check_header(gcode, expected, cap_plates.MATERIAL)
+    else:
+        expected.update(machine_settings(host))
+        if variable:
+            expected["reduce_crossing_wall"] = "0"
+        expected.update(curr_bed_type="Textured PEI Plate", textured_plate_temp="65",
+                        textured_plate_temp_initial_layer="65")
+        check_header(gcode, expected)
     brim = []
 
     # BambuStudio assigns fresh labels to copies. Read them from the re-export.
@@ -791,7 +826,12 @@ def inspect_plate(z, items, offsets, p, stl):
                 and label not in objects, f"Missing or duplicate instance: {part}")
         objects[label] = (part, np.array(offset), defaultdict(list), defaultdict(list))
 
+    tower = defaultdict(list)
+
     def collect(label, level, a, b, width, feature, feed):
+        if feature == "Prime tower" and items == KEY_ITEMS:
+            tower[level].append((a, b, width, feature))
+            return
         if feature == "Brim":
             require(level == 0.2, "Brim above bed")
             brim.append((a, b, width, feature))
@@ -841,6 +881,13 @@ def inspect_plate(z, items, offsets, p, stl):
     else:
         require(not boxes, "Missing local support")
         audit = estimate.verify_support(z, **estimate.support_options(part for part, _, _ in items))
+    if items == KEY_ITEMS:
+        from omnis_case import layer_support
+        require(tower and all(103 < pt[1] < 145 and 50 < pt[0] < 130
+                              for lines in tower.values() for a, b, *_ in lines for pt in (a, b)), "Tower clearance")
+        for group in [tower] + [obj[2] for obj in objects.values()]:
+            require(sorted(group) == [i / 5 for i in range(1, 15)], "Missing key or tower layers")
+            require(not layer_support.contact(group)["below_60"], "Low layer contact")
     if host in CUPS:
         from omnis_case import bezel_roads
         audit["bayonet"] = bezel_roads.audit(objects, supports, brim, gcode)
@@ -1359,6 +1406,36 @@ def render_preview(folder, readme, output):
             image.save(output, optimize=True)
 
 
+def plate_keys(path, stl, p, verify_only):
+    """Slice the six replacement keys before copying the editable project."""
+    from omnis_case import cap_roads
+
+    path = path.expanduser().resolve()
+    require(path.suffix == ".3mf" and PROJECTS not in path.parents, "Choose a .3mf outside case/3mf")
+    name = "plate_keys"
+    with tempfile.TemporaryDirectory(dir=workdir.scratch()) as tmp:
+        work = Path(tmp).resolve()
+        if not verify_only:
+            build(work, stl, p.insert_hole_d, {name: KEY_ITEMS})
+        project = path if verify_only else work / f"{name}.3mf"
+        offsets = check_project(project, KEY_ITEMS, p.insert_hole_d)
+        sliced = slice_project(project, work / name)
+        for source in (project, sliced):
+            cap_roads.check_project_bed(source)
+        plate, = json.loads((sliced.parent / "result.json").read_text())["sliced_plates"]
+        require(not plate["warning_message"], plate["warning_message"])
+        with zipfile.ZipFile(sliced) as z:
+            require(not ET.fromstring(z.read("Metadata/slice_info.config")).findall(".//warning"), "Slice warning")
+            results, report = inspect_plate(z, KEY_ITEMS, offsets, p, stl)
+        require(not report["brim_segments"], "Unexpected brim")
+        report["diameters_mm"] = [lines["key_diameters_mm"] for _, lines in results]
+        if not verify_only:
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_bytes(project.read_bytes())
+        print(path, estimate.clock(report["seconds"]), f"{report['grams']:.2f} g")
+        return report
+
+
 def voice_journal(path, folder, stl, p, verify_only):
     """Use a stable internal name so the destination does not affect UUIDs."""
     from omnis_case import journal_roads as jr, rear_roads
@@ -1436,6 +1513,7 @@ def main():
     options = parser.add_mutually_exclusive_group()
     options.add_argument("--keycap-tray-fit", action="store_true", help="build and audit a fit coupon in scratch/out")
     options.add_argument("--keycap-tray", action="store_true", help="build and audit only the storage tray")
+    options.add_argument("--plate-keys", type=Path, help="build and slice six replacement plate keys")
     options.add_argument("--voice-journal", type=Path, help="build and slice a separate Voice + journal plate")
     parser.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
     parser.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
@@ -1448,7 +1526,7 @@ def main():
     # --keycap-tray can consume the single STL emitted by build.py --keycap-tray.
     reference = STL if args.keycap_tray and not (stl / manifest.NAME).exists() else stl
     _, p, files = manifest.load_intact_set(reference, None, None)
-    fingerprints = {3.22: "0837df419892", 3.24: "52aab5804fd2", 3.25: "2791b6c55604"}
+    fingerprints = {3.22: "483c7aefefad", 3.24: "48dbc46991d1", 3.25: "ba5f9b3e8658"}
     require(manifest.fingerprint(reference, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:
@@ -1467,6 +1545,10 @@ def main():
         else:
             tray_project(stl, args.dir.resolve(), tray.PROJECT, verify_only=args.verify, reference=reference)
         return
+    if args.plate_keys:
+        if args.render_preview or args.strict_walls:
+            parser.error("--plate-keys is separate from production preview and wall checks")
+        return plate_keys(args.plate_keys, stl, p, args.verify)
     if args.voice_journal:
         if args.render_preview or args.strict_walls:
             parser.error("--voice-journal is separate from production preview and wall checks")

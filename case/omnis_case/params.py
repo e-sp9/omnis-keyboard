@@ -314,8 +314,17 @@ class Params:
     m2_head_depth: float = 2.60
     dowel_d: float = 1.60
     dowel_gap: float = 0.08
-    key_head_d: float = 2.60
-    key_head_gap: float = 0.058
+    # The blind socket and the board hole are fixed mating datums.
+    key_socket_d: float = 2.716
+    key_head_d: float = 2.47
+    key_stem_d: float = 1.59
+    key_head_lead: float = 0.235
+    key_head_cut: float = 0.125
+    key_tip_lead: float = 0.48
+    key_tip_cut: float = 0.24
+    corner_pin_lead: float = 0.40
+    corner_pin_cut: float = 0.25
+    retainer_clear_d: float = 2.40
     key_pcb_gap: float = 0.041
     key_head_h: float = 1.20
     key_depth: float = 1.40

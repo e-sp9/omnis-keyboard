@@ -53,6 +53,18 @@ def capture(card, journal, datum):
         require((strip - common).area < 1e-5, "04L の抜け止めの掛かりが 0.25 mm 未満")
 
 
+def locating_pin(module, q, datum):
+    """Check the complete locating land and two-layer lead, including their junction."""
+    from manifold3d import Manifold
+
+    land = fasteners.shaft(1.60, 0, 1.0)
+    lead = Manifold.cylinder(.40, .8, .55, 64).translate((0, 0, 1))
+    expected = (land + lead).translate((*q, datum))
+    actual = module ^ fasteners.shaft(1.90, datum, datum + 1.5, q)
+    require(max(abs((expected - actual).volume()), abs((actual - expected).volume())) < EPS,
+            f"04L 位置決めピンの円筒部と導入面 {q}")
+
+
 def seats(p, module, card, profile, washer):
     z = p.corner_datum
     supported = module.slice(z - .001) ^ card.slice(z + .001)
@@ -64,9 +76,8 @@ def seats(p, module, card, profile, washer):
     for q in p.corner_locators:
         hole = p.dowel_d / 2 + p.dowel_gap
         wall = profile.boundary.distance(sh.Point(q)) - hole
-        pin = fasteners.disc(q, p.dowel_d)
-        require(profile.covers(sh.Point(q)) and wall >= .5 and
-                all((pin - module.slice(h)).area() < .001 for h in (z + .01, z + 1.39)),
+        locating_pin(module, q, z)
+        require(profile.covers(sh.Point(q)) and wall >= .5,
                 f"04L 位置決めボスと穴壁 {q} {wall:.3f} mm")
     for q in p.corner_screws:
         land = washer.slice(washer.bounding_box()[5] - .01).translate(q)

@@ -7,6 +7,10 @@ from . import geom as g, shell
 from .toolpaths import _bead, _free_radius
 
 
+# Diametral closure after deposition, additional to the measured toolpath.
+SOCKET_SHRINK = .15
+
+
 def edge(lines, v, sign):
     """Outer edge of each connected bead run across a narrow transverse section."""
     cover = [
@@ -31,6 +35,13 @@ def edge(lines, v, sign):
     return merged
 
 
+def check_key(diameters):
+    """Check every deposited layer, including both lead-ins and the entire shank."""
+    target = [2.327] + [2.471] * 5 + [1.590] * 6 + [1.411, 1.210]
+    if len(diameters) != len(target) or not np.allclose(diameters, target, rtol=0, atol=.005):
+        raise ValueError(f"段付きキーの層ごとの外径が規格外: {diameters}")
+
+
 def profile(layers, name, p, lay):
     sign = 1 if lay.side == "left" else -1
 
@@ -45,9 +56,12 @@ def profile(layers, name, p, lay):
     if name == "plate_key":
         outer = [
             float(max(max(np.linalg.norm(a), np.linalg.norm(b)) + w / 2 for a, b, w, _ in lines))
-            for lines in levels(p.key_head_h)
+            for lines in levels((len(layers) - 1) * p.layer)
         ]
-        return {"key_outer_radii_mm": outer}
+        diameters = [2 * r for r in outer]
+        check_key(diameters)
+        return {"key_outer_radii_mm": outer[:round(p.key_head_h / p.layer) + 1],
+                "key_diameters_mm": diameters}
 
     probes = [v + delta for v in p.tongues for delta in (-2.5, 0, 2.5)]
     if name.endswith("_plate"):
@@ -89,20 +103,25 @@ def profile(layers, name, p, lay):
     return {"lip_corners_uw_mm": sections}
 
 
-def fit(inner, outer, layer):
+def fit(inner, outer, layer, shrink=SOCKET_SHRINK):
     """The leading discs go through every preceding bore layer during insertion."""
     # The first shoulder layer must stop the flat end, not the shank.
     if (
-        not 0.45 < inner[-1] < 1.1
+        not np.isfinite([*inner, *outer, shrink]).all()
+        or not 0.45 < inner[-1] < 1.1
         or not 0.6 < outer[-1] < 1.0
         or min(outer[:-1]) < 1.1
         or max(inner[:-1]) >= 1.6
     ):
         raise ValueError("段付きキーの頭、軸または座面の造形線を確認できない")
     recess = (len(inner) - len(outer)) * layer
-    clearance = [r - max(outer[: len(inner) - 1 - i]) for i, r in enumerate(inner[:-1])]
+    clearance = [r - shrink / 2 - max(outer[: len(inner) - 1 - i]) for i, r in enumerate(inner[:-1])]
     if recess < 0.15 or min(clearance) < 0.015:
         raise ValueError(f"片側すき間 {min(clearance):.5f} mm、引っ込み {recess:.3f} mm")
+    # The entrance bevel and the flat end do not locate the straight bearing land.
+    play = max(inner[1:-1]) - shrink / 2 - min(outer[1:-1]) + .841 - outer[-1]
+    if outer[-1] >= .841 or play > .1000001:
+        raise ValueError(f"段付きキーの片側の遊び {play:.5f} mm")
     return clearance, recess
 
 
