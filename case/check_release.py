@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import io
 import json
-import re
 import subprocess
 from pathlib import Path
 
@@ -28,22 +27,12 @@ PROJECTS_CHANGED = {
 HERE = Path(__file__).resolve().parent
 
 
-# Keep the denied identifiers themselves out of the public sources.
-DENIED = {
-    "4acc6e465136c7bd067025e9677e1b288ee0be20f01099319497ba4826d64094",
-    "55082bf6d9998ed8d1ec7836e0acf74e3d299980cc992066bf29109b6198e88b",
-    "8056f86717e1a7b820a4d2adedd4e3ae9a02485e9f8bcb4241eb19c16af8dd4c",
-    "23f716ec4c923fadf76ad14890654386c6d1c0d71b47a79cb313873a86389ba6",
-}
-
-
 def public_sources():
+    from public_content import check_tracked
+
     if any(path.is_dir() for path in HERE.glob("keycap_*")):
         raise ValueError("Unexpected prototype directory")
-    for path in [HERE.parent / "README.md", HERE.parent / "docs/concept.md", *HERE.rglob("*.md"), *HERE.rglob("*.py")]:
-        tokens = re.findall(r"[a-z][a-z0-9-]*[0-9][a-z0-9-]*", re.sub(r" +(?=\d)", "", path.read_text().lower()))
-        if any(hashlib.sha256(t.encode()).hexdigest() in DENIED for t in set(tokens)):
-            raise ValueError(f"Restricted identifier in {path}")
+    check_tracked(HERE.parent)
 
 
 def check_upper(old, new, side):
@@ -119,6 +108,9 @@ def verify(folder, repeat):
     expected = set(files.values())
     if p != DEFAULT or len(expected) != 29:
         raise ValueError("既定値の29点が必要です")
+    import render
+    render.parts_items(p, folder, files)
+    render.check_exploded(p, folder, files)
     verify_corner_changes(folder, expected, PILOTS.keys())
     # Recreate the exact former STLs before using their solids as the datum in check.py.
     import build

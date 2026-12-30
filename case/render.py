@@ -52,6 +52,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import build  # noqa: E402
+import scene_checks  # noqa: E402
 from omnis_case import assembly, geom, manifest, parts, shell, workdir  # noqa: E402
 from omnis_case.params import MODEL, Params  # noqa: E402
 
@@ -219,6 +220,25 @@ def shoot(items, origin, target, size, spp: int, fov: float = 20.0, ortho_width:
 
 
 # ---- 並べ方 ---------------------------------------------------------------------
+
+def exploded_items(p, side, half):
+    """Keep the case, cell and their hardware separate for exploded views."""
+    bare = scene_checks.loose_parts(p, side)
+    plastic_parts = {"base", "foot", "battery_cap", "battery_roof", "battery_leaf"}
+    items = [(name, "pla" if name in plastic_parts else "hardware", half.get(name, mesh))
+             for name, mesh in bare.items()]
+    scene_checks.check_items(items, bare)
+    return items
+
+
+def check_exploded(p, stl, files):
+    """Check the same poses used by production_views.render without rendering images."""
+    from check import load_manifold
+    from omnis_case import fixture_checks, left_checks
+
+    for side, pose in (("left", left_checks.pose), ("right", fixture_checks.pose_parts)):
+        exploded_items(p, side, pose(p, stl, files, load_manifold))
+
 
 def populated(p, side, **kw):
     from omnis_case import battery, battery_checks, fasteners, rear
@@ -577,13 +597,24 @@ def rear(p, stl, spp):
     return out
 
 
-def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
-    """Show each released STL, including the finished keys without print stands."""
-    from omnis_case import section_views as v
+def parts_items(p, stl, files):
+    from check import load_manifold
     from estimate import ORDER
 
     todo = build.all_parts(p)
-    img = Image.new("RGB", (1600, ((len(ORDER) + 3) // 4) * 320), v.BG)
+    items = [(name, "pla", todo[name]) for name in ORDER]
+    scene_checks.check_items(items, {name: load_manifold(stl / files[name])[1] for name in ORDER})
+    return items
+
+
+def parts_sheet(p: Params, spp: int | None = None, *, stl=HERE / "stl", files=None) -> Image.Image:
+    """Show each released STL, including the finished keys without print stands."""
+    from omnis_case import section_views as v
+
+    if files is None:
+        _, _, files = manifest.load_intact_set(stl, None, None)
+    items = parts_items(p, stl, files)
+    img = Image.new("RGB", (1600, ((len(items) + 3) // 4) * 320), v.BG)
     labels = {
         "plate": "スイッチプレート",
         "plate_key": "段付きキー ×4",
@@ -609,15 +640,14 @@ def parts_sheet(p: Params, spp: int | None = None) -> Image.Image:
         "keycap_thumb_main": "右Enter・左Space ×2",
         "keycap_thumb_sub": "副親指キー ×4",
     }
-    for i, name in enumerate(ORDER):
+    for i, (name, material, piece) in enumerate(items):
         row, col = divmod(i, 4)
         x, y = col * 400, row * 320
-        piece = todo[name]
         bounds = np.array(piece.bounding_box()).reshape(2, 3)
         piece = piece.translate((0, 0, -bounds[0, 2]))
         centre = bounds.mean(0) - [0, 0, bounds[0, 2]]
         width = 1.65 * np.linalg.norm(np.ptp(bounds, axis=0))
-        image = shoot([("piece", "pla", piece)], centre + np.array([220, -290, 290]), centre,
+        image = shoot([("piece", material, piece)], centre + np.array([220, -290, 290]), centre,
                       (388, 241), spp or 96, ortho_width=width)
         img.paste(image, (x + 6, y + 4))
         side = "左" if name.startswith("left_") else "右" if name.startswith("right_") else ""
@@ -724,12 +754,13 @@ def main() -> None:
         elif name == "sections":
             from check import load_manifold
             from omnis_case import production_views
+            check_exploded(p, stl, _files)
             production_views.render(p, stl, _files, args.out, load_manifold)
         elif name == "trim":
             from omnis_case import trim_view
             save(trim_view.render(), "rear_trim.png")
         elif name == "parts":
-            save(parts_sheet(p, args.spp), "parts.jpg")
+            save(parts_sheet(p, args.spp, stl=stl, files=_files), "parts.jpg")
         elif name == "foam":
             save(foam_sheet(p, stl, args.spp), "foam.jpg")
         elif name == "ears":

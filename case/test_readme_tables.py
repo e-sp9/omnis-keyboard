@@ -13,12 +13,14 @@ from pathlib import Path
 import trimesh
 
 import build_3mf
+import check
 import check_release
-from omnis_case import analysis, assembly, cap_plates, keycaps, left_corner
+from omnis_case import analysis, assembly, cap_checks, cap_plates, keycaps, left_corner, manifest
 from omnis_case.params import DEFAULT
 
 HERE = Path(__file__).parent
 README = (HERE / "README.md").read_text()
+OVERVIEW = (HERE.parent / "README.md").read_text()
 ROWS = {"背面": "Bezel", "縦リブ横": "Web", "小さい屋根": "Wing"}
 
 
@@ -66,15 +68,107 @@ class ManualSupports(unittest.TestCase):
                 self.assertEqual(self.differences(README.replace(old, new)), [where])
 
 
+class ReleaseGuide(unittest.TestCase):
+    def check_baseline(self, text):
+        stls = {f"{name}.stl" for name in manifest.PARTS}
+        projects = {f"{name}.3mf" for name in build_3mf.PLATES}
+        self.assertEqual(set(check_release.PILOTS), {f"{name}.stl" for name in keycaps.FILES.values()})
+        counts = (str(len(stls - check_release.PILOTS.keys())),
+                  str(len(projects - check_release.PROJECTS_CHANGED.keys())))
+        rows = re.findall(r"変更のないSTL\s*(\d+)点・3MF\s*(\d+)枚[^\n]*?`([0-9a-f]{8,40})`", text)
+        self.assertEqual(len(rows), 1)
+        stl, project, sha = rows[0]
+        self.assertEqual((stl, project), counts)
+        self.assertEqual(sha, check_release.BASE[:len(sha)])
+        self.assertEqual(re.findall(r"キーキャップ(\d+)種類のSTLと `([^`]+)` はファイルごと", text),
+                         [(str(len(check_release.PILOTS)), name) for name in check_release.PROJECTS_CHANGED])
+
+    def test_baseline(self):
+        self.check_baseline(README)
+
+    def test_previous_commit(self):
+        with self.assertRaises(AssertionError):
+            self.check_baseline(README.replace(check_release.BASE[:8], "05f35748"))
+
+    def test_previous_counts(self):
+        for before, after in (("STL 23点", "STL 25点"), ("3MF 11枚", "3MF 9枚")):
+            with self.subTest(before=before), self.assertRaises(AssertionError):
+                self.check_baseline(README.replace(before, after))
+
+    def test_wrong_individual_checks(self):
+        for before, after in (("6種類のSTL", "5種類のSTL"), ("06_keycaps.3mf", "05_other.3mf")):
+            with self.subTest(before=before), self.assertRaises(AssertionError):
+                self.check_baseline(README.replace(before, after))
+
+
+class VerticalLoad(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Use the same installed STL corners and three-decimal result as check.py.
+        stl = HERE / "stl"
+        _, p, files = manifest.load_intact_set(stl, None, None)
+        caps = {name: check.load_manifold(stl / files[name])[1] for name in keycaps.FILES.values()}
+        report = check.Report()
+        cap_checks.all_edges(report, p, stl, files, check.load_manifold, caps)
+        if report.failures:
+            raise AssertionError(report.failures)
+        cls.loads, = re.findall(r"転倒開始は左(\d+)キーで最小 ([\d.]+) N、マクロで ([\d.]+) N", "\n".join(report.lines))
+
+    def check_loads(self, text):
+        self.assertEqual(re.findall(r"転倒開始力の計算値は左(\d+)キーで最小([\d.]+) N、マクロキーで([\d.]+) N", text),
+                         [self.loads])
+
+    def test_vertical_loads(self):
+        self.check_loads(README)
+
+    def test_previous_loads(self):
+        for actual, old in zip(self.loads[1:], ("7.88", "11.55"), strict=True):
+            with self.subTest(old=old), self.assertRaises(AssertionError):
+                self.check_loads(README.replace(actual + " N", old + " N"))
+
+
 class EstimatedMass(unittest.TestCase):
-    def test_keycap_plate_and_set_totals(self):
-        rows = [line.split("|") for line in README.splitlines() if ".3mf](" in line and line.startswith("| [")]
-        self.assertEqual(len(rows), 12)
+    def check_specs(self, text):
+        depth = keycaps.BOWL["c1"]
+        radius = keycaps.span("c1")[0] ** 2 / (2 * depth * keycaps.EXPONENT)
+        self.assertEqual(re.findall(r"皿の深さは([\d.]+) mm、中央の曲率半径は([\d.]+) mm", text),
+                         [(f"{depth:.2f}", f"{radius:.2f}")])
+        self.assertNotRegex(text, r"(?<![\d.])0\.76\s*mm(?![A-Za-z])", msg="旧型の皿の深さ")
+        keys = sum(len(assembly.layout(DEFAULT, side).keys) for side in assembly.SIDES) + len(left_corner.keys(DEFAULT))
+        self.assertEqual(re.findall(r"マクロキーを含む(\d+)キー", text), [str(keys)])
+        self.assertEqual(set(re.findall(r"(?:合計|全|## )(\d+)キー", text)), {str(keys)})
+        self.assertEqual(re.findall(r"全(\d+)種類の必要数", text), [str(len(manifest.PARTS))])
+        rows = [line.split("|") for line in text.splitlines() if ".3mf](" in line and line.startswith("| [")]
+        self.assertEqual(len(rows), len(build_3mf.PLATES))
         seconds = sum(sum(int(t) * scale for t, scale in zip(row[-3].split(":"), (3600, 60, 1), strict=True))
                       for row in rows)
         weight = sum(Decimal(row[-2].strip()) for row in rows)
         hours, rest = divmod(seconds, 3600)
-        self.assertIn(f"**{hours:02}:{rest // 60:02}:{rest % 60:02}** | **{weight:.2f}**", README)
+        duration = f"{hours:02}:{rest // 60:02}:{rest % 60:02}"
+        self.assertEqual([line for line in text.splitlines() if line.startswith("| **合計**")],
+                         [f"| **合計** | **{len(rows)}枚** | | **{duration}** | **{weight:.2f}** |"])
+        return seconds, weight
+
+    def test_both_guides(self):
+        self.assertEqual(self.check_specs(README), self.check_specs(OVERVIEW))
+        for text in (README, OVERVIEW):
+            self.assertIn(f"キーキャップ{len(keycaps.FILES)}種類{len(list(cap_plates.seats('06_keycaps')))}個", text)
+
+    def test_old_dish(self):
+        for text in (README, OVERVIEW):
+            with self.assertRaises(AssertionError):
+                self.check_specs(text.replace("1.18 mm", "0.76 mm"))
+
+    def test_stale_specs(self):
+        for old, new in (("15.30 mm", "16.30 mm"), ("40キー", "39キー"), ("全29種類", "全28種類"),
+                         ("25:01:48", "25:01:49"), ("444.59", "444.60")):
+            for text in (README, OVERVIEW):
+                with self.subTest(old=old), self.assertRaises(AssertionError):
+                    self.check_specs(text.replace(old, new))
+
+    def test_keycap_plate_and_set_totals(self):
+        seconds, weight = self.check_specs(README)
+        hours, rest = divmod(seconds, 3600)
         self.assertIn(f"約{hours}時間{round(rest / 60)}分、材料は約{round(weight)} g", README)
         counts = Counter(keycaps.FILES[k] for k, _, _ in cap_plates.seats("06_keycaps"))
         self.assertEqual(counts.total(), 40)
@@ -93,7 +187,6 @@ class EstimatedMass(unittest.TestCase):
         with zipfile.ZipFile(HERE / "3mf/06_keycaps.3mf") as archive:
             settings = json.loads(archive.read(build_3mf.SETTINGS))
         self.assertAlmostEqual(analysis.CAP_PLA, float(settings["filament_density"][0]) / 1000)
-        overview = (HERE.parent / "README.md").read_text()
         caps = README.split("## キーキャップの印刷と支えの外し方", 1)[1].split("\n## ", 1)[0]
         instructions = README.split("## 組み立てる", 1)[1].split("\n## ", 1)[0]
         for side, label in (("left", "左"), ("right", "右")):
@@ -109,7 +202,7 @@ class EstimatedMass(unittest.TestCase):
             self.assertIn(f"{label}{mass:.2f} g", caps)
             # Compare the two displayed weights at the precision used in the guide.
             self.assertIn(f"{label}は{round(mass, 2) - round(old, 2):.2f} g", caps)
-            for text in (instructions, overview):
+            for text in (instructions, OVERVIEW):
                 self.assertIn(f"{label}{old:.2f} g", text, msg=f"{label} 旧型の質量")
 
 
