@@ -17,6 +17,7 @@ from omnis_case.params import DEFAULT
 
 import cap_seams
 import estimate
+import keycap_tray as tray
 from omnis_case import manifest, workdir, cap_plates, cap_stand, keycaps
 
 HERE = Path(__file__).resolve().parent
@@ -63,6 +64,21 @@ PLATES = {
     "05_right_trackball": row("right_ball_cup", y=129.43916) + row("right_ball_bezel", y=48),
     **{name: cap_plates.items(name) for name in cap_plates.ROWS},
 }
+
+
+ACCESSORIES = {tray.PROJECT: row(tray.PART)}
+TRAYS = (tray.PART, tray.FIT)
+
+
+def tray_presets():
+    process = cap_plates.PROCESS | {
+        "layer_height": str(tray.LAYER), "initial_layer_print_height": str(tray.LAYER),
+        "top_shell_layers": "7", "bottom_shell_layers": "11", "wall_loops": "4",
+        "outer_wall_line_width": "0.56", "inner_wall_line_width": "0.48",
+        "outer_wall_speed": ["45"], "inner_wall_speed": ["90"], "resolution": "0.001",
+        "elefant_foot_compensation": "0.12", "min_feature_size": "50%",
+    }
+    return process, cap_plates.FILAMENT, cap_plates.MACHINE | {"z_hop": ["0.42"]}
 
 
 PROFILE = "Metadata/layer_heights_profile.txt"
@@ -116,7 +132,7 @@ def cap_profiles(names):
     return {RANGES: xml(root), PROFILE: "".join(lines).encode()}
 
 
-def cap_preset(settings, journal):
+def cap_preset(settings, journal, *, storage=False):
     if not journal:
         root = estimate.APP.parents[1] / "Resources/profiles/BBL"
         preset = estimate.resolve("filament", cap_plates.MATERIAL, root=root)
@@ -132,7 +148,7 @@ def cap_preset(settings, journal):
         settings["filament_settings_id"] = [cap_plates.MATERIAL]
         settings["filament_colour"] = [cap_plates.CHARCOAL]
         settings.update({key: [str(cap_plates.BED_TEMP)] for key in cap_plates.BED_KEYS})
-    for slot, group in enumerate(cap_plates.presets(journal)):
+    for slot, group in enumerate(tray_presets() if storage else cap_plates.presets(journal)):
         keys = group
         if not journal and slot == 1:
             keys = cap_plates.BED_OVERRIDES
@@ -142,6 +158,8 @@ def cap_preset(settings, journal):
 
 
 def object_settings(part, values):
+    if part in TRAYS:
+        return {}
     if part in keycaps.KINDS:
         if keycaps.KINDS[part] in keycaps.LETTERS:
             return {"min_bead_width": "80%", "min_feature_size": "90%"}
@@ -177,6 +195,9 @@ def profile(part):
 
 
 def walls(items, pilot_d=DEFAULT.insert_hole_d):
+    if items[0][0] in TRAYS:
+        require(items == row(items[0][0]), "Expected one centred tray")
+        return {k: v[0] if isinstance(v, list) else v for k, v in tray_presets()[0].items()}
     if items[0][0] in keycaps.KINDS:
         require(all(name in keycaps.KINDS for name, _, _ in items) or items == voice_journal_items(), "Mixed cap presets")
         return {k: v[0] if isinstance(v, list) else v for k, v in cap_plates.presets(items == voice_journal_items())[0].items()}
@@ -351,6 +372,9 @@ def write_project(path, entries):
 def generate(work, target, name, items, stl, pilot_d):
     # Export each distinct STL once. Reuse its mesh for repeated build items.
     names = list(dict.fromkeys(part for part, _, _ in items))
+    if names[0] == tray.PART:
+        from tray_checks import load
+        load(stl)
     if names[0] in keycaps.KINDS:
         for part in names:
             if part not in keycaps.KINDS:
@@ -403,6 +427,8 @@ def project_entries(raw, name, items, pilot_d):
     for key, value in values.items():
         settings[key] = [value] if isinstance(settings[key], list) else value
     settings["filament_colour"] = [FILAMENT_COLOUR]
+    if part in TRAYS:
+        cap_preset(settings, False, storage=True)
     if part in keycaps.KINDS:
         journal = items == voice_journal_items()
         cap_preset(settings, journal)
@@ -494,7 +520,7 @@ def project_entries(raw, name, items, pilot_d):
     return entries
 
 
-def build(target, stl, pilot_d, plates=PLATES):
+def build(target, stl, pilot_d, plates=None):
     target.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=workdir.scratch()) as folder:
         work = Path(folder).resolve()
@@ -504,6 +530,8 @@ def build(target, stl, pilot_d, plates=PLATES):
             if kind == "process":
                 preset["enable_support"] = "0"
             (work / f"{kind}.json").write_text(json.dumps(preset))
+        if plates is None:
+            plates = PLATES | ACCESSORIES
         for name, items in plates.items():
             generate(work, target, name, items, stl, pilot_d)
             print(name, len(items), flush=True)
@@ -524,14 +552,19 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d):
     part = items[0][0]
     caps = part in keycaps.KINDS
     journal = caps and items == voice_journal_items()
+    storage = part in TRAYS
     fast = caps and not journal
+    polyterra = fast or storage
     for key, value in dict(values, printer_settings_id=estimate.MACHINE, print_settings_id=estimate.PROCESS,
-                           filament_settings_id=[cap_plates.MATERIAL if fast else estimate.FILAMENT],
-                           filament_colour=[cap_plates.CHARCOAL if fast else FILAMENT_COLOUR]).items():
+                           filament_settings_id=[cap_plates.MATERIAL if polyterra else estimate.FILAMENT],
+                           filament_colour=[cap_plates.CHARCOAL if polyterra else FILAMENT_COLOUR]).items():
         require(settings[key] == ([value] if key in values and isinstance(settings[key], list) else value), key)
-    if caps:
-        for slot, group in enumerate(cap_plates.presets(journal)):
-            keys = cap_plates.BED_OVERRIDES if fast and slot == 1 else group
+    if storage:
+        obj, = ET.fromstring(entries[CONFIG]).findall("object")
+        require(metadata(obj).keys() == {"name", "extruder"}, "Unexpected tray object overrides")
+    if caps or storage:
+        for slot, group in enumerate(tray_presets() if storage else cap_plates.presets(journal)):
+            keys = cap_plates.BED_OVERRIDES if polyterra and slot == 1 else group
             require(group.items() <= settings.items() and
                     set(settings["different_settings_to_system"][slot].split(";")) == set(keys), "Cap overrides")
     if part in estimate.UPPER_CASES:
@@ -543,7 +576,7 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d):
         expected[RANGES] = layer_ranges(part)
     for field, label in ((PROFILE, "Layer profile"), (RANGES, "Layer ranges")):
         require(entries.get(field) == expected.get(field), label)
-    require(settings["curr_bed_type"] == (cap_plates.BED if fast else "Textured PEI Plate"), "Bed type")
+    require(settings["curr_bed_type"] == (cap_plates.BED if polyterra else "Textured PEI Plate"), "Bed type")
     for key, value in machine_settings(part).items():
         require(settings[key] == [value] and key in settings["different_settings_to_system"][1 if key.startswith("slow_down_") else 2].split(";"), key)
     different = settings["different_settings_to_system"][0].split(";")
@@ -957,7 +990,7 @@ def check_walls(parts, stl, *, strict):
 
 
 def verify(folder, p, files, stl, *, strict=False, estimates=None):
-    require({path.stem for path in folder.glob("*.3mf")} == PLATES.keys(), "Project list")
+    require({path.stem for path in folder.glob("*.3mf")} == (PLATES | ACCESSORIES).keys(), "Project list")
     parts, report = [], {}
     from concurrent.futures import ProcessPoolExecutor
 
@@ -972,6 +1005,8 @@ def verify(folder, p, files, stl, *, strict=False, estimates=None):
             continue
         require(not plate["unanchored_ends"], f"Unsupported bridge end: {name} {plate}")
     check_walls(parts, stl, strict=strict)
+    # Keep the part counts above strictly scoped to one keyboard.
+    report[tray.PROJECT] = tray_project(stl, folder, tray.PROJECT, verify_only=True)
     (estimates or workdir.scratch("plates.json")).write_text(json.dumps(report, indent=2))
     if estimates is None and p.insert_hole_d == DEFAULT.insert_hole_d:
         estimate.verify_plate_table(report, (HERE / "README.md").read_text())
@@ -1366,9 +1401,42 @@ def voice_journal(path, folder, stl, p, verify_only):
               json.dumps(pair), report["delta_mm"])
 
 
+def tray_project(stl, folder, name, *, verify_only=False, reference=None):
+    from build import write_stl
+    import tray_roads
+
+    fit = name == tray.FIT
+    items = row(tray.FIT if fit else tray.PART)
+    path = folder / f"{name}.3mf"
+    with tempfile.TemporaryDirectory(dir=workdir.scratch()) as tmp:
+        source = Path(tmp).resolve() if fit else stl
+        if fit:
+            write_stl(tray.make(True), source / f"{tray.FIT}.stl")
+        if not verify_only:
+            # A failed slice must not replace an existing project.
+            build_root = Path(tmp).resolve()
+            build(build_root, source, DEFAULT.insert_hole_d, {name: items})
+            project = build_root / f"{name}.3mf"
+        else:
+            project = path
+        check_project(project, items)
+        tray_roads.mesh_check(project, source / f"{items[0][0]}.stl")
+        sliced = slice_project(project, workdir.scratch("roundtrip", name).resolve())
+        report = tray_roads.audit(project, sliced, reference or stl, fit)
+        workdir.scratch(f"{name}.json").write_text(json.dumps(report, indent=2))
+        if not verify_only:
+            folder.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(project.read_bytes())
+        print(path, estimate.clock(report["seconds"]), f"{report['grams']:.2f} g", flush=True)
+        return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--voice-journal", type=Path, help="build and slice a separate Voice + journal plate")
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--keycap-tray-fit", action="store_true", help="build and audit a fit coupon in scratch/out")
+    options.add_argument("--keycap-tray", action="store_true", help="build and audit only the storage tray")
+    options.add_argument("--voice-journal", type=Path, help="build and slice a separate Voice + journal plate")
     parser.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
     parser.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
     parser.add_argument("--strict-walls", action="store_true",
@@ -1377,9 +1445,11 @@ def main():
     parser.add_argument("--stl-dir", type=Path, default=STL, help="complete STL set with build.json")
     args = parser.parse_args()
     stl = args.stl_dir.resolve()
-    _, p, files = manifest.load_intact_set(stl, None, None)
+    # --keycap-tray can consume the single STL emitted by build.py --keycap-tray.
+    reference = STL if args.keycap_tray and not (stl / manifest.NAME).exists() else stl
+    _, p, files = manifest.load_intact_set(reference, None, None)
     fingerprints = {3.22: "0837df419892", 3.24: "52aab5804fd2", 3.25: "2791b6c55604"}
-    require(manifest.fingerprint(stl, files) == fingerprints.get(p.insert_hole_d),
+    require(manifest.fingerprint(reference, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:
         require(args.dir.resolve() != PROJECTS and not args.render_preview,
@@ -1387,6 +1457,16 @@ def main():
     workdir.scratch().mkdir(parents=True, exist_ok=True)
     if args.strict_walls and not args.verify:
         parser.error("--strict-walls requires --verify")
+    if args.keycap_tray_fit or args.keycap_tray:
+        if args.render_preview or args.strict_walls:
+            parser.error("Use the tray options separately from production previews and wall checks")
+        if args.keycap_tray_fit:
+            out = workdir.scratch("out").resolve()
+            require(HERE.parent not in out.parents, "Set OMNIS_SCRATCH outside the repository")
+            tray_project(stl, out, tray.FIT, verify_only=args.verify)
+        else:
+            tray_project(stl, args.dir.resolve(), tray.PROJECT, verify_only=args.verify, reference=reference)
+        return
     if args.voice_journal:
         if args.render_preview or args.strict_walls:
             parser.error("--voice-journal is separate from production preview and wall checks")

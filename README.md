@@ -44,7 +44,7 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 
 ## 1台分を造形する
 
-Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06の1枚にキーキャップ40個をまとめました。1u（V1）が30個、HomeとThumb_Mainが各2個、Thumb_Subが4個、VoiceとMacroが各1個です。01aと01bにはツリーサポートを指定しました。印刷前に[プレート配置図](case/preview/bambu_plates.png)と[サポートの外し方](case/README.md#サポートを外す)を確認してください。
+Bambu Lab A1 mini用の[3MF](case/3mf/)のうち01a〜06を各1回、計12枚印刷します。06の1枚にキーキャップ40個をまとめました。1u（V1）が30個、HomeとThumb_Mainが各2個、Thumb_Subが4個、VoiceとMacroが各1個です。01aと01bにはツリーサポートを指定しました。印刷前に[プレート配置図](case/preview/bambu_plates.png)と[サポートの外し方](case/README.md#サポートを外す)を確認してください。
 
 次の表はBambuStudio 02.09.02.65で実際にスライスした見積もりです。ノズル径は0.4 mmです。実際の造形時間と使用量は環境によって変わります。
 
@@ -115,6 +115,20 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)を各1回、計12枚印刷します。06
 | [`keycap_voice.stl`](case/stl/keycap_voice.stl) | 1 | 壁ループ24 ＋ Arachne（支え込み）  | 00:34:49 | 2.26 |
 
 </details>
+
+## キーキャップの保管プレート（任意）
+
+06で印刷した40個を、111.0 × 129.2 mmの板にまとめて保管できます。07は本体12枚の合計に含みません。既存の部品はすべてそのまま使えます。
+
+| 保管用3MF | 用途 | 壁の周数・生成方法 | 時間（時:分:秒） | 重さ（g） |
+| --- | --- | --- | ---: | ---: |
+| [07_keycap_tray.3mf](case/3mf/07_keycap_tray.3mf) | キーキャップ40個の保管・キット同梱 | 4・Arachne | 02:16:37 | 51.59 |
+
+![左は40個を装着した状態、右は区画と刻印が見える空の保管プレート](case/preview/keycap_tray.jpg)
+
+取り外すときは外周から順に両側をつまみ、真上へ抜きます。中央の CLICK 1 と CLICK 2 は両方とも左手用です。左コーナーの手前に、1を上段（左クリック）、2を下段（右クリック）として取り付けます。
+
+先に[造形環境](case/README.md#生成と検査の手順)を用意し、`case` で `python build_3mf.py --keycap-tray-fit` を実行してください。`$OMNIS_SCRATCH/out/keycap_tray_fit_test.3mf` を印刷し、下線付きの1.28 mmで無理なく抜き差しできるか確認します。[3段の試し方と配置](case/README.md#キーキャップの保管プレート任意)を参照してください。
 
 ## 設計と検査
 

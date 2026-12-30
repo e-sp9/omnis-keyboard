@@ -319,6 +319,8 @@ def verify_readme(report, readme, files, mark):
 
 def verify_guides(case, root, mark):
     """Keep both published tables in lockstep with the distributed project presets."""
+    from build_3mf import ACCESSORIES, PLATES
+
     def rows(text, suffix):
         return [line for line in text.splitlines() if line.startswith("| [") and suffix in line]
 
@@ -337,7 +339,7 @@ def verify_guides(case, root, mark):
         print("ルートREADMEは旧版のキーキャップを掲載しています。06の見積もりはcase/READMEを参照してください。")
     elif f"一式の指紋は `{mark}`" not in root:
         raise ValueError("ルートREADMEの指紋がSTL一式と一致しません")
-    for suffix, count in ((".stl`](", len(manifest.PARTS)), (".3mf](", 12)):
+    for suffix, count in ((".stl`](", len(manifest.PARTS)), (".3mf](", len(PLATES) + len(ACCESSORIES))):
         local, overview = rows(case, suffix), rows(root, suffix)
         if len(local) != count or len(overview) != count:
             raise ValueError(f"見積もりは{count}行必要です")
@@ -363,7 +365,7 @@ def verify_guides(case, root, mark):
             raise ValueError(f"3MFの壁設定が一致しません {name}")
     if projects:
         raise ValueError(f"READMEにない3MFがあります {sorted(projects)}")
-    print(f"両READMEのSTL {len(manifest.PARTS)}行、3MF 12行と配布用の壁設定を照合しました。")
+    print(f"両READMEのSTL {len(manifest.PARTS)}行、本体3MF {len(PLATES)}行、保管用{len(ACCESSORIES)}行と配布用の壁設定を照合しました。")
 
 
 def verify_plate_estimate(name, summary, readme):

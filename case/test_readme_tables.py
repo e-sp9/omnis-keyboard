@@ -15,6 +15,7 @@ import trimesh
 import build_3mf
 import check
 import check_release
+import keycap_tray as tray
 from omnis_case import analysis, assembly, cap_checks, cap_plates, keycaps, left_corner, manifest
 from omnis_case.params import DEFAULT
 
@@ -139,7 +140,11 @@ class EstimatedMass(unittest.TestCase):
         self.assertEqual(set(re.findall(r"(?:合計|全|## )(\d+)キー", text)), {str(keys)})
         self.assertEqual(re.findall(r"全(\d+)種類の必要数", text), [str(len(manifest.PARTS))])
         rows = [line.split("|") for line in text.splitlines() if ".3mf](" in line and line.startswith("| [")]
-        self.assertEqual(len(rows), len(build_3mf.PLATES))
+        storage = [row for row in rows if row[1].strip().startswith(f"[{tray.PROJECT}.3mf]")]
+        self.assertEqual(len(storage), 1)
+        rows.remove(storage[0])
+        self.assertEqual([row[1].split("]")[0].strip("[ ") for row in rows],
+                         [f"{name}.3mf" for name in build_3mf.PLATES])
         seconds = sum(sum(int(t) * scale for t, scale in zip(row[-3].split(":"), (3600, 60, 1), strict=True))
                       for row in rows)
         weight = sum(Decimal(row[-2].strip()) for row in rows)
@@ -206,6 +211,22 @@ class EstimatedMass(unittest.TestCase):
                 self.assertIn(f"{label}{old:.2f} g", text, msg=f"{label} 旧型の質量")
 
 
+class StorageGuide(unittest.TestCase):
+    def test_accessory_is_separate(self):
+        for text, prefix in ((README, ""), (OVERVIEW, "case/")):
+            name = f"{tray.PROJECT}.3mf"
+            self.assertEqual(text.count(f"[{name}]({prefix}3mf/{name})"), 1)
+            self.assertIn(f"]({prefix}preview/{tray.PART}.jpg)", text)
+            self.assertIn("111.0 × 129.2 mm", text)
+            self.assertIn("python build_3mf.py --keycap-tray-fit", text)
+            self.assertIn("CLICK 1", text)
+            self.assertIn("CLICK 2", text)
+            self.assertIn("真上へ", text)
+            self.assertIn("**25:01:48** | **444.59**", text)
+        self.assertIn(f"下線付きの{tray.WIDTH:.2f} mm", README)
+        self.assertIn("、".join(f"{w:.2f}" for w in tray.STEPS), README)
+
+
 class SupportCount(unittest.TestCase):
     def test_count_matches_the_projects(self):
         enabled = set()
@@ -215,9 +236,10 @@ class SupportCount(unittest.TestCase):
                 settings = json.loads(archive.read("Metadata/project_settings.config"))
             if settings["enable_support"] == "1":
                 enabled.add(path.name.split("_")[0])
-        self.assertEqual(len(projects), 12)
+        self.assertEqual({p.stem for p in projects}, (build_3mf.PLATES | build_3mf.ACCESSORIES).keys())
+        self.assertEqual(len(build_3mf.PLATES), 12)
         self.assertEqual(enabled, {"01a", "01b"})
-        self.assertEqual(re.findall(r"残り(\d+)件はサポートを無効", README), [str(len(projects) - len(enabled))])
+        self.assertEqual(re.findall(r"残り(\d+)件はサポートを無効", README), [str(len(build_3mf.PLATES) - len(enabled))])
 
 
 if __name__ == "__main__":
