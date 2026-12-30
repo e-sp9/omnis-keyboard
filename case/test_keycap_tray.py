@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import shapely as sh
@@ -71,6 +72,18 @@ class Storage(unittest.TestCase):
         checks.gaps([first, close], {"c1": bounds["c1"][:1]})
         with self.assertRaisesRegex(ValueError, "Neighbour collision"):
             checks.gaps([first, close], {"c1": bounds["c1"][:2]})
+
+    def test_coupon_underlines_only_the_selected_width(self):
+        self.assertEqual(tray.WIDTH, 1.26)
+        for selected in tray.STEPS:
+            with self.subTest(width=selected), patch.object(tray, "WIDTH", selected):
+                deck = geom.planar_slice(tray.make(True), tray.FIT_DECK - tray.ENGRAVE / 2)
+                for x, _, width in tray.positions(True):
+                    line = sh.box(x - 5, -7.4, x + 5, -6.9)
+                    if width == selected:
+                        self.assertTrue(deck.disjoint(line))
+                    else:
+                        self.assertTrue(deck.covers(line))
 
     def test_coupon_clears_wide_skirts(self):
         sample = tray.make(True)
