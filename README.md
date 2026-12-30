@@ -122,13 +122,13 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)のうち01a〜06を各1回、計12枚印
 
 | 保管用3MF | 用途 | 壁の周数・生成方法 | 時間（時:分:秒） | 重さ（g） |
 | --- | --- | --- | ---: | ---: |
-| [07_keycap_tray.3mf](case/3mf/07_keycap_tray.3mf) | キーキャップ40個の保管・キット同梱 | 4・Arachne | 02:16:37 | 51.59 |
+| [07_keycap_tray.3mf](case/3mf/07_keycap_tray.3mf) | キーキャップ40個の保管・キット同梱 | 4・Arachne | 02:18:03 | 51.59 |
 
 ![左は40個を装着した状態、右は区画と刻印が見える空の保管プレート](case/preview/keycap_tray.jpg)
 
 取り外すときは外周から順に両側をつまみ、真上へ抜きます。中央の CLICK 1 と CLICK 2 は両方とも左手用です。左コーナーの手前に、1を上段（左クリック）、2を下段（右クリック）として取り付けます。
 
-先に[造形環境](case/README.md#生成と検査の手順)を用意し、`case` で `python build_3mf.py --keycap-tray-fit` を実行してください。`$OMNIS_SCRATCH/out/keycap_tray_fit_test.3mf` を印刷し、下線付きの1.28 mmで無理なく抜き差しできるか確認します。[3段の試し方と配置](case/README.md#キーキャップの保管プレート任意)を参照してください。
+先に[造形環境](case/README.md#生成と検査の手順)を用意し、`case` で `python build_3mf.py --keycap-tray-fit` を実行してください。`$OMNIS_SCRATCH/out/keycap_tray_fit_test.3mf` を印刷し、下線付きの1.26 mmで無理なく抜き差しできるか確認します。[3段の試し方と配置](case/README.md#キーキャップの保管プレート任意)を参照してください。
 
 ## 設計と検査
 

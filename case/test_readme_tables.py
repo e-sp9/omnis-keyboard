@@ -16,6 +16,7 @@ import build_3mf
 import check
 import check_release
 import keycap_tray as tray
+import tray_checks
 from omnis_case import analysis, assembly, cap_checks, cap_plates, keycaps, left_corner, manifest
 from omnis_case.params import DEFAULT
 
@@ -223,8 +224,10 @@ class StorageGuide(unittest.TestCase):
             self.assertIn("CLICK 2", text)
             self.assertIn("真上へ", text)
             self.assertIn("**25:01:48** | **444.59**", text)
-        self.assertIn(f"下線付きの{tray.WIDTH:.2f} mm", README)
+            self.assertIn(f"下線付きの{tray.WIDTH:.2f} mm", text)
         self.assertIn("、".join(f"{w:.2f}" for w in tray.STEPS), README)
+        stress, base = tray_checks.bending()
+        self.assertIn(f"十字の根元は{stress:.2f} MPa、台座の根元は{base:.2f} MPa", README)
 
 
 class SupportCount(unittest.TestCase):

@@ -23,7 +23,7 @@ DOT = .90
 
 # Select a tested vertical arm width here. The horizontal arm is 0.02 wider.
 STEPS = (1.24, 1.26, 1.28)
-WIDTH = 1.28
+WIDTH = 1.26
 FIT_DECK = .96
 FIT_PITCH = 22.
 SHOULDER, ROOT = 3.10, 4.22  # radii
