@@ -81,8 +81,9 @@ BEZELS = ("left_foot", "right_foot")
 UPPER_CASES = ("left_base", "right_base")
 CORNER = ("left_corner_module", "left_encoder_retainer")
 BAYONET = ("right_ball_cup", "right_ball_bezel")
-ARACHNE = ("left_wheel_journal", "left_wheel", "left_control_frame", *BAYONET, *manifest.BATTERY, *CORNER, *UPPER_CASES, "left_plate", "right_plate", *BEZELS)
-REINFORCED = ("left_control_frame", *BAYONET, "_base", "_plate", "_foot", "corner_module", "encoder_retainer")
+LOCK = ("left_corner_bridge", "left_corner_latch")
+ARACHNE = (*LOCK, "left_wheel_journal", "left_wheel", "left_control_frame", *BAYONET, *manifest.BATTERY, *CORNER, *UPPER_CASES, "left_plate", "right_plate", *BEZELS)
+REINFORCED = (*LOCK, "left_control_frame", *BAYONET, "_base", "_plate", "_foot", "corner_module", "encoder_retainer")
 
 
 KEY_SETTINGS = dict(outer_wall_speed="25", inner_wall_speed="30", seam_position="back", seam_gap="12%",
@@ -123,6 +124,12 @@ def reinforcement(name, pilot_d=DEFAULT.insert_hole_d):
     # The two ear pilots of the encoder retainer print on their side: fill 1.4 mm under and over
     # them, and let Arachne close the small gaps between the wall loops round them. The corner
     # module uses the same shell count around the posts.
+    if name in LOCK:
+        settings.update(top_shell_layers="7", bottom_shell_layers="7", minimum_sparse_infill_area="1800",
+                        resolution="0.001", enable_arc_fitting="0", outer_wall_line_width="0.42",
+                        sparse_infill_density="100%", sparse_infill_pattern="zig-zag")
+        if name == "left_corner_latch":
+            settings.update(brim_type="outer_only", brim_width="3", brim_object_gap="0.1")
     if name in CORNER:
         if name == "left_encoder_retainer":
             settings["minimum_sparse_infill_area"] = "1000"
@@ -146,11 +153,11 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
     from omnis_case import keycaps
     if stl.stem in keycaps.KINDS:
         return slice_cap(stl, work, settings)
-    if stl.stem == "left_control_frame":
-        # The face chamfer requires variable layers even for one STL.
+    if stl.stem in ("left_control_frame", "left_corner_module"):
+        # Keep the variable chamfer layers and the exact production orientation of the pins.
         import build_3mf as bs
 
-        name = "04b_left_corner_bezel"
+        name = "04b_left_corner_bezel" if stl.stem == "left_control_frame" else "04a_left_corner_module"
         project = work / "single"
         items = bs.PLATES[name]
         bs.build(project, stl.parent, p.insert_hole_d, {name: items})
@@ -591,8 +598,8 @@ def main() -> None:
     total = "合計" if not failed else f"合計（見積もれた {len(todo) - len(failed)} 個ぶん）"
     print(f"| {total} | {clock(seconds)} | {grams:.2f} | | |")
     bands = [r for r in results.values() if r.get("inserts")]
-    if not args.only and not failed and sum(r["inserts"] for r in bands) != 32:
-        failed.append("圧入穴の検査数が本体32か所に一致しない")
+    if not args.only and not failed and sum(r["inserts"] for r in bands) != 33:
+        failed.append("圧入穴の検査数が本体33か所に一致しない")
     if bands:
         print(f"圧入穴 {sum(r['inserts'] for r in bands)} か所、壁ループ5、プレート、アッパーケース、ボトムベース、操作モジュールと押さえはArachne。"
               f"幅1.20 mmの帯に入る疎充填 {sum(r['sparse_mm2'] for r in bands):.5f} mm²、"

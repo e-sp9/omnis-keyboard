@@ -200,9 +200,9 @@ G1 X5
         self.assertEqual(moves, [(6, 2), (2, 5)])
 
     def test_insert_totals_and_voids(self):
-        good = {"inserts": 32, "sparse_mm2": 0, "missing_road_mm2": 0}
+        good = {"inserts": 33, "sparse_mm2": 0, "missing_road_mm2": 0}
         projects.check_inserts([("part", good)])
-        for change in ({"inserts": 31}, {"inserts": 33}, {"missing_road_mm2": .001}, {"sparse_mm2": .001}):
+        for change in ({"inserts": 32}, {"inserts": 34}, {"missing_road_mm2": .001}, {"sparse_mm2": .001}):
             with self.assertRaisesRegex(ValueError, "Insert"):
                 projects.check_inserts([("part", good | change)])
 

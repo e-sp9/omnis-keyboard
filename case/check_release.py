@@ -25,16 +25,21 @@ PILOTS = {
 PROJECTS_CHANGED = {
     "06_keycaps.3mf": "ecd921aa4f5a799f574009cf854f6e92d2524082d0328fa39e8006e75608745f",
 }
+BEFORE_LOCK = "294db3a10af4eadc9566cbd5f941953a741aa57f"
 BEFORE_CORNER_PINS = "1d0c57a074cfddd33b27ae1bfbcc918cb9a0faa0"
 BEFORE_LOCATORS = "0ae82d666432122387869d25aa0e4a6fa9243699"
 LOCATOR_MESHES = {
-    "left_corner_module.stl": "bf4e94fa6f1a51bcef2b247e0567d08ccaa7aa45caece0c60ecf065289d0c9ac",
+    "left_control_frame.stl": "01a1ebfd2f67ce1adb1d9c88170baff9d868a1f50e8d6818c1642a72e4664fb8",
+    "left_corner_bridge.stl": "aad11072e74754ff4515132c1e561f3ba7e434e5333056fa7bf427f81773f019",
+    "left_corner_latch.stl": "d345a0cd62430a7ea89ddea0f28ef5a99b31909afe92577c268e1d3e86aa6671",
+    "left_corner_module.stl": "987b4ab82de9822e32dfa0cfb4a8435b0ebb5efb7c45e396ee9433cc75bdd380",
     "left_encoder_retainer.stl": "02f6886fdf5f28ed9b22c08c7b5db38c0d257171624ae96d703b255a320bfeb7",
     "plate_key.stl": "f6ecada6008333227298c0d9a379d8020003ca9d6a33ed89d0b4f357a8f6b302",
 }
 LOCATOR_PROJECTS = {
-    "04a_left_corner_module.3mf": "5929334634b6173762fb75e82a0e2183d9bf6748dede7d3e4594eb7195245561",
-    "04c_small_parts.3mf": "cdf6b778c762ff6e381f7b85cdd6d8ec287672c2c07654a17a37ec39dae906d3",
+    "04a_left_corner_module.3mf": "c00049111f9aecdb48fe671aedc846de0cb0e0033fa644a6f0cc3548522c5406",
+    "04b_left_corner_bezel.3mf": "c1cb22c01ec9680099d7a8f1e976488ac361893545177eb58320245b9dd0afff",
+    "04c_small_parts.3mf": "cd6bc0901963b012cb6bc08e7494f43282dcbd53e251b8124805e703e9fb12bc",
 }
 HERE = Path(__file__).resolve().parent
 
@@ -118,8 +123,8 @@ def verify(folder, repeat):
         raise ValueError("別の出力先でビルドし直してください")
     _, p, files = manifest.load_intact_set(folder, None, None)
     expected = set(files.values())
-    if p != DEFAULT or len(expected) != 29:
-        raise ValueError("既定値の29点が必要です")
+    if p != DEFAULT or len(expected) != 30:
+        raise ValueError("既定値の30点が必要です")
     import render
     render.parts_items(p, folder, files)
     render.check_exploded(p, folder, files)
@@ -127,9 +132,14 @@ def verify(folder, repeat):
     accessory = {f"{tray.PART}.stl"}
     tray_checks.load(folder)
     released = PILOTS | LOCATOR_MESHES
-    verify_corner_changes(folder, expected | accessory, released.keys(), added=accessory)
-    verify_corner_changes(folder, expected | accessory, LOCATOR_MESHES.keys(), base=BEFORE_LOCATORS)
-    verify_corner_changes(folder, expected | accessory, {"left_corner_module.stl"}, base=BEFORE_CORNER_PINS)
+    added = {"left_corner_bridge.stl", "left_corner_latch.stl"}
+    removed = {"left_corner_washer.stl"}
+    verify_corner_changes(folder, expected | accessory, released.keys() - added, added=added | accessory, removed=removed)
+    verify_corner_changes(folder, expected | accessory, LOCATOR_MESHES.keys() - added,
+                          base=BEFORE_LOCATORS, added=added, removed=removed)
+    for base in (BEFORE_CORNER_PINS, BEFORE_LOCK):
+        verify_corner_changes(folder, expected | accessory, {"left_corner_module.stl", "left_control_frame.stl"},
+                              base=base, added=added, removed=removed)
     # Recreate the exact former STLs before using their solids as the datum in check.py.
     import build
     from omnis_case import assembly, foam, geom, plate
@@ -156,6 +166,10 @@ def verify(folder, repeat):
     if json.loads((folder / manifest.NAME).read_text()).get("code_digest") != manifest.code_digest():
         raise ValueError("Stale geometry code digest")
     for name in sorted(expected):
+        if name in added:
+            if manifest.digest(folder / name) != released[name]:
+                raise ValueError(f"Unexpected new mesh: {name}")
+            continue
         original = subprocess.check_output(["git", "show", f"{BASE}:case/stl/{name}"], cwd=HERE.parent)
         digest = hashlib.sha256(original).hexdigest()
         data = (folder / name).read_bytes()
@@ -184,7 +198,8 @@ def verify_projects(repeat):
     released = PROJECTS_CHANGED | LOCATOR_PROJECTS
     verify_corner_changes(PROJECTS, expected | extra, released.keys(), added=extra)
     verify_corner_changes(PROJECTS, expected | extra, LOCATOR_PROJECTS.keys(), base=BEFORE_LOCATORS)
-    verify_corner_changes(PROJECTS, expected | extra, {"04a_left_corner_module.3mf"}, base=BEFORE_CORNER_PINS)
+    for base in (BEFORE_CORNER_PINS, BEFORE_LOCK):
+        verify_corner_changes(PROJECTS, expected | extra, LOCATOR_PROJECTS.keys(), base=base)
     if len(expected) != 12 or {part for items in PLATES.values() for part, _, _ in items} != set(manifest.PARTS):
         raise ValueError("Unexpected production set")
     for folder in (PROJECTS, repeat):

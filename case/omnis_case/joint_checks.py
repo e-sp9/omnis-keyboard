@@ -16,13 +16,14 @@ def installed(j, h):
         'メイン基板': ('plate', 'keys', 'main_pcb', 'sockets'),
         '光学': ('foot', 'ball_pcb', 'sensor_chip'),
         '背面': ('foot', 'ball_pcb', 'sensor_chip', 'rear_pcb'),
-        'コーナー基板': ('corner_module', 'corner_pcb', 'corner_sockets', 'washer',
+        'コーナー基板': ('corner_module', 'corner_pcb', 'corner_sockets', 'corner_bridge',
                      'encoder', 'encoder_leads', 'wheel', 'journal'),
     }
     groups['押さえ'] = groups['コーナー基板'] + ('saddle',)
     # Also check retightening with the drum already pressed onto the shaft.
     groups['エンコーダー基板'] = ('saddle', 'encoder', 'wheel')
     groups['ファセット'] = groups['押さえ'] + ('base', 'clamps')
+    groups['上部かんぬき'] = groups['ファセット'] + ('corner_latch', 'control_frame')
     groups['プレート'] = groups['ファセット'] + groups['メイン基板'] + ('ball_cup', 'ball', 'wire')
     return [k for k in groups.get(j.group, h) if k in h]
 
@@ -99,9 +100,9 @@ def wall_thickness(host, p, j):
 
 def stack(j, grip):
     # Acceptance limits of each PCB. A printed load path has an assumed
-    # ±0.10 mm stack error. The corner washer bears on the post, not FR4.
+    # ±0.10 mm stack error. The bridge follows the corner board thickness.
     low, high = {
-        'メイン基板': (1.44, 1.76), '光学': (1.44, 1.76),
+        'コーナー基板': (grip - .26, grip + .26), 'メイン基板': (1.44, 1.76), '光学': (1.44, 1.76),
         '背面': (1.44, 1.70), 'エンコーダー基板': (1.54, 1.62),
     }.get(j.group, (grip - .10, grip + .10))
     return low, high, j.length - .20 - high, j.length + .20 - low
@@ -158,9 +159,19 @@ def measure(p, j, h):
     host, mate = j.local(h[j.host]), j.local(h[j.mate])
     centre, radius = radial(host, -1.)
     offsets = []
-    clearance = p.retainer_clear_d if j.mate == "saddle" else p.m2_clear_d
+    from . import upper_lock
+    clearance = {"saddle": p.retainer_clear_d, "corner_bridge": upper_lock.BORE,
+                 "corner_latch": upper_lock.SLOT}.get(j.mate, p.m2_clear_d)
     for z in (.30*j.grip, .66*j.grip):
-        q, r = radial(mate, z)
+        if j.mate == "corner_latch":
+            hits = [mate.ray_cast([0, 0, z], [x, 0, z]) for x in (-4, 4)]
+            if not all(hits):
+                offsets.append(np.inf)
+                continue
+            a, b_end = [hit[0].position[0] for hit in hits]
+            q, r = np.array([(a + b_end) / 2, 0]), (b_end - a) / 2
+        else:
+            q, r = radial(mate, z)
         offsets.append(np.linalg.norm(centre - q) if abs(2*r - clearance) < .012 else np.inf)
     floor, depth = blind_end(host, p, j)
     wall, skin = walls(host, p, j)
@@ -173,7 +184,7 @@ def measure(p, j, h):
         errors.append("残肉")
     if depth < p.insert_length + .8 - 1e-4 or abs(depth-j.depth) > .04:
         errors.append("下穴深さ")
-    if wall < (1.26 if j.host in ('saddle', 'corner_module') else 1.25) - .001:
+    if wall < (1.26 if j.host in ('saddle', 'corner_module', 'corner_bridge') else 1.25) - .001:
         errors.append("ボス壁")
     if clash >= EPS:
         errors.append("工具")
@@ -228,7 +239,7 @@ def coupon(rep, p, m):
 def inspect(rep, p, lay, h):
     side = lay.side
     jobs = b.joints(p, lay)
-    rep.expect(len(jobs) == (19 if side == "left" else 13), f"{side} インサート数")
+    rep.expect(len(jobs) == (20 if side == "left" else 13), f"{side} インサート数")
     rep.add(f"## {side} M2 インサートと工具の経路")
     rows = []
     clear = min(np.linalg.norm(q - np.asarray(s)) - .5*(p.pad_d+p.m2_head_d)
@@ -242,7 +253,7 @@ def inspect(rep, p, lay, h):
     standard = gaps[main:rear] if side == "left" else gaps[main:]
     rep.expect(.07999 <= min(standard) and max(standard) <= .10001, "位置決めピンの片側すき間")
     if side == "left":
-        rep.expect(len(gaps[rear:]) == 8 and all(abs(d - .13) < 1e-5 for d in gaps[rear:]),
+        rep.expect(len(gaps[rear:]) == 8 and all(.2199 <= d <= .2405 for d in gaps[rear:]),
                    "04L 位置決めピンの片側すき間")
     rep.add(f"- 位置決めの片側すき間 {min(gaps):.3f}〜{max(gaps):.3f} mm。")
     for i, j in enumerate(jobs):

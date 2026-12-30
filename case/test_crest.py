@@ -63,12 +63,13 @@ class CrestTest(unittest.TestCase):
 class ControlFrameTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from omnis_case import left_corner, control_frame
+        from omnis_case import left_corner, control_frame, upper_lock
         from omnis_case.params import HEIGHT
 
         cls.lay = assembly.layout(p, "left")
         cls.panel = left_corner.module(p, cls.lay)
         cls.frame = control_frame.control_frame(p).translate((0, 0, -HEIGHT))
+        cls.tongue = upper_lock.tongue()
 
     def test_voice_window_rejects_reversed_slope_shelf_and_thin_web(self):
         from check import Report
@@ -103,7 +104,12 @@ class ControlFrameTest(unittest.TestCase):
                     voice_webs({.2: damaged, depth: roads}, p, bezel)
 
     def test_four_separate_hooks_hold_the_frame(self):
-        arms = self.frame.trim_by_plane((0, 0, 1), .001).decompose()
+        rear = self.frame.trim_by_plane((0, 0, 1), .001)
+        self.assertEqual(len(rear.decompose()), 5)
+        self.assertLess((self.tongue.trim_by_plane((0, 0, 1), .001) - rear).volume(), .0005)
+        tongue, = [piece for piece in rear.decompose() if (piece ^ self.tongue).volume() > .001]
+        self.assertLess(abs((tongue - self.tongue).volume()), .0005)
+        arms = [piece for piece in rear.decompose() if (piece ^ self.tongue).volume() <= .001]
         self.assertEqual(len(arms), 4)
         self.assertLess(abs((self.frame ^ self.panel).volume()), .0005)
         for arm in arms:
@@ -115,7 +121,9 @@ class ControlFrameTest(unittest.TestCase):
     def test_outer_root_tapers_without_moving_the_inner_face(self):
         inner = p.latch_land + p.latch_clearance
         for z, extra in ((.1, .4), (.3, .2), (.6, 0)):
-            sections = self.frame.slice(z).to_polygons()
+            section = self.frame.slice(z)
+            self.assertEqual(len(section.decompose()), 5)
+            sections = (section - self.tongue.slice(z)).to_polygons()
             self.assertEqual(len(sections), 4)
             for section in sections:
                 x = abs(section[:, 0])
@@ -127,7 +135,8 @@ class ControlFrameTest(unittest.TestCase):
 
         edge = parts.ball_arch_section(p)
         joint = geom.grow(edge, .25) - geom.grow(edge, -.5)
-        mask = self.frame.slice(-.05)
+        from omnis_case import upper_lock
+        mask = self.frame.slice(-.05 - upper_lock.SEAT_RELIEF)
         self.assertLess((joint - mask).area(), .0005)
         for sign in (-1, 1):
             reopened = mask - geom.rect(sign * p.ball_win_hw, -7, 1, 8)

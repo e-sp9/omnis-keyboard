@@ -135,9 +135,9 @@ def test_missing_board_support(feature):
         cut = g.prism(g.rect(k.u, k.v, 17, 17), 5.2, 5.5)
     else:
         q = P.corner_locators[1] if feature == "dowel" else P.corner_screws[0]
-        cut = g.prism(g.rect(*q, 7, 7), 5.4, 10)
+        cut = g.prism(g.rect(*q, 7, 7), 5.4, 14)
     with pytest.raises(ValueError, match={"seat": "座面", "dowel": "位置決め", "boss": "ネジ座"}[feature]):
-        fit.seats(P, solid(pf.MODULE) - cut, card, profile, solid("left_corner_washer"))
+        fit.seats(P, solid(pf.MODULE) - cut, card, profile, solid("left_corner_bridge"))
 
 
 @pytest.mark.parametrize("fault", ["thick", "loose", "seat"])
@@ -148,7 +148,7 @@ def test_encoder_clamp(fault):
         # Clear through 1.62, obstruct only the 1.76 structural limit.
         module += g.box(-5.6, -5.3, -12, -10, 3.5, 4.4)
     if fault == "loose":
-        module -= g.box(-7.4, -5.5, 3.05, 3.18, 3.8, 5.3)
+        module -= g.box(-7.4, -5.5, 3.05, 3.55, 3.8, 5.3)
     if fault == "seat":
         saddle -= g.box(-8, -7, -3, 4, 17, 24)
     frame = solid(pf.bs.BEZEL).translate((0, 0, -bezel.HEIGHT))
@@ -206,8 +206,14 @@ def test_corner_board_motion_at_drill_limits():
 
     for sign in (-1, 1):
         rotated = card.translate(-middle).rotate((0, 0, sign * np.degrees(yaw))).translate(middle)
-        for moved in (rotated, card.translate((sign * shift, 0, 0)), card.translate((0, sign * shift, 0))):
-            follow = np.clip(tip(moved) - tip(card), -fit.SLIDE, 0)
+        sockets = corner.sockets(P)
+        for moved, plugs in (
+            (rotated, sockets.translate(-middle).rotate((0, 0, sign * np.degrees(yaw))).translate(middle)),
+            (card.translate((sign * shift, 0, 0)), sockets.translate((sign * shift, 0, 0))),
+            (card.translate((0, sign * shift, 0)), sockets.translate((0, sign * shift, 0))),
+        ):
+            fit.clear("04L ソケット挿入", plugs, route)
+            follow = np.clip(tip(moved) - tip(card), -fit.SLIDE, .04)
             bearing = pin.translate((follow, 0, 0))
             fit.clear("04L 挿入", moved, route)
             fit.clear("04L ドラム", moved, wheel)

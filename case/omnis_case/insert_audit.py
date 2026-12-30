@@ -12,6 +12,13 @@ def bands(p, lay, name):
     for j in fasteners.joints(p, lay):
         if name != lay.side + "_" + {"saddle": "encoder_retainer"}.get(j.host, j.host):
             continue
+        if j.host == "corner_bridge":
+            from . import upper_lock
+            rot, off = shell.ball_cup_frame(p, lay)
+            mat = geom.rot_y(180) @ rot.T
+            axes.append((joint_checks.cutter(p, j), j.depth, mat @ j.rotation,
+                         mat @ (j.origin - off) + [0, -20, upper_lock.REAR]))
+            continue
         if j.host == "saddle":
             # Retainer print (left_corner.saddle_print): the face of the card is on the bed.
             from .left_corner import encoder_transform
@@ -73,9 +80,17 @@ def inspect(zones, layers, step):
     for index, zone in enumerate(zones):
         bottom, top = zone.bounding_box()[2::3]
         measured = 0
-        for k in range(max(1, int(bottom / step)), int(top / step) + 2):
-            z = round(k * step, 3)
-            sec = zone.slice(z - step / 2)
+        # Use the actual slab midpoints, including the thin layers of a
+        # shared smooth-timelapse schedule. Never create empty dictionary keys.
+        lower = 0.
+        for z in sorted(layers):
+            middle = (lower + z) / 2
+            if bottom <= middle <= top and (not layers[z] or z - lower > step + 1e-5):
+                raise ValueError(f"圧入穴 {index + 1} の欠層 Z={z}")
+            lower = z
+            if not bottom <= middle <= top:
+                continue
+            sec = zone.slice(middle)
             if sec.is_empty():
                 continue
             area, missing, raw = section_audit(sec, layers[z])

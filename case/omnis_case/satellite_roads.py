@@ -37,7 +37,8 @@ def wall_loops(roads, centre, seam):
 
 def corner_pins(layers, p):
     """Compare both complete bead envelopes to the seven-layer fit coupon."""
-    target = [1.472] * 4 + [1.474, 1.368, 1.112]
+    from shapely import Point
+    target = [1.309] * 4 + [1.242, 1.106, .972]
     profiles = []
     for centre in p.corner_locators:
         profile = []
@@ -49,6 +50,10 @@ def corner_pins(layers, p):
             diameter = max(2 * np.linalg.norm(pt - centre) + w for a, b, w, _ in roads for pt in (a, b))
             require(abs(diameter - expected) < .005 and
                     any(wall_loops(roads, centre, .15)), f"04L 位置決めピン {centre} Z={z} 外径 {diameter:.4f}")
+            from .roof_audit import ink
+            section = ink(roads)
+            require(section.geom_type == "Polygon" and not section.interiors and section.contains(Point(centre)),
+                    f"04L 位置決めピン {centre} Z={z} 中空または孤立")
             profile.append(float(diameter))
         profiles.append(profile)
     return profiles
@@ -177,6 +182,8 @@ def inspect(layers, name, p, rep=None):
         else:
             rep.expect(False, "造形線の改変を見逃し " + label)
 
+    if name in ("left_corner_bridge", "left_corner_latch"):
+        return {"m2_clearance_mm": lock_clearance(layers, p, name)}
     if name == "left_corner_module":
         return {"corner_pin_diameters_mm": corner_pins(layers, p)}
     if name == "left_wheel":
@@ -232,8 +239,41 @@ def bezel_webs(layers, p):
     from . import left_sections, roof_audit
     from .params import HEIGHT
 
-    levels = [.2 + .08*i for i in range(11)] + list(np.arange(1.2, 17.21, .2))
+    levels = [.2 + .08*i for i in range(11)] + list(np.arange(1.2, 21.41, .2))
     require(np.array_equal(sorted(layers), np.round(levels, 3)), "八角枠の欠層")
     widths = [left_sections.bezel_width(roof_audit.ink(roads), p, z)
               for z, roads in layers.items()]
     return dict(layers=len(widths), minimum_mm=round(min(widths), 4))
+
+
+def lock_clearance(layers, p, name):
+    """Distance to the deposited envelope over the full swept M2 axis, including slot ends."""
+    import shapely as sh
+    from . import upper_lock as lock
+    from .roof_audit import ink
+
+    if name == "left_corner_bridge":
+        seats = [sh.Point(-x, y - 20) for x, y in p.corner_screws]
+        neck = lock.REAR - lock.BOSS_TOP - .48
+        group = [ink(roads) for z, roads in layers.items() if z < neck + p.layer / 2]
+        widths = [2 * min(section.distance(pt) for section in group) for pt in seats]
+        for section in group:
+            for pt in seats:
+                require(section.distance(pt) < 1.3, "M2通し穴の周壁")
+    else:
+        # The bolt is horizontal in print space. Intersect its grip with every
+        # printed slab, then combine the lateral gap with the slab's vertical offset.
+        grip = sh.LineString([(0, 2.8 - lock.KEY_GRIP), (0, 2.8)])
+        low, high = [lock.KEY_BOLT[1] - lock.tail_y() - y for y in reversed(lock.TRAVEL)]
+        radii = []
+        bottom = 0.
+        for z, lines in sorted(layers.items()):
+            dz = max(low - z, bottom - high, 0.)
+            bottom = z
+            section = ink(lines)
+            if not dz:
+                require(section.distance(grip) < 1.4, "M2長穴の周壁")
+            radii.append(np.hypot(section.distance(grip), dz))
+        widths = [float(2 * min(radii))]
+    require(min(widths) >= 2.20, f"M2の有効幅 {widths}")
+    return widths

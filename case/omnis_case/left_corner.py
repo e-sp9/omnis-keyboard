@@ -10,7 +10,7 @@ from functools import lru_cache
 import numpy as np
 from manifold3d import CrossSection, JoinType, Manifold
 
-from . import control_frame, fasteners, fixtures as f, geom, parts, shell
+from . import control_frame, fasteners, fixtures as f, geom, parts, shell, upper_lock
 from .layout import Key
 from .params import HEIGHT
 
@@ -325,7 +325,7 @@ def encoder_saddle(p):
         lug = geom.box(seat, x + (3.5 if y > 0 else 2.6), max(y - w, floor), min(y + w, 19.1), low, z1)
         # Open the slot over the screw head to the back and to the outside.
         if y > 0:
-            # 04L washer screw and driver clearance. Limit the free edge to 45 degrees.
+            # 04L bridge screw and driver clearance. Limit the free edge to 45 degrees.
             lug -= geom.prism(geom.section([(6, 12.96), (15.80, 12.96), (22, 19.16), (6, 19.16)]), 12.0, 27.0)
         body += lug
         body -= geom.box(
@@ -491,7 +491,7 @@ def module(p, lay):
     x, y = p.corner_fpc[:2]
     panel -= f.patch(x, y, p.corner_fpc[2]+.8, 2.0, datum - .90, datum + .1)
     for x, y in p.corner_screws:
-        panel += fasteners.shaft(p.insert_boss_d, datum - .1, datum + 4.0, (x, y))
+        panel += fasteners.shaft(p.insert_boss_d, datum - .1, upper_lock.BOSS_TOP, (x, y))
     panel += fasteners.corner_pins(p).translate((0, 0, datum))
     # Seats and clips.
     panel -= wells(p)
@@ -506,7 +506,7 @@ def module(p, lay):
     panel -= geom.prism(control_frame.dial_window(p), -1, 1.0)  # square corners behind the slot
     panel -= on_side(p, encoder_pocket(p))
     for x, y in p.corner_screws:
-        panel -= fasteners.pilot(p, p.insert_depth).translate((x, y, datum + 4.0))
+        panel -= fasteners.pilot(p, p.insert_depth).translate((x, y, upper_lock.BOSS_TOP))
     for x, y in p.retainer_screws:
         panel -= fasteners.pilot(p, p.insert_depth).translate((x, y, flange))
     panel -= geom.box(27.45, 31.0, 8.55, 11.0, 25.45, 28.0)
@@ -514,16 +514,17 @@ def module(p, lay):
     m = panel - control_frame.pair(p, pocket)
     # Clear the slide for the removable journal. Rear-loading to the same overtravel as the board.
     m -= geom.box(4.1, 6.60, -17.6, -4.4, 0.4, 48)
-    # The two feet above the front edge of 05L, and the card's leading edge.
+    # Leave room for the routed board at maximum material, including the front corners.
+    front = p.dial_axis_z - p.encoder_front - .20 - .08
     for y in [-15.25, -6.75]:
-        m += geom.box(-6.95, -5.825, y - 1.4, y + 1.4, 0, 3.57)
+        m += geom.box(-6.95, -5.825, y - 1.4, y + 1.4, 0, front)
     for y0, y1 in [(-24.9, -19.0), (-14.7, -7.3), (-3.0, 2.9)]:
-        m += geom.box(-7.8, -5.85, y0, y1, 0, 3.62)
+        m += geom.box(-7.8, -5.85, y0, y1, 0, front)
     # 05L solder-side guide in the clear middle of the two mounting tabs.
     m += geom.box(-8.48, -7.38, -14.0, -8.0, 0, 5.38)
     for y in (-25.0, 3.0):
         side = np.sign(y + 11)
-        a, b = sorted([y + side * 0.08, y + side * 0.6])
+        a, b = sorted([y + side * 0.28, y + side * 0.8])
         m += geom.box(-7.20 if y > 0 else -7.33, -5.64, a, b, 0, 5.32)
     m += geom.box(-8.35, -7.33, -13.50, -8.50, 3.9, 5.2)
     m -= wells(p)
@@ -536,6 +537,8 @@ def module(p, lay):
     m -= geom.prism(large, -1, 1.40) + geom.loft(large, 1.38, small, 4.26)
     m -= geom.box(-13.54, -10.20, -20.32, -18.8, 5.4, 14.0)
     m -= geom.box(-10.6, -7.29, -21.0, 5.1, 5.40, 40)
+    m -= geom.move(geom.prism(geom.grow(card_outline(p), .28), -.01, 1.77), *encoder_transform(p))
+    m -= upper_lock.module_cut(p)
     return geom.weld(connected(m))
 
 
@@ -585,8 +588,9 @@ def corner_items(p, lay, press=0, tall=0):
         corner_module=world(module(p, lay)),
         journal=world(journal()),
         saddle=world(encoder_saddle(p)),
-        **{k: world(m) for k, m in fasteners.corner_keepers(p, fasteners.washer(p),
-                                                          fasteners.clamp(p)).items()},
+        clamps=world(fasteners.clamps(p, fasteners.clamp(p))),
+        corner_bridge=world(upper_lock.bridge(p)),
+        corner_latch=world(upper_lock.key(p)),
         corner_pcb=world(board_print(p).translate((0, 0, p.corner_datum))),
         corner_sockets=world(sockets(p)),
         encoder_leads=world(encoder_leads(p)),

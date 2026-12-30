@@ -128,7 +128,11 @@ def joints(p, lay):
         add("光学", "foot", "ball_pcb", p.optical_screws, (r @ a, o + r @ b), 0.0, p.pcb_t, 5, True)
     else:
         face = shell.ball_cup_frame(p, lay)
-        add("コーナー基板", "corner_module", "washer", p.corner_screws, face, p.corner_datum + 4.0, 2.2, 5)
+        from . import upper_lock
+
+        add("コーナー基板", "corner_module", "corner_bridge", p.corner_screws, face, upper_lock.BOSS_TOP, 2.2, 5)
+        add("上部かんぬき", "corner_bridge", "corner_latch", [upper_lock.KEY_BOLT], face, upper_lock.REAR, upper_lock.KEY_GRIP, 6,
+            depth=upper_lock.DEPTH)
         add(
             "押さえ",
             "corner_module",
@@ -172,7 +176,10 @@ def corner_pins(p):
     h = p.pcb_t - 0.2 - p.corner_pin_lead
     r = p.corner_pin_d / 2
     tip = Manifold.cylinder(p.corner_pin_lead, r, r - p.corner_pin_cut, 64)
-    return repeated(shaft(p.corner_pin_d, -0.05, h) + tip.translate((0, 0, h)), p.corner_locators)
+    blank = shaft(p.corner_pin_d, -0.05, h) + tip.translate((0, 0, h))
+    dx, dy = np.subtract(p.corner_locators[-1], p.corner_locators[0])
+    pin = blank.scale((1 - p.corner_pin_relief / p.corner_pin_d, 1, 1))
+    return repeated(pin.rotate((0, 0, np.degrees(np.arctan2(dy, dx)))), p.corner_locators)
 
 
 def crown(p, depth, diameter=None, slope=1.0):
@@ -465,16 +472,11 @@ def foot(p, lay, m):
             pad = g.move(g.box(x - 3.8, x + 3.8, y - 3.85, y + 4.82, 0, 13.25), *shell.ball_cup_frame(p, lay))
             m -= g.prism(pad.project(), p.foot_h, p.foot_h + 3.0)
         # Lower only the hidden part of the lip beneath the strap.
-        seats = corner_keepers(p, washer(p), clamp(p))["clamps"]
+        seats = clamps(p, clamp(p))
         recess = g.move(seats, *shell.ball_cup_frame(p, lay)).project()
         m -= g.prism(g.grow(recess, 0.5, True), p.foot_h - 0.52, p.foot_h + 3.0)
     m -= bottom_holes(p)
     return m - g.move(repeated(pilot(p, p.insert_depth), p.rear_screws), *rear_frame(p, lay))
-
-
-def washer(p):
-    # Print both clamps head down. The annular foot bears on the FR4.
-    return shaft(9.6, 0, 4.6) - shaft(6.8, 1.92, 5) - shaft(p.m2_clear_d, -0.1, 5)
 
 
 def clamp(p):
@@ -482,9 +484,6 @@ def clamp(p):
     return g.box(-3.0, 3.0, -2.9, 9.85, 0, 3.0) - shaft(p.m2_clear_d, -0.1, 4)
 
 
-def corner_keepers(p, cap, strap):
+def clamps(p, strap):
     h = parts.ball_cup_flange_top_z(p)
-    return dict(
-        washer=repeated(cap.mirror((0, 0, 1)), p.corner_screws, p.corner_datum + 6.2),
-        clamps=repeated(strap.mirror((0, 0, 1)), p.clamp_screws, h + 3),
-    )
+    return repeated(strap.mirror((0, 0, 1)), p.clamp_screws, h + 3)

@@ -62,7 +62,7 @@ def render(p, stl, files, read):
         if col == 3:
             for j in bars:
                 v.dash(im, *px([j.origin, j.origin + into * 32]), "#b46b1b")
-    v.words(im, (52, 753), "3の後に軸受を差し、両基板を3芯でつなぎます。4で着座したら、基板押さえにM2×5を2本、エンコーダー押さえにM2×6を2本締めます。", 19)
+    v.words(im, (52, 753), "3の後に軸受を差し、両基板を3芯でつなぎます。4で着座したら、背当て板にM2×5を2本、エンコーダー押さえにM2×6を2本締めます。", 19)
     v.legend(im, palette, 800)
     out["left_encoder_ears_assembly.png"] = im
     return out

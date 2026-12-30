@@ -631,6 +631,20 @@ def encoder_relief(rep, module, saddle):
         rep.add(f"- 高さ2.2 mmのはんだと{label}の干渉 {hit:.3f} mm³。")
 
 
+def boss_recess(mate, group):
+    """Probe the gap to the clamping shoulder from the top of the insert boss."""
+    if group == "コーナー基板":
+        # Allow 0.16 mm of PCB variation without bottoming the bridge on the boss.
+        limits = (.479, .481)
+    else:
+        limits = (.249, .301)
+    for x, y in ((1.6, 0), (0, 1.6), (-1.6, 0), (0, -1.6)):
+        hit = mate.ray_cast([x, y, -.1], [x, y, 4])
+        if not hit or not limits[0] <= hit[0].position[2] <= limits[1]:
+            return False
+    return True
+
+
 def corner(rep, p, lay, h):
     from . import left_corner
 
@@ -651,8 +665,7 @@ def corner(rep, p, lay, h):
     for j in b.joints(p, lay):
         if j.group in ("ファセット", "コーナー基板"):
             mate = j.local(h[j.mate])
-            hit = mate.ray_cast([1.6, 0, -0.1], [1.6, 0, 4])
-            rep.expect(hit and 0.249 <= hit[0].position[2] <= 0.301, j.group + "のボス上面の控え")
+            rep.expect(boss_recess(mate, j.group), j.group + "のボス上面の控え")
 
 
 def boundaries(rep, p, lay, h):

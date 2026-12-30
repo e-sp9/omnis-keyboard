@@ -113,7 +113,7 @@ def test_plate_clearance_before_contact():
 
 
 def test_complete_insert_threads():
-    expected = {"底面": 2.30, "コーナー基板": 2.10, "押さえ": 2.30, "ファセット": 2.00}
+    expected = {"底面": 2.30, "コーナー基板": 1.94, "上部かんぬき": 1.90, "押さえ": 2.30, "ファセット": 2.00}
     lengths = {}
     for side in assembly.SIDES:
         for i, j in enumerate(fasteners.joints(P, assembly.layout(P, side)), 1):
@@ -122,11 +122,11 @@ def test_complete_insert_threads():
             assert "ネジ長" not in errors
             assert length == pytest.approx(expected.get(j.group, 2.60))
             lengths[side, i] = length
-    assert len(lengths) == 32
-    assert {site for site, length in lengths.items() if length < 2.05} == {("left", 18), ("left", 19)}
+    assert len(lengths) == 33
+    assert {site for site, length in lengths.items() if length < 2.05} == {("left", i) for i in (12, 13, 14, 19, 20)}
 
 
-@pytest.mark.parametrize("side,pose,count", [("left", left_checks.pose, 19), ("right", fixture_checks.pose_parts, 13)])
+@pytest.mark.parametrize("side,pose,count", [("left", left_checks.pose, 20), ("right", fixture_checks.pose_parts, 13)])
 def test_production_insert_walls_and_engagement(side, pose, count):
     stl = Path(__file__).parent / "stl"
     _, p, files = manifest.load_intact_set(stl)

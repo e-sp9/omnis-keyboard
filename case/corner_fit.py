@@ -16,7 +16,7 @@ THICKNESS = (1.44, 1.76)
 # locating play at maximum material: 0.20 + 0.08 - 0.12 = 0.16 setback.
 # This is a case gauge, not a claim that the layout itself fits at +0.20.
 SETBACK = .16
-SLIDE = .16  # permitted motion towards the drum, case/README.md
+SLIDE = .18  # permitted motion towards the drum, case/README.md
 
 
 def outline(p, delta, setback=SETBACK):
@@ -54,12 +54,15 @@ def capture(card, journal, datum):
 
 
 def locating_pin(module, q, datum):
-    """Check the complete locating land and two-layer lead, including their junction."""
+    """Check the complete locating land and three-layer lead, including their junction."""
     from manifold3d import Manifold
 
-    land = fasteners.shaft(1.50, 0, 1.0)
-    lead = Manifold.cylinder(.40, .75, .50, 64).translate((0, 0, 1))
-    expected = (land + lead).translate((*q, datum))
+    from omnis_case.params import DEFAULT
+    a, b = DEFAULT.corner_locators
+    angle = np.degrees(np.arctan2(b[1] - a[1], b[0] - a[0]))
+    land = fasteners.shaft(1.32, 0, .80)
+    lead = Manifold.cylinder(.60, .66, .46, 64).translate((0, 0, .80))
+    expected = (land + lead).scale((1.28 / 1.32, 1, 1)).rotate((0, 0, angle)).translate((*q, datum))
     actual = module ^ fasteners.shaft(1.90, datum, datum + 1.5, q)
     require(max(abs((expected - actual).volume()), abs((actual - expected).volume())) < EPS,
             f"04L 位置決めピンの円筒部と導入面 {q}")
@@ -76,8 +79,9 @@ def board_play(p, small, large):
     gap = (small - p.corner_pin_d) / 2
     boss = (large - p.insert_boss_d) / 2
     reach = max(np.linalg.norm(q - (a + b) / 2) for q in p.corner_screws)
-    require(0 < gap <= boss and 2 * reach * gap / span <= boss, "04L のボスとピンの遊び")
-    return gap, 2 * np.arcsin(gap / span)
+    require(gap > 0 and boss >= .20 - 1e-6, "04L のボスとピンの遊び")
+    # The bosses limit translation first. Yaw moves the two pins perpendicular to their chord.
+    return min(gap, boss), 2 * np.arcsin(min(gap / span, boss / (2 * reach)))
 
 
 def seated_clearance(cap, target, pivot, seat, body, yaw):
@@ -118,7 +122,7 @@ def key_play(p, solid, module, frame, wheel, journal, yaw):
     # the front journal to move along its guide, independently of the card.
     obstacles = (module + frame + wheel + satellite_checks.tilted_rim(front=.36 + .12 + .276)
                  + rear_checks.travel(journal, 0, -SLIDE, 0.))
-    stroke = p.sw_travel
+    stroke = p.travel_max + p.sw_stem_tol
     caps = []
     for key in corner.keys(p):
         # Check a continuous perimeter around the actual 14 mm square,
@@ -142,7 +146,7 @@ def key_play(p, solid, module, frame, wheel, journal, yaw):
     return min(seated_clearance(cap, swept, pivot, p.hole, p.sw_body, yaw) for cap, pivot in caps)
 
 
-def seats(p, module, card, profile, washer):
+def seats(p, module, card, profile, bridge):
     z = p.corner_datum
     supported = module.slice(z - .001) ^ card.slice(z + .001)
     for k in corner.keys(p):
@@ -156,9 +160,10 @@ def seats(p, module, card, profile, washer):
         locating_pin(module, q, z)
         require(profile.covers(sh.Point(q)) and wall >= .5,
                 f"04L 位置決めボスと穴壁 {q} {wall:.3f} mm")
+    from omnis_case import upper_lock
     for q in p.corner_screws:
-        land = washer.slice(washer.bounding_box()[5] - .01).translate(q)
-        seat = module.slice(z + 3.99) ^ fasteners.disc(q, p.insert_boss_d)
+        land = bridge.slice(bridge.bounding_box()[5] - .01).mirror((1, 0)).translate((0, 20)) ^ fasteners.disc(q, 10.41)
+        seat = module.slice(upper_lock.BOSS_TOP - .01) ^ fasteners.disc(q, p.insert_boss_d)
         pilot = seat ^ fasteners.disc(q, p.insert_hole_d)
         require((land ^ supported).area() >= 25 and seat.area() >= 20 and pilot.area() < .001,
                 f"04L M2 ネジ座 {q}")
@@ -200,12 +205,16 @@ def guides(p, module, frame, saddle, radial):
     front = p.encoder_front
     require(corner.card_outline(p).area() >= w * depth - .001, "05L 外形")
     gaps = []
-    for t in (THICKNESS[0], 1.54, 1.62, THICKNESS[1]):
+    for t in (1.44, 1.54, 1.60, 1.62, 1.76):
         card = geom.move(geom.prism(corner.card_outline(p), 0, t), *transform)
         for name, target in (("04a", module), ("04b", frame), ("押さえ", saddle)):
             clear(f"05L {t:.2f} mm と {name}", card, target)
         gap = min(card.min_gap(target, 1) for target in (module, frame))
         require(gap > 1e-5, f"05L {t:.2f} mm のクランプ溝")
+        for edge in (-EDGE, EDGE):
+            routed = geom.move(geom.prism(geom.grow(corner.card_outline(p), edge), 0, t), *transform)
+            for name, target in (("04a", module), ("04b", frame), ("押さえ", saddle)):
+                clear(f"05L {edge:+.2f}/{t:.2f} mm と {name}", routed, target)
         if t in (1.54, 1.62):
             # The guide walls engage both the back and front of the card.
             for z in (.15, t - .10):
@@ -222,8 +231,10 @@ def guides(p, module, frame, saddle, radial):
                 stops.append(lead[0].position[1] - front)
                 # Compare each guide excursion with the measured running
                 # clearance. This is a one-axis-at-a-time alignment test.
-                margin = radial - max(stops)
-                require(min(stops) > 0 and margin > 0, f"05L 軸心の余裕 {margin:.4f} mm")
+                # At maximum material the stops register the board. On smaller
+                # boards centre the drum on its journal before tightening the bar.
+                margin = radial - (max(stops) - EDGE)
+                require(min(stops) > EDGE and margin > 0, f"05L 軸心の余裕 {margin:.4f} mm")
                 gaps.append((gap, margin))
     return np.min(gaps, axis=0)
 
@@ -232,19 +243,22 @@ def inspect(rep, p, solid, radial):
     module = solid("left_corner_module")
     frame = solid("left_control_frame").translate((0, 0, -HEIGHT))
     saddle = corner.saddle_seat(p, solid("left_encoder_retainer"))
-    washer = solid("left_corner_washer")
+    bridge = solid("left_corner_bridge")
     journal = solid("left_wheel_journal").translate((0, 0, -corner.JOURNAL_BED)).rotate((0, -90, 0))
     wheel = geom.move(corner.dial_print(p, solid("left_wheel")), *corner.dial_frame(p))
     caps = list(controls(p, solid))
     for cap in caps:
         require(min(cap.min_gap(q, 1) for q in (module, frame)) > 1e-5, "コーナーキーの接触")
     rep.add("## 公開ケースの取付公差")
-    for small, large in ((1.76, 6.80), (1.84, 7.00)):
+    for small, large in ((1.68, 6.80), (1.76, 6.80), (1.84, 7.00)):
         shift, yaw = board_play(p, small, large)
         rep.add(f"- 04L の穴径 {small:.2f}／{large:.2f} mm、穴だけで許す並進 {shift:.3f} mm、"
                 f"ピン間の中点まわりの回転 ±{np.degrees(yaw):.4f}°。")
-    margin = key_play(p, solid, module, frame, wheel, journal, yaw)
-    rep.add(f"- 04a の座に収まる4キーのずれを含め、前後左右 ±3°、0〜{p.sw_travel:.2f} mm で"
+    from omnis_case import upper_lock
+    lock = upper_lock.in_place(bridge, solid("left_corner_latch"))
+    upper_lock.inspect(rep, p, module, frame, **lock)
+    margin = key_play(p, solid, module, frame + geom.union_all(lock.values()), wheel, journal, yaw)
+    rep.add(f"- 04a の座に収まる4キーのずれを含め、前後左右 ±3°、0〜{p.travel_max + p.sw_stem_tol:.2f} mm で"
             f"04a・04b・ドラム・軸受との干渉 0.000 mm³（すき間の下限 {margin:.5f} mm）。")
     reference = board(p, outline(p, EDGE, setback=0), max(THICKNESS))
     rep.add(f"- 公開輪郭をそのまま {EDGE:.2f} mm 広げると、板厚 1.76 mm で "
@@ -258,7 +272,7 @@ def inspect(rep, p, solid, radial):
         pin = journal.translate((-SLIDE if delta > 0 else 0., 0, 0))
         for name, fixed in (("04a", module), ("04b", frame), ("軸受", pin), ("押さえ", saddle)):
             hits.append(clear(f"04L {delta:+.2f}/{t:.2f} と {name}", card, fixed))
-        seats(p, module, card, profile, washer)
+        seats(p, module, card, profile, bridge)
         capture(card, pin, p.corner_datum)
         require(min(cap.min_gap(card, 2) for cap in caps) > 1e-5, "04L とキーキャップの接触")
         cards.append(card)
@@ -267,4 +281,4 @@ def inspect(rep, p, solid, radial):
     rep.add(f"- 04L の外形 ±0.20 mm と板厚 1.44／1.76 mm の全組合せで最大干渉 {max(hits):.3f} mm³。"
             f"抜け止めの両側で 0.25 mm 以上掛かり、回転時 {gap:.3f} mm、傾き時 {tilt:.3f} mm。")
     rep.add(f"- 05L の板厚 1.44〜1.76 mm で構造干渉なし。1.54／1.62 mm で溝まで {clamp:.3f} mm、"
-            f"各方向に片寄ったときの軸心の余裕 {margin:.3f} mm。")
+            f"外形＋0.20 mmで各方向に片寄ったときの軸心の余裕 {margin:.3f} mm。")
