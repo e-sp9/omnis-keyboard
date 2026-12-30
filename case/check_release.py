@@ -7,6 +7,7 @@ import json
 import subprocess
 from pathlib import Path
 
+import keycap_tray as tray
 from omnis_case import manifest
 from omnis_case.params import DEFAULT
 
@@ -111,7 +112,10 @@ def verify(folder, repeat):
     import render
     render.parts_items(p, folder, files)
     render.check_exploded(p, folder, files)
-    verify_corner_changes(folder, expected, PILOTS.keys())
+    import tray_checks
+    accessory = {f"{tray.PART}.stl"}
+    tray_checks.load(folder)
+    verify_corner_changes(folder, expected | accessory, PILOTS.keys(), added=accessory)
     # Recreate the exact former STLs before using their solids as the datum in check.py.
     import build
     from omnis_case import assembly, foam, geom, plate
@@ -127,11 +131,11 @@ def verify(folder, repeat):
             if path.read_bytes() != foam.sheet(side, kind) or path.read_bytes() != baseline:
                 raise ValueError(f"Stale foam template: {path}")
     for path in (folder, repeat):
-        if {file.name for file in path.iterdir()} != expected | {manifest.NAME}:
+        if {file.name for file in path.iterdir()} != expected | accessory | {manifest.NAME}:
             raise ValueError(f"{path} のファイル一覧が一致しません")
         if set(manifest.registered(path)) != expected:
             raise ValueError(f"{path} の登録が本番部品と一致しません")
-    for name in sorted(expected | {manifest.NAME}):
+    for name in sorted(expected | accessory | {manifest.NAME}):
         if manifest.digest(folder / name) != manifest.digest(repeat / name):
             raise ValueError(f"再生成した {name} が一致しません")
 
@@ -156,25 +160,28 @@ def verify(folder, repeat):
 
 
 def verify_projects(repeat):
-    from build_3mf import PLATES, PROJECTS, check_project
+    from build_3mf import ACCESSORIES, PLATES, PROJECTS, check_project
+    import tray_roads
 
     if repeat.resolve() == PROJECTS.resolve():
         raise ValueError("Supply an independent 3MF build")
     expected = {f"{name}.3mf" for name in PLATES}
-    verify_corner_changes(PROJECTS, expected, PROJECTS_CHANGED.keys())
+    extra = {f"{name}.3mf" for name in ACCESSORIES}
+    verify_corner_changes(PROJECTS, expected | extra, PROJECTS_CHANGED.keys(), added=extra)
     if len(expected) != 12 or {part for items in PLATES.values() for part, _, _ in items} != set(manifest.PARTS):
         raise ValueError("Unexpected production set")
     for folder in (PROJECTS, repeat):
-        if {file.name for file in folder.iterdir()} != expected:
+        if {file.name for file in folder.iterdir()} != expected | extra:
             raise ValueError(f"Unexpected project list: {folder}")
-    for name, items in PLATES.items():
+    for name, items in (PLATES | ACCESSORIES).items():
         path = PROJECTS / f"{name}.3mf"
         check_project(path, items)
         if manifest.digest(path) != manifest.digest(repeat / path.name):
             raise ValueError(f"3MF build differs: {path.name}")
         if path.name in PROJECTS_CHANGED and manifest.digest(path) != PROJECTS_CHANGED[path.name]:
             raise ValueError(f"Unexpected release project: {name}")
-    print(f"{len(expected)} unsliced projects reproducible, changed project hashes checked against the release")
+    tray_roads.mesh_check(PROJECTS / f"{tray.PROJECT}.3mf", HERE / "stl" / f"{tray.PART}.stl")
+    print(f"{len(expected)} keyboard projects and {len(extra)} accessory reproducible, release hashes checked")
 
 
 if __name__ == "__main__":

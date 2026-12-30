@@ -131,14 +131,28 @@ def parse_overrides(pairs: list[str]) -> dict:
     return out
 
 
+def write_tray(folder):
+    import keycap_tray as tray
+
+    path = folder / f"{tray.PART}.stl"
+    write_stl(tray.make(), path)
+    print(f"保管用 {path.name}  SHA-256 {manifest.digest(path)}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tilt", type=float, help="アッパーケースだけを、この左右の傾きで出す")
     ap.add_argument("--slope", type=float, help="アッパーケースだけを、この前後の傾きで出す")
     ap.add_argument("--set", action="append", default=[], metavar="名前=値", help="寸法を上書きする")
     ap.add_argument("--out", type=Path, default=HERE / "stl")
+    ap.add_argument("--keycap-tray", action="store_true", help="保管プレートだけを出す")
     args = ap.parse_args()
     args.out = args.out.expanduser()
+
+    if args.keycap_tray:
+        if args.set or args.tilt is not None or args.slope is not None:
+            ap.error("保管プレートに本体の寸法は指定できません")
+        return write_tray(args.out)
 
     p = DEFAULT.with_(**parse_overrides(args.set))
     only_base = args.tilt is not None or args.slope is not None
@@ -187,6 +201,7 @@ def main() -> None:
     print(f"寸法と版の記録: {args.out / manifest.NAME}")
     if not only_base:
         print("一式の指紋", manifest.fingerprint(args.out, {k: f"{k}.stl" for k in todo}))
+        write_tray(args.out)
     if only_base:
         print(f"確かめるには: check.py --stl {args.out} {manifest.tag_options(tag)}")
 

@@ -1594,6 +1594,14 @@ def main() -> None:
     weights(rep, p)
     tipping(rep, p)
 
+    import tray_checks
+    rep.add("## キーキャップ保管プレート（本体一式の集計外）")
+    try:
+        for line in tray_checks.inspect(stl):
+            rep.add(f"- {line}")
+    except ValueError as error:
+        rep.expect(False, f"保管プレート {error}")
+
     rep.add("## 結果")
     rep.add()
     if rep.failures:

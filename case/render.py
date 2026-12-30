@@ -147,7 +147,7 @@ def _shape(name: str, material: str, manifold, smooth: bool) -> dict:
     return shape
 
 
-def _lights(mi, scale: float, grazing: bool = False) -> dict:
+def _lights(mi, scale: float, grazing: bool | str = False) -> dict:
     def panel(origin, target, w, h, radiance):
         to_world = mi.ScalarTransform4f().look_at(origin=origin, target=target, up=[0, 0, 1]) @ \
             mi.ScalarTransform4f().scale([w / 2.0, h / 2.0, 1.0])
@@ -155,6 +155,13 @@ def _lights(mi, scale: float, grazing: bool = False) -> dict:
                 "emitter": {"type": "area", "radiance": {"type": "rgb", "value": radiance}}}
 
     k = scale
+    if grazing == "tray":
+        return {
+            "key": panel([-620, 330, 330], [0, 0, 0], 420, 300, [21*k]*3),
+            "fill": panel([240, -640, 520], [0, 0, 0], 620, 420, [3.4*k]*3),
+            "rim": panel([520, 420, 420], [0, 0, 0], 380, 260, [7*k]*3),
+            "sky": {"type": "constant", "radiance": {"type": "rgb", "value": [.24*k]*3}},
+        }
     if grazing:
         # 浅いくぼみの段差に影を落とし、ドームに細長い反射を入れる。
         return {
@@ -178,7 +185,7 @@ def _tonemap(linear: np.ndarray, exposure: float) -> Image.Image:
 
 
 def shoot(items, origin, target, size, spp: int, fov: float = 20.0, ortho_width: float | None = None,
-          desk: str = "desk", light: float = 1.0, exposure: float = 1.0, up=(0, 0, 1), grazing: bool = False,
+          desk: str = "desk", light: float = 1.0, exposure: float = 1.0, up=(0, 0, 1), grazing: bool | str = False,
           off_white: bool = False) -> Image.Image:
     """(名前, 材質, 形) の一覧を、決めたカメラで描く。ortho_width を渡すと平行投影。"""
     mi = _mi()
@@ -693,7 +700,21 @@ def foam_sheet(p, stl, spp):
     return page
 
 
-VIEWS = ("hero", "hero_off_white", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "foam", "parts", "sections", "trim", "battery", "bezel", "ears")
+def tray_view(stl, spp):
+    """Two copies at the same scale, with and without the finished keycaps."""
+    import keycap_tray as tray
+    import tray_checks
+
+    board = tray_checks.load(stl)
+    caps = tray_checks.caps(stl)
+    items = [("empty", "pla", board.translate((64, 0, 0))), ("loaded", "pla", board.translate((-64, 0, 0)))]
+    for i, place in enumerate(tray.seats()):
+        items.append((f"cap_{i}", "pla", place.cap(caps[place.kind]).translate((-64, 0, 0))))
+    return shoot(items, (0, -248, 294), (0, -6, 3), (2080, 1040), spp or 1024,
+                 fov=40.5, exposure=.86, grazing="tray")
+
+
+VIEWS = ("keycap_tray", "hero", "hero_off_white", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "foam", "parts", "sections", "trim", "battery", "bezel", "ears")
 
 
 def main() -> None:
@@ -730,6 +751,8 @@ def main() -> None:
             save(view(p, cfg), f"{name}.jpg")
         elif name in ("left", "right"):
             save(detail(p, name, args.spp), f"{name}.jpg")
+        elif name == "keycap_tray":
+            save(tray_view(stl, args.spp), "keycap_tray.jpg")
         elif name == "seat":
             save(seat(p, args.spp), "seat.jpg")
         elif name == "rear":
