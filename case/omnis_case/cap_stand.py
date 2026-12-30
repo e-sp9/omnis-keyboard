@@ -39,6 +39,9 @@ def lean(name):
     """Angle at which the flat of the rear wall lies on the bed, so that the open side looks up a little."""
     if name in LETTERS:
         return LETTER_LEAN
+    if name == "voice":
+        # Retain the bed angle of the original sloping bar after shortening its skirt.
+        return 5.270686538061027
     if name == "macro":
         return 5.82
     low, d = skirt_origin(name) + 0.20, depth(name) / 2

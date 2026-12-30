@@ -40,7 +40,10 @@ ROOF = 7.10  # underside of the top
 TIP = P.sw_stem  # the switch cross ends here
 POST = TIP - P.stem_depth
 TAPER = 0.34
-VOICE_TAPER = 0.303
+VOICE_TAPER = .220
+# Keep the window and storage-tray datums. Only the moving shell is inset.
+BAR_INSET = {"voice": .500, "macro": .470}
+BAR_LIFT = {"voice": .99, "macro": .85}
 CORNER = 1.75
 SOFT = 0.20  # 45-degree break on the outside of the hem
 FLOOR = 8.52  # lowest point of the letter dishes
@@ -69,12 +72,13 @@ OWN = {
 }
 
 
-OWN["voice"] = dict(OWN["thumb_main"], flat=2.49)
-OWN["macro"] = dict(OWN["thumb_main"], visor=0., edge=.85, flat=2.49)
+# Keep the cross clear at both cap and locating-pin slicer resolutions.
+OWN["voice"] = dict(OWN["thumb_main"], edge=.64, flat=2.49, arms=(1.345, .710, .670))
+OWN["macro"] = dict(OWN["voice"], visor=0., edge=.85)
 # In the print frame +Y is the long rear edge. The cross is closer to
 # that edge, clearing the encoder's two soldered mounting tabs.
 MACRO_OFFSET = .76
-MACRO_TAPER = .305
+MACRO_TAPER = .225
 MACRO_CLIP = 6.20
 RISE = {"c1": 0.36, "home": 0.36, "thumb_main": 0.03, "thumb_sub": 0.06, "voice": 0.48, "macro": 1.56}
 HEM_RELIEF = 0.33
@@ -178,6 +182,7 @@ def corners(vertices, r, seg=12, steps=26):
 
 def contour(name, inset, straight=26, arc=12):
     """Rounded rectangle, the same vertex count at every inset."""
+    inset += BAR_INSET.get(name, 0.)
     if name == "macro":
         return corners(macro_outline(inset), CORNER-.64*inset, arc, straight)
     if name == "voice":
@@ -206,7 +211,7 @@ def tidy(solid, tolerance=1e-5):
 
 
 def skirt_origin(name):
-    return LIP + (RISE.get(name, 0.0))
+    return LIP + RISE.get(name, 0.) + BAR_LIFT.get(name, 0.)
 
 
 def hem(name):
@@ -258,6 +263,8 @@ def cavity(name):
     if name in ("voice", "macro"):
 
         def level(inset, front, z):
+            inset += BAR_INSET[name]
+            front += BAR_INSET[name]
             if name == "macro":
                 vs = macro_outline(inset)
                 vs[:2, 1] = -8.25 - MACRO_OFFSET + front
@@ -268,7 +275,17 @@ def cavity(name):
             pts = corners(vs, 0.45, 6, 1) * [-1, 1]
             return np.c_[pts, np.full(len(pts), z + RISE["voice"])]
 
-        return Manifold.hull_points(np.vstack([level(0.76, 0.74, 4.91), level(0.935, 1.83, 7.10)]))
+        inside = Manifold.hull_points(np.vstack([
+            level(.76, .74, 4.91 + BAR_LIFT[name]), level(.92, 1.36, 7.10)
+        ]))
+        if name == "voice":
+            # Clear the two shoulders under a tilted end without moving the
+            # dish, the socket or any of the four breakaway tie pockets.
+            for sign in (-1, 1):
+                low = g.rect(9.55 * sign, .1, 5.9, 12.2)
+                high = g.rect(10.6 * sign, .05, 3., 9.3)
+                inside += g.loft(low, roof(name) - .05, high, roof(name) + .54)
+        return inside.as_original().simplify(.0002)
 
     w, d = WIDTH[name] / 2, depth(name) / 2
 

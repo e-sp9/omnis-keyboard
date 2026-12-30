@@ -289,7 +289,7 @@ def overhang_gap(layers, supports, *, coupon=False):
     return {k: round(v, 4) for k, v in longest.items()}
 
 
-def inspect(archive, *, allow_no_support=False, walls=True, coupon=False):
+def inspect(archive, *, allow_no_support=False, walls=True, coupon=False, per_object=False):
     """Check moves in print order, including travel inside a support island.
 
     coupon admits a deliberate bridge in the roof test. walls=False skips plates whose bridges have
@@ -297,6 +297,7 @@ def inspect(archive, *, allow_no_support=False, walls=True, coupon=False):
     """
     supports = defaultdict(list)
     layers = defaultdict(list)
+    objects = defaultdict(lambda: defaultdict(list))
     bed = None
     hits = []
     travel = []
@@ -310,6 +311,8 @@ def inspect(archive, *, allow_no_support=False, walls=True, coupon=False):
             supports[z].append(road)
         else:
             layers[z].append(road)
+            if per_object:
+                objects[label][z].append(road)
 
     def flat(z, minutes, points):
         if bed is not None and z > bed and supports.get(z):
@@ -328,4 +331,10 @@ def inspect(archive, *, allow_no_support=False, walls=True, coupon=False):
         result = dict(support_crossings=0, pads=[], support_segments=0)
     else:
         result = stack(supports, layers, roof.ink(layers[bed])) | dict(support_crossings=len(hits))
+    if per_object:
+        # Neighbouring objects with different pitches do not deposit at
+        # every Z. Use the preceding layer of the same object for support.
+        roof.require(walls and objects and not supports, "Expected independent unsupported objects")
+        gaps = [overhang_gap(group, {}, coupon=coupon) for group in objects.values()]
+        return result | {k: max(g[k] for g in gaps) for k in gaps[0]}
     return result | (overhang_gap(layers, supports, coupon=coupon) if walls else {})

@@ -1,6 +1,6 @@
 {
  "format": 2,
- "code_digest": "e29f2f952e90",
+ "code_digest": "32a8ae7a4c7b",
  "sets": {
   "81008a9c94": {
    "model": "REV.0",
@@ -893,7 +893,7 @@
   },
   "keycap_macro.stl": {
    "set": "81008a9c94",
-   "sha256": "750ae7c93cb1096a9e831b99fd75c98aa51a248be69df91e64097ff811ae8e9a"
+   "sha256": "5270de62a13623493f88f4030336d2aa98e7a1f2ccdb862fe94a1ca92b891e57"
   },
   "keycap_thumb_main.stl": {
    "set": "81008a9c94",
@@ -905,7 +905,7 @@
   },
   "keycap_voice.stl": {
    "set": "81008a9c94",
-   "sha256": "085dcc2556169831d1903162abcec0327fe743afe529b8e6dba9651246717cc6"
+   "sha256": "cb61b01aa3daa9e35c8b7f8c4d1592ccf3fe48bac52fc025e05a92bebbbb75d5"
   },
   "left_base.stl": {
    "set": "81008a9c94",
@@ -941,7 +941,7 @@
   },
   "left_corner_module.stl": {
    "set": "81008a9c94",
-   "sha256": "987b4ab82de9822e32dfa0cfb4a8435b0ebb5efb7c45e396ee9433cc75bdd380"
+   "sha256": "b1be27ab7720ee04a4c8c653239fafbddb9652aabd6ee504d5f88fd8a49babfa"
   },
   "left_encoder_retainer.stl": {
    "set": "81008a9c94",

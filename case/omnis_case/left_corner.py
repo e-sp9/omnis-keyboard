@@ -15,6 +15,9 @@ from .layout import Key
 from .params import HEIGHT
 
 
+GUIDE_X, GUIDE_Y, GUIDE_DEPTH = .09, .065, 1.2
+
+
 def keys(p):
     return tuple(Key(name, kind, x, y, rot, cap_w={"voice": 29.25, "macro": 34.66}.get(kind, p.cap), turn=turn)
                  for name, kind, x, y, rot, turn in p.corner_keys)
@@ -428,9 +431,11 @@ def voice_seat(k, opening):
             verts = [(x0, y0), (x1, y0), (x1, lim - x1), (lim - lo, lo), (x0, lo)]
             return geom.section([(s * x, y) for x, y in (verts if s > 0 else verts[::-1])])
 
-        shelf = apron(7.65, maxx - 1.50, 16.02, 36.12, 27.52)
-        top = apron(5.16, maxx + 1.20, 13.27, 39.40, 31.95)
-        arch = geom.loft(shelf, 1.80, top, 4.35) + geom.prism(shelf, -2.0, 1.81) + geom.prism(top, 4.34, 16.0)
+        # Taper the shoulders from the second layer. Keep the switch
+        # seat and the ribs behind it, clear the descending ends of SK3.
+        shelf = apron(7.65, 11.50, 17.48, 34.10, 26.15)
+        top = apron(5.16, 15.70, 13.30, 39.40, 31.42)
+        arch = geom.loft(shelf, .40, top, 4.35) + geom.prism(shelf, -2.0, .41) + geom.prism(top, 4.34, 16.0)
         # Both ramps meet at the seat. The board pocket alone sets the
         # width of the rear walls above the clip relief.
         upper = geom.loft(geom.rect(0, 33.43, 13.8, 5.14), 1.65, geom.rect(0, 32.93, 17.08, 6.14), 3.20)
@@ -511,7 +516,12 @@ def module(p, lay):
         panel -= fasteners.pilot(p, p.insert_depth).translate((x, y, flange))
     panel -= geom.box(27.45, 31.0, 8.55, 11.0, 25.45, 28.0)
     _, pocket = control_frame.latch_sections(p)
-    m = panel - control_frame.pair(p, pocket)
+    # Register the bezel close to the face, leaving the locking
+    # shoulders and the flexing lengths of all four arms unchanged.
+    half = p.latch_w / 2 + GUIDE_Y
+    land = p.latch_land + p.latch_clearance - GUIDE_X
+    guide = geom.box(land, p.ball_win_hw + p.ball_flange + 1., -half, half, -1, GUIDE_DEPTH + .05)
+    m = panel - (control_frame.pair(p, guide) + control_frame.pair(p, pocket.trim_by_plane((0, 0, 1), GUIDE_DEPTH)))
     # Clear the slide for the removable journal. Rear-loading to the same overtravel as the board.
     m -= geom.box(4.1, 6.60, -17.6, -4.4, 0.4, 48)
     # Leave room for the routed board at maximum material, including the front corners.

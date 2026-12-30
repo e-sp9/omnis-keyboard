@@ -116,6 +116,15 @@ class Cradle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "empty layer"):
             audit.check_layers(raw, [({.12: [], .28: []}, ("c1", 0, 0))], True)
 
+    def test_neighbour_does_not_hide_a_missing_layer(self):
+        heights = (.12, .20, .28)
+        raw = "; total layer number: 3\n" + "".join(
+            f"; CHANGE_LAYER\n; Z_HEIGHT: {z}\n" for z in heights
+        )
+        missing = ({.12: [], .28: []}, ("voice", 0, 0))
+        with self.assertRaisesRegex(ValueError, "empty layer or wrong layer height"):
+            audit.check_layers(raw, [missing], True, [dict.fromkeys(heights)])
+
     def test_fine_layers_cover_socket_and_ties(self):
         # The socket gauge and tie area integrator in cap_roads assume 0.08 mm here.
         for n in k.WIDTH:
@@ -130,5 +139,5 @@ class Cradle(unittest.TestCase):
                 zones.append((start - st.LAYER, start + st.size(n, start)[1] + st.LAYER))
             for low, high in zones:
                 self.assertTrue(
-                    all(upper <= low or lower >= high for lower, upper in plates.BANDS), (n, low, high)
+                    all(upper <= low or lower >= high for lower, upper in plates.coarse_bands(n)), (n, low, high)
                 )
