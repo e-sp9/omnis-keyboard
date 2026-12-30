@@ -322,6 +322,7 @@ class Params:
     key_head_cut: float = 0.125
     key_tip_lead: float = 0.48
     key_tip_cut: float = 0.24
+    corner_pin_d: float = 1.50
     corner_pin_lead: float = 0.40
     corner_pin_cut: float = 0.25
     retainer_clear_d: float = 2.40

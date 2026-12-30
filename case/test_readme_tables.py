@@ -78,6 +78,8 @@ class ReleaseGuide(unittest.TestCase):
         meshes, plates = check_release.LOCATOR_MESHES.keys(), check_release.LOCATOR_PROJECTS.keys()
         counts = (str(len(stls - check_release.PILOTS.keys() - meshes)),
                   str(len(projects - check_release.PROJECTS_CHANGED.keys() - plates)))
+        pins = re.findall(r"04aのピンを細くする前と同じSTL (\d+)点・3MF (\d+)枚[^\n]*?`([0-9a-f]{40})`", text)
+        self.assertEqual(pins, [(str(len(stls)), str(len(projects)), check_release.BEFORE_CORNER_PINS)])
         latest = re.findall(r"位置決め部品の変更前と同じSTL (\d+)点・3MF (\d+)枚[^\n]*?`([0-9a-f]{40})`", text)
         self.assertEqual(latest, [(str(len(stls - meshes) + 1), str(len(projects - plates) + 1),
                                    check_release.BEFORE_LOCATORS)])
@@ -98,6 +100,7 @@ class ReleaseGuide(unittest.TestCase):
 
     def test_previous_counts(self):
         for before, after in (("STL 20点", "STL 25点"), ("3MF 9枚", "3MF 8枚"),
+                              ("STL 29点", "STL 28点"), ("3MF 12枚", "3MF 10枚"),
                               ("STL 27点", "STL 26点"), ("3MF 11枚", "3MF 10枚")):
             with self.subTest(before=before), self.assertRaises(AssertionError):
                 self.check_baseline(README.replace(before, after))
@@ -172,7 +175,7 @@ class EstimatedMass(unittest.TestCase):
 
     def test_stale_specs(self):
         for old, new in (("15.30 mm", "16.30 mm"), ("40キー", "39キー"), ("全29種類", "全28種類"),
-                         ("25:02:04", "25:02:05"), ("444.58", "444.59")):
+                         ("25:01:59", "25:02:04"), ("444.58", "444.59")):
             for text in (README, OVERVIEW):
                 with self.subTest(old=old), self.assertRaises(AssertionError):
                     self.check_specs(text.replace(old, new))
@@ -228,7 +231,7 @@ class StorageGuide(unittest.TestCase):
             self.assertIn("CLICK 1", text)
             self.assertIn("CLICK 2", text)
             self.assertIn("真上へ", text)
-            self.assertIn("**25:02:04** | **444.58**", text)
+            self.assertIn("**25:01:59** | **444.58**", text)
             self.assertIn(f"下線付きの{tray.WIDTH:.2f} mm", text)
         self.assertIn("、".join(f"{w:.2f}" for w in tray.STEPS), README)
         stress, base = tray_checks.bending()

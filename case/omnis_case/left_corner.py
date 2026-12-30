@@ -492,7 +492,7 @@ def module(p, lay):
     panel -= f.patch(x, y, p.corner_fpc[2]+.8, 2.0, datum - .90, datum + .1)
     for x, y in p.corner_screws:
         panel += fasteners.shaft(p.insert_boss_d, datum - .1, datum + 4.0, (x, y))
-    panel += fasteners.register(p, p.corner_locators).translate((0, 0, datum))
+    panel += fasteners.corner_pins(p).translate((0, 0, datum))
     # Seats and clips.
     panel -= wells(p)
     s = p.corner_sink

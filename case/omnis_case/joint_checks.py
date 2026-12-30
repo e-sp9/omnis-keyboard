@@ -238,7 +238,12 @@ def inspect(rep, p, lay, h):
     gaps = list(locator_gaps(p, lay, h))
     main = 4 * len(p.plate_locators)
     rep.expect(.03999 <= min(gaps[:main]) and max(gaps[:main]) <= .05001, "段付きキー軸の片側すき間")
-    rep.expect(.07999 <= min(gaps[main:]) and max(gaps[main:]) <= .10001, "位置決めピンの片側すき間")
+    rear = main + 4 * len(p.rear_locators)
+    standard = gaps[main:rear] if side == "left" else gaps[main:]
+    rep.expect(.07999 <= min(standard) and max(standard) <= .10001, "位置決めピンの片側すき間")
+    if side == "left":
+        rep.expect(len(gaps[rear:]) == 8 and all(abs(d - .13) < 1e-5 for d in gaps[rear:]),
+                   "04L 位置決めピンの片側すき間")
     rep.add(f"- 位置決めの片側すき間 {min(gaps):.3f}〜{max(gaps):.3f} mm。")
     for i, j in enumerate(jobs):
         errors, result = measure(p, j, h)

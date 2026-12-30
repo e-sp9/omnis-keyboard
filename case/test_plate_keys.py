@@ -1,17 +1,20 @@
 """Gauges for the two kinds of locating pins, including every manufactured copy."""
 
 import json
+import subprocess
 import tempfile
 import unittest
 import zipfile
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
 
 import build_3mf as bs
+import check_release
 import corner_fit
 from check import load_manifold
-from omnis_case import fasteners, plate_audit, workdir
+from omnis_case import fasteners, geom, plate_audit, satellite_roads, workdir
 from omnis_case.params import DEFAULT as P
 
 
@@ -58,15 +61,72 @@ class LocatorGauges(unittest.TestCase):
         for q in P.corner_locators:
             corner_fit.locating_pin(module, q, z)
             base = module - fasteners.shaft(1.9, z, z + 2, q)
-            for damaged in (base, base + fasteners.shaft(1.4, z, z + 1.4, q),
+            for diameter in (1.30, 1.60):
+                wrong = P.with_(corner_pin_d=diameter, corner_locators=(q,))
+                with self.subTest(q=q, diameter=diameter), self.assertRaisesRegex(ValueError, "位置決めピン"):
+                    corner_fit.locating_pin(base + fasteners.corner_pins(wrong).translate((0, 0, z)), q, z)
+            for damaged in (base, base + fasteners.shaft(1.5, z, z + 1.4, q),
                             base + fasteners.shaft(1.6, z, z + 1.4, q),
                             module - fasteners.shaft(1.9, z + .5, z + .6, q)):
                 with self.subTest(q=q), self.assertRaisesRegex(ValueError, "位置決めピン"):
                     corner_fit.locating_pin(damaged, q, z)
 
+    def test_only_corner_pins_changed(self):
+        name = "left_corner_module.stl"
+        source = f"{check_release.BEFORE_CORNER_PINS}:case/stl/{name}"
+        workdir.scratch().mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=workdir.scratch()) as tmp:
+            old = Path(tmp) / name
+            old.write_bytes(subprocess.check_output(["git", "show", source], cwd=bs.HERE))
+            before = load_manifold(old)[1]
+        after = load_manifold(bs.STL / name)[1]
+        z = float(np.float32(P.corner_datum))
+        pins = fasteners.repeated(fasteners.shaft(1.61, z, z + 1.41), P.corner_locators)
+        self.assertLess(abs((after - before).volume()), 1e-6)
+        self.assertLess(abs(((before - after) - pins).volume()), 1e-6)
+        self.assertAlmostEqual((before - after).volume(), .64927, places=5)
+        with zipfile.ZipFile(bs.PROJECTS / "04a_left_corner_module.3mf") as current:
+            base = f"{check_release.BEFORE_CORNER_PINS}:case/3mf/04a_left_corner_module.3mf"
+            with zipfile.ZipFile(BytesIO(subprocess.check_output(["git", "show", base], cwd=bs.HERE))) as prior:
+                self.assertEqual(current.read(bs.SETTINGS), prior.read(bs.SETTINGS))
+
+    def test_corner_play(self):
+        for small, large, gap, angle in ((1.76, 6.80, .13, .317922), (1.84, 7., .17, .415745)):
+            shift, yaw = corner_fit.board_play(P, small, large)
+            self.assertAlmostEqual(shift, gap)
+            self.assertAlmostEqual(np.degrees(yaw), angle, places=5)
+        with self.assertRaisesRegex(ValueError, "ボス"):
+            corner_fit.board_play(P, 1.84, 6.65)
+
+    def test_seated_play_detects_a_shift_or_a_rotated_corner(self):
+        cap = geom.box(-14, 14, -5, 5, 0, 1)
+        for x, y in ((0., 5.02), (13.9, 5.04)):
+            wall = geom.box(x, x + .1, y, y + 1, 0, 1)
+            self.assertGreater(cap.min_gap(wall, 1), 0)
+            with self.subTest(x=x), self.assertRaisesRegex(ValueError, "すき間"):
+                corner_fit.seated_clearance(cap, wall, np.zeros(3), 14., 13.95, np.radians(.42))
+
+    def test_corner_bead_gauge(self):
+        layers = {}
+        for i, diameter in enumerate([1.472] * 4 + [1.474, 1.368, 1.112], 1):
+            z = round(P.corner_datum + i * P.layer, 3)
+            roads = layers[z] = []
+            for q in P.corner_locators:
+                a = np.linspace(0, 2 * np.pi, 17)
+                path = q + np.column_stack([np.cos(a), np.sin(a)]) * (diameter - .42) / 2
+                roads.extend((u, v, .42, "Outer wall") for u, v in zip(path, path[1:]))
+        self.assertEqual(len(satellite_roads.corner_pins(layers, P)), 2)
+        for z, roads in layers.items():
+            for bad in (roads[2:], roads[:16],
+                        [(a, b, w + .03, t) for a, b, w, t in roads]):
+                with self.subTest(z=z), self.assertRaisesRegex(ValueError, "位置決めピン"):
+                    satellite_roads.corner_pins(layers | {z: bad}, P)
+
     def test_replacements_are_separate(self):
         self.assertEqual([p for p, _, _ in bs.KEY_ITEMS], ["plate_key"] * 6)
         self.assertNotIn(bs.KEY_ITEMS, (bs.PLATES | bs.ACCESSORIES).values())
+        with self.assertRaisesRegex(ValueError, "outside"):
+            bs.left_corner_45c(bs.PROJECTS / "corner.3mf", bs.STL, P, True)
         with self.assertRaisesRegex(ValueError, "outside"):
             bs.plate_keys(bs.PROJECTS / "keys.3mf", bs.STL, P, True)
 
@@ -95,3 +155,28 @@ class LocatorGauges(unittest.TestCase):
             for profile in mixed:
                 np.testing.assert_allclose(profile[1:6], 2.471, atol=.005)
                 np.testing.assert_allclose(profile[6:12], 1.590, atol=.005)
+
+    @unittest.skipUnless(bs.estimate.APP.is_file(), "Requires BambuStudio for the A1 mini")
+    def test_corner_reprint(self):
+        workdir.scratch().mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=workdir.scratch()) as tmp:
+            path = Path(tmp) / "corner.3mf"
+            result = bs.left_corner_45c(path, bs.STL, P, False)
+            with zipfile.ZipFile(path) as z:
+                settings = json.loads(z.read(bs.SETTINGS))
+                self.assertNotIn("Metadata/plate_1.gcode", z.namelist())
+            self.assertEqual(settings["curr_bed_type"], "High Temp Plate")
+            for key in ("hot_plate_temp", "hot_plate_temp_initial_layer"):
+                self.assertEqual(settings[key], ["45"])
+            self.assertEqual(result["inserts"], 4)
+            self.assertEqual(result["adhesion_layers"], 132)
+            self.assertGreaterEqual(result["minimum_contact"], .60)
+            for field in ("floating_islands", "support_segments", "sparse_mm2", "missing_road_mm2"):
+                self.assertEqual(result[field], 0)
+            expected = [1.472] * 4 + [1.474, 1.368, 1.112]
+            np.testing.assert_allclose(result["corner_pin_diameters_mm"], [expected] * 2, atol=.002)
+            with self.assertRaises(ValueError):
+                bs.check_project(path, bs.CORNER_ITEMS)
+            production = bs.PROJECTS / "04a_left_corner_module.3mf"
+            with self.assertRaises(ValueError):
+                bs.check_project(production, bs.CORNER_ITEMS, corner_45c=True)
