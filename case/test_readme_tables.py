@@ -78,12 +78,14 @@ class ReleaseGuide(unittest.TestCase):
         meshes, plates = check_release.LOCATOR_MESHES.keys(), check_release.LOCATOR_PROJECTS.keys()
         counts = (str(len(stls - check_release.PILOTS.keys() - meshes)),
                   str(len(projects - check_release.PROJECTS_CHANGED.keys() - plates)))
+        bars = re.findall(r"大型キーの変更前と同じSTL (\d+)点・3MF (\d+)枚[^\n]*?`([0-9a-f]{40})`", text)
+        self.assertEqual(bars, [(str(len(stls - check_release.BARS)), str(len(projects) - 1), check_release.BEFORE_BARS)])
         pins = re.findall(r"04aのピンを細くする前と同じSTL (\d+)点・3MF (\d+)枚[^\n]*?`([0-9a-f]{40})`", text)
-        self.assertEqual(pins, [(str(len(stls) - 3), str(len(projects - plates) + 1), check_release.BEFORE_CORNER_PINS)])
+        self.assertEqual(pins, [(str(len(stls - check_release.BARS) - 3), str(len(projects - plates)), check_release.BEFORE_CORNER_PINS)])
         lock = re.findall(r"上部固定の変更前と同じSTL (\d+)点・3MF (\d+)枚[^\n]*?`([0-9a-f]{40})`", text)
-        self.assertEqual(lock, [(str(len(stls) - 3), str(len(projects - plates) + 1), check_release.BEFORE_LOCK)])
+        self.assertEqual(lock, [(str(len(stls - check_release.BARS) - 3), str(len(projects - plates)), check_release.BEFORE_LOCK)])
         latest = re.findall(r"位置決め部品の変更前と同じSTL (\d+)点・3MF (\d+)枚[^\n]*?`([0-9a-f]{40})`", text)
-        self.assertEqual(latest, [(str(len(stls - meshes) + 1), str(len(projects - plates) + 1),
+        self.assertEqual(latest, [(str(len(stls - meshes - check_release.BARS) + 1), str(len(projects - plates)),
                                    check_release.BEFORE_LOCATORS)])
         rows = re.findall(r"変更のないSTL\s*(\d+)点・3MF\s*(\d+)枚[^\n]*?`([0-9a-f]{8,40})`", text)
         self.assertEqual(len(rows), 1)
@@ -102,8 +104,8 @@ class ReleaseGuide(unittest.TestCase):
 
     def test_previous_counts(self):
         for before, after in (("STL 18点", "STL 20点"), ("3MF 8枚", "3MF 9枚"),
-                              ("STL 25点", "STL 28点"), ("3MF 10枚", "3MF 12枚"),
-                              ("STL 27点", "STL 26点"), (check_release.BEFORE_LOCK, check_release.BASE)):
+                              ("STL 25点", "STL 28点"), ("3MF 9枚", "3MF 12枚"),
+                              ("STL 23点", "STL 26点"), ("STL 28点", "STL 27点"), (check_release.BEFORE_LOCK, check_release.BASE)):
             with self.subTest(before=before), self.assertRaises(AssertionError):
                 self.check_baseline(README.replace(before, after))
 
@@ -177,7 +179,7 @@ class EstimatedMass(unittest.TestCase):
 
     def test_stale_specs(self):
         for old, new in (("15.30 mm", "16.30 mm"), ("40キー", "39キー"), ("全30種類", "全28種類"),
-                         ("25:12:37", "25:02:04"), ("447.15", "444.59")):
+                         ("25:13:41", "25:02:04"), ("446.55", "444.59")):
             for text in (README, OVERVIEW):
                 with self.subTest(old=old), self.assertRaises(AssertionError):
                     self.check_specs(text.replace(old, new))
@@ -233,7 +235,7 @@ class StorageGuide(unittest.TestCase):
             self.assertIn("CLICK 1", text)
             self.assertIn("CLICK 2", text)
             self.assertIn("真上へ", text)
-            self.assertIn("**25:12:37** | **447.15**", text)
+            self.assertIn("**25:13:41** | **446.55**", text)
             self.assertIn(f"下線付きの{tray.WIDTH:.2f} mm", text)
         self.assertIn("、".join(f"{w:.2f}" for w in tray.STEPS), README)
         stress, base = tray_checks.bending()

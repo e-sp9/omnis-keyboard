@@ -135,7 +135,7 @@ def macro_clearance(rep, p, lay, h, local, cap):
     module, frame = local(h["corner_module"]), local(h["control_frame"])
     bar = cap.rotate((0, 180, k.rot)).translate((k.u, k.v, p.corner_sink))
     a, b, _, u, v, _ = bar.bounding_box()
-    rep.expect(np.allclose([a, b, u, v], [-24.67, -22.33, -8.17, 12.33], atol=.001), "マクロキーの外形")
+    rep.expect(np.allclose([a, b, u, v], [-24.20, -21.86, -8.64, 11.86], atol=.001), "マクロキーの外形")
     section = geom.planar_slice(frame, -.05)
     throat, = (sh.Polygon(q) for q in section.interiors if sh.Polygon(q).contains(sh.Point(k.u, k.v)))
     mouth = geom.section(np.asarray(sh.orient_polygons(throat).exterior.coords)[:-1])
@@ -143,7 +143,7 @@ def macro_clearance(rep, p, lay, h, local, cap):
     visible = mouth - bar.project()
     shelf = (visible ^ module.slice(.00001)).area()
     holes = (visible - module.project()).area()
-    rep.expect(clearance >= .35 - 1e-5 and shelf + holes < .0005 and throat.area > 500, "マクロ窓の余裕と棚・穴")
+    rep.expect(clearance >= .82 - 1e-5 and shelf + holes < .0005 and throat.area > 500, "マクロ窓の余裕と棚・穴")
     rep.add(f"- マクロ窓の余裕 {clearance:.3f} mm、棚と貫通穴の正面投影 {shelf:.2f} / {holes:.2f} mm²。")
 
     sw, low = parts.switch(p, 0)
@@ -195,7 +195,7 @@ def voice_fit(rep, p, cap, frame, module):
     for y in np.linspace(k.v - 7, k.v + 7, 29):
         hits = installed.ray_cast((k.u, y, -10), (k.u, y, 0))
         heights.append(-hits[0].position[2] if hits else -np.inf)
-    rep.expect(np.all(np.diff(heights) > 0) and heights[0] + face > 3, "音声キーの傾斜と出代")
+    rep.expect(np.all(np.diff(heights) > 0) and heights[0] + face >= p.travel_max + p.sw_stem_tol + .25, "音声キーの傾斜と出代")
     rep.expect(lip and abs(lip[0].position[2] - face - p.layer - LIP_BEVEL / .65) < .003,
                "音声キーの開口リップ")
     if lip:

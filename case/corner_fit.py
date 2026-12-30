@@ -114,6 +114,67 @@ def seated_clearance(cap, target, pivot, seat, body, yaw):
     return minimum
 
 
+def corner_stroke(p, target):
+    """Sweep backwards along the switch axis, including both ends of travel."""
+    from omnis_case import rear_checks
+
+    return rear_checks.travel(target, 2, -(p.travel_max + p.sw_stem_tol), 0.)
+
+
+def edge_clearance(p, key, cap, frame, well):
+    """Lower bounds in mm against swept obstacles, including process allowances.
+
+    A square switch can translate OR rotate up to its limit. The sum of the
+    translation bound and the chord is convex over this small yaw interval,
+    so its maximum is attained at one of the two endpoints.
+    """
+    from omnis_case import cap_fit, cap_stand
+
+    pivot = np.array([key.u, key.v, cap.bounding_box()[5]])
+    centred = cap.translate(-pivot)
+    long = max(np.subtract(cap.bounding_box()[3:5], cap.bounding_box()[:2])) > 1.5 * p.hole
+    yaw = np.pi / 4 - np.arccos(p.hole / (p.sw_body * np.sqrt(2)))
+    poses = list(cap_fit.ROCK)
+    if long:
+        poses += [(x, y, 0) for x, y in ((5, 0), (-5, 0), (0, 5), (0, -5))]
+    # Half the coarsest cap layer, independent of the layer phase. The well
+    # can also start half a module layer early. The straight bezel throat
+    # is already included over its full depth by the axial sweep.
+    phase = max(cap_stand.FIRST, cap_stand.LAYER) / 2
+    # Acceptance limits at the window, including any bezel rotation. The
+    # two short keys require centred seating. Allow extra play at the bars.
+    registration = .18 if long else .09
+    joint = .06 if long else .012
+    least = np.full(2, np.inf)
+    for angle in poses:
+        tilted = centred.rotate(angle)
+        radius = np.linalg.norm(tilted.to_mesh64().vert_properties[:, :2], axis=1).max()
+        play = max((p.hole - p.sw_body) / np.sqrt(2), 2 * radius * np.sin(yaw / 2))
+        pose = tilted.translate(pivot)
+        # The cap prints on its side. Bound the Z component of a
+        # half-layer after applying both bed lean and the edge press.
+        lean = cap_stand.lean(keycaps.kind(key)) + max(map(abs, angle))
+        lateral = play + phase + joint
+        axial = p.layer / 2 + phase * np.sin(np.radians(lean))
+        for i, (part, target, budget) in enumerate((("04b", frame, lateral + registration),
+                                                    ("04a", well, np.hypot(lateral, axial)))):
+            gap = pose.min_gap(target, 2.)
+            residual = gap - budget
+            require(residual > 0, f"{key.name} {part} {angle} すき間 {gap:.4f} mm、残り {residual:.4f} mm")
+            least[i] = min(least[i], residual)
+    return least
+
+
+def corner_clearances(rep, p, solid, module, frame):
+    frame, well = corner_stroke(p, frame), corner_stroke(p, module)
+    for key in corner.keys(p):
+        cap = solid(keycaps.FILES[keycaps.kind(key)]).rotate((0, 180, key.rot))
+        cap = cap.translate((key.u, key.v, p.corner_sink))
+        face, inside = edge_clearance(p, key, cap, frame, well)
+        rep.add(f"- {key.name} の端押しで、着座ずれと積層誤差を引いた全ストロークのすき間は"
+                f"04b で {face:.4f} mm、04a で {inside:.4f} mm 以上。")
+
+
 def key_play(p, solid, module, frame, wheel, journal, yaw):
     """The plate, not the drill, registers the four installed switch bodies."""
     from omnis_case import cap_fit, rear_checks
@@ -257,6 +318,7 @@ def inspect(rep, p, solid, radial):
     from omnis_case import upper_lock
     lock = upper_lock.in_place(bridge, solid("left_corner_latch"))
     upper_lock.inspect(rep, p, module, frame, **lock)
+    corner_clearances(rep, p, solid, module, frame)
     margin = key_play(p, solid, module, frame + geom.union_all(lock.values()), wheel, journal, yaw)
     rep.add(f"- 04a の座に収まる4キーのずれを含め、前後左右 ±3°、0〜{p.travel_max + p.sw_stem_tol:.2f} mm で"
             f"04a・04b・ドラム・軸受との干渉 0.000 mm³（すき間の下限 {margin:.5f} mm）。")

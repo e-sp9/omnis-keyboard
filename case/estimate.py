@@ -434,7 +434,7 @@ def audit_caps(path, sliced, seats=None, *, companion=None):
     cap_seams.audit(path, sliced, seats, report["objects"], companion=companion)
     with zipfile.ZipFile(sliced) as archive:
         from xml.etree import ElementTree as ET
-        support = verify_support(archive, allow_no_support=True)
+        support = verify_support(archive, allow_no_support=True, per_object=True)
         info = {m.get("key"): m.get("value") for m in
                 ET.fromstring(archive.read("Metadata/slice_info.config")).findall(".//plate/metadata")}
         if info["outside"] != "false" or info["support_used"] != "false":
@@ -459,7 +459,8 @@ def support_options(parts):
     if not parts or parts.intersection(UPPER_CASES) or not parts <= set(manifest.PARTS):
         return {}
     # Other bridges are checked at both ends by layer_audit.
-    return dict(allow_no_support=True, walls=parts <= keycaps.KINDS.keys())
+    caps = parts <= keycaps.KINDS.keys()
+    return dict(allow_no_support=True, walls=caps, per_object=caps)
 
 
 def replay_support(paths):

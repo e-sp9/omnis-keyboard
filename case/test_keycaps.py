@@ -44,7 +44,7 @@ def on_bed(item, x, y, z):
     p = stand.pose(item[0]) @ [x, y, z] + audit.shift(item)
     level = stand.FIRST
     while level < p[2] - 1e-7:
-        thick = any(a <= level < b for a, b in plates.BANDS)
+        thick = any(a <= level < b for a, b in plates.coarse_bands(item[0]))
         level = round(level + (0.12 if thick else stand.LAYER), 2)
     return p, level
 
@@ -372,7 +372,7 @@ class Fit(unittest.TestCase):
         rot, org = shell.ball_cup_frame(P, assembly.layout(P, "left"))
         placed = g.move(dict(fit.on_keys("left", solids))[key], rot.T, -rot.T @ org)
         self.assertAlmostEqual(placed.bounding_box()[2], P.corner_sink - cap.bounding_box()[5], places=5)
-        for point, axis, width in (((0, 1.9, 4.5), 0, 1.325), ((2.04, 0, 4.5), 1, 1.380)):
+        for point, axis, width in (((0, 1.9, 4.5), 0, 1.345), ((2.04, 0, 4.5), 1, 1.380)):
             hits = [cap.ray_cast(point, point + np.eye(3)[axis] * s)[0].position[axis] for s in (-2, 2)]
             self.assertAlmostEqual(hits[1] - hits[0], width, places=5)
         seat = cap.ray_cast((0, 0, 2), (0, 0, 10))[0].position[2]
@@ -386,7 +386,7 @@ class Fit(unittest.TestCase):
         for position in ("click1", "click2"):
             with self.subTest(position), mock.patch.object(
                 keycaps, "kind", side_effect=lambda k: "voice" if k.name == position else original(k)
-            ), self.assertRaisesRegex(ValueError, rf"{position}: keycap_voice.*29\.25.*16\.34"):
+            ), self.assertRaisesRegex(ValueError, rf"{position}: keycap_voice.*28\.25.*16\.34"):
                 cap_checks.check_cap_sizes(p, stl, files, keycaps.load_stl)
 
     def test_well_sizes_check_the_short_axis_of_the_export(self):

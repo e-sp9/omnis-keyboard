@@ -62,7 +62,14 @@ JOURNAL_MACHINE = {
 }
 
 
-BANDS = ((1.24, 3.16), (4.20, 4.68), (11.32, 12.28), (13.08, 15.48))
+def coarse_bands(name):
+    # Both bar sockets need fine layers above the prop. Switch back to
+    # fine layers before the opposite wall starts to turn in.
+    if name in ("voice", "macro"):
+        return ((1.24, 3.16), (11.32, 12.28), (13.08, 14.04))
+    return ((1.24, 3.16), (4.20, 4.68), (11.32, 12.28), (13.08, 15.48))
+
+
 # The A1 mini only applies its texture offset to Textured PEI. Use Studio's
 # internal spelling of Smooth PEI Plate / High Temp Plate for the Glacier.
 BED = "High Temp Plate"
@@ -88,9 +95,9 @@ MACHINE = JOURNAL_MACHINE | {"z_hop": ["0.26"], "retraction_minimum_travel": ["0
 def slow_bands(n):
     """Layer boundaries enclosing the short socket bridges and the first roads above the prop."""
     if n == "macro":
-        return [(0.12, 0.20), (4.84, 5.40), (6.92, 7.00), (8.20, 8.28), (9.56, 9.96)]
+        return [(0.12, 0.20), (4.36, 5.08), (6.52, 6.60), (7.80, 7.88), (9.16, 9.64)]
     if n == "voice":
-        return [(5.56, 6.04), (8.92, 9.00), (10.20, 10.68)]
+        return [(5.16, 5.72), (8.52, 8.60), (9.80, 10.36)]
     if n in keycaps.THUMB:
         return [(0.12, 0.20), (5.56, 6.04), (7.56, 7.64), (8.84, 8.92), (10.20, 10.68), (10.92, 11.00)]
     return [(5.40, 5.96), (9.16, 9.24), (10.04, 10.52)]
@@ -120,14 +127,16 @@ def presets(journal):
 
 
 def bands(name):
-    for lo, hi in sorted((*BANDS, *slow_bands(name))):
-        if (lo, hi) in BANDS:
+    coarse = coarse_bands(name)
+    for lo, hi in sorted((*coarse, *slow_bands(name))):
+        if (lo, hi) in coarse:
             yield lo, hi, {"layer_height": "0.12"}
             continue
         options = {"layer_height": "0.08", "outer_wall_speed": "30"}
-        if lo in (4.84, 5.56, 9.56, 10.04, 10.20):
+        end = lo in (9.80, 10.04, 10.20) or (name == "macro" and lo == 9.16)
+        if end or lo in (4.36, 5.16, 5.56):
             options["inner_wall_speed"] = "30"
-        if lo in (9.56, 10.04, 10.20):
+        if end:
             options.update(outer_wall_line_width="0.46", inner_wall_line_width="0.46")
         yield lo, hi, options
 

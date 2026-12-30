@@ -34,7 +34,7 @@ def check_cap_sizes(p: Params, stl, files, read) -> int:
 
     # The corner has four separate openings. Derive the nominal size from the role,
     # independently of both the assigned STL and the placement rectangle.
-    expected = {"alpha": (p.cap, p.cap), "voice": (29.25, p.cap), "macro": (34.66, p.cap)}
+    expected = {"alpha": (p.cap, p.cap), "voice": (28.25, 15.50), "macro": (33.72, 15.56)}
     for key, spec in zip(c.keys(p), p.corner_keys, strict=True):
         positions.append(("left", key, expected[spec[1]]))
 

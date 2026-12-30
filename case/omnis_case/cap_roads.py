@@ -831,25 +831,33 @@ def check_bed_cycle(raw):
     return {"bed_commands": [f"{cmd} {args}" for cmd, args, _ in bed], "second_fan": fan[1][0]}
 
 
-def check_layers(raw, items, variable):
+def check_layers(raw, items, variable, other=()):
     levels = np.array([float(s) for s in re.findall(r"^; Z_HEIGHT: (.+)$", raw, re.MULTILINE)])
     require(len(levels) == raw.count("; CHANGE_LAYER\n") == int(re.search(r"total layer number: (\d+)", raw)[1]),
             "layer count")
-    steps = np.diff(np.r_[0.0, levels]).round(3)
-    require(steps[0] == stand.FIRST, "first layer")
-    for height, step in zip(levels[1:], steps[1:], strict=True):
-        thick = variable and any(a < height <= b for a, b in plates.BANDS)
-        require(step == (0.12 if thick else stand.LAYER), "layer height", height, step)
+    # Studio interleaves independent profiles. A layer of the module or
+    # another copy must never disguise a missing layer of a key.
+    require(np.array_equal(levels, sorted(set().union(*(ls for ls, _ in items), *other))), "empty layer")
     for layers, item in items:
-        require(np.array_equal(sorted(layers), levels[:len(layers)]), "empty layer", item)
+        heights = np.array(sorted(layers))
+        steps = np.diff(np.r_[0.0, heights]).round(3)
+        require(steps[0] == stand.FIRST, "first layer", item)
+        bands = plates.coarse_bands(item[0]) if variable else ()
+        for height, step in zip(heights[1:], steps[1:], strict=True):
+            thick = any(a < height <= b for a, b in bands)
+            require(step == (0.12 if thick else stand.LAYER), "empty layer or wrong layer height", item, height, step)
         require(abs(max(layers) - stand.printable(item[0]).bounding_box()[-1]) < 1.5 * stand.LAYER,
                 item, "height")
+    steps = np.diff(np.r_[0.0, levels]).round(3)
     return dict(layers=len(levels), heights_mm=Counter(steps.tolist()))
 
 
 def settings(path, header, companion=None):
     import build_3mf as bs
-    process, filament, machine = plates.presets(companion is not None)
+    process, filament, machine = plates.presets(is_journal(companion))
+    items = bs.corner_key_items() if companion == bs.MODULE else None
+    if items:
+        process, filament, machine = bs.cap_presets(items)
     wanted = process | filament | machine
     with ZipFile(path) as project:
         config = json.loads(project.read(bs.SETTINGS))
@@ -860,7 +868,7 @@ def settings(path, header, companion=None):
         own = bs.metadata(obj)
         part = own.pop("name").removesuffix(".stl")
         own.pop("extruder")
-        require((part in KINDS or part == companion) and own == bs.object_settings(part, process), part, own)
+        require((part in KINDS or part == companion) and own == bs.object_settings(part, process, items), part, own)
     wanted |= {
         "nozzle_diameter": "0.4",
         "printer_model": "Bambu Lab A1 mini",
@@ -895,10 +903,15 @@ def cap_groups(groups, archive, companion):
     return caps
 
 
+def is_journal(companion):
+    from .journal_roads import PIN
+    return companion == PIN
+
+
 def verify(path, archive, result, seats=None, *, companion=None):
     """Check every copy on a sliced project, matching actual footprints to switch seats."""
     seats = plates.seats(path.stem) if seats is None else seats
-    variable = companion is None
+    variable = not is_journal(companion)
     header, groups, travels, lifts = read(archive, bed_temperature=plates.BED_TEMP if variable else 65)
     with ZipFile(archive) as z:
         raw = z.read("Metadata/plate_1.gcode").decode()
@@ -917,7 +930,8 @@ def verify(path, archive, result, seats=None, *, companion=None):
     features = Counter(r[3] for layers, _ in items for roads in layers.values() for r in roads)
     require(result["warning_message"] == "", result["warning_message"])
     require(not any("support" in f.lower() for f in features), features)
-    checks.update(check_layers(raw, items, variable))
+    other = [groups[label] for label in groups.keys() - caps.keys()]
+    checks.update(check_layers(raw, items, variable, other))
     for layers, item in items:
         for feature in ("Inner wall", "Outer wall"):
             limit = float(header[feature.lower().replace(" ", "_") + "_speed"])

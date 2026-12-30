@@ -314,6 +314,7 @@ G1 X4 E1
         self.assertEqual(estimate.support_options([]), {})
         self.assertEqual(estimate.support_options(["left_plate", "unknown"]), {})
         self.assertTrue(estimate.support_options(["keycap_1u"])["walls"])
+        self.assertTrue(estimate.support_options(["keycap_1u", "keycap_voice"])["per_object"])
         self.assertFalse(estimate.support_options(["left_foot"])["walls"])
 
     def test_lift_and_print_order(self):

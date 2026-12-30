@@ -35,7 +35,7 @@ def socket(kind, cap):
     throat = sh.Polygon(barrel.interiors[0])
     x = throat.intersection(sh.LineString([(-4, 1.97), (4, 1.97)])).length
     y = throat.intersection(sh.LineString([(2.05, -4), (2.05, 4)])).length
-    dims = (1.345, 1.360) if kind in keycaps.LETTERS else (1.325, 1.380)
+    dims = (1.345, 1.360) if kind in keycaps.LETTERS else (1.345, 1.380) if kind in ("voice", "macro") else (1.325, 1.380)
     require(np.allclose([x, y], dims) and np.allclose(throat.bounds, [-2.075]*2 + [2.075]*2), kind, "Socket")
     diameter = 2*np.linalg.norm(np.asarray(barrel.exterior.coords), axis=1).max()
     require(5.1999 <= diameter <= 5.21 and foot.area > 9.8, kind, "Barrel")
