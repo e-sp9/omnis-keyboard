@@ -7,6 +7,7 @@ import numpy as np
 from . import geom
 
 
+
 def nearest_segments(a, b, c, d):
     """Closest points on two disjoint sets of polygonal boundary segments."""
 
@@ -113,7 +114,15 @@ def bezel_width(section, p, z):
     if z > HEIGHT:
         # This flat surround has four integral tongues in place of a raised collar.
         # Intersect every section with a continuous 1 mm core at the beam centre.
-        arms = list(sh.get_parts(section))
+        # The upper tongue is a fifth island. Gauge both of its legs beside the key window.
+        from . import control_frame, upper_lock
+        y = upper_lock.TONGUE_Y[0] - .5
+        tongue = [a for a in sh.get_parts(section) if a.centroid.y > y]
+        if not tongue or min(a.buffer(-.45).area for a in tongue) <= 0:
+            raise ValueError(f"{label} 舌の肉厚")
+        arms = [a for a in sh.get_parts(section) if a not in tongue]
+        if not arms and z > HEIGHT + control_frame.latch_sections(p)[0].bounding_box()[5] + 1e-6:
+            return min(2 * a.buffer(0).area / a.convex_hull.length for a in tongue)
         if len(arms) != 4:
             raise ValueError(f"{label} 爪の分断")
         widths = []

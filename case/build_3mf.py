@@ -57,7 +57,8 @@ PLATES = {
     "04b_left_corner_bezel": row("left_control_frame"),
     "04c_small_parts": (
         row("plate_key", 6, 56, 15) + row("rear_switch_slider", 4, 74, 21)
-        + row("left_corner_clamp", 2, 96, 21, 69) + row("left_corner_washer", 2, 96, 21, 111)
+        + row("left_corner_clamp", 2, 96, 21, 69) + row("left_corner_bridge", x=112, y=92)
+        + row("left_corner_latch", x=147, y=96)
         + row("left_wheel", x=61, y=124) + row("left_encoder_retainer", x=107, y=127) + row("left_wheel_journal", x=141, y=124)
     ),
     # Rear socket changes the bounding box. Keep the old bayonet centre in bed coordinates.
@@ -72,13 +73,21 @@ CORNER_45C = "04a_left_corner_module_45C"
 CORNER_ITEMS = PLATES["04a_left_corner_module"]
 
 
-def corner_presets(pilot_d):
+LATCH_45C = "left_upper_latch_4parts_45C"
+LATCH_ITEMS = [("left_control_frame", 48, 48), ("left_corner_module", 48, 125),
+               ("left_corner_bridge", 118, 40), ("left_corner_latch", 118, 75)]
+
+
+def corner_presets(pilot_d, items=CORNER_ITEMS):
     # The A1 mini warns on traditional timelapse or a missing purge tower.
-    process = walls(CORNER_ITEMS, pilot_d) | dict(
+    process = walls(items, pilot_d) | dict(
         curr_bed_type=cap_plates.BED, timelapse_type="1", enable_prime_tower="1",
         prime_tower_width="18", prime_tower_brim_width="0", enable_support="0", infill_direction="40",
     )
-    return process, cap_plates.FILAMENT, key_presets()[2]
+    machine = key_presets()[2].copy()
+    if items == LATCH_ITEMS:
+        machine.update(z_hop=["0.6"])
+    return process, cap_plates.FILAMENT, machine
 
 
 def tray_presets():
@@ -124,11 +133,11 @@ def voice_journal_items():
             ("left_wheel_journal", 110, 90)]
 
 
-def layer_ranges(part):
+def layer_ranges(part, count=1):
     # BambuStudio uses one-based ordinal object indices for variable layers.
     from omnis_case.params import HEIGHT, REVEAL
     root = ET.Element("objects")
-    bands = ([(.2, 1., .08)],) if part == BEZEL else (
+    bands = ([(.2, 1., .08)],) * count if part == BEZEL else (
         [(19.6, 20.8, .08)],
         [(HEIGHT - .4, HEIGHT - REVEAL, .25), (HEIGHT - REVEAL, HEIGHT, .15)],
     )
@@ -183,7 +192,7 @@ def apply_presets(settings, groups, *, journal=False):
         settings.update(group)
 
 
-def object_settings(part, values):
+def object_settings(part, values, items=None):
     if part == SMALL:
         return estimate.reinforcement(part) | estimate.KEY_SETTINGS | {"initial_layer_speed": values["initial_layer_speed"]}
     if part in TRAYS:
@@ -200,17 +209,21 @@ def object_settings(part, values):
                              brim_object_gap="0.15", inner_wall_speed="300")
     if part in ("left_wheel", "left_encoder_retainer", "left_wheel_journal"):
         return estimate.reinforcement(part)
-    if part == "left_corner_washer":
-        # Support the first solid layer under the annular seat across its full width.
-        return values | dict(bottom_shell_layers="10")
+    if part == "left_corner_module" and items == LATCH_ITEMS:
+        return estimate.reinforcement(part) | dict(outer_wall_line_width="0.42", seam_gap="10%")
+    if part in estimate.LOCK or part == "left_corner_module":
+        return estimate.reinforcement(part)
     if part == "right_ball_bezel":
         return values | dict(wall_loops="12")
     return values | estimate.latch_settings(part)
 
 
-def profile(part):
+def profile(part, items=None):
     if part == BEZEL:
-        return b"object_id=1|0;0.2;0.2;0.2;0.2;0.08;1;0.08;1;0.2;17.2;0.2\n"
+        # Smooth timelapse needs one common layer schedule across the plate.
+        ends = (21.4885, 26.375, 7.4, 20.35) if items == LATCH_ITEMS else (21.4885,)
+        return "".join(f"object_id={i}|0;0.2;0.2;0.2;0.2;0.08;1;0.08;1;0.2;{end};0.2\n"
+                       for i, end in enumerate(ends, 1)).encode()
     if part in CUPS:
         from omnis_case.bezel import BACK, HEIGHT, DEPTH, REVEAL
         end = BACK
@@ -239,6 +252,8 @@ def walls(items, pilot_d=DEFAULT.insert_hole_d):
         # Preserve the standard small fasteners. The wheel and retainer
         # carry their own wall generator, speeds and shell counts.
         return settings | dict(resolution="0.001", enable_arc_fitting="0", initial_layer_speed="25")
+    if items == LATCH_ITEMS:
+        return walls(row(BEZEL), pilot_d)
     require(all(estimate.reinforcement(name, pilot_d) == settings for name, _, _ in items), "Mixed presets")
     if part == BEZEL:
         settings.update(bottom_shell_layers="10", seam_gap="0%", outer_wall_line_width="0.52", resolution="0.001",
@@ -445,10 +460,10 @@ def project_entries(raw, name, items, pilot_d):
     settings["different_settings_to_system"][0] = ";".join(k for k, v in values.items() if settings[k] != v)
     part = names[0]
     if part in (*CUPS, BEZEL):
-        entries[RANGES] = layer_ranges(part)
+        entries[RANGES] = layer_ranges(part, len(items))
     settings["curr_bed_type"] = "Textured PEI Plate"
     if part in (*VARIABLE, *CUPS, BEZEL):
-        entries[PROFILE] = profile(part)
+        entries[PROFILE] = profile(part, items)
     if machine_settings(part) and items != KEY_ITEMS:
         for key, value in machine_settings(part).items():
             settings[key] = [value]
@@ -459,10 +474,10 @@ def project_entries(raw, name, items, pilot_d):
     for key, value in values.items():
         settings[key] = [value] if isinstance(settings[key], list) else value
     settings["filament_colour"] = [FILAMENT_COLOUR]
-    if name == CORNER_45C:
-        require(items == CORNER_ITEMS, "Expected the single corner module")
-        apply_presets(settings, corner_presets(pilot_d))
-        settings.update(wipe_tower_x=["81"], wipe_tower_y=["140"])
+    if name in (CORNER_45C, LATCH_45C):
+        require(items == (LATCH_ITEMS if name == LATCH_45C else CORNER_ITEMS), "Corner plate contents")
+        apply_presets(settings, corner_presets(pilot_d, items))
+        settings.update(wipe_tower_x=["126" if items == LATCH_ITEMS else "81"], wipe_tower_y=["140"])
     if part in TRAYS:
         apply_presets(settings, tray_presets())
     if items == KEY_ITEMS:
@@ -531,7 +546,7 @@ def project_entries(raw, name, items, pilot_d):
         volume.find("metadata[@key='source_file']").set("value", f"{part}.stl")
         for key in ("source_object_id", "source_volume_id"):
             volume.find(f"metadata[@key='{key}']").set("value", "0")
-        for key, value in object_settings(part, values).items():
+        for key, value in object_settings(part, values, items).items():
             ET.SubElement(obj, "metadata", key=key, value=value)
         for node in (obj, volume):
             node[:] = sorted(node, key=lambda child: (child.tag != "metadata", child.get("key", "")))
@@ -593,7 +608,7 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
     journal = caps and items == voice_journal_items()
     storage = part in TRAYS
     fast = caps and not journal
-    require(not corner_45c or items == CORNER_ITEMS, "Expected the single corner module")
+    require(not corner_45c or items in (CORNER_ITEMS, LATCH_ITEMS), "Corner plate contents")
     polyterra = fast or storage or items == KEY_ITEMS or corner_45c
     for key, value in dict(values, printer_settings_id=estimate.MACHINE, print_settings_id=estimate.PROCESS,
                            filament_settings_id=[cap_plates.MATERIAL if polyterra else estimate.FILAMENT],
@@ -606,7 +621,7 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
         require(metadata(obj).keys() == {"name", "extruder"}, "Unexpected tray object overrides")
     if caps or polyterra:
         if corner_45c:
-            groups = corner_presets(pilot_d)
+            groups = corner_presets(pilot_d, items)
         elif items == KEY_ITEMS:
             groups = key_presets()
         else:
@@ -619,9 +634,9 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
         require(settings["reduce_crossing_wall"] == "0", "reduce_crossing_wall")
     expected = cap_profiles(dict.fromkeys(n for n, _, _ in items)) if fast else {}
     if part in (*VARIABLE, *CUPS, BEZEL):
-        expected[PROFILE] = profile(part)
+        expected[PROFILE] = profile(part, items)
     if part in (*CUPS, BEZEL):
-        expected[RANGES] = layer_ranges(part)
+        expected[RANGES] = layer_ranges(part, len(items))
     for field, label in ((PROFILE, "Layer profile"), (RANGES, "Layer ranges")):
         require(entries.get(field) == expected.get(field), label)
     require(settings["curr_bed_type"] == (cap_plates.BED if polyterra else "Textured PEI Plate"), "Bed type")
@@ -649,7 +664,7 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
                                             plate.findall("model_instance"), items, strict=True):
         oid = item.get("objectid")
         obj = objects[oid]
-        require(obj["name"] == f"{part}.stl" and object_settings(part, values).items() <= obj.items(), f"Object settings: {part}")
+        require(obj["name"] == f"{part}.stl" and object_settings(part, values, items).items() <= obj.items(), f"Object settings: {part}")
         meta = metadata(instance)
         require(meta["object_id"] == oid and int(meta["instance_id"]) == counts[oid], "Instance mismatch")
         counts[oid] += 1
@@ -799,22 +814,22 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False):
         by_name = {obj["name"]: obj for obj in configs}
         require(len(configs) == len(by_name) == len({part for part, _, _ in items}), "Duplicate re-exported object")
         for part, _, _ in items:
-            expected = object_settings(part, walls(items, p.insert_hole_d))
+            expected = object_settings(part, walls(items, p.insert_hole_d), items)
             require(expected.items() <= by_name[f"{part}.stl"].items(), f"Lost {part} object settings")
     if host in (*CUPS, BEZEL):
         def ranges(data):
             return [(obj.get("id"), float(span.get("min_z")), float(span.get("max_z")),
                      opt.get("opt_key"), float(opt.text))
                     for obj in ET.fromstring(data) for span in obj for opt in span]
-        require(ranges(z.read(RANGES)) == ranges(layer_ranges(host)), "Lost cup or bezel layer ranges")
-        for actual, expected in zip(z.read(PROFILE).decode().splitlines(), profile(host).decode().splitlines(), strict=True):
+        require(ranges(z.read(RANGES)) == ranges(layer_ranges(host, len(items))), "Lost cup or bezel layer ranges")
+        for actual, expected in zip(z.read(PROFILE).decode().splitlines(), profile(host, items).decode().splitlines(), strict=True):
             key, vals = actual.split("|")
             name, steps = expected.split("|")
             require(key == name and np.allclose(np.fromstring(vals, sep=";"), np.fromstring(steps, sep=";")),
                     "Lost variable layers")
     if variable:
         actual = z.read(PROFILE).decode().strip().split("|")
-        expected = profile(host).decode().strip().split("|")
+        expected = profile(host, items).decode().strip().split("|")
         require(actual[0] == expected[0] and np.allclose(np.fromstring(actual[1], sep=";"),
                 np.fromstring(expected[1], sep=";"), atol=1e-6, rtol=0), "Lost layer profile")
         obj, = ET.fromstring(z.read(CONFIG)).findall("object")
@@ -906,12 +921,19 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False):
         from omnis_case import layer_support
         require(tower and all(130 < pt[1] < 175 and 5 < pt[0] < 175
                               for lines in tower.values() for a, b, *_ in lines for pt in (a, b)), "Tower clearance")
-        require(sorted(tower) == sorted(layers) == [round((i + 1) * p.layer, 3) for i in range(len(layers))],
-                "Missing corner or tower layers")
-        for group in (tower, layers):
+        contacts = []
+        groups = [(n, group) for n, _, group, _ in objects.values()]
+        if tower:
+            groups.append(("tower", tower))
+        for part, group in groups:
+            heights = sorted(group)
+            require(heights and heights[0] == p.layer and max(np.diff(heights)) <= p.layer + 1e-5,
+                    f"Missing layers: {part}")
             contact = layer_support.contact(group)
             require(not contact["below_60"], f"Low support: {contact}")
-        audit["minimum_contact"] = contact["minimum"][0]
+            contacts.append(contact["minimum"][0])
+        require(not tower or max(tower) == max(max(group) for _, _, group, _ in objects.values()), "Tower height")
+        audit["minimum_contact"] = min(contacts)
     if items == KEY_ITEMS:
         from omnis_case import layer_support
         require(tower and all(103 < pt[1] < 145 and 50 < pt[0] < 130
@@ -966,7 +988,7 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False):
                          margin_mm=min(min(lo.min(), 180-hi.max()) for lo, hi in boxes))
 
 
-def check_inserts(parts, expected=32):
+def check_inserts(parts, expected=33):
     bands = [values for _, values in parts if values.get("inserts")]
     holes = sum(row["inserts"] for row in bands)
     require(holes == expected, f"Insert count: {holes}")
@@ -1443,7 +1465,7 @@ def replacement(path, stl, p, verify_only, *, name, items):
 
     path = path.expanduser().resolve()
     require(path.suffix == ".3mf" and PROJECTS not in path.parents, "Choose a .3mf outside case/3mf")
-    corner = name == CORNER_45C
+    corner = name in (CORNER_45C, LATCH_45C)
     with tempfile.TemporaryDirectory(dir=workdir.scratch()) as tmp:
         work = Path(tmp).resolve()
         if not verify_only:
@@ -1458,14 +1480,17 @@ def replacement(path, stl, p, verify_only, *, name, items):
         with zipfile.ZipFile(sliced) as z:
             require(not ET.fromstring(z.read("Metadata/slice_info.config")).findall(".//warning"), "Slice warning")
             results, report = inspect_plate(z, items, offsets, p, stl, corner_45c=corner)
-        require(not report["brim_segments"], "Unexpected brim")
+        require(bool(report["brim_segments"]) == (items == LATCH_ITEMS), "Unexpected brim")
         if corner:
             _, groups, travels, _ = cap_roads.read(sliced)
             require(not cap_roads.crossings(travels, groups), "Unlifted travel across a wall")
-            check_inserts(results, expected=4)
+            check_inserts(results, expected=5 if items == LATCH_ITEMS else 4)
             check_walls(results, stl, strict=True)
-            (_, lines), = results
+            lines = dict(results)["left_corner_module"]
             report.update(lines)
+            for part, metrics in results:
+                if "m2_clearance_mm" in metrics:
+                    print(part, "M2", metrics["m2_clearance_mm"])
             print("04L pin diameters by layer (mm)", lines["corner_pin_diameters_mm"])
         else:
             report["diameters_mm"] = [lines["key_diameters_mm"] for _, lines in results]
@@ -1561,6 +1586,7 @@ def main():
     options = parser.add_mutually_exclusive_group()
     options.add_argument("--keycap-tray-fit", action="store_true", help="build and audit a fit coupon in scratch/out")
     options.add_argument("--keycap-tray", action="store_true", help="build and audit only the storage tray")
+    options.add_argument("--left-upper-latch-45c", type=Path, help="build and slice all four upper latch parts at 45 °C")
     options.add_argument("--left-corner-45c", type=Path, help="build and slice 04a on Smooth PEI at 45 °C")
     options.add_argument("--plate-keys", type=Path, help="build and slice six replacement plate keys")
     options.add_argument("--voice-journal", type=Path, help="build and slice a separate Voice + journal plate")
@@ -1575,7 +1601,7 @@ def main():
     # --keycap-tray can consume the single STL emitted by build.py --keycap-tray.
     reference = STL if args.keycap_tray and not (stl / manifest.NAME).exists() else stl
     _, p, files = manifest.load_intact_set(reference, None, None)
-    fingerprints = {3.22: "62423d3837f6", 3.24: "3c0415c4d737", 3.25: "dbe2ca8d2e0f"}
+    fingerprints = {3.22: "d460e90dc738", 3.24: "304a83cdf92f", 3.25: "9beb8248d1f9"}
     require(manifest.fingerprint(reference, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:
@@ -1594,8 +1620,12 @@ def main():
         else:
             tray_project(stl, args.dir.resolve(), tray.PROJECT, verify_only=args.verify, reference=reference)
         return
+    if args.left_upper_latch_45c:
+        if args.render_preview:
+            parser.error("No production preview for the upper latch set")
+        return replacement(args.left_upper_latch_45c, stl, p, args.verify, name=LATCH_45C, items=LATCH_ITEMS)
     if args.left_corner_45c:
-        if args.render_preview or args.strict_walls:
+        if args.render_preview:
             parser.error("--left-corner-45c is separate from production preview and wall checks")
         return left_corner_45c(args.left_corner_45c, stl, p, args.verify)
     if args.plate_keys:

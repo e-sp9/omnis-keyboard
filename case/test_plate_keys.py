@@ -79,7 +79,10 @@ class LocatorGauges(unittest.TestCase):
             old = Path(tmp) / name
             old.write_bytes(subprocess.check_output(["git", "show", source], cwd=bs.HERE))
             before = load_manifold(old)[1]
-        after = load_manifold(bs.STL / name)[1]
+            # Retain the pin-only regression for the earlier, round-pin release.
+            old.write_bytes(subprocess.check_output(["git", "show", f"{check_release.BEFORE_LOCK}:case/stl/{name}"],
+                                                    cwd=bs.HERE))
+            after = load_manifold(old)[1]
         z = float(np.float32(P.corner_datum))
         pins = fasteners.repeated(fasteners.shaft(1.61, z, z + 1.41), P.corner_locators)
         self.assertLess(abs((after - before).volume()), 1e-6)
@@ -91,7 +94,8 @@ class LocatorGauges(unittest.TestCase):
                 self.assertEqual(current.read(bs.SETTINGS), prior.read(bs.SETTINGS))
 
     def test_corner_play(self):
-        for small, large, gap, angle in ((1.76, 6.80, .13, .317922), (1.84, 7., .17, .415745)):
+        for small, large, gap, angle in ((1.68, 6.80, .18, .440201), (1.76, 6.80, .20, .538024),
+                                         (1.84, 7., .26, .635847)):
             shift, yaw = corner_fit.board_play(P, small, large)
             self.assertAlmostEqual(shift, gap)
             self.assertAlmostEqual(np.degrees(yaw), angle, places=5)
@@ -108,16 +112,25 @@ class LocatorGauges(unittest.TestCase):
 
     def test_corner_bead_gauge(self):
         layers = {}
-        for i, diameter in enumerate([1.472] * 4 + [1.474, 1.368, 1.112], 1):
+        for i, diameter in enumerate([1.3085] * 4 + [1.242, 1.106, .972], 1):
             z = round(P.corner_datum + i * P.layer, 3)
             roads = layers[z] = []
             for q in P.corner_locators:
                 a = np.linspace(0, 2 * np.pi, 17)
-                path = q + np.column_stack([np.cos(a), np.sin(a)]) * (diameter - .42) / 2
-                roads.extend((u, v, .42, "Outer wall") for u, v in zip(path, path[1:]))
+                width = diameter * .52
+                path = q + np.column_stack([np.cos(a), np.sin(a)]) * (diameter - width) / 2
+                roads.extend((u, v, width, "Outer wall") for u, v in zip(path, path[1:]))
         self.assertEqual(len(satellite_roads.corner_pins(layers, P)), 2)
+        # A closed loop can have the correct outer envelope but no central bead.
+        z = min(layers)
+        hollow = []
+        for q in P.corner_locators:
+            points = q + np.column_stack([np.cos(a), np.sin(a)]) * (1.3085 - .42) / 2
+            hollow.extend((u, v, .42, "Outer wall") for u, v in zip(points, points[1:]))
+        with self.assertRaisesRegex(ValueError, "中空"):
+            satellite_roads.corner_pins(layers | {z: hollow}, P)
         for z, roads in layers.items():
-            for bad in (roads[2:], roads[:16],
+            for bad in (roads[2:], roads[:16], [],
                         [(a, b, w + .03, t) for a, b, w, t in roads]):
                 with self.subTest(z=z), self.assertRaisesRegex(ValueError, "位置決めピン"):
                     satellite_roads.corner_pins(layers | {z: bad}, P)
@@ -173,7 +186,7 @@ class LocatorGauges(unittest.TestCase):
             self.assertGreaterEqual(result["minimum_contact"], .60)
             for field in ("floating_islands", "support_segments", "sparse_mm2", "missing_road_mm2"):
                 self.assertEqual(result[field], 0)
-            expected = [1.472] * 4 + [1.474, 1.368, 1.112]
+            expected = [1.3085] * 4 + [1.242, 1.106, .972]
             np.testing.assert_allclose(result["corner_pin_diameters_mm"], [expected] * 2, atol=.002)
             with self.assertRaises(ValueError):
                 bs.check_project(path, bs.CORNER_ITEMS)

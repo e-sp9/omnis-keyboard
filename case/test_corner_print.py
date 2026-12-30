@@ -21,7 +21,7 @@ def solid(name):
 
 def test_window_web_at_intermediate_height():
     frame = solid("left_control_frame")
-    assert left_sections.bezel_layers(frame, P) == pytest.approx(1.04, abs=.001)
+    assert left_sections.bezel_layers(frame, P) == pytest.approx(.82755, abs=.001)
     # Remove material on the shared rail only within a single 0.08 mm layer.
     for x in (-10, 10):
         notch = geom.box(x - .4, x + .4, 12.45, 13.03, .68, .76)

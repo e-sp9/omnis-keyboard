@@ -144,10 +144,10 @@ def render(p, stl, files, out, read):
                     "wheel": 32,
                     "journal": 32,
                     "saddle": 32,
-                    "washer": 46,
+                    "corner_bridge": 46, "corner_latch": 58,
                     "clamps": 46,
                 },
-                {"押さえ": 60, "コーナー基板": 60, "ファセット": 60},
+                {"押さえ": 60, "コーナー基板": 60, "上部かんぬき": 73, "ファセット": 60},
                 face @ [0.74, 0.67, 0.22],
             )
         else:
@@ -189,7 +189,7 @@ def render(p, stl, files, out, read):
             "rear_pcb", "slider",
         ]
         front = (
-            ["control_frame", "corner_module", "corner_pcb", "encoder", "saddle", "wheel", "journal", "washer", "clamps"]
+            ["control_frame", "corner_module", "corner_pcb", "encoder", "saddle", "wheel", "journal", "corner_bridge", "corner_latch", "clamps"]
             if left
             else ["ball", "ball_bezel", "ball_cup", "ball_pcb", "sensor_chip"]
         )

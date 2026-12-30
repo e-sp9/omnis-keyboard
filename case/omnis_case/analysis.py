@@ -121,7 +121,7 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
                           ("voice_cap", CAP_PLA), ("wheel", PLA), ("ball", BALL_DENSITY),
                           ("main_pcb", PLA), ("ball_pcb", PLA), ("rear_pcb", PLA),
                           ("control_frame", PLA), ("corner_module", PLA), ("click_caps", CAP_PLA), ("corner_pcb", PLA), ("clamps", PLA),
-                          ("encoder", PLA), ("journal", PLA), ("saddle", PLA), ("washer", PLA), ("sensor_chip", PLA)):
+                          ("encoder", PLA), ("journal", PLA), ("saddle", PLA), ("corner_bridge", PLA), ("corner_latch", PLA), ("sensor_chip", PLA)):
         # The caps have solid walls and their detachable stands are removed before assembly.
         if name in half and not (loose and name in ("foot", "ball_pcb", "rear_pcb", "battery", "sensor_chip")):
             c, vol = centroid(half[name])

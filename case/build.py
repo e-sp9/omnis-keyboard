@@ -91,7 +91,9 @@ def all_parts(p: Params) -> dict:
     out.update(keycap_parts(p))
     out["rear_switch_slider"] = rear.slider_print()
     out["left_corner_clamp"] = fasteners.clamp(p)
-    out["left_corner_washer"] = fasteners.washer(p)
+    from omnis_case import upper_lock
+    out["left_corner_bridge"] = upper_lock.bridge_print(p)
+    out["left_corner_latch"] = upper_lock.key_print(p)
     return out
 
 

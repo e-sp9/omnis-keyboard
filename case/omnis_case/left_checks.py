@@ -1,7 +1,7 @@
 """Measurements on the physical left STL parts, transformed back from their print orientation."""
 
 from itertools import combinations
-from . import fasteners
+from . import fasteners, upper_lock
 
 import numpy as np
 from manifold3d import CrossSection, Manifold
@@ -38,8 +38,9 @@ def pose(p, stl, files, read):
         saddle=corner(c.saddle_seat(p, solid("left_encoder_retainer"))),
     )
     h["keys"] = shell.to_world(p,lay,fasteners.keys_in_place(p,solid("plate_key")))
-    h.update({k: corner(m) for k, m in fasteners.corner_keepers(
-        p, solid("left_corner_washer"), solid("left_corner_clamp")).items()})
+    h["clamps"] = corner(fasteners.clamps(p, solid("left_corner_clamp")))
+    installed = upper_lock.in_place(solid("left_corner_bridge"), solid("left_corner_latch"))
+    h.update({k: corner(m) for k, m in installed.items()})
     h["rear_pcb"] = geom.move(fasteners.rear_board(p), *fasteners.rear_frame(p, lay))
     from . import battery
     h["battery"] = battery.gauge(f.aa_print(p))
@@ -172,7 +173,7 @@ def macro_clearance(rep, p, lay, h, local, cap):
         hit = abs((card ^ plug).volume())
         rep.expect(gap >= 15 and hit < .0005, f"04Lと01L {name}")
         rep.add(f"- 04Lと01L {name}のすき間 {gap:.3f} mm、干渉 {hit:.3f} mm³。")
-    for sites, z in ((p.corner_screws, 9.4), (p.retainer_screws, 13.3)):
+    for sites, z in ((p.corner_screws, upper_lock.BOSS_TOP), (p.retainer_screws, 13.3)):
         for xy in sites:
             wall = fasteners.shaft(6.15, z-4.849, z-.001, xy) - fasteners.shaft(3.745, z-5, z, xy)
             rep.expect(abs((wall - module).volume()) < .0001, f"04aのボス {xy} の周壁が1.20 mm未満")
@@ -202,7 +203,8 @@ def voice_fit(rep, p, cap, frame, module):
             rep.add(f"- 音声キーの{title}からの出代は奥 {heights[-1]+z:.3f}、中央 {heights[14]+z:.3f}、"
                     f"ドラム側 {heights[0]+z:.3f} mm（中央から前後7 mm）。")
     # A bounding rectangle alone would include the two nearby click windows.
-    voids = (geom.rect(k.u, k.v, 32, 20) - frame.slice(-.05)).decompose()
+    # 窓の内側の裏面は1層下がる。開口は残る板厚の中で測る。
+    voids = (geom.rect(k.u, k.v, 32, 20) - frame.slice(-.05 - upper_lock.SEAT_RELIEF)).decompose()
     throat = max(voids, key=lambda q: q.area(), default=CrossSection())
     bounds = c.cap_window(p,k).bounds()
     shelf = ((throat - installed.project()) ^ module.slice(.00001)).area()
@@ -253,7 +255,7 @@ def voice_support(rep, p, module):
     widths = []
     for z in (1.7, 2.5, 3.21, 3.9, 4.55, 5.3, 5.5, 8.5, 12.9):
         section = geom.planar_slice(module, z)
-        rep.expect(section.covers(sh.box(-6, 31, 6, 32)), f"音声キー上側の中央 z={z:g} mm")
+        rep.expect(section.covers(sh.box(-6, 30.9 if z < p.corner_sink else 31, 6, upper_lock.LEDGE_Y - .01)), f"音声キー上側の中央 z={z:g} mm")
         front = z < p.corner_sink
         station = 26. if front else y
         for side in (-1, 1):
@@ -385,7 +387,8 @@ def inspect(rep, p, stl, files, read):
         "voice_cap",
         "corner_switch",
         "corner_legs",
-        "washer",
+        "corner_bridge",
+        "corner_latch",
         "clamps",
         "rear_pcb",
         "wheel",
@@ -581,7 +584,8 @@ def inspect(rep, p, stl, files, read):
             "corner_module",
             "corner_pcb",
             "corner_sockets",
-            "washer",
+            "corner_bridge",
+            "corner_latch",
             "saddle",
             "encoder_leads",
             "wheel",
@@ -876,9 +880,9 @@ def mechanics(rep, p, lay, h, stl, files, read):
     from .control_frame import inspect
     frame = local(h["control_frame"])
     obstacles = union(("wheel", "journal", "voice_cap", "click_caps", "corner_switch", "corner_pcb", "saddle",
-                       "foot", "clamps", "washer", "encoder", "corner_legs", "corner_sockets", "encoder_leads"))
+                       "foot", "clamps", "corner_bridge", "encoder", "corner_legs", "corner_sockets", "encoder_leads"))
     screws = geom.union_all(j.screw() for j in fasteners.joints(p, lay))
-    inspect(rep, p, frame, module, local(h["base"]), local(obstacles + screws))
+    inspect(rep, p, frame, module, local(h["base"]), local(obstacles + screws), local(h["corner_latch"]))
     # Under clamp load the ring bears on the outside of the window and
     # the panel bears directly on the two M2 keeper lands.
     contacts = [frame.min_gap(local(h["base"]), 1), frame.min_gap(module, 1)]
@@ -891,7 +895,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
             "control_frame",
             "corner_module",
             "corner_pcb",
-            "washer",
+            "corner_bridge", "corner_latch",
             "encoder",
             "encoder_leads",
             "saddle",
@@ -930,7 +934,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
     hardware = (
         "corner_pcb",
         "corner_sockets",
-        "washer",
+        "corner_bridge",
         "encoder",
         "encoder_leads",
         "wheel",
@@ -942,7 +946,12 @@ def mechanics(rep, p, lay, h, stl, files, read):
     ear_joints = [j for j in fasteners.joints(p, lay) if j.group == "エンコーダー基板"]
     ears = geom.union_all(j.screw() for j in ear_joints)
     inserts = geom.union_all(j.brass(p) for j in ear_joints)
-    attached = union(hardware) + ears + inserts
+    # Release the tongue before removing the outer frame. The three screws
+    # and their inserts stay with the module during withdrawal.
+    bolts = [j for j in fasteners.joints(p, lay) if j.group in ("コーナー基板", "上部かんぬき")]
+    lock = geom.union_all(j.screw() + j.brass(p) for j in bolts)
+    opened = h["corner_latch"].translate(r[:, 1] * upper_lock.TRAVEL[0])
+    attached = union(hardware) + ears + inserts + lock + opened
     rigid = h["corner_module"]
     exit_axis = shell.cup_exit_direction(p, lay, shell.CUP_TILT)
     # With the top-entry J4 fitted, remove the deck before tilting the module.
@@ -1005,7 +1014,7 @@ def mechanics(rep, p, lay, h, stl, files, read):
     stack = saddle + inserts + ears + electronics + loose_board
     hit = abs((stack ^ fixed).volume())
     rep.expect(hit < .0005, f"左モジュールの一式の連続着脱 {hit:.6f} mm³")
-    rep.add(f"- 8極線をよけ、スイッチ4個、押さえのM2×6と基板押さえを外す。"
+    rep.add(f"- 8極線をよけ、スイッチ4個、押さえのM2×6と背当て板を外す。"
             f"押さえ・インサート・M2×5・小基板・EC12E・ドラム・手前軸受・3芯・コーナー基板・ソケットを"
             f"モジュールの+Zへ32 mm連続掃引。干渉 {hit:.3f} mm³。")
     old_board = max(

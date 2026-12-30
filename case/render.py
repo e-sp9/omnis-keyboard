@@ -14,7 +14,7 @@
     layout   プレートを平らに置いて真上から
     foam     左右のプレート裏とボトムベースに置いたフォーム
     bezel    八角ベゼルの取付・断面・清掃
-    parts    造形部品29種類の一覧。キャップは支えを外した状態
+    parts    造形部品30種類の一覧。キャップは支えを外した状態
     sections 内部、配線、断面と電池交換
     battery  電池の交換手順と電池室の断面
     ears     左エンコーダーの組み立て順と断面
@@ -105,7 +105,7 @@ MATERIALS = {
 
 GROUP_MATERIAL = {
     **dict.fromkeys(("plate", "base", "foot", "ball_cup", "ball_bezel", "caps", "voice_cap", "wheel",
-                     "slider", "control_frame", "corner_module", "saddle", "journal", "clamps", "washer", "click_caps"), "pla"),
+                     "slider", "control_frame", "corner_module", "saddle", "journal", "clamps", "corner_bridge", "corner_latch", "click_caps"), "pla"),
     **dict.fromkeys(("switch_upper", "switch_lower", "switch_pins", "switch_leg", "stems", "sockets",
                      "sensor_chip", "encoder", "encoder_leads", "corner_sockets", "corner_switch", "corner_legs"), "switch"),
     **dict.fromkeys(("main_pcb", "ball_pcb", "rear_pcb", "corner_pcb"), "pcb"),
@@ -634,7 +634,8 @@ def parts_sheet(p: Params, spp: int | None = None, *, stl=HERE / "stl", files=No
         "corner_module": "操作モジュール",
         "control_frame": "操作部の八角枠",
         "rear_switch_slider": "電源スライダー ×2",
-        "corner_washer": "基板押さえ ×2",
+        "corner_bridge": "背当て板",
+        "corner_latch": "かんぬき",
         "corner_clamp": "窓枠押さえ ×2",
         "encoder_retainer": "エンコーダー押さえ",
         "battery_cap": "電池蓋",

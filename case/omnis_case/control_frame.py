@@ -55,7 +55,10 @@ def control_frame(p):
         cut += g.loft(mouth, p.layer, opening, depth) + g.prism(mouth, -1, p.layer + .001)
     ring -= cut
     beam, _ = latch_sections(p)
-    return g.weld(ring + pair(p, beam).translate((0, 0, HEIGHT)))
+    from . import upper_lock
+
+    ring -= upper_lock.frame_relief().translate((0, 0, HEIGHT))
+    return g.weld(ring + (pair(p, beam) + upper_lock.tongue()).translate((0, 0, HEIGHT)))
 
 
 def latch_sections(p):
@@ -95,13 +98,16 @@ def pair(p, shape):
                         narrow.translate((0, p.rear_latch_y[1], 0))])
 
 
-def inspect(rep, p, frame, module, base, controls):
+def inspect(rep, p, frame, module, base, controls, latch):
     """Sweep the released hooks through the delivered module and window."""
-    from . import parts
+    from . import parts, upper_lock
 
     back = parts.ball_cup_flange_top_z(p)
     ring = frame.trim_by_plane((0, 0, -1), .001)
     arms = frame.trim_by_plane((0, 0, 1), .001).decompose()
+    # 上部の舌は爪と別に検査する。かんぬきを開いた位置で、枠と同じ経路を掃引する。
+    tongues = [m for m in arms if abs(sum(m.bounding_box()[::3])) < 1]
+    arms = [m for m in arms if m not in tongues]
     rep.expect(len(arms) == 4 and abs(frame.bounding_box()[2] + HEIGHT) < .001,
                "八角枠の出代と留め爪の数")
     # At release the nose clears the shoulder by another 0.1 mm. A shear
@@ -118,6 +124,11 @@ def inspect(rep, p, frame, module, base, controls):
     # Sweep each hook separately so the hull does not fill the key openings.
     peak = max((abs((g.Manifold.batch_hull([m, m.translate((0, 0, -90))]) ^ obstacles).volume())
                 for m in flexed), default=0)
+    rep.expect(len(tongues) == 1 and abs((tongues[0] ^ latch).volume()) < .0005, "上部の舌とかんぬき")
+    opened = obstacles + latch.translate((0, upper_lock.TRAVEL[0], 0))
+    peak = max([peak] + [abs((g.Manifold.batch_hull([m, m.translate((0, 0, -90))]) ^ opened).volume()) for m in tongues])
+    # かんぬきを差した位置では、枠を外へ 0.3 mm も動かせない。
+    rep.expect(all(abs((m.translate((0, 0, -.3)) ^ latch).volume()) > .05 for m in tongues), "かんぬきの掛かり")
     # The ring has no undercut. Extruding its largest section is conservative.
     sweep = g.prism(ring.slice(-.05), -90 - HEIGHT, 0)
     peak = max(peak, abs((sweep ^ obstacles).volume()))
@@ -128,7 +139,8 @@ def inspect(rep, p, frame, module, base, controls):
     # At the joint plane both the face and the rim are opaque.
     border = parts.ball_arch_section(p)
     seam = g.grow(border, .25) - g.grow(border, -.5)
-    uncovered = (seam - ring.slice(-.05)).area()
+    # 窓の内側の裏面は1層下がる。残る板厚の全体が目地を塞ぐことを確かめる。
+    uncovered = (seam - ring.slice(-.05 - upper_lock.SEAT_RELIEF)).area()
     leaks = rays = 0
     poly, = border.to_polygons()
     for a, b in zip(poly, np.roll(poly, 1, axis=0)):

@@ -561,8 +561,10 @@ def inspect(archive, name, p, stl=None, *, roads=None, variable=False):
 
         sites = [(1, y) for y in p.latch_y] + [(-1, y) for y in p.rear_latch_y]
         # Include both the tapered root and the return up to the top layer.
+        from .control_frame import latch_sections
+        beam = latch_sections(p)[0]
         counts = [_walls(roads, (0, y), (sign * p.ball_win_hw, y))
-                  for z, roads in layers.items() if z > HEIGHT for sign, y in sites]
+                  for z, roads in layers.items() if HEIGHT < z <= HEIGHT + beam.bounding_box()[5] + 1e-6 for sign, y in sites]
         if not counts or min(counts) < 3:
             raise ValueError(f"{name} の留め爪の壁が3本未満です")
         out["latch_perimeters"] = min(counts)
