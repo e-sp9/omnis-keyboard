@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-MODEL = "REV.0.1"
+MODEL = "REV.0"
 
 # Fixed tooling shared by the full case, cell gauge and fit coupon.
 AA_X, AA_Y, AA_Z = 23.8, 29.0, 9.35
