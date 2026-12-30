@@ -85,6 +85,10 @@ ARACHNE = ("left_wheel_journal", "left_wheel", "left_control_frame", *BAYONET, *
 REINFORCED = ("left_control_frame", *BAYONET, "_base", "_plate", "_foot", "corner_module", "encoder_retainer")
 
 
+KEY_SETTINGS = dict(outer_wall_speed="25", inner_wall_speed="30", seam_position="back", seam_gap="12%",
+                    resolution="0.001", enable_arc_fitting="0", elefant_foot_compensation="0")
+
+
 def reinforcement(name, pilot_d=DEFAULT.insert_hole_d):
     if pilot_d not in INSERT_DIAMETERS:
         raise ValueError(f"Unsupported insert diameter: {pilot_d}")
@@ -167,11 +171,13 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
     out = work / f"{stl.stem}.3mf"
     out.unlink(missing_ok=True)
     process = settings["process"]
-    if stl.stem.endswith(REINFORCED) or stl.stem in ARACHNE:
+    if stl.stem.endswith(REINFORCED) or stl.stem in ARACHNE or stl.stem == "plate_key":
         # Reinforce the entire load-bearing host. Never change user presets.
         preset = json.loads(process.read_text())
         preset.update(reinforcement(stl.stem, p.insert_hole_d))
         preset.update(latch_settings(stl.stem))
+        if stl.stem == "plate_key":
+            preset.update(KEY_SETTINGS)
         if classic_control:
             preset["wall_generator"] = "classic"
         process = work / "insert-process.json"
@@ -294,6 +300,8 @@ def verify_readme(report, readme, files, mark):
             raise ValueError(f"READMEのファイル名またはリンクが一致しません {file}")
         part = report["parts"][file]
         setting = "壁ループ5" if name.endswith(REINFORCED) else "標準（既定）"
+        if name == "plate_key":
+            setting = "壁ループ2・背面シーム12%"
         if name in manifest.BATTERY:
             setting = "壁ループ4"
         if name in ("left_wheel", "left_wheel_journal"):

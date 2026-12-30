@@ -37,7 +37,7 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 | --- | --- |
 | ケースの外寸（片側） | 幅110.5 × 奥行き99.5 × 高さ82.45 mm。アッパーケース、スイッチプレート、ボトムベースを組み合わせた寸法で、キーキャップとゴム足を除く |
 | 傾き | 左右50°、前後0°で固定 |
-| 推定質量 | V1を含む40個を取り付けた場合は左421.88 g、右430.44 g（旧型は左420.10 g、右428.97 g）。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足、フォームを除く |
+| 推定質量 | V1を含む40個を取り付けた場合は左421.87 g、右430.42 g（旧型は左420.09 g、右428.96 g）。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足、フォームを除く |
 | 熱圧入インサートとネジ | uxcellのM2 × 長さ3.0 mm × 外径3.5 mmを32個、M2×5を26本、M2×6を14本使います。ネジの有効なかかりは最短2.00 mm（5山）です。電池受けの8本だけはM2×5を樹脂に直接ねじ込みます。[ネジの本数と組み立て方](case/README.md#ネジと熱圧入インサート) |
 | キースイッチ | Kailh Choc V2を40個 |
 | ファームウェア | Rustと[RMK](https://github.com/rmk-rs/rmk)を使用。キー入力、接続先の切り替え、トラックボール、スクロール、電源監視などを実装。実機での動作は未確認 |
@@ -60,12 +60,14 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)のうち01a〜06を各1回、計12枚印
 | [03a_left_bottom.3mf](case/3mf/03a_left_bottom.3mf) | 左ボトムベース | 5・Arachne | 02:02:21 | 63.76 |
 | [03b_right_bottom.3mf](case/3mf/03b_right_bottom.3mf) | 右ボトムベース | 5・Arachne | 02:16:47 | 69.18 |
 | [03c_battery_parts.3mf](case/3mf/03c_battery_parts.3mf) | 左右の電池蓋・受け・板ばね | 4・Arachne | 01:07:07 | 21.59 |
-| [04a_left_corner_module.3mf](case/3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層）  | 01:01:05 | 19.12 |
+| [04a_left_corner_module.3mf](case/3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層）  | 01:01:09 | 19.12 |
 | [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne  | 00:22:45 | 3.29 |
-| [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ドラム・手前の軸受・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:54:16 | 14.66 |
+| [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ドラム・手前の軸受・エンコーダー押さえ・固定部品・電源スライダー | 2・Classic | 00:54:28 | 14.65 |
 | [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 00:57:23 | 16.42 |
 | [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ6種類40個（音声入力・マクロを含む） | 24・Arachne  | 07:47:50 | 67.38 |
-| **合計** | **12枚** | | **25:01:48** | **444.59** |
+| **合計** | **12枚** | | **25:02:04** | **444.58** |
+
+プレート裏のくぼみに段付きキーが入りにくい場合は、[段付きキー6本だけを印刷](case/README.md#段付きキーだけを印刷する)できます。同じ配列のプレートやケースはそのまま使えます。
 
 02a・02bはジグザグで90%充填します。裏面には深さ0.80 mmのくぼみがあり、SlimFlex（旧PORON）の薄いフォームを入れても、入れずに組んでも基板の取付高さは同じです。プレートと基板の間のフォームにテープは不要です。底面シートは貼ってはがせる薄手の両面テープで固定し、固定できない場合は入れないでください。[材料の選び方と原寸型紙](case/README.md#吸音フォームを使う場合)を参照してください。
 
@@ -80,7 +82,7 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)のうち01a〜06を各1回、計12枚印
 <details>
 <summary>STL全29種類の必要数と1個あたりの見積もり</summary>
 
-[部品一覧](case/preview/parts.jpg)の一式の指紋は `0837df419892` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
+[部品一覧](case/preview/parts.jpg)の一式の指紋は `483c7aefefad` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
 
 | STL | 必要数 | 設定 | 1個の時間（時:分:秒） | 1個の重さ（g） |
 | --- | ---: | --- | ---: | ---: |
@@ -90,13 +92,13 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)のうち01a〜06を各1回、計12枚印
 | [`right_foot.stl`](case/stl/right_foot.stl) | 1 | 壁ループ5 ＋ Arachne | 02:16:49 | 69.18 |
 | [`left_plate.stl`](case/stl/left_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:59:01 | 22.36 |
 | [`right_plate.stl`](case/stl/right_plate.stl) | 1 | 壁ループ5 ＋ Arachne | 00:59:11 | 22.36 |
-| [`plate_key.stl`](case/stl/plate_key.stl) | 4 | 標準（既定） | 00:06:43 | 0.08 |
+| [`plate_key.stl`](case/stl/plate_key.stl) | 4 | 壁ループ2・背面シーム12% | 00:07:23 | 0.08 |
 | [`rear_switch_slider.stl`](case/stl/rear_switch_slider.stl) | 2 | 標準（既定） | 00:07:41 | 0.16 |
-| [`left_corner_module.stl`](case/stl/left_corner_module.stl) | 1 | 壁ループ5 ＋ Arachne  | 01:01:04 | 19.12 |
+| [`left_corner_module.stl`](case/stl/left_corner_module.stl) | 1 | 壁ループ5 ＋ Arachne  | 01:01:08 | 19.12 |
 | [`left_control_frame.stl`](case/stl/left_control_frame.stl) | 1 | 壁ループ5 ＋ Arachne（上面も同じ壁数）  | 00:22:45 | 3.29 |
 | [`left_wheel.stl`](case/stl/left_wheel.stl) | 1 | 壁ループ4 ＋ Arachne | 00:26:20 | 4.34 |
 | [`left_wheel_journal.stl`](case/stl/left_wheel_journal.stl) | 1 | 壁ループ4 ＋ Arachne | 00:08:46 | 0.35 |
-| [`left_encoder_retainer.stl`](case/stl/left_encoder_retainer.stl) | 1 | 壁ループ5 ＋ Arachne | 00:28:01 | 8.70 |
+| [`left_encoder_retainer.stl`](case/stl/left_encoder_retainer.stl) | 1 | 壁ループ5 ＋ Arachne | 00:28:00 | 8.70 |
 | [`left_corner_clamp.stl`](case/stl/left_corner_clamp.stl) | 2 | 標準（既定） | 00:08:07 | 0.30 |
 | [`left_corner_washer.stl`](case/stl/left_corner_washer.stl) | 2 | 標準（既定） | 00:08:41 | 0.33 |
 | [`right_ball_cup.stl`](case/stl/right_ball_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 00:43:16 | 12.32 |

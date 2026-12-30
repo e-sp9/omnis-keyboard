@@ -158,9 +158,10 @@ def measure(p, j, h):
     host, mate = j.local(h[j.host]), j.local(h[j.mate])
     centre, radius = radial(host, -1.)
     offsets = []
+    clearance = p.retainer_clear_d if j.mate == "saddle" else p.m2_clear_d
     for z in (.30*j.grip, .66*j.grip):
         q, r = radial(mate, z)
-        offsets.append(np.linalg.norm(centre - q) if abs(2*r - p.m2_clear_d) < .012 else np.inf)
+        offsets.append(np.linalg.norm(centre - q) if abs(2*r - clearance) < .012 else np.inf)
     floor, depth = blind_end(host, p, j)
     wall, skin = walls(host, p, j)
     driver = j.driver()

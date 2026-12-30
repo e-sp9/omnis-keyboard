@@ -237,7 +237,8 @@ def socket_wall(plate, u, v, seat):
 
 
 def register_gap(p, lay, h):
-    """Probe each cylindrical fit and the flat stop on separate meshes."""
+    """Apply diametral print shrinkage to the socket only, never to the board."""
+    from .plate_audit import SOCKET_SHRINK
     frame = shell.frame(p, lay)
     pin, plate, pcb = (local(h[k], frame) for k in ("keys", "plate", "main_pcb"))
     seat = pcb.bounding_box()[5]
@@ -263,7 +264,7 @@ def register_gap(p, lay, h):
             face = axial(plate, 1.8)
             if len(head) != 2 or not stop or not face:
                 return np.full((1, 6), np.nan)
-            flank = [radius(plate, z) - radius(pin, z) for z in (0.25, 0.65, 1.15)]
+            flank = [radius(plate, z) - SOCKET_SHRINK / 2 - radius(pin, z) for z in (0.25, 0.65, 1.15)]
             hole = radius(pcb, -0.75) - radius(pin, -0.75)
             results.append(
                 (min(flank), max(flank), hole, wall, head[0], max(abs(stop[0] - head[1]), abs(face[0])))
@@ -274,7 +275,7 @@ def register_gap(p, lay, h):
 def registration_ok(play):
     return (
         np.isfinite(play).all()
-        and play[:, 0].min() > 0
+        and play[:, 0].min() >= .015
         and play[:, 2].min() > 0
         and play[:, 1].max() + play[:, 2].max() <= 0.10001
         and play[:, 3].min() >= 1.2
@@ -332,7 +333,7 @@ def register_check(rep, p, lay, h):
     rep.expect(worst < EPS, f"基板の遊び全域でスイッチが接触 {worst:.6f}")
     rep.add(
         f"- 段付きキーの最小周壁 {play[:, 3].min():.3f} mm、引っ込み {play[:, 4].min():.3f} mm。"
-        f"片側の遊びは頭 {play[:, 1].max():.4f} mm、軸 {play[:, 2].max():.4f} mm、計 {offset:.4f} mm。"
+        f"受けの穴縮みを直径0.15 mmとした片側の遊びは頭 {play[:, 1].max():.4f} mm、軸 {play[:, 2].max():.4f} mm、計 {offset:.4f} mm。"
         f"全{len(lay.keys)}キーの最大干渉 {worst:.3f} mm³。"
     )
 
@@ -699,11 +700,11 @@ def boundaries(rep, p, lay, h):
     # when all of the final, registered layer pairs have clearance.
     from .plate_audit import fit
 
-    outer = [1.22] + [1.30] * 5 + [0.80]
+    outer = [1.163] + [1.235] * 5 + [.795]
     inner = [1.33] * 7 + [0.73]
     fit(inner, outer, 0.20)
     try:
-        fit([1.31] + inner[1:], outer, 0.20)
+        fit([1.32] + inner[1:], outer, 0.20)
     except ValueError:
         detects("くぼみ入口の造形線が張り出す", True)
     else:

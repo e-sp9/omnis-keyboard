@@ -25,6 +25,16 @@ PILOTS = {
 PROJECTS_CHANGED = {
     "06_keycaps.3mf": "ecd921aa4f5a799f574009cf854f6e92d2524082d0328fa39e8006e75608745f",
 }
+BEFORE_LOCATORS = "0ae82d666432122387869d25aa0e4a6fa9243699"
+LOCATOR_MESHES = {
+    "left_corner_module.stl": "a7436085a8aa3c52901ae94addfae12e2c50858f5f38856a6664dc61575d6e44",
+    "left_encoder_retainer.stl": "02f6886fdf5f28ed9b22c08c7b5db38c0d257171624ae96d703b255a320bfeb7",
+    "plate_key.stl": "f6ecada6008333227298c0d9a379d8020003ca9d6a33ed89d0b4f357a8f6b302",
+}
+LOCATOR_PROJECTS = {
+    "04a_left_corner_module.3mf": "f92bb6599b91dc7d7cc9f3c281eb849b5cc8488bf53ca09704ef964d3ddee8f2",
+    "04c_small_parts.3mf": "cdf6b778c762ff6e381f7b85cdd6d8ec287672c2c07654a17a37ec39dae906d3",
+}
 HERE = Path(__file__).resolve().parent
 
 
@@ -115,7 +125,9 @@ def verify(folder, repeat):
     import tray_checks
     accessory = {f"{tray.PART}.stl"}
     tray_checks.load(folder)
-    verify_corner_changes(folder, expected | accessory, PILOTS.keys(), added=accessory)
+    released = PILOTS | LOCATOR_MESHES
+    verify_corner_changes(folder, expected | accessory, released.keys(), added=accessory)
+    verify_corner_changes(folder, expected | accessory, LOCATOR_MESHES.keys(), base=BEFORE_LOCATORS)
     # Recreate the exact former STLs before using their solids as the datum in check.py.
     import build
     from omnis_case import assembly, foam, geom, plate
@@ -152,9 +164,9 @@ def verify(folder, repeat):
             check_upper(original, data, side)
         if name.endswith("_foot.stl"):
             check_foot(original, data, side)
-        if manifest.digest(folder / name) != PILOTS.get(name, digest):
+        if manifest.digest(folder / name) != released.get(name, digest):
             raise ValueError(f"Unexpected release mesh: {name}")
-    print(f"{len(expected - PILOTS.keys())} STL identical to {BASE}, "
+    print(f"{len(expected - released.keys())} STL identical to {BASE}, "
           f"upper silhouettes and feet outside the stagger changes checked, build.json and STL reproducible, "
           f"fingerprint {manifest.fingerprint(folder, files)}")
 
@@ -167,7 +179,9 @@ def verify_projects(repeat):
         raise ValueError("Supply an independent 3MF build")
     expected = {f"{name}.3mf" for name in PLATES}
     extra = {f"{name}.3mf" for name in ACCESSORIES}
-    verify_corner_changes(PROJECTS, expected | extra, PROJECTS_CHANGED.keys(), added=extra)
+    released = PROJECTS_CHANGED | LOCATOR_PROJECTS
+    verify_corner_changes(PROJECTS, expected | extra, released.keys(), added=extra)
+    verify_corner_changes(PROJECTS, expected | extra, LOCATOR_PROJECTS.keys(), base=BEFORE_LOCATORS)
     if len(expected) != 12 or {part for items in PLATES.values() for part, _, _ in items} != set(manifest.PARTS):
         raise ValueError("Unexpected production set")
     for folder in (PROJECTS, repeat):
@@ -178,7 +192,7 @@ def verify_projects(repeat):
         check_project(path, items)
         if manifest.digest(path) != manifest.digest(repeat / path.name):
             raise ValueError(f"3MF build differs: {path.name}")
-        if path.name in PROJECTS_CHANGED and manifest.digest(path) != PROJECTS_CHANGED[path.name]:
+        if path.name in released and manifest.digest(path) != released[path.name]:
             raise ValueError(f"Unexpected release project: {name}")
     tray_roads.mesh_check(PROJECTS / f"{tray.PROJECT}.3mf", HERE / "stl" / f"{tray.PART}.stl")
     print(f"{len(expected)} keyboard projects and {len(extra)} accessory reproducible, release hashes checked")

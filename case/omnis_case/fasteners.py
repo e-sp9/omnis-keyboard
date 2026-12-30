@@ -169,7 +169,10 @@ def mounting_holes(p, screws, locators, gap=None):
 
 
 def register(p, locators):
-    return repeated(shaft(p.dowel_d, -0.05, p.pcb_t - 0.2), locators)
+    h = p.pcb_t - 0.2 - p.corner_pin_lead
+    r = p.dowel_d / 2
+    tip = Manifold.cylinder(p.corner_pin_lead, r, r - p.corner_pin_cut, 64)
+    return repeated(shaft(p.dowel_d, -0.05, h) + tip.translate((0, 0, h)), locators)
 
 
 def crown(p, depth, diameter=None, slope=1.0):
@@ -202,9 +205,12 @@ def optical_keys(p):
 def key_blank(p):
     # The flat end seats on an annular shoulder, independently of the radial fit.
     r, h = p.key_head_d / 2, p.key_head_h
-    key = Manifold.cylinder(0.18, r - 0.18, r, 64) + shaft(2 * r, 0.18, h)
-    key += shaft(p.dowel_d, h - 0.04, h + 1.3)
-    return key + Manifold.cylinder(0.3, p.dowel_d / 2, p.dowel_d / 2 - 0.30, 64).translate((0, 0, h + 1.3))
+    lead = p.key_head_lead
+    key = Manifold.cylinder(lead, r - p.key_head_cut, r, 64) + shaft(2 * r, lead, h)
+    z = h + 1.60 - p.key_tip_lead
+    key += shaft(p.key_stem_d, h - 0.04, z)
+    tip = Manifold.cylinder(p.key_tip_lead, p.key_stem_d / 2, p.key_stem_d / 2 - p.key_tip_cut, 64)
+    return key + tip.translate((0, 0, z))
 
 
 def keys_in_place(p, key):
@@ -212,7 +218,7 @@ def keys_in_place(p, key):
 
 
 def key_socket(p):
-    r = p.key_head_d / 2 + p.key_head_gap
+    r = p.key_socket_d / 2
     wall = shaft(2 * r, -0.01, p.key_depth)
     lead = Manifold.cylinder(0.20, r + 0.20, r, 64).translate((0, 0, -0.02))
     roof = Manifold.cylinder(0.85, 0.85, 0, 64).translate((0, 0, p.key_depth))
