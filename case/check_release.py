@@ -25,14 +25,15 @@ PILOTS = {
 PROJECTS_CHANGED = {
     "06_keycaps.3mf": "ecd921aa4f5a799f574009cf854f6e92d2524082d0328fa39e8006e75608745f",
 }
+BEFORE_CORNER_PINS = "1d0c57a074cfddd33b27ae1bfbcc918cb9a0faa0"
 BEFORE_LOCATORS = "0ae82d666432122387869d25aa0e4a6fa9243699"
 LOCATOR_MESHES = {
-    "left_corner_module.stl": "a7436085a8aa3c52901ae94addfae12e2c50858f5f38856a6664dc61575d6e44",
+    "left_corner_module.stl": "bf4e94fa6f1a51bcef2b247e0567d08ccaa7aa45caece0c60ecf065289d0c9ac",
     "left_encoder_retainer.stl": "02f6886fdf5f28ed9b22c08c7b5db38c0d257171624ae96d703b255a320bfeb7",
     "plate_key.stl": "f6ecada6008333227298c0d9a379d8020003ca9d6a33ed89d0b4f357a8f6b302",
 }
 LOCATOR_PROJECTS = {
-    "04a_left_corner_module.3mf": "f92bb6599b91dc7d7cc9f3c281eb849b5cc8488bf53ca09704ef964d3ddee8f2",
+    "04a_left_corner_module.3mf": "5929334634b6173762fb75e82a0e2183d9bf6748dede7d3e4594eb7195245561",
     "04c_small_parts.3mf": "cdf6b778c762ff6e381f7b85cdd6d8ec287672c2c07654a17a37ec39dae906d3",
 }
 HERE = Path(__file__).resolve().parent
@@ -128,6 +129,7 @@ def verify(folder, repeat):
     released = PILOTS | LOCATOR_MESHES
     verify_corner_changes(folder, expected | accessory, released.keys(), added=accessory)
     verify_corner_changes(folder, expected | accessory, LOCATOR_MESHES.keys(), base=BEFORE_LOCATORS)
+    verify_corner_changes(folder, expected | accessory, {"left_corner_module.stl"}, base=BEFORE_CORNER_PINS)
     # Recreate the exact former STLs before using their solids as the datum in check.py.
     import build
     from omnis_case import assembly, foam, geom, plate
@@ -182,6 +184,7 @@ def verify_projects(repeat):
     released = PROJECTS_CHANGED | LOCATOR_PROJECTS
     verify_corner_changes(PROJECTS, expected | extra, released.keys(), added=extra)
     verify_corner_changes(PROJECTS, expected | extra, LOCATOR_PROJECTS.keys(), base=BEFORE_LOCATORS)
+    verify_corner_changes(PROJECTS, expected | extra, {"04a_left_corner_module.3mf"}, base=BEFORE_CORNER_PINS)
     if len(expected) != 12 or {part for items in PLATES.values() for part, _, _ in items} != set(manifest.PARTS):
         raise ValueError("Unexpected production set")
     for folder in (PROJECTS, repeat):

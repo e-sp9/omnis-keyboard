@@ -180,3 +180,44 @@ def test_locked_lip_after_lift():
     cup = list(pf.layers(solid("right_ball_cup"), *schedules["right_ball_cup"]))
     with pytest.raises(ValueError, match="球のすき間"):
         pf.trackball(P, cup, list(pf.layers(face, *schedules["right_ball_bezel"])))
+
+
+def test_corner_board_motion_at_drill_limits():
+    # Before the switches are fitted, the journal follows the board tongue
+    # inside the slide. Cover the four translation and two rotation limits.
+    from omnis_case import fasteners, rear_checks
+
+    small, large = 1.84, 7.00
+    shift, yaw = fit.board_play(P, small, large)
+    z = P.corner_datum
+    card = fit.board(P, fit.outline(P, 0), max(fit.THICKNESS))
+    for diameter, centres in ((small, P.corner_locators), (large, P.corner_screws)):
+        for q in centres:
+            card -= fasteners.shaft(diameter, z - 1, z + 2, q)
+    frame = solid(pf.bs.BEZEL).translate((0, 0, -bezel.HEIGHT))
+    route = rear_checks.travel(solid(pf.MODULE) + frame, 2, -32, 0)
+    wheel = g.move(corner.dial_print(P, solid(pf.WHEEL)), *corner.dial_frame(P))
+    pin = journal()
+    middle = np.r_[np.mean(P.corner_locators, axis=0), 0.]
+    band = sh.box(5, -13, 7, -9)
+
+    def tip(m):
+        return (g.planar_slice(m, z + .1) & band).bounds[0]
+
+    for sign in (-1, 1):
+        rotated = card.translate(-middle).rotate((0, 0, sign * np.degrees(yaw))).translate(middle)
+        for moved in (rotated, card.translate((sign * shift, 0, 0)), card.translate((0, sign * shift, 0))):
+            follow = np.clip(tip(moved) - tip(card), -fit.SLIDE, 0)
+            bearing = pin.translate((follow, 0, 0))
+            fit.clear("04L 挿入", moved, route)
+            fit.clear("04L ドラム", moved, wheel)
+            fit.clear("04L 軸受", moved, bearing)
+            fit.clear("軸受挿入", bearing, route)
+            fit.clear("軸受とドラム", bearing, wheel)
+            # The edge of the tongue is oblique under yaw. Inscribe a
+            # continuous .25 x 4 strip inside both sides of the notch.
+            common = g.planar_slice(moved, z + .1) & band
+            for level in (z - .5, z + 2.2):
+                common &= g.planar_slice(bearing, level)
+            end = common.bounds[2]
+            assert (sh.box(end - .25, -13, end, -9) - common).area < 1e-5

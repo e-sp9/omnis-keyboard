@@ -57,12 +57,89 @@ def locating_pin(module, q, datum):
     """Check the complete locating land and two-layer lead, including their junction."""
     from manifold3d import Manifold
 
-    land = fasteners.shaft(1.60, 0, 1.0)
-    lead = Manifold.cylinder(.40, .8, .55, 64).translate((0, 0, 1))
+    land = fasteners.shaft(1.50, 0, 1.0)
+    lead = Manifold.cylinder(.40, .75, .50, 64).translate((0, 0, 1))
     expected = (land + lead).translate((*q, datum))
     actual = module ^ fasteners.shaft(1.90, datum, datum + 1.5, q)
     require(max(abs((expected - actual).volume()), abs((actual - expected).volume())) < EPS,
             f"04L 位置決めピンの円筒部と導入面 {q}")
+
+
+def board_play(p, small, large):
+    """Free motion about the midpoint of the pins, before seating switches.
+
+    The two equal radial limits bound the midpoint and the change in the
+    chord. Both extrema are attainable if the bosses permit them separately.
+    """
+    a, b = np.asarray(p.corner_locators)
+    span = np.linalg.norm(a - b)
+    gap = (small - p.corner_pin_d) / 2
+    boss = (large - p.insert_boss_d) / 2
+    reach = max(np.linalg.norm(q - (a + b) / 2) for q in p.corner_screws)
+    require(0 < gap <= boss and 2 * reach * gap / span <= boss, "04L のボスとピンの遊び")
+    return gap, 2 * np.arcsin(gap / span)
+
+
+def seated_clearance(cap, target, pivot, seat, body, yaw):
+    """Bound all XY shifts and yaw of one square switch inside its seat.
+
+    For yaw a the housing projects to body*(cos a + sin |a|) on each
+    axis. Bound each interval by the gap at its centre minus the largest
+    translation and the maximum chord swept by any vertex. Bisect only
+    when that lower bound is inconclusive.
+    """
+    require(body <= seat < body * np.sqrt(2), "スイッチ座の幅")
+    limit = min(yaw, np.pi / 4 - np.arccos(seat / (body * np.sqrt(2))))
+    centred = cap.translate(-pivot)
+    radius = np.linalg.norm(centred.to_mesh64().vert_properties[:, :2], axis=1).max()
+    intervals = [(-limit, limit)]
+    minimum = np.inf
+    while intervals:
+        lo, hi = intervals.pop()
+        mid = (lo + hi) / 2
+        closest = max(0., lo, -hi)
+        shift = (seat - body * (np.cos(closest) + np.sin(closest))) / 2
+        sweep = 2 * radius * np.sin((hi - lo) / 4)
+        pose = centred.rotate((0, 0, np.degrees(mid))).translate(pivot)
+        gap = pose.min_gap(target, 1.) - np.sqrt(2) * shift - sweep
+        if gap > 0:
+            minimum = min(minimum, gap)
+        else:
+            require(hi - lo > 1e-6, "04L キーと周囲のすき間を確保できない")
+            intervals.extend(((lo, mid), (mid, hi)))
+    return minimum
+
+
+def key_play(p, solid, module, frame, wheel, journal, yaw):
+    """The plate, not the drill, registers the four installed switch bodies."""
+    from omnis_case import cap_fit, rear_checks
+
+    # Include the hooks, the entire seat and the drum's swept teeth. Allow
+    # the front journal to move along its guide, independently of the card.
+    obstacles = (module + frame + wheel + satellite_checks.tilted_rim(front=.36 + .12 + .276)
+                 + rear_checks.travel(journal, 0, -SLIDE, 0.))
+    stroke = p.sw_travel
+    caps = []
+    for key in corner.keys(p):
+        # Check a continuous perimeter around the actual 14 mm square,
+        # projecting the straight portion of the socket through its depth.
+        seat = key.square(p.hole)
+        rim = key.square(p.hole + .1) - seat
+        for z in np.linspace(p.corner_sink + .7, p.corner_sink + p.clip_t - .01, 5):
+            section = module.slice(z)
+            require((seat ^ section).area() < 1e-4, f"{key.name} のスイッチ座")
+            rim -= section
+        require(rim.area() < 1e-4, f"{key.name} のスイッチ座の欠損")
+        cap = solid(keycaps.FILES[keycaps.kind(key)]).rotate((0, 180, key.rot))
+        cap = cap.translate((key.u, key.v, p.corner_sink))
+        pivot = np.array([key.u, key.v, cap.bounding_box()[5]])
+        for angle in cap_fit.ROCK:
+            caps.append((cap.translate(-pivot).rotate(angle).translate(pivot), pivot))
+    # Sweep the obstacles backwards over the entire stroke. Rotation
+    # about the board normal and XY play leave this height bound unchanged.
+    depth = max(cap.bounding_box()[5] for cap, _ in caps) + stroke + .01
+    swept = rear_checks.travel(obstacles.trim_by_plane((0, 0, -1), -depth), 2, -stroke, 0.)
+    return min(seated_clearance(cap, swept, pivot, p.hole, p.sw_body, yaw) for cap, pivot in caps)
 
 
 def seats(p, module, card, profile, washer):
@@ -162,6 +239,13 @@ def inspect(rep, p, solid, radial):
     for cap in caps:
         require(min(cap.min_gap(q, 1) for q in (module, frame)) > 1e-5, "コーナーキーの接触")
     rep.add("## 公開ケースの取付公差")
+    for small, large in ((1.76, 6.80), (1.84, 7.00)):
+        shift, yaw = board_play(p, small, large)
+        rep.add(f"- 04L の穴径 {small:.2f}／{large:.2f} mm、穴だけで許す並進 {shift:.3f} mm、"
+                f"ピン間の中点まわりの回転 ±{np.degrees(yaw):.4f}°。")
+    margin = key_play(p, solid, module, frame, wheel, journal, yaw)
+    rep.add(f"- 04a の座に収まる4キーのずれを含め、前後左右 ±3°、0〜{p.sw_travel:.2f} mm で"
+            f"04a・04b・ドラム・軸受との干渉 0.000 mm³（すき間の下限 {margin:.5f} mm）。")
     reference = board(p, outline(p, EDGE, setback=0), max(THICKNESS))
     rep.add(f"- 公開輪郭をそのまま {EDGE:.2f} mm 広げると、板厚 1.76 mm で "
             f"04a と {abs((reference ^ module).volume()):.3f} mm³ 干渉する。"

@@ -35,6 +35,25 @@ def wall_loops(roads, centre, seam):
             yield poly, min(seg[2] for seg in path), {seg[3] for seg in path}
 
 
+def corner_pins(layers, p):
+    """Compare both complete bead envelopes to the seven-layer fit coupon."""
+    target = [1.472] * 4 + [1.474, 1.368, 1.112]
+    profiles = []
+    for centre in p.corner_locators:
+        profile = []
+        for i, expected in enumerate(target, 1):
+            z = round(p.corner_datum + p.layer * i, 3)
+            roads = [(a, b, w, kind) for a, b, w, kind in layers.get(z, ())
+                     if min(np.linalg.norm(a - centre), np.linalg.norm(b - centre)) < 1]
+            require(roads, f"04L 位置決めピン {centre} Z={z}")
+            diameter = max(2 * np.linalg.norm(pt - centre) + w for a, b, w, _ in roads for pt in (a, b))
+            require(abs(diameter - expected) < .005 and
+                    any(wall_loops(roads, centre, .15)), f"04L 位置決めピン {centre} Z={z} 外径 {diameter:.4f}")
+            profile.append(float(diameter))
+        profiles.append(profile)
+    return profiles
+
+
 def voice_webs(layers, p, bezel):
     """Probe both diagonals across the narrow part of the voice/click dividers."""
     from .params import HEIGHT
@@ -158,6 +177,8 @@ def inspect(layers, name, p, rep=None):
         else:
             rep.expect(False, "造形線の改変を見逃し " + label)
 
+    if name == "left_corner_module":
+        return {"corner_pin_diameters_mm": corner_pins(layers, p)}
     if name == "left_wheel":
         last = round(p.dial_t + round(p.dial_engagement/p.layer)*p.layer, 3)
         hub(layers[p.dial_t], p, True)

@@ -168,11 +168,11 @@ def mounting_holes(p, screws, locators, gap=None):
     )
 
 
-def register(p, locators):
+def corner_pins(p):
     h = p.pcb_t - 0.2 - p.corner_pin_lead
-    r = p.dowel_d / 2
+    r = p.corner_pin_d / 2
     tip = Manifold.cylinder(p.corner_pin_lead, r, r - p.corner_pin_cut, 64)
-    return repeated(shaft(p.dowel_d, -0.05, h) + tip.translate((0, 0, h)), locators)
+    return repeated(shaft(p.corner_pin_d, -0.05, h) + tip.translate((0, 0, h)), p.corner_locators)
 
 
 def crown(p, depth, diameter=None, slope=1.0):
