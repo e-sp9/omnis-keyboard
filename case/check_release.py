@@ -11,6 +11,9 @@ import keycap_tray as tray
 from omnis_case import manifest
 from omnis_case.params import DEFAULT
 
+BEFORE_CUP = "1eb49eff798849adcb6a589c8a3a32541576f5be"
+CUP_MESH = {"right_ball_cup.stl": "10ad33e1d4737a33bd8053348179e2babe6fa249060accdb9ecb1e0281cbdc41"}
+CUP_PROJECT = {"05_right_trackball.3mf": "c16433fac106484c5aee3ff325a14de2bf10aab5d7f53f59dc0c0dcf5970ff8c"}
 BEFORE_FOAM = "7e101d8607d8c33565f2f40975913d64efae575d"
 BEFORE_STAGGER = "d5f379f6411e5ca4c4ae03d49da5befc0ad27873"
 BASE = "5cb43a36fb1434138812bf6664a710da1dc63324"
@@ -135,16 +138,17 @@ def verify(folder, repeat):
     import tray_checks
     accessory = {f"{tray.PART}.stl"}
     tray_checks.load(folder)
-    released = PILOTS | LOCATOR_MESHES
+    released = PILOTS | LOCATOR_MESHES | CUP_MESH
+    verify_corner_changes(folder, expected | accessory, CUP_MESH.keys(), base=BEFORE_CUP)
     added = {"left_corner_bridge.stl", "left_corner_latch.stl"}
     removed = {"left_corner_washer.stl"}
     verify_corner_changes(folder, expected | accessory, released.keys() - added, added=added | accessory, removed=removed)
-    verify_corner_changes(folder, expected | accessory, (LOCATOR_MESHES.keys() | BARS) - added,
+    verify_corner_changes(folder, expected | accessory, (LOCATOR_MESHES.keys() | BARS | CUP_MESH.keys()) - added,
                           base=BEFORE_LOCATORS, added=added, removed=removed)
     for base in (BEFORE_CORNER_PINS, BEFORE_LOCK):
-        verify_corner_changes(folder, expected | accessory, {"left_corner_module.stl", "left_control_frame.stl"} | BARS,
+        verify_corner_changes(folder, expected | accessory, {"left_corner_module.stl", "left_control_frame.stl"} | BARS | CUP_MESH.keys(),
                               base=base, added=added, removed=removed)
-    verify_corner_changes(folder, expected | accessory, {"left_corner_module.stl"} | BARS, base=BEFORE_BARS)
+    verify_corner_changes(folder, expected | accessory, {"left_corner_module.stl"} | BARS | CUP_MESH.keys(), base=BEFORE_BARS)
     # Recreate the exact former STLs before using their solids as the datum in check.py.
     import build
     from omnis_case import assembly, foam, geom, plate
@@ -159,6 +163,9 @@ def verify(folder, repeat):
             baseline = subprocess.check_output(["git", "show", f"{BASE}:case/foam/{path.name}"], cwd=HERE)
             if path.read_bytes() != foam.sheet(side, kind) or path.read_bytes() != baseline:
                 raise ValueError(f"Stale foam template: {path}")
+            prior = subprocess.check_output(["git", "show", f"{BEFORE_CUP}:case/foam/{path.name}"], cwd=HERE)
+            if manifest.digest(path) != hashlib.sha256(prior).hexdigest():
+                raise ValueError(f"Changed foam template: {path}")
     for path in (folder, repeat):
         if {file.name for file in path.iterdir()} != expected | accessory | {manifest.NAME}:
             raise ValueError(f"{path} のファイル一覧が一致しません")
@@ -200,12 +207,13 @@ def verify_projects(repeat):
         raise ValueError("Supply an independent 3MF build")
     expected = {f"{name}.3mf" for name in PLATES}
     extra = {f"{name}.3mf" for name in ACCESSORIES}
-    released = PROJECTS_CHANGED | LOCATOR_PROJECTS
+    released = PROJECTS_CHANGED | LOCATOR_PROJECTS | CUP_PROJECT
+    verify_corner_changes(PROJECTS, expected | extra, CUP_PROJECT.keys(), base=BEFORE_CUP)
     verify_corner_changes(PROJECTS, expected | extra, released.keys(), added=extra)
     verify_corner_changes(PROJECTS, expected | extra, released.keys(), base=BEFORE_LOCATORS)
     for base in (BEFORE_CORNER_PINS, BEFORE_LOCK):
         verify_corner_changes(PROJECTS, expected | extra, released.keys(), base=base)
-    verify_corner_changes(PROJECTS, expected | extra, {"04a_left_corner_module.3mf", "06_keycaps.3mf"},
+    verify_corner_changes(PROJECTS, expected | extra, {"04a_left_corner_module.3mf", "06_keycaps.3mf"} | CUP_PROJECT.keys(),
                           base=BEFORE_BARS)
     if len(expected) != 12 or {part for items in PLATES.values() for part, _, _ in items} != set(manifest.PARTS):
         raise ValueError("Unexpected production set")

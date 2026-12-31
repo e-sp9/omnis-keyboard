@@ -30,8 +30,8 @@ from .params import (
     WINDOW_KNEE,
     WINDOW_TOP_HALF,
     SEAT_R,
-    SEAT_FRONT,
-    SEAT_SPREAD,
+    LOWER_SEAT_Z,
+    REAR_SEAT_Z,
     DEPTH,
     BORE,
     OD,
@@ -66,17 +66,16 @@ OPT = fixtures.optical_frame(p)[0]
 AX = R.T @ OPT
 
 
-def seat_directions(front=SEAT_FRONT, spread=SEAT_SPREAD):
-    # dr=1: each support normal dotted with the centre velocity must be -1.
-    # Impose the same derivative on the lens axis to cancel first-order defocus.
-    from scipy.optimize import brentq
-
-    f, a = np.radians([front, spread])
-    u = np.array([0.0, -np.cos(f), np.sin(f)])
+def seat_directions(lower=LOWER_SEAT_Z, rear=REAR_SEAT_Z):
+    # The centre velocity for a unit change of ball radius must project
+    # to -1 on each support and on the lens axis. Solve for the ordinate.
+    f = np.arcsin((lower - C[2]) / 29)
+    u = np.array([0., -np.cos(f), np.sin(f)])
     vy, vz = np.linalg.solve([u[1:], AX[1:, 1]], [-1, -1])
-    side = brentq(lambda b: -np.cos(a) * np.cos(b) * vy + np.sin(b) * vz + 1, 0, 0.55)
-    v = np.array([np.sin(a) * np.cos(side), -np.cos(a) * np.cos(side), np.sin(side)])
-    return np.array([u, v, v * [-1, 1, 1]])
+    z = (rear - C[2]) / 29
+    y = (-1 - vz * z) / vy
+    x = np.sqrt(1 - y*y - z*z)
+    return np.array([u, [x, y, z], [-x, y, z]])
 
 
 SEATS = seat_directions()
@@ -189,9 +188,17 @@ def rear(*, gauge=False):
     envelope = prism(g.grow(aperture(), -0.19), 0, BACK + 1)
     from .ceramic import socket
     body = ((cup + plate) ^ envelope) - M.sphere(28.06, 192).translate(C)
-    for u in SEATS:
-        body = socket(body, C, u)
-    return g.weld(body)
+    from .rear_seat import arm
+
+    body = socket(body, C, SEATS[0])
+    side = arm(C, SEATS[1])
+    if not gauge:
+        # Four coplanar lands bear directly on the existing foot.
+        end = BACK + p.cheek_gap
+        pad = box(25.45, 28.9, 3.5, 8.5, 26.05, end)
+        body += pad + pad.mirror((1, 0, 0))
+        body += arc(26., 28.9, 245, 251, 26.1, end) + arc(26., 28.9, 289, 295, 26.1, end)
+    return g.weld(body + side + side.mirror((1, 0, 0)))
 
 
 def blank():
@@ -265,9 +272,23 @@ def tracks(stop=STOP):
     return repeat(track)
 
 
+FLANGE_COMP = (0.145, 0.145, 0.193)
+FLANGE_TAPER = 0.04
+
+
 @cache
 def housing(stop=STOP):
-    return g.weld((blank() + rear() + flange()) - tracks(stop))
+    lug = flange()
+    if stop == PRINT_STOP:
+        # The two mating chamfers are sliced in different orientations.
+        # Correct the layer staircase only on the print tool.
+        def compensate(v):
+            amount = np.where(v[:, 1] < -25, FLANGE_COMP[2], FLANGE_COMP[0])
+            amount += FLANGE_TAPER * (v[:, 2] - 1.2)
+            v[:, 2] += amount * np.clip((4 - v[:, 2]) / 1.7, 0, 1)
+            return v
+        lug = lug.warp_batch(compensate)
+    return g.weld((blank() + rear() + lug) - tracks(stop))
 
 
 @cache
@@ -386,7 +407,7 @@ def jig():
             return g.rect(x * sign, y, w, h)
 
         foot = web(29.9, 3.4, 6.5, 11)
-        knee = web(28.075, 6.65, 8.15, 13.7)
+        knee = web(28.075, 6.65, 9.1, 11.8)
         tip = web(19.6 + sign * LENS_DATUM[0], 3.6, LENS_DATUM[1], 8.25)
         legs.append(prism(foot, 0, 18))
         legs.append(g.loft(foot, 18, knee, 27))

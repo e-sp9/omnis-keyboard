@@ -1,4 +1,4 @@
-"""Byte lock for the REV.0 release (keyboard fingerprint 097671dc7764)."""
+"""Byte lock for the REV.0 release (keyboard fingerprint 3cfcdd737582)."""
 
 import json
 import os

@@ -6,10 +6,12 @@ from manifold3d import CrossSection, FillRule
 from . import fasteners, geom, joint_checks, shell
 
 
-def bands(p, lay, name):
+def bands(p, lay, name, *, mate=None):
     """Include the conical mouth and the two sloping sides of each teardrop."""
     axes = []
     for j in fasteners.joints(p, lay):
+        if mate is not None and j.mate != mate:
+            continue
         if name != lay.side + "_" + {"saddle": "encoder_retainer"}.get(j.host, j.host):
             continue
         if j.host == "corner_bridge":

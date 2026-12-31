@@ -37,7 +37,7 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 | --- | --- |
 | ケースの外寸（片側） | 幅110.5 × 奥行き99.5 × 高さ82.45 mm。アッパーケース、スイッチプレート、ボトムベースを組み合わせた寸法で、キーキャップとゴム足を除く |
 | 傾き | 左右50°、前後0°で固定 |
-| 推定質量 | V1を含む40個を取り付けた場合は左423.89 g、右430.42 g（旧型は左422.52 g、右428.96 g）。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足、フォームを除く |
+| 推定質量 | V1を含む40個を取り付けた場合は左423.89 g、右433.31 g（旧型は左422.52 g、右431.85 g）。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足、フォームを除く |
 | 熱圧入インサートとネジ | uxcellのM2 × 長さ3.0 mm × 外径3.5 mmを33個、M2×5を26本、M2×6を15本使います。ネジの有効なかかりは最短1.90 mm（4.75山）です。電池受けの8本だけはM2×5を樹脂に直接ねじ込みます。[ネジの本数と組み立て方](case/README.md#ネジと熱圧入インサート) |
 | キースイッチ | Kailh Choc V2を40個 |
 | ファームウェア | Rustと[RMK](https://github.com/rmk-rs/rmk)を使用。キー入力、接続先の切り替え、トラックボール、スクロール、電源監視などを実装。実機での動作は未確認 |
@@ -63,9 +63,9 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)のうち01a〜06を各1回、計12枚印
 | [04a_left_corner_module.3mf](case/3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層）  | 01:00:42 | 18.83 |
 | [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne  | 00:26:04 | 3.58 |
 | [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ドラム・手前の軸受・エンコーダー押さえ・背当て板・かんぬき・固定部品・電源スライダー | 2・Classic | 01:02:01 | 17.13 |
-| [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 00:57:23 | 16.42 |
+| [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 01:14:40 | 19.44 |
 | [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ6種類40個（音声入力・マクロを含む） | 24・Arachne  | 07:49:02 | 66.87 |
-| **合計** | **12枚** | | **25:13:41** | **446.55** |
+| **合計** | **12枚** | | **25:30:58** | **449.57** |
 
 かんぬきで固定した左側の音声入力キーやマクロキーが引っ掛かる場合は、[04aと大型キー2個だけを交換できます](case/README.md#左操作モジュールを交換する)。八角枠と固定具、ほかの38個のキーキャップはそのまま使えます。
 
@@ -86,7 +86,7 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)のうち01a〜06を各1回、計12枚印
 <details>
 <summary>STL全30種類の必要数と1個あたりの見積もり</summary>
 
-[部品一覧](case/preview/parts.jpg)の一式の指紋は `097671dc7764` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
+[部品一覧](case/preview/parts.jpg)の一式の指紋は `3cfcdd737582` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
 
 | STL | 必要数 | 設定 | 1個の時間（時:分:秒） | 1個の重さ（g） |
 | --- | ---: | --- | ---: | ---: |
@@ -106,7 +106,7 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)のうち01a〜06を各1回、計12枚印
 | [`left_corner_clamp.stl`](case/stl/left_corner_clamp.stl) | 2 | 標準（既定） | 00:08:07 | 0.30 |
 | [`left_corner_bridge.stl`](case/stl/left_corner_bridge.stl) | 1 | 壁ループ5 ＋ Arachne | 00:13:59 | 2.50 |
 | [`left_corner_latch.stl`](case/stl/left_corner_latch.stl) | 1 | 壁ループ5 ＋ Arachne | 00:13:30 | 0.66 |
-| [`right_ball_cup.stl`](case/stl/right_ball_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 00:43:16 | 12.32 |
+| [`right_ball_cup.stl`](case/stl/right_ball_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 00:50:25 | 15.06 |
 | [`right_ball_bezel.stl`](case/stl/right_ball_bezel.stl) | 1 | 壁ループ5 ＋ Arachne | 00:13:32 | 3.50 |
 | [`left_battery_cap.stl`](case/stl/left_battery_cap.stl) | 1 | 壁ループ4 ＋ Arachne | 00:12:29 | 3.12 |
 | [`left_battery_roof.stl`](case/stl/left_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:03 | 7.73 |

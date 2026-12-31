@@ -59,7 +59,7 @@ def socket(cup, center, direction, bias=0.):
     full = (12.2 if side else 7.0) - origin[2]
     back = outer + (3.95 if side else 2.868)
     footprint = pad(28.1, back)
-    boss = g.loft(pad(28.1, 30.5 if side else 29.2), low, footprint, full)
+    boss = g.loft(pad(28.1, 30.5 if side else 30.15), low, footprint, full)
     boss += g.prism(footprint, full, top)
 
     def opening(z):

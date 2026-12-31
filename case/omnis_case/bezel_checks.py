@@ -487,9 +487,11 @@ def motion_checks(pair, result, tests, obs, big):
     result["stand_projection_margin_mm"] = footprint.exterior.distance(
         Point(midpoint[0], midpoint[2])
     )
-    pair["heel_at_lock_gap/foot"] = contact(
-        cup.translate((0, 0, shell.LOCK_GAP)), obs["foot"]
-    )
+    # The pads now occupy the old lock gap. Inward travel by even a
+    # fraction of one layer must interfere at the load-bearing faces.
+    from .ball_load import mount
+    result["mount_gaps_mm"] = mount(cup, obs["upper"], obs["foot"])
+    assert contact(cup.translate((0, 0, shell.LOCK_GAP)), obs["foot"]) > 4.5
     assert (
         result["flange_outward_control_mm3"] > 12
         and result["heel_inward_control_mm3"] > 4.5
@@ -561,11 +563,23 @@ def cover_checks(items, obs):
     )
 
 
+def rear_slope(mesh):
+    high = mesh.triangles[:, :, 2].max(axis=1) > 27
+    angle = np.degrees(np.arcsin(-mesh.face_normals[high, 2].min()))
+    assert angle <= 45, angle
+    return angle
+
+
 def inspect(rep, params, mesh, base, foot):
     result = {"mechanics": mechanical()}
-    high = mesh.triangles[:, :, 2].max(axis=1) > 27
-    slope = np.degrees(np.arcsin(-mesh.face_normals[high, 2].min()))
+    # The open gauge used to be the only geometry above the rear rim.
+    # Check its complete uprights independently of the new bearing arms.
+    import build
+    gauge = build.to_trimesh(jig())
+    high = gauge.triangles[:, :, 2].max(axis=1) > 27
+    slope = np.degrees(np.arcsin(-gauge.face_normals[high, 2].min()))
     assert slope <= 35, slope
+    rear_slope(mesh)
     tips = mesh.vertices[np.isclose(mesh.vertices[:, 2], GAUGE_Z)]
     # The print mesh is mirrored across X. Mark the lens datum to half a layer.
     midpoint = (tips.min(axis=0) + tips.max(axis=0)) * [-0.5, 0.5, 0.5]

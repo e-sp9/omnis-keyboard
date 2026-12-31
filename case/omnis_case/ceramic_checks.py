@@ -62,7 +62,8 @@ def equilibrium(contacts, normal, share, socket_mu=SOCKET_MU):
     cone = -n + socket_mu * (np.cos(phase) * tangent + np.sin(phase) * np.cross(n, tangent))
     matrix = np.concatenate([cone, 1.5 * np.cross(n, cone)], axis=2).reshape(-1, 6).T
     require(share > 0 and np.linalg.matrix_rank(n) == 3, "unstable seat")
-    for angle in range(0, 360, 15):
+    x = cad.g.unit(x - normal * (x @ normal))
+    for angle in range(0, 360, 5):
         t = np.radians(angle)
         direction = np.cos(t) * x + np.sin(t) * np.cross(normal, x)
         for load, mu in [(WEIGHT * share, 0.), (WEIGHT * share, BALL_MU),
@@ -86,10 +87,14 @@ def check_load(u, contacts):
     loads = np.linalg.solve(cad.SEATS.T, ball_cup_down(cad.p, cad.LAY))
     index = np.argmin(np.linalg.norm(cad.SEATS - u, axis=1))
     rot, _ = socket.frame(cad.C, u)
-    equilibrium(contacts, rot.T @ u, loads[index])
+    normal = u * [np.sign(u[0]), 1, 1] if index else rot.T @ u
+    equilibrium(contacts, normal, loads[index])
 
 
 def seat(cup, u):
+    if abs(u[0]) > .1:
+        from .rear_seat_checks import hard_stops
+        return hard_stops(cup, u)
     rot, origin = socket.frame(cad.C, u)
     local = cad.g.move(cup, rot.T, -rot.T @ origin)
 
@@ -130,14 +135,25 @@ def seat(cup, u):
     return origin
 
 
-def focus(centers, p):
-    for r in RADII:
+def reactions(axes, press, up=0):
+    gravity = WEIGHT * cad.shell.ball_cup_down(cad.p, cad.LAY)
+    loads = np.linalg.solve(axes.T, gravity + [0, up, press])
+    require(min(loads) > 0, f"seat unloads at {press} N / {up} N: {loads}")
+    return loads
+
+
+def focus(centers, p, radii=RADII):
+    for r in radii:
         fit = root(lambda c: np.linalg.norm(centers - c, axis=1) - r - 1.5, cad.C)
         require(np.max(abs(fit.fun)) < 1e-7, "three point contact")
         dx, dy, dz = cad.AX.T @ (fit.x - cad.C)
         lens = 29.9 - dy - np.sqrt(r * r - dx * dx - dz * dz)
         pcb = lens + p.lens_height + p.pcb_t
         require(abs(lens - 2.4) < .0005 and abs(pcb - 7.4) < .0005, f"focus {lens} / {pcb}")
+        axes = (centers - fit.x) / (r + 1.5)
+        for press in (0., PRESS):
+            for up in (0., .5):
+                reactions(axes, press, up)
         yield r, fit.x, lens, pcb
 
 

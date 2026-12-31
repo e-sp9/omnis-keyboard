@@ -486,9 +486,8 @@ DEFAULT = Params()
 # Right window only. The left insert, common hull and internal
 # opening locators still use ball_win_* above. Dimensions in mm and degrees.
 WINDOW_HW, WINDOW_KNEE, WINDOW_TOP_HALF = 29.55, 11.79, 7.07
-# Put the three 3 mm seat floors on layer boundaries (Z=14.6, 19.6, 19.6).
-# Solve the optical constraint in bezel.seat_directions for the side elevation.
-SEAT_R, SEAT_FRONT, SEAT_SPREAD = 1.50, 7.13097512, 39.67096442
+# Align the floor and the two upper stop edges with actual layer boundaries.
+SEAT_R, LOWER_SEAT_Z, REAR_SEAT_Z = 1.5, 15.1, 34.5
 TURN = 18
 DEPTH, BORE, OD, TIP = 3.6, 27.99, 27.70, 28.74
 # Each slot takes a rigid lug. A separate, bed-supported leaf is part

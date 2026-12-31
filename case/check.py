@@ -831,7 +831,7 @@ def clearances(rep: Report, p: Params, stl: Path, files: dict) -> None:
                 ("押していないとき", "トラックボールカップ と 球", rest["ball_cup"], rest["ball"], 0.0),
                 ("押していないとき", "トラックボールカップ と アッパーケース", rest["ball_cup"], rest["base"], 0.0),
                 ("押していないとき", "トラックボールカップ と ボトムベース（背面ロック支柱）", rest["ball_cup"], rest["foot"],
-                 shell.LOCK_GAP),
+                 0.0),
                 ("押していないとき", "トラックボールカップ と プレート", rest["ball_cup"], rest["plate"], 0.5),
                 ("押していないとき", "トラックボールカップ と スイッチの下ハウジング", rest["ball_cup"], rest["switch_lower"], 0.5),
                 ("押していないとき", "トラックボールカップ と スイッチの脚（4 つの向き）", rest["ball_cup"],
@@ -1139,7 +1139,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     gauge = bezel.trial(stop=bezel.PRINT_STOP).mirror((1, 0, 0))
     bezel_checks.inspect(rep, p, build.to_trimesh(gauge), base, foot)
 
-    from omnis_case import ceramic_checks, ceramic_roads
+    from omnis_case import ball_load, ceramic_checks, ceramic_roads
 
     face = load_manifold(stl / files["right_ball_bezel"])[1].mirror((1, 0, 0))
     face = face.translate((0, 0, -bezel.HEIGHT))
@@ -1150,12 +1150,23 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
         margin = _in_cone(shell.ball_cup_down(p, lay), centers - bezel.C)
         rep.expect(margin > 2, f"{part} の3点支持の重力方向の余裕 {margin:.2f}°")
         clips = ceramic_roads.solid_clips(cup)
+        if part == files["right_ball_cup"]:
+            bezel_checks.rear_slope(build.to_trimesh(cup))
+            front, back = ball_load.mount(cup, bezel.local(base), bezel.local(foot), bezel.FLANGE_COMP)
+            load = ball_load.inspect(cup, face, bezel.local(foot), centers)
+            rep.add(f"15°で直径54.85〜55.15 mmを0.001 mm刻みで確認。"
+                    f"奥0〜5 Nと上0〜0.5 Nで支持反力は最小{min(load['minimum_N']):.3f} N、奥への遊びは0.000 mm。"
+                    f"窓との隙間は{front:.3f} mm、背面4支柱とは{back:.3f} mm。"
+                    f"弾性変形を含めた大玉との最小隙間は、ボトムが{load['foot']:.3f} mm、"
+                    f"カップが{load['cup']:.3f} mm、ベゼルが{load['bezel']:.3f} mm。")
         rep.add(f"`{part}` の底と奥の上側2面から求めた直径3 mmの支持球3個の着座位置。"
                 f"重力方向の余裕は {margin:.2f}°。ロック時は大球が手前に0.20 mm浮く条件。")
-        rep.add(f"3座で自重1.154 N、追加押下5 N、接線24方向、摩擦係数0〜0.35の荷重を剛体で支持。"
-                f"STL断面で片側±0.05 mmを見込んだ引き抜き力は最小{clips['pull_N'][0]:.3f} N、"
+        rep.add(f"3座で自重1.154 N、追加押下5 N、接線72方向、摩擦係数0〜0.35の荷重を剛体で支持。"
+                f"下中央座のSTL断面で片側±0.05 mmを見込んだ引き抜き力は最小{clips['pull_N'][0]:.3f} N、"
                 f"着座時の締め代は片側最小{clips['preload_mm'][0]:.3f} mm、"
                 f"最大曲げひずみは{clips['strain_pct'][1]:.3f}%。")
+        rep.add(f"奥の2座で片側±0.05 mmを見込んだ保持力は最小{clips['rear']['seated_N'][0]:.3f} N、"
+                f"最大主ひずみは{clips['rear']['principal_pct'][1]:.3f}%。")
         rep.table(["球径 mm", "レンズ mm", "基板 mm", "リム最小 mm", "ロック時最小 mm"],
                   [[f"{v:.3f}" for v in row] for row in rows])
 

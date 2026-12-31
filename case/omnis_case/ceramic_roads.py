@@ -40,7 +40,16 @@ def gaps(layers, bezel, positions=None):
 
 def leaf_points(z):
     """Interior points of every free leaf, including the independent trial uprights' root layer."""
+    from . import rear_seat
     for u in cad.SEATS:
+        if abs(u[0])>.1:
+            o=cad.C+29*u
+            dz=z-o[2]
+            if rear_seat.H0<dz<rear_seat.TIP:
+                x,y=sh.Polygon(rear_seat.blade(dz).to_polygons()[0]).centroid.coords[0]
+                for sign in (-1,1):
+                    yield sh.Point(-o[0]-np.sign(u[0])*x,o[1]+sign*y)
+            continue
         rot, o = socket.frame(cad.C, u)
         dz = z - o[2]
         if -socket.LENGTH < dz < .9:
@@ -167,7 +176,8 @@ def clip_response(profile, center=(0., 0.), spheres=None):
 def solid_clips(cup):
     """Use cross sections of the shipped STL even without a slicer."""
     responses = []
-    for u in cad.SEATS:
+    from . import rear_seat_checks as rear
+    for u in cad.SEATS[:1]:
         rot, origin = socket.frame(cad.C, u)
         local = cad.g.move(cup, rot.T, -rot.T @ origin)
         profiles = [[], []]
@@ -181,7 +191,9 @@ def solid_clips(cup):
                 leaf, = found
                 profile.append((lo, lo + .2, sh.transform(leaf, lambda xy: xy * [sign, 1])))
         responses.extend(clip_response(p) for p in profiles)
-    return bounds(responses)
+    forks = [rear.response(profile, np.zeros(3)) for u in cad.SEATS[1:]
+             for profile in rear.profiles(cup, u)]
+    return bounds(responses) | {"rear": bounds(forks)}
 
 
 def bounds(rows):
@@ -245,8 +257,9 @@ def support(current, below):
 
 
 def clips(layers):
+    from . import rear_seat_checks as rear
     springs, centers, fractions = [], [], []
-    for u in cad.SEATS:
+    for u in cad.SEATS[:1]:
         rot, o = socket.frame(cad.C, u)
         profiles = [[], []]
         stock = []
@@ -283,10 +296,17 @@ def clips(layers):
         centers.append(o + rot @ [*xy, 0])
         for sign, profile in zip((-1, 1), profiles):
             springs.append((profile, xy * [sign, 1], rot, o, sign))
+    forks = []
+    stack = [(a,b,layers[b]) for a,b in zip([0.] + sorted(layers),sorted(layers))]
+    for u in cad.SEATS[1:]:
+        center, rows, support_ratios = rear.printed(stack,u,extrusion=True)
+        centers.append(center)
+        forks.extend(rows)
+        fractions.extend(support_ratios)
     positions = list(focus(np.array(centers), cad.p))
     responses = []
     for profile, xy, rot, origin, sign in springs:
         probes = [(pos - origin - [0, 0, h]) @ rot * [sign, 1, 1]
                   for _, pos, _, _ in positions for h in (0., LIFT)]
         responses.append(clip_response(profile, xy, (np.array(probes), np.repeat(RADII, 2))))
-    return bounds(responses) | dict(min_support=min(fractions)), positions
+    return bounds(responses) | dict(min_support=min(fractions),rear=bounds(forks)), positions
