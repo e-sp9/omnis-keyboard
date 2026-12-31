@@ -146,6 +146,9 @@ def sphere_gap(stack, center, radius):
 
 def support(stack, direction):
     """Recover the floor and two rigid stops, excluding the two spring leaves."""
+    if abs(direction[0]) > .1:
+        from omnis_case.rear_seat_checks import printed
+        return printed(stack, direction, extrusion=False)[0]
     rot, origin = ceramic.frame(bezel.C, direction)
     stock = []
     for a, b, section in stack:

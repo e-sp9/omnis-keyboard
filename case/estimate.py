@@ -35,6 +35,8 @@ import re
 import subprocess
 import sys
 import zipfile
+from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -383,22 +385,83 @@ def verify_guides(case, root, mark):
     print(f"両READMEのSTL {len(manifest.PARTS)}行、本体3MF {len(PLATES)}行、保管用{len(ACCESSORIES)}行と配布用の壁設定を照合しました。")
 
 
-def verify_plate_estimate(name, summary, readme):
+@dataclass(frozen=True)
+class TravelReference:
+    seconds: int
+    travel: float
+    travel_range: tuple[int, int]
+    layers: int
+    length_mm: float
+    grams: float
+
+
+# BambuStudio 02.09.02.65: Travel in the published slice and the observed
+# range (rounded outwards). A different project needs its own measurements.
+TRAVEL_REFERENCES = {
+    # 05, 242 layers including the bezel. Seams change travel mainly at layers 113–143.
+    "b835a0eb5bbbf2351f73540fe8c03cc880baea196f21a968ff72c8366415a223":
+        TravelReference(4484, 1338.58, (1334, 1345), 242, 6418.32, 19.45),
+    # 06, 40 keys. Travel varied by 136 s at the same filament length.
+    "af6fe8e693c042b5405013ffbfc786e687c1678974371e4b9ee2deaadca18782":
+        TravelReference(28262, 7394.68, (7269, 7406), 196, 21223.63, 66.87),
+}
+
+
+def plate_timing(project, work):
+    """Save the CLI time breakdown with its project and G-code header."""
+    plate, = json.loads((work / "result.json").read_text())["sliced_plates"]
+    with (work / "plate_1.gcode").open() as code:
+        header = {}
+        for line in code:
+            if not line.startswith("; ") or line.startswith("; HEADER_BLOCK_END"):
+                break
+            key, _, value = line[2:].partition(":")
+            header[key.strip()] = value.strip()
+    return dict(project=manifest.digest(project), slicer=next(k for k in header if k.startswith("BambuStudio ")),
+                layers=int(header["total layer number"]), length_mm=float(header["total filament length [mm]"]),
+                grams=float(header["total filament weight [g]"]),
+                total=plate["total_predication"], travel=plate["feature_type_times"]["Travel"])
+
+
+def verify_plate_estimate(name, summary, readme, *, work=None):
     """Compare the setting-free reslice with the published default plate estimate."""
     row, = [line for line in readme.splitlines() if line.startswith(f"| [{name}.3mf]")]
     duration, grams = (cell.strip() for cell in row.split("|")[-3:-1])
     h, m, s = map(int, duration.split(":"))
-    # Repeated slices of the 39-object plate varied by 18 s at identical weight.
+    published = h * 3600 + m * 60 + s
+    weight = Decimal(str(summary["grams"]))
+    if not weight.is_finite() or abs(Decimal(grams) - weight) > Decimal("0.01"):
+        raise ValueError(f"3MFとREADMEの重量差が0.01 gを超えています {name}")
+    # Preserve the original check even for reports without any travel data.
     tolerance = 25 if name == "06_keycaps" else 5
-    if abs(h * 3600 + m * 60 + s - summary["seconds"]) > tolerance or abs(float(grams) - summary["grams"]) > .01001:
-        raise ValueError(f"3MFとREADMEの差が{tolerance}秒または0.01 gを超えています {name}")
+    delta = summary["seconds"] - published
+    if abs(delta) <= tolerance:
+        return
+
+    project = HERE / "3mf" / f"{name}.3mf"
+    digest = manifest.digest(project)
+    ref = TRAVEL_REFERENCES.get(digest)
+    timing = summary.get("timing")
+    # Older --projects reports kept the breakdown only next to plates.json.
+    if ref and timing is None and work and (work / "result.json").is_file() and (work / "plate_1.gcode").is_file():
+        timing = plate_timing(project, work)
+    if ref and timing and timing["project"] == digest and timing["slicer"] == "BambuStudio 02.09.02.65":
+        travel = timing["travel"]
+        low, high = ref.travel_range
+        if (published == ref.seconds and int(timing["total"]) == summary["seconds"]
+                and timing["layers"] == ref.layers and timing["length_mm"] == ref.length_mm
+                and timing["grams"] == summary["grams"] == float(grams) == ref.grams
+                and low <= travel <= high and abs(delta - (travel - ref.travel)) <= 5):
+            print(f"{name} 時間差 {delta:+}秒、移動時間差 {travel - ref.travel:+.2f}秒")
+            return
+    raise ValueError(f"3MFとREADMEの時間差が{tolerance}秒を超え、移動時間で説明できません {name}")
 
 
-def verify_plate_table(report, readme):
+def verify_plate_table(report, readme, *, roundtrip=None):
     if set(report) != {path.stem for path in (HERE / "3mf").glob("*.3mf")}:
         raise ValueError("プレートの一覧が一致しません")
     for name, summary in report.items():
-        verify_plate_estimate(name, summary, readme)
+        verify_plate_estimate(name, summary, readme, work=roundtrip / name if roundtrip else None)
     print(f"{len(report)}枚の造形時間と重量を照合しました。")
 
 
@@ -512,7 +575,8 @@ def main() -> None:
         _, _, files = manifest.load_intact_set(args.stl)
         case = (HERE / "README.md").read_text()
         verify_guides(case, (HERE.parent / "README.md").read_text(), manifest.fingerprint(args.stl, files))
-        verify_plate_table(json.loads(args.verify_plates.read_text()), case)
+        verify_plate_table(json.loads(args.verify_plates.read_text()), case,
+                           roundtrip=args.verify_plates.parent / "roundtrip")
         return
     if args.verify_readme:
         if args.only or args.support_audit or args.work or args.json:

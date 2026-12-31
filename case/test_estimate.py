@@ -1,6 +1,9 @@
 """Regression checks for the standard STL table, without running the slicer."""
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from contextlib import redirect_stdout
 from io import StringIO
 
@@ -70,6 +73,56 @@ class PublishedGuides(unittest.TestCase):
         for seconds, grams in ((55776, 61.98), (55828, 61.98), (55802, 62.00)):
             with self.subTest(seconds=seconds, grams=grams), self.assertRaises(ValueError):
                 estimate.verify_plate_estimate("06_keycaps", dict(seconds=seconds, grams=grams), row)
+
+    def test_plate_weight_limit(self):
+        name = "05_right_trackball"
+        for grams in (19.44, 19.46):
+            estimate.verify_plate_estimate(name, dict(seconds=4484, grams=grams), self.case)
+        for grams in (19.439999, 19.460001, 19.47, float("nan")):
+            with self.subTest(grams=grams), self.assertRaisesRegex(ValueError, "0.01 g"):
+                estimate.verify_plate_estimate(name, dict(seconds=4484, grams=grams), self.case)
+
+    def test_travel_breakdown(self):
+        # A saved report can travel without the scratch directory. Older reports
+        # require the matching CLI result and G-code for the same slice.
+        name = "05_right_trackball"
+        summary = dict(seconds=4490, grams=19.45)
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with self.assertRaises(ValueError):
+                estimate.verify_plate_estimate(name, summary, self.case, work=work)
+            plate = dict(total_predication=4490.16, feature_type_times={"Travel": 1344.43})
+            (work / "result.json").write_text(json.dumps({"sliced_plates": [plate]}))
+            (work / "plate_1.gcode").write_text(
+                "; HEADER_BLOCK_START\n; BambuStudio 02.09.02.65\n; total layer number: 242\n"
+                "; total filament length [mm] : 6418.32\n; total filament weight [g] : 19.45\n")
+            estimate.verify_plate_estimate(name, summary, self.case, work=work)
+            timing = estimate.plate_timing(estimate.HERE / "3mf" / f"{name}.3mf", work)
+        estimate.verify_plate_estimate(name, dict(summary, timing=timing), self.case)
+
+        for field, value in (("project", "changed"), ("slicer", "other"), ("length_mm", 6418.33),
+                             ("layers", 241), ("grams", 19.46), ("total", 4489.99),
+                             ("travel", 1338.58), ("travel", 1345.01)):
+            changed = dict(summary, timing={**timing, field: value})
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                estimate.verify_plate_estimate(name, changed, self.case)
+        for seconds, grams, travel in ((4490, 19.47, 1344.43), (4490, 19.46, 1344.43),
+                                       (4496, 19.45, 1344.43), (4544, 19.45, 1398.58)):
+            changed = dict(seconds=seconds, grams=grams, timing=dict(timing, total=seconds, travel=travel))
+            with self.subTest(seconds=seconds, grams=grams), self.assertRaises(ValueError):
+                estimate.verify_plate_estimate(name, changed, self.case)
+
+    def test_keycap_travel_residual(self):
+        name = "06_keycaps"
+        timing = dict(project=estimate.manifest.digest(estimate.HERE / "3mf" / f"{name}.3mf"),
+                      slicer="BambuStudio 02.09.02.65", layers=196, length_mm=21223.63,
+                      grams=66.87, total=28137.62, travel=7269.67)
+        summary = dict(seconds=28137, grams=66.87, timing=timing)
+        estimate.verify_plate_estimate(name, summary, self.case)
+        for seconds, travel in ((28137, 7394.68), (28143, 7269.67), (27962, 7094.68)):
+            changed = dict(summary, seconds=seconds, timing=dict(timing, total=seconds, travel=travel))
+            with self.subTest(seconds=seconds), self.assertRaises(ValueError):
+                estimate.verify_plate_estimate(name, changed, self.case)
 
     def test_module_insert_pockets(self):
         import build_3mf

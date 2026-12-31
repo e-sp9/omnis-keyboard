@@ -2,7 +2,7 @@
 
 from pathlib import Path
 import numpy as np
-from scipy.sparse import coo_matrix
+from omnis_case.bricks import assemble
 from scipy.sparse.linalg import factorized
 from check import load_manifold
 from omnis_case.params import BEAM_H, ROOT, FOLLOWER, START, PRELOAD, CAM, CONTACT_R
@@ -38,39 +38,7 @@ for k in range(nz):
     inside &= (phi >= ROOT) & (phi <= FOLLOWER[1]) & (np.hypot(X, Y) < 30.3)
     ij = np.column_stack(np.where(inside))
     vox.extend(np.column_stack((ij, np.full(len(ij), k))))
-vox = np.array(vox, dtype=int)
-corners = np.array([(x, y, z) for z in (0, 1) for y in (0, 1) for x in (0, 1)])
-coords, index = np.unique((vox[:, None, :] + corners).reshape(-1, 3), axis=0, return_inverse=True)
-elements = index.reshape(-1, 8)
-xyz = origin + coords * dx
-dofs = (3 * elements[:, :, None] + np.arange(3)).reshape(-1, 24)
-ln = E * nu / ((1 + nu) * (1 - 2 * nu))
-mu = E / (2 * (1 + nu))
-D = np.zeros((6, 6))
-D[:3, :3] = ln
-for j in range(6):
-    D[j, j] += 2 * mu if j < 3 else mu
-sign = 2 * corners - 1
-
-
-def gradient(q):
-    B = np.zeros((6, 24))
-    for i, (cx, cy, cz) in enumerate(sign):
-        x, y, z = q
-        gx = cx * (1 + cy * y) * (1 + cz * z) / (4 * dx)
-        gy = cy * (1 + cx * x) * (1 + cz * z) / (4 * dx)
-        gz = cz * (1 + cx * x) * (1 + cy * y) / (4 * dx)
-        B[:, 3 * i : 3 * i + 3] = [[gx, 0, 0], [0, gy, 0], [0, 0, gz], [gy, gx, 0], [0, gz, gy], [gz, 0, gx]]
-    return B
-
-
-K = np.zeros((24, 24))
-for q in sign / np.sqrt(3):
-    B = gradient(q)
-    K += B.T @ D @ B * (dx / 2) ** 3
-row = np.repeat(dofs, 24, axis=1).ravel()
-col = np.tile(dofs, (1, 24)).ravel()
-matrix = coo_matrix((np.tile(K.ravel(), len(vox)), (row, col)), shape=(3 * len(coords),) * 2).tocsc()
+xyz, dofs, matrix, gradient = assemble(vox, origin, dx, E, nu)
 x, y, z = xyz.T
 angle = np.degrees(np.arctan2(y, x))
 fixed = angle <= ROOT + np.degrees(dx / 29)
@@ -80,7 +48,7 @@ print("dx", dx, "elements", len(vox), "DOF", len(free))
 # Unit forces distributed over the shoe contact and the radial cam face.
 tip = (angle >= FOLLOWER[0]) & (angle <= FOLLOWER[1])
 shoe, cam = tip & (z == 0) & (np.hypot(x, y) < 28.4), tip & (np.hypot(x, y) <= CONTACT_R + dx)
-loads = np.zeros((len(coords), 3, 2))
+loads = np.zeros((len(xyz), 3, 2))
 loads[shoe, 2, 0] = 1 / shoe.sum()
 loads[cam, :2, 1] = xyz[cam, :2] / np.hypot(x[cam], y[cam])[:, None] / cam.sum()
 loads = loads.reshape(-1, 2)

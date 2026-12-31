@@ -7,7 +7,7 @@ from . import bezel_support as ceiling, roof_audit, ceramic_roads
 from .ceramic_checks import RIM_MIN
 from .bezel import (
     START, TURN, BEAM_R, BEAM_H, PRELOAD, LEDGE, ROOT, FOLLOWER, SHOULDER,
-    STOP, SHOE, REVEAL, LIP_Y, aperture, g, DEPTH, FLANGE_FACES, BACK, HEIGHT,
+    STOP, SHOE, REVEAL, LIP_Y, aperture, g, DEPTH, FLANGE_FACES, FLANGE_COMP, FLANGE_TAPER, BEVEL_Z, BACK, HEIGHT,
 )
 
 CUP = "right_ball_cup"
@@ -219,7 +219,9 @@ def ceiling_check(part, layers, supports, feeds, brim):
             failures.append("no outer brim")
         z = np.array(levels[1:])
         height = np.where((z > 19.6) & (z <= 20.8), 0.08, 0.20)
-        if abs(max(levels) - BACK) > 0.06 or not np.allclose(
+        from .rear_seat import TOP
+        height = np.where(z > 26.4, .10, height)
+        if abs(max(levels) - TOP) > .001 or not np.allclose(
             np.diff(levels), height
         ):
             failures.append("wrong cup layer heights")
@@ -233,7 +235,7 @@ def profile_paths(gcode, labels):
     for _, z, label, kind, width, _, start, end, args, command in ceiling.moves(gcode):
         if z > HEIGHT + DEPTH:
             break
-        if args.get("E", 0) <= 0 or kind in ("Brim", "Skirt"):
+        if args.get("E", 0) <= 0 or kind in ("Brim", "Skirt", "Prime tower"):
             continue
         part, offset = labels[label]
         height = HEIGHT if part == FACE else 0
@@ -329,8 +331,15 @@ def profiles(layers, part):
             z: (edge(z, [0], 28, 31, True, faces).ravel() - radii).round(4).tolist()
             for z in (0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2)
         }
-        assert np.max(np.diff(list(land.values()), axis=0)) <= 0.205
-        assert min(land[1.8]) > 0.78 and min(land[2.2]) > 1.06
+        # Restore the print allowance and compare the 45° surface with
+        # each slicer mid-plane. The bezel has its own reveal layers.
+        z = np.array(list(land))
+        mid = (np.r_[0.6, z[:-1]] + z) / 2
+        raw = np.array(list(land.values()))
+        edge_r = raw + FLANGE_COMP + FLANGE_TAPER * (raw + BEVEL_Z - 1.2)
+        assert np.max(abs(edge_r[1:] - (mid[1:, None] - BEVEL_Z))) < 0.01
+        assert np.all(np.diff(raw, axis=0) <= 0.205)
+        assert edge_r[-3].min() > 0.78 and edge_r[-1].min() > 1.06
         report["flange_edges_mm"] = land
     else:
         edge_xy = g.grow(aperture(), 0.4).to_polygons()[0]
@@ -372,9 +381,18 @@ def lip_clearance(layers):
     return float(bound(0))
 
 
+def layer_contact(layers):
+    from . import layer_support
+
+    contact = layer_support.contact(layers)
+    roof_audit.require(not contact["below_60"], f"Low support: {contact}")
+    return contact["minimum"][0]
+
+
 def audit(objects, supports, brim, gcode):
     from .bezel_checks import sliced_mechanics
 
+    roof_audit.require(not any(z>=8 and d>1 for z,d in ceiling.flat_travel(gcode)), "High flat travel")
     labels = {label: (part, origin) for label, (part, origin, *_) in objects.items()}
     paths = profile_paths(gcode, labels)
     cup_layers, = [layers for part, _, layers, _ in objects.values() if part == CUP]
@@ -386,12 +404,13 @@ def audit(objects, supports, brim, gcode):
         stats, _ = ceiling_check(part, layers, supports, feeds, local)
         air = air_check(layers, supports)
         roof_audit.require(stats["passed"] and air["passed"], str(stats["failures"] + air["failures"]))
-        parts[part] = dict(layers=len(layers), air_mm=air["total_mm"],
+        parts[part] = dict(min_contact=layer_contact(layers), layers=len(layers), air_mm=air["total_mm"],
                            weak_mm=stats["longest_weak"]["weak_mm"])
         clearance = ceramic_roads.gaps(layers, part == FACE, positions)
         parts[part]["sphere_gaps"] = clearance
         roof_audit.require(min(clearance["worst_mm"]) > 0, f"Locked pinch: {part} {clearance}")
         if part == CUP:
+            parts[part]["worst_column"] = ceramic_roads.column_stress(layers)
             roof_audit.require(min(clearance["seated_mm"] + clearance["raised_mm"]) >= RIM_MIN,
                                f"Socket rim too close: {clearance}")
             parts[part]["clips"] = clips
@@ -402,7 +421,10 @@ def audit(objects, supports, brim, gcode):
             roof_audit.require(roof_audit.ink(local).distance(roof_audit.ink(layers[.2])) > 5,
                                "Brim near bezel")
             parts[part].update(face_beads(layers, part), clearance_mm=lip_clearance(layers))
-    cup, face = (profiles(paths[part], part) for part in (CUP, FACE))
+    cup = profiles(paths[CUP], CUP)
+    if FACE not in parts:
+        return dict(components=parts)
+    face = profiles(paths[FACE], FACE)
     m = sliced_mechanics(cup, face)
     low, high = min(m["stop_radial_lower_bound_mm"]), max(m["locked_radial_mm"])
     roof_audit.require(.027 <= low <= high <= .031 and m["lock_bias_Nmm"] > 0,

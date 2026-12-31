@@ -98,9 +98,14 @@ class CeramicTest(unittest.TestCase):
         y = sine * np.sqrt(1.5**2 - height**2)
         x = np.sqrt(1.5**2 - height**2 - y**2)
         stops = np.array([[0, 0, -1.5], [-x, y, height], [x, y, height]]) / 1.5
-        for u in cad.SEATS:
+        # All three prototype seats used the horizontal insertion frame.
+        centers = np.array([[0, -28.7756668, 16.1], [17.6803076, -21.317627, 21.1],
+                            [-17.6803076, -21.317627, 21.1]])
+        for u in (centers - cad.C) / 29:
+            normal = ceramic.frame(cad.C, u)[0].T @ u
+            self.assertTrue(np.all(np.linalg.solve(stops.T, normal) > 0))
             with self.subTest(seat=u), self.assertRaisesRegex(ValueError, "stop pivot at mu=0.35"):
-                check.check_load(u, stops)
+                check.equilibrium(stops, normal, 1.)
 
     def test_central_seat_rolls_out_only_under_tangential_force(self):
         # A V and an upper stop hold static weight. Friction toward -Z can
@@ -155,13 +160,19 @@ class CeramicTest(unittest.TestCase):
         self.assertLessEqual(limits["strain_pct"][1], .70)
 
     def test_split_gauge_backbone(self):
-        leaves = [p.buffer(.68) for p in roads.leaf_points(20)]
+        for z, count in [(12, 2), (30, 4)]:
+            with self.subTest(z=z):
+                self.split_at(z, count)
+
+    def split_at(self, z, count):
+        leaves = [p.buffer(.68) for p in roads.leaf_points(z)]
+        self.assertEqual(len(leaves), count)
         body = sh.box(-30, 4, 30, 8)
-        self.assertEqual(roads.gauge_backbone(sh.union_all([body, *leaves]), 20), 1)
+        self.assertEqual(roads.gauge_backbone(sh.union_all([body, *leaves]), z), 1)
         with self.assertRaisesRegex(ValueError, "separate gauge"):
-            roads.gauge_backbone(sh.union_all([body - sh.box(-1, 3, 1, 9), *leaves]), 20)
+            roads.gauge_backbone(sh.union_all([body - sh.box(-1, 3, 1, 9), *leaves]), z)
         with self.assertRaisesRegex(ValueError, "leaf"):
-            roads.gauge_backbone(sh.union_all([body, *leaves[1:]]), 20)
+            roads.gauge_backbone(sh.union_all([body, *leaves[1:]]), z)
 
 
 if __name__ == "__main__":

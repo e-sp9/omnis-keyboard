@@ -24,7 +24,8 @@ def shift(z, direction):
 
 
 def outer_edge(z):
-    return 2.54 - .092 * z
+    # Widen the narrow neck above the shank without moving the throat.
+    return 2.54 - .092 * z + .06 * np.clip((z + 3.05) / 1.4, 0, 1)
 
 
 def socket(cup, center, direction, bias=0.):
@@ -48,7 +49,7 @@ def socket(cup, center, direction, bias=0.):
         return g.section([(throat + .23, y), (edge, y), (edge, back),
                           (throat + .065, back), (throat, back - .19), (throat, y + .40)])
 
-    stations = [-LENGTH, -7.65, -3.65, -1.65, -.65, .9]
+    stations = [-LENGTH, -7.65, -3.65, -3.05, -1.65, -.65, .9]
     leaf = loft(finger, stations)
     w = 5.2
     top = (26.375 if side else 20.6) - origin[2]
@@ -59,7 +60,7 @@ def socket(cup, center, direction, bias=0.):
     full = (12.2 if side else 7.0) - origin[2]
     back = outer + (3.95 if side else 2.868)
     footprint = pad(28.1, back)
-    boss = g.loft(pad(28.1, 30.5 if side else 29.2), low, footprint, full)
+    boss = g.loft(pad(28.1, 30.5 if side else 30.15), low, footprint, full)
     boss += g.prism(footprint, full, top)
 
     def opening(z):
