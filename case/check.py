@@ -1500,6 +1500,8 @@ def main() -> None:
     ap.add_argument("--rear-gcode", type=Path, help="背面5部品、ドラム、レンズ受け、両極の固定溝の造形線も検査する（estimate.py の --work で指定した場所）")
     ap.add_argument("--plate14", type=Path, help="干渉を追加で調べる 14.0 mm 角の右プレート STL（印刷向き）")
     args = ap.parse_args()
+    import rev0
+    rev0.verify()
     stl = args.stl.expanduser().resolve()
     tag = manifest.posture_tag(args.tilt, args.slope)
     suffix = "" if stl == (HERE / "stl").resolve() else "-" + stl.name
@@ -1536,6 +1538,7 @@ def main() -> None:
     from omnis_case import left_checks
     stiffness = left_checks.inspect(rep, p, stl, files, read)
     import corner_fit
+    import pin_fit
     import print_fit
 
     def printed(name):
@@ -1543,7 +1546,9 @@ def main() -> None:
 
     try:
         radial = print_fit.inspect(rep, p, printed)
+        corner_fit.keyboard_stroke(rep, p, stl, files)
         corner_fit.inspect(rep, p, printed, radial)
+        pin_fit.inspect(rep, p, printed)
     except ValueError as error:
         rep.expect(False, f"積層と取付公差の検査　{error}")
     from omnis_case import dial_fit, foam_checks, joint_checks, pad_checks, rear_checks, satellite_checks

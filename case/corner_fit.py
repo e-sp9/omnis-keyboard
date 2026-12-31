@@ -136,7 +136,7 @@ def edge_clearance(p, key, cap, frame, well):
     yaw = np.pi / 4 - np.arccos(p.hole / (p.sw_body * np.sqrt(2)))
     poses = list(cap_fit.ROCK)
     if long:
-        poses += [(x, y, 0) for x, y in ((5, 0), (-5, 0), (0, 5), (0, -5))]
+        poses += EDGE_ROCK
     # Half the coarsest cap layer, independent of the layer phase. The well
     # can also start half a module layer early. The straight bezel throat
     # is already included over its full depth by the axial sweep.
@@ -165,14 +165,74 @@ def edge_clearance(p, key, cap, frame, well):
     return least
 
 
+EDGE_ROCK = ((5, 0, 0), (-5, 0, 0), (0, 5, 0), (0, -5, 0))
+
+
+def printed_hull(raw, name):
+    """Enclose the full thickness of every mid-plane slice in the 06 bed pose."""
+    from manifold3d import Manifold
+    from omnis_case import cap_plates, cap_stand
+
+    bed = cap_stand.to_print(raw, name)
+    bands = cap_plates.coarse_bands(name)
+    points = []
+    z = 0.
+    while z < bed.bounding_box()[5]:
+        coarse = z == 0 or any(lo <= z < hi for lo, hi in bands)
+        end = round(z + (cap_stand.FIRST if coarse else cap_stand.LAYER), 6)
+        for polygon in bed.slice((z + end) / 2).to_polygons():
+            for level in (z, end):
+                points.append(np.column_stack((polygon, np.full(len(polygon), level))))
+        z = end
+    return cap_stand.to_cap(Manifold.hull_points(np.vstack(points)), name)
+
+
+def layer_clearance(p, key, raw, frame, well):
+    """Check ±5° against the whole stroke of the layer-expanded obstacles.
+
+    At the click windows the 0.09 mm registration gauge is relative to the
+    centred switch. The independent switch-seat extrema are still tested
+    at ±3° in edge_clearance. A hull fills the pockets over the bar bosses,
+    so keep the true shell and the phase bound there (edge_clearance).
+    """
+    name = keycaps.kind(key)
+    short = name == "c1"
+    cap = printed_hull(raw, name).rotate((0, 180, key.rot))
+    pivot = np.array([key.u, key.v, p.corner_sink - raw.bounding_box()[2]])
+    body = cap.translate((key.u, key.v, p.corner_sink)).translate(-pivot)
+    least = np.inf
+    for angle in EDGE_ROCK:
+        pose = body.rotate(angle).translate(pivot)
+        gap = pose.min_gap(frame, 2.) - (.09 + .012 if short else .18 + .06)
+        require(gap > 0, f"{key.name} 04b 積層 {angle} 残り {gap:.4f} mm")
+        least = min(least, gap)
+        if short:
+            inside = pose.min_gap(well, 2.) - .012
+            require(inside > 0, f"{key.name} 04a 積層 {angle} 残り {inside:.4f} mm")
+            least = min(least, inside)
+    return least
+
+
 def corner_clearances(rep, p, solid, module, frame):
+    from omnis_case import rear_checks
+
+    keys = list(corner.keys(p))
+    require(len(keys) == 4 and {k.name for k in keys} == {"click1", "click2", "voice", "macro"},
+            "コーナーキー4個の構成")
+    stroke = p.travel_max + p.sw_stem_tol
+    require(stroke >= 3.60 - EPS, "コーナーキーのストローク不足")
+    # Every point of a slab is within half a layer in Z of its mid-plane.
+    # Extend both ends of the continuous reverse sweep by that distance.
+    thick = [rear_checks.travel(m, 2, -stroke - p.layer / 2, p.layer / 2) for m in (frame, module)]
     frame, well = corner_stroke(p, frame), corner_stroke(p, module)
-    for key in corner.keys(p):
-        cap = solid(keycaps.FILES[keycaps.kind(key)]).rotate((0, 180, key.rot))
-        cap = cap.translate((key.u, key.v, p.corner_sink))
+    for key in keys:
+        raw = solid(keycaps.FILES[keycaps.kind(key)])
+        cap = raw.rotate((0, 180, key.rot)).translate((key.u, key.v, p.corner_sink))
         face, inside = edge_clearance(p, key, cap, frame, well)
-        rep.add(f"- {key.name} の端押しで、着座ずれと積層誤差を引いた全ストロークのすき間は"
-                f"04b で {face:.4f} mm、04a で {inside:.4f} mm 以上。")
+        layered = layer_clearance(p, key, raw, *thick)
+        rep.add(f"- {key.name} の全ストロークで、遊びと積層誤差を引いたすき間は"
+                f"04b で {face:.4f} mm、04a で {inside:.4f} mm 以上。"
+                f"±5°の積層断面では {layered:.4f} mm 以上（クリックはスイッチを中央に着座）。")
 
 
 def key_play(p, solid, module, frame, wheel, journal, yaw):
@@ -344,3 +404,31 @@ def inspect(rep, p, solid, radial):
             f"抜け止めの両側で 0.25 mm 以上掛かり、回転時 {gap:.3f} mm、傾き時 {tilt:.3f} mm。")
     rep.add(f"- 05L の板厚 1.44〜1.76 mm で構造干渉なし。1.54／1.62 mm で溝まで {clamp:.3f} mm、"
             f"外形＋0.20 mmで各方向に片寄ったときの軸心の余裕 {margin:.3f} mm。")
+
+
+def keyboard_stroke(rep, p, stl, files):
+    """Require positive distance as well as zero volume, including grazing contact."""
+    from omnis_case import assembly, cap_fit, shell
+
+    require(cap_fit.DOWN >= 3.60 - EPS and len(cap_fit.ROCK) == 5, "押下範囲")
+    for side in assembly.SIDES:
+        lay = assembly.layout(p, side)
+        plate = keycaps.load_stl(stl / files[side + "_plate"])[1]
+        if side == "right":
+            plate = plate.mirror((1, 0, 0))
+        targets = {"plate": shell.to_world(p, lay, plate.translate((0, 0, -p.seat_t)))}
+        if side == "left":
+            for name, label, z in (("left_control_frame", "control_frame", -HEIGHT),
+                                   ("left_corner_module", "corner_module", 0.)):
+                target = keycaps.load_stl(stl / files[name])[1].translate((0, 0, z))
+                targets[label] = geom.move(target, *shell.ball_cup_frame(p, lay))
+        gaps = []
+
+        def compare(label, a, b, *where):
+            hit, gap = cap_fit.spacing(a, b)
+            require(hit < 1e-7 and gap > 0, f"{side} {label} {where} {hit:.6f} mm³ / {gap:.6f} mm")
+            gaps.append(gap)
+
+        cap_fit.edge_fit(side, p, stl, targets, {}, compare)
+        rep.add(f"- {side} 直押し・±3°でプレート、開口部、隣接キーとの全行程の干渉 0.000 mm³、"
+                f"最小すき間 {min(gaps):.4f} mm。")
