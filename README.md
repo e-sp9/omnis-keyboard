@@ -2,7 +2,7 @@
 
 Omnisは、右手でトラックボールを転がしながら、左手でクリックやスクロールができる左右分割キーボードです。左右を肩幅に合わせて置き、手のひらを立てて打てるよう、内側を50°持ち上げました。
 
-![チャコールのOmnis。左手前にスクロールドラムと4個のキー、右手前に直径55 mmのトラックボール](case/preview/hero.jpg)
+![ブラックのOmnis。左手前にスクロールドラムと4個のキー、右手前に直径55 mmのトラックボール](case/preview/hero.jpg)
 
 [設計のねらい](docs/concept.md) ・ [造形と組み立て](case/README.md) ・ [キーの操作](firmware/README.md#通常用の操作) ・ [初回通電検査](firmware/README.md#初回通電検査)
 
@@ -27,9 +27,9 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 
 ## 色と大きさ
 
-ケースから音声入力キーまで、造形する部品はすべて同じ色のマットなPLAで統一します。冒頭はチャコールに光沢のある濃いグレーの球を合わせました。下はオフホワイトにグレーの球（Perixx PERIPRO-304相当）を合わせた例です。どちらもREV.0の形状をMitsubaで描いた完成予想図です。
+ケースから音声入力キーまで、造形する部品はすべて同じ色のマットなPLAで統一します。色はブラックとコットンホワイトの2色です。冒頭のブラックには光沢のある黒い球、下のコットンホワイトにはグレーの球（Perixx PERIPRO-304相当）を合わせました。どちらも、実物の色に近づけてREV.0の形状をMitsubaで描いた完成予想図です。
 
-![オフホワイトのOmnisとグレーのトラックボール](case/preview/hero_off_white.jpg)
+![コットンホワイトのOmnisとグレーのトラックボール](case/preview/hero_cotton_white.jpg)
 
 [着座位置から](case/preview/seat.jpg) ・ [正面](case/preview/front.jpg) ・ [側面](case/preview/side.jpg) ・ [背面](case/preview/rear.jpg) ・ [底面](case/preview/feet.jpg)
 

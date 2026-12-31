@@ -3,8 +3,8 @@
     .venv/bin/python render.py              # すべての図
     .venv/bin/python render.py hero front   # 選んだ図だけ
 
-    hero     左右を並べたチャコールの外観
-    hero_off_white    同じ配置のオフホワイトの外観
+    hero     左右を並べたブラックの外観
+    hero_cotton_white    同じ配置のコットンホワイトの外観
     seat     座った目の高さから
     front    真正面（平行投影）
     trim     アッパーケースのサポートの取り外し方
@@ -45,7 +45,6 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-import trimesh
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
@@ -53,6 +52,7 @@ sys.path.insert(0, str(HERE))
 
 import build  # noqa: E402
 import scene_checks  # noqa: E402
+import studio  # noqa: E402
 from omnis_case import assembly, geom, manifest, parts, shell, workdir  # noqa: E402
 from omnis_case.params import MODEL, Params  # noqa: E402
 
@@ -75,32 +75,19 @@ def _temp() -> Path:
     return _TEMP
 
 
-HERO = dict(gap=39.0, yaw=-6.0, elevation=40.0, distance=430.0, fov=41.5, target=(0.0, 2.0, 38.0),
-            size=(1600, 880), spp=512)
+# 2色とも同じ位置から、長い焦点距離で撮る。
+HERO = dict(gap=44.0, yaw=-6.0, elevation=24.0, distance=1500.0, fov=13.8, target=(0.0, 2.0, 33.0),
+            size=(1600, 900), spp=4096)
 # The seating coordinates also define the eye positions for the light audit.
-SEAT = dict(gap=44.0, yaw=3.0, spp=512, elevation=46.0, distance=490.0, fov=38.0, target=(0.0, 4.0, 34.0), size=(1500, 900))
-
-def plastic(rgb, roughness):
-    return {"type": "principled", "base_color": {"type": "rgb", "value": rgb},
-            "roughness": roughness, "specular": 0.42}
-
-
-def finish(off_white=False):
-    # Linear reflectances. One matte PLA for every printed part, including Voice.
-    return {
-        "pla": plastic([0.63, 0.61, 0.565] if off_white else [0.083, 0.091, 0.104], 0.68),
-        "ball": plastic([0.14, 0.15, 0.16] if off_white else [0.024, 0.027, 0.033], 0.145),
-    }
-
+SEAT = dict(gap=44.0, yaw=3.0, spp=2048, elevation=46.0, distance=490.0, fov=38.0, target=(0.0, 4.0, 34.0), size=(1500, 900))
 
 MATERIALS = {
-    **finish(),
-    "switch": plastic([0.015, 0.017, 0.02], 0.55),
-    "pcb": plastic([0.04, 0.085, 0.076], 0.6),
-    "hardware": plastic([0.34, 0.36, 0.38], 0.34) | {"metallic": 0.8},
-    "pad": plastic([0.20, 0.23, 0.26], 0.5),
-    "foam": plastic([0.01, 0.58, 0.42], 0.93),
-    "desk": {"type": "diffuse", "reflectance": {"type": "rgb", "value": [0.84, 0.85, 0.87]}},
+    **studio.FINISHES["black"],
+    "pcb": studio.plastic([0.04, 0.085, 0.076], 0.6),
+    "hardware": studio.plastic([0.34, 0.36, 0.38], 0.34) | {"metallic": 0.8},
+    "pad": studio.plastic([0.20, 0.23, 0.26], 0.5),
+    "foam": studio.plastic([0.01, 0.58, 0.42], 0.93),
+    "desk": {"type": "diffuse", "reflectance": {"type": "rgb", "value": list(studio.WHITE)}},
 }
 
 GROUP_MATERIAL = {
@@ -130,7 +117,7 @@ def _mi():
     return mi
 
 
-def _shape(name: str, material: str, manifold, smooth: bool) -> dict:
+def _shape(name: str, material: str, manifold) -> dict:
     """形を Mitsuba に渡す。球は面で分けず、なめらかな球として渡す。"""
     if material == "ball":
         bb = manifold.bounding_box()
@@ -138,23 +125,22 @@ def _shape(name: str, material: str, manifold, smooth: bool) -> dict:
         shape = {"type": "sphere", "center": centre, "radius": (bb[3] - bb[0]) / 2}
     else:
         mesh = manifold.to_mesh()
-        tm = trimesh.Trimesh(vertices=np.asarray(mesh.vert_properties)[:, :3],
-                             faces=np.asarray(mesh.tri_verts), process=False)
         path = _temp() / f"{name}.ply"
-        tm.export(path)
-        shape = {"type": "ply", "filename": str(path), "face_normals": not smooth}
+        studio.write_ply(path, *studio.corner_normals(np.asarray(mesh.vert_properties, float)[:, :3],
+                                                      np.asarray(mesh.tri_verts), studio.crease(name)))
+        shape = {"type": "ply", "filename": str(path)}
     shape["bsdf"] = {"type": "ref", "id": f"mat_{material}"}
     return shape
 
 
-def _lights(mi, scale: float, grazing: bool | str = False) -> dict:
+def _grazing_lights(mi, k: float, grazing: bool | str) -> dict:
+    """浅いくぼみや刻印を見せる図の、低い位置からの光。"""
     def panel(origin, target, w, h, radiance):
         to_world = mi.ScalarTransform4f().look_at(origin=origin, target=target, up=[0, 0, 1]) @ \
             mi.ScalarTransform4f().scale([w / 2.0, h / 2.0, 1.0])
         return {"type": "rectangle", "to_world": to_world,
                 "emitter": {"type": "area", "radiance": {"type": "rgb", "value": radiance}}}
 
-    k = scale
     if grazing == "tray":
         return {
             "key": panel([-620, 330, 330], [0, 0, 0], 420, 300, [21*k]*3),
@@ -162,32 +148,24 @@ def _lights(mi, scale: float, grazing: bool | str = False) -> dict:
             "rim": panel([520, 420, 420], [0, 0, 0], 380, 260, [7*k]*3),
             "sky": {"type": "constant", "radiance": {"type": "rgb", "value": [.24*k]*3}},
         }
-    if grazing:
-        # 浅いくぼみの段差に影を落とし、ドームに細長い反射を入れる。
-        return {
-            "key": panel([-360, 100, 140], [0, 0, 52], 440, 78, [42*k, 41*k, 40*k]),
-            "fill": panel([225, -320, 460], [0, 0, 52], 340, 420, [2.4*k, 2.5*k, 2.7*k]),
-            "sky": {"type": "constant", "radiance": {"type": "rgb", "value": [0.09*k]*3}},
-        }
+    # 浅いくぼみの段差に影を落とし、ドームに細長い反射を入れる。
     return {
-        "key": panel([-670, -270, 840], [0, 0, 20], 940, 690, [6.4 * k, 6.4 * k, 6.4 * k]),
-        "fill": panel([710, -400, 410], [0, 0, 20], 470, 540, [2.2 * k, 2.2 * k, 2.25 * k]),
-        "rim": panel([190, 540, 790], [0, 0, 20], 1080, 330, [4.4 * k, 4.4 * k, 4.4 * k]),
-        "sky": {"type": "constant", "radiance": {"type": "rgb", "value": [0.15 * k] * 3}},
+        "key": panel([-360, 100, 140], [0, 0, 52], 440, 78, [42*k, 41*k, 40*k]),
+        "fill": panel([225, -320, 460], [0, 0, 52], 340, 420, [2.4*k, 2.5*k, 2.7*k]),
+        "sky": {"type": "constant", "radiance": {"type": "rgb", "value": [0.09*k]*3}},
     }
 
 
-def _tonemap(linear: np.ndarray, exposure: float) -> Image.Image:
-    x = np.clip(linear[..., :3] * exposure, 0.0, None)
-    x = x / (1.0 + 0.18 * x)                        # 明るい所をゆるく抑える
-    srgb = np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.power(x, 1 / 2.4) - 0.055)
-    return Image.fromarray((np.clip(srgb, 0, 1) * 255 + 0.5).astype(np.uint8))
-
-
 def shoot(items, origin, target, size, spp: int, fov: float = 20.0, ortho_width: float | None = None,
-          desk: str = "desk", light: float = 1.0, exposure: float = 1.0, up=(0, 0, 1), grazing: bool | str = False,
-          off_white: bool = False) -> Image.Image:
-    """(名前, 材質, 形) の一覧を、決めたカメラで描く。ortho_width を渡すと平行投影。"""
+          desk: str = "ground", light: float = 1.0, exposure: float = 1.0, up=(0, 0, 1), grazing: bool | str = False,
+          finish: str = "black") -> Image.Image:
+    """(名前, 材質, 形) の一覧を、決めたカメラで描く。ortho_width を渡すと平行投影。
+
+    finish は樹脂の色と、その色に合わせた背景、灯り、露出の組。desk="paper" は
+    組み立てと断面の説明図で、黒い樹脂の奥まで見えるように露出を上げる。
+    """
+    look = studio.SETS[finish]
+    exposure *= look["exposure"] * (1.3 if desk == "paper" else 1.0)
     mi = _mi()
     to_world = mi.ScalarTransform4f().look_at(origin=list(origin), target=list(target), up=list(up))
     film = {"type": "hdrfilm", "width": size[0], "height": size[1], "rfilter": {"type": "gaussian"}}
@@ -199,22 +177,32 @@ def shoot(items, origin, target, size, spp: int, fov: float = 20.0, ortho_width:
         sensor = {"type": "orthographic",
                   "to_world": to_world @ mi.ScalarTransform4f().scale([half, half, 1.0]),
                   "film": film, "sampler": {"type": "independent"}}
-    scene = {"type": "scene", "integrator": {"type": "path", "max_depth": 7}, "sensor": sensor}
-    for name, bsdf in (MATERIALS | finish(off_white)).items():
+    scene = {"type": "scene", "integrator": {"type": "path", "max_depth": 8}, "sensor": sensor}
+    for name, bsdf in (MATERIALS | studio.FINISHES[finish]).items():
         scene[f"mat_{name}"] = dict(bsdf)
+    scene["mat_ground"] = {"type": "diffuse", "reflectance": {"type": "rgb", "value": list(look["ground"])}}
+    frame = studio.facing(mi, origin, target, up)
     # Keep the dimension labels and the underside views clear of the desk.
     if origin[2] > target[2]:
-        scene["floor"] = {"type": "rectangle", "to_world": mi.ScalarTransform4f().scale([4000.0, 4000.0, 1.0]),
-                          "bsdf": {"type": "ref", "id": f"mat_{desk}"}}
+        scene["floor"] = studio.sweep(mi, _temp() / "sweep.ply", frame) | {"bsdf": {"type": "ref", "id": f"mat_{desk}"}}
     else:
         normal = geom.unit(np.array(origin) - target)
         centre = np.array(target) - normal * 250
         plane = mi.ScalarTransform4f().look_at(origin=list(centre), target=list(target), up=list(up))
         scene["paper"] = {"type": "rectangle", "to_world": plane @ mi.ScalarTransform4f().scale([500, 500, 1]),
-                          "emitter": {"type": "area", "radiance": {"type": "rgb", "value": [1.04, 1.05, 1.06]}}}
-    scene.update(_lights(mi, light, grazing))
+                          "emitter": {"type": "area", "radiance": {"type": "rgb", "value": [0.90, 0.90, 0.90]}}}
+        if abs(origin[2] - target[2]) < 1e-6:       # 真横から見ると床は線になって写らない。照り返しだけを足す
+            scene["floor"] = {"type": "rectangle", "to_world": frame @ mi.ScalarTransform4f().scale([700, 240, 1]),
+                              "bsdf": {"type": "ref", "id": f"mat_{desk}"}}
+        else:                                       # 下から見上げるときは、灯りも下へ回す
+            frame = mi.ScalarTransform4f().translate([0, 0, 2 * float(target[2])]) @ frame @ \
+                mi.ScalarTransform4f().rotate([0, 1, 0], 180)
+    if grazing:
+        scene.update(_grazing_lights(mi, light, grazing))
+    else:
+        scene.update(studio.lights(mi, frame, {k: v * light for k, v in look["gains"].items()}))
     for name, material, manifold in items:
-        scene[name] = _shape(name, material, manifold, False)
+        scene[name] = _shape(name, material, manifold)
     loaded = mi.load_dict(scene)
     acc, done, seed = None, 0, 0
     while done < spp:          # 一度に描く回数を抑え、メモリを使い切らないようにする
@@ -223,7 +211,7 @@ def shoot(items, origin, target, size, spp: int, fov: float = 20.0, ortho_width:
         acc = img * n if acc is None else acc + img * n
         done += n
         seed += 1
-    return _tonemap(acc / spp, exposure)
+    return Image.fromarray(studio.develop(acc / spp, exposure))
 
 
 # ---- 並べ方 ---------------------------------------------------------------------
@@ -284,7 +272,7 @@ def _orbit(cfg: dict) -> tuple:
 
 def view(p: Params, cfg: dict) -> Image.Image:
     return shoot(pair(p, cfg["gap"], cfg.get("yaw", 0.0)), _orbit(cfg), cfg["target"], cfg["size"], cfg["spp"],
-                 fov=cfg["fov"], off_white=cfg.get("off_white", False))
+                 fov=cfg["fov"], finish=cfg.get("finish", "black"))
 
 
 def _font(size: int) -> ImageFont.ImageFont:
@@ -368,7 +356,7 @@ def front(p: Params, spp: int | None = None) -> Image.Image:
                                  reach=lambda s: max(-lo[0], hi_r[0]) + 7.0 + pad / s,
                                  top=lambda s: hi[2] + 22.0 + 30.0 / s, bottom=lambda s: -7.0 - 42.0 / s)
     img = shoot(items, (0.0, -900.0, centre_z),
-                (0.0, 0.0, centre_z), size, spp or 256, ortho_width=width)
+                (0.0, 0.0, centre_z), size, spp or 1024, ortho_width=width, exposure=1.25)
     scale = size[0] / width
 
     def px(x: float, z: float) -> tuple[float, float]:
@@ -403,8 +391,8 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
     size, width, centre_z = _fit((1500, 680), 200.0, 36.0,
                                  reach=lambda s: (hi[1] - lo[1]) / 2.0 + 7.0 + pad / s,
                                  top=lambda s: hi_all[2] + 28.0 / s, bottom=lambda s: -7.0 - 42.0 / s)
-    img = shoot(items, (900.0, mid_y, centre_z), (0.0, mid_y, centre_z), size, spp or 256,
-                ortho_width=width)
+    img = shoot(items, (900.0, mid_y, centre_z), (0.0, mid_y, centre_z), size, spp or 1024,
+                ortho_width=width, exposure=1.25)
     scale = size[0] / width
 
     def px(y: float, z: float) -> tuple[float, float]:
@@ -417,7 +405,7 @@ def side(p: Params, spp: int | None = None) -> Image.Image:
     footer = "高さは左がキーキャップ込み、右がケースのみ。底面からM2ネジで固定します。"
     _dimension(draw, px(lo[1] - 7, 0), px(lo[1] - 7, hi_all[2]), f"{hi_all[2]:.1f} mm", font)
     _dimension(draw, px(hi[1] + 7, 0), px(hi[1] + 7, hi[2]), f"{hi[2]:.2f} mm", font, side="right")
-    framed = Image.new("RGB", (img.width, img.height + 53), (243, 242, 240))
+    framed = Image.new("RGB", (img.width, img.height + 53), img.getpixel((0, 0)))
     framed.paste(img, (0, 0))
     ImageDraw.Draw(framed).text(
         (img.width / 2, img.height + 26), footer, font=jp_font(24), fill=(40, 40, 40), anchor="mm"
@@ -437,7 +425,7 @@ def detail(p: Params, side: str, spp: int | None = None) -> Image.Image:
     cx, cy, cz = (lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0
     target = (cx + sign * 8.0, cy - 8.0, cz + 2.0)
     origin = (cx + sign * 175.0, cy - 165.0, cz + 110.0)
-    return shoot(items, origin, target, (1200, 900), spp or 256, fov=38.0)
+    return shoot(items, origin, target, (1200, 900), spp or 1024, fov=38.0)
 
 
 def _flat_plate(p: Params, side_name: str) -> list[tuple[str, str, object]]:
@@ -473,7 +461,7 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
                 m = m.mirror((1.0, 0.0, 0.0)).translate((shift, 0.0, 0.0))
             items.append((f"{side_name}_{name}", material, m))
     decks = shoot(
-        items, (0.0, 2.3, 900.0), (0.0, 2.3, 0.0), (1500, 720), spp or 256, ortho_width=236.0, up=(0, 1, 0)
+        items, (0.0, 2.3, 900.0), (0.0, 2.3, 0.0), (1500, 720), spp or 1024, ortho_width=236.0, up=(0, 1, 0)
     )
     from omnis_case import section_views as v
 
@@ -501,8 +489,11 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
                     visible = body ^ view
                     if not visible.is_empty():
                         closeup.append((k, GROUP_MATERIAL[k], visible))
-        image = shoot(closeup, centre - 300 * r[:, 2], centre, (524, 352), spp or 128,
-                      ortho_width=126, up=r[:, 1])
+        lift = np.array([0, 0, 200.0])          # 床に部品の影を落とさない
+        closeup = [(k, material, body.translate(lift)) for k, material, body in closeup]
+        centre = centre + lift
+        image = shoot(closeup, centre - 300 * r[:, 2], centre, (524, 352), spp or 512,
+                      ortho_width=126, up=r[:, 1], exposure=1.3)
         im.paste(image, (113 + i * 750, 740))
         v.words(im, (375 + 750 * i, 1104), label, 22, anchor="mt")
     return im
@@ -534,8 +525,8 @@ def feet(p, stl, spp):
             # パーツは組立座標なので、右のSTLと同じ向きに鏡映してから裏返す。
             for name, material, m in (("pads", "pad", pads), ("screws", "hardware", bolts)):
                 items.append((name, material, m.mirror((1, 0, 0)).rotate((180, 0, 0)).translate((dx, 0, 52))))
-    return shoot(items, (0, -175, 440), (0, 4.8, 52), (1720, 790), spp or 192,
-                 ortho_width=238, exposure=1.25, grazing=True)
+    return shoot(items, (0, -175, 440), (0, 4.8, 52), (1720, 790), spp or 768,
+                 ortho_width=238, exposure=1.6, grazing=True)
 
 
 def io_meshes(p, stl, side):
@@ -598,7 +589,7 @@ def rear(p, stl, spp):
             stage = rear_stage(h, plugged=j == 1 and i == 1)
             stage = [(key, mat, m.translate((0, 0, height))) for key, mat, m in stage]
             view = shoot(
-                stage, target + offset, target, (694, 324), spp or 256, ortho_width=38, exposure=1.4
+                stage, target + offset, target, (694, 324), spp or 1024, ortho_width=38, exposure=2.0
             )
             out.paste(view, (x, 205 + 341 * j))
     return out
@@ -656,7 +647,7 @@ def parts_sheet(p: Params, spp: int | None = None, *, stl=HERE / "stl", files=No
         centre = bounds.mean(0) - [0, 0, bounds[0, 2]]
         width = 1.65 * np.linalg.norm(np.ptp(bounds, axis=0))
         image = shoot([("piece", material, piece)], centre + np.array([220, -290, 290]), centre,
-                      (388, 241), spp or 96, ortho_width=width)
+                      (388, 241), spp or 384, ortho_width=width)
         img.paste(image, (x + 6, y + 4))
         side = "左" if name.startswith("left_") else "右" if name.startswith("right_") else ""
         part = name.split("_", 1)[1] if side else name
@@ -696,7 +687,7 @@ def foam_sheet(p, stl, spp):
                 caption = f"Base interior    /    {region.area:.0f} mm² taped"
             v.words(page, (x+350, y+16), f"{side.upper()}     /     {caption}", 24, anchor="mm")
             camera = np.array(centre) + (0, -26, 300)
-            page.paste(shoot(items, camera, centre, (714, 518), spp or 128,
+            page.paste(shoot(items, camera, centre, (714, 518), spp or 512,
                              ortho_width=width, up=(0, 1, 0)), (x, y+44))
     return page
 
@@ -712,10 +703,10 @@ def tray_view(stl, spp):
     for i, place in enumerate(tray.seats()):
         items.append((f"cap_{i}", "pla", place.cap(caps[place.kind]).translate((-64, 0, 0))))
     return shoot(items, (0, -248, 294), (0, -6, 3), (2080, 1040), spp or 1024,
-                 fov=40.5, exposure=.86, grazing="tray")
+                 fov=40.5, exposure=1.2, grazing="tray")
 
 
-VIEWS = ("keycap_tray", "hero", "hero_off_white", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "foam", "parts", "sections", "trim", "battery", "bezel", "ears")
+VIEWS = ("keycap_tray", "hero", "hero_cotton_white", "left", "right", "seat", "front", "rear", "side", "feet", "layout", "foam", "parts", "sections", "trim", "battery", "bezel", "ears")
 
 
 def main() -> None:
@@ -747,8 +738,8 @@ def main() -> None:
         print(f"  {name}  {img.width} × {img.height}")
 
     for name in wanted:
-        if name in ("hero", "hero_off_white"):
-            cfg = dict(HERO, spp=args.spp or HERO["spp"], off_white=name == "hero_off_white")
+        if name in ("hero", "hero_cotton_white"):
+            cfg = dict(HERO, spp=args.spp or HERO["spp"], finish="black" if name == "hero" else "cotton_white")
             save(view(p, cfg), f"{name}.jpg")
         elif name in ("left", "right"):
             save(detail(p, name, args.spp), f"{name}.jpg")
@@ -769,11 +760,11 @@ def main() -> None:
         elif name == "bezel":
             from omnis_case import bezel_views
             for sheet, file in bezel_views.render(populated(p, "right", look=True), shoot,
-                                                  MATERIALS, GROUP_MATERIAL, args.spp or 128):
+                                                  MATERIALS, GROUP_MATERIAL, args.spp or 512):
                 save(sheet, file)
         elif name == "battery":
             from omnis_case import battery_views
-            for file, sheet in battery_views.render(p, shoot, MATERIALS, args.spp or 96):
+            for file, sheet in battery_views.render(p, shoot, MATERIALS, args.spp or 384):
                 save(sheet, file)
         elif name == "sections":
             from check import load_manifold
