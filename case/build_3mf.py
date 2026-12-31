@@ -1163,6 +1163,9 @@ def verify(folder, p, files, stl, *, strict=False, estimates=None):
 
     with ProcessPoolExecutor(max_workers=3) as pool:
         for name, results, summary in pool.map(verify_plate, ((folder, k, p, stl) for k in PLATES)):
+            project = folder / f"{name}.3mf"
+            if manifest.digest(project) in estimate.TRAVEL_REFERENCES:
+                summary["timing"] = estimate.plate_timing(project, workdir.scratch("roundtrip", name))
             report[name] = summary
             parts.extend(results)
     audit_parts(parts, files, p)
