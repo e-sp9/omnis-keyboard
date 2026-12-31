@@ -83,7 +83,7 @@ def kit(stage, diagram=False):
         ]:
             ms.append((color, place(m, 14.5, 50.5, a0, shift, run)))
     if angle is not None:
-        ms.append(("body", flip(lid(), angle)))
+        ms.append(("body", flip(lid("left"), angle)))
     return ms
 
 

@@ -69,6 +69,9 @@ PLATES = {
 
 ACCESSORIES = {tray.PROJECT: row(tray.PART)}
 TRAYS = (tray.PART, tray.FIT)
+LID = "left_battery_cap"
+LID_ITEMS = row(LID)
+LID_SURFACE = {"wall_loops": "0", "bottom_surface_pattern": "concentric"}
 CORNER_45C = "04a_left_corner_module_45C"
 CORNER_ITEMS = PLATES["04a_left_corner_module"]
 
@@ -76,6 +79,11 @@ CORNER_ITEMS = PLATES["04a_left_corner_module"]
 LATCH_45C = "left_upper_latch_4parts_45C"
 LATCH_ITEMS = [("left_control_frame", 48, 48), ("left_corner_module", 48, 125),
                ("left_corner_bridge", 118, 40), ("left_corner_latch", 118, 75)]
+
+
+def lid_presets():
+    return (walls(LID_ITEMS) | dict(curr_bed_type=cap_plates.BED, enable_support="0"),
+            cap_plates.FILAMENT, {})
 
 
 def corner_presets(pilot_d, items=CORNER_ITEMS):
@@ -232,6 +240,8 @@ def apply_presets(settings, groups, *, journal=False):
 
 
 def object_settings(part, values, items=None):
+    if part == LID:
+        return values | dict(seam_position="back", seam_gap="0%")
     if part == SMALL:
         return estimate.reinforcement(part) | estimate.KEY_SETTINGS | {"initial_layer_speed": values["initial_layer_speed"]}
     if part in TRAYS:
@@ -303,6 +313,11 @@ def walls(items, pilot_d=DEFAULT.insert_hole_d):
     if items == LATCH_ITEMS:
         return walls(row(BEZEL), pilot_d)
     require(all(estimate.reinforcement(name, pilot_d) == settings for name, _, _ in items), "Mixed presets")
+    if part == LID:
+        # A1 mini reports traditional timelapse warnings even when the
+        # result JSON is clean. Keep a smooth timelapse tower on both plates.
+        settings.update(resolution="0.001", enable_arc_fitting="0", initial_layer_line_width="0.5",
+                        timelapse_type="1", enable_prime_tower="1", prime_tower_width="6", prime_tower_brim_width="0")
     if part == BEZEL:
         settings.update(bottom_shell_layers="10", seam_gap="0%", outer_wall_line_width="0.52", resolution="0.001",
                         enable_arc_fitting="0", overhang_1_4_speed="40", overhang_2_4_speed="30",
@@ -392,10 +407,17 @@ def enforcers(part, inset=1.):
         yield "6", "Wing", (69, -15.6, 68.9), (22, 18.8, 10)
 
 
-def add_enforcers(part, mesh_root, parent, obj, path, uid):
+def volumes_for(part):
+    if part == LID:
+        # 03c uses IDs 1..12 for its six bodies and parents.
+        yield "13", "OMNIS", (19, 0, .1), (10, 30, .2)
+    yield from enforcers(part)
+
+
+def add_volumes(part, mesh_root, parent, obj, path, uid):
     import trimesh
 
-    for vid, name, (x, y, z), size in enforcers(part):
+    for vid, name, (x, y, z), size in volumes_for(part):
         box = trimesh.creation.box(size)
         resource = ET.SubElement(mesh_root.find("resources"), "object",
                                  {"id": vid, P_UUID: uid("mesh/" + name), "type": "model"})
@@ -412,6 +434,10 @@ def add_enforcers(part, mesh_root, parent, obj, path, uid):
         volume = ET.SubElement(obj, "part", id=vid, subtype="support_enforcer", uuid=uid(name))
         ET.SubElement(volume, "metadata", key="name", value=name)
         ET.SubElement(volume, "metadata", key="matrix", value=f"1 0 0 {x} 0 1 0 {y} 0 0 1 {z} 0 0 0 1")
+        if part == LID:
+            volume.set("subtype", "modifier_part")
+            for key, value in LID_SURFACE.items():
+                ET.SubElement(volume, "metadata", key=key, value=value)
         ET.SubElement(volume, "mesh_stat", face_count="12")
 
 
@@ -526,6 +552,10 @@ def project_entries(raw, name, items, pilot_d):
         require(items == CUP_ITEMS, "Replacement cup contents")
         apply_presets(settings, cup_presets())
         settings.update(wipe_tower_x=["135"], wipe_tower_y=["135"])
+    if part == LID:
+        settings.update(wipe_tower_x=["146"], wipe_tower_y=["145"])
+    if items == LID_ITEMS:
+        apply_presets(settings, lid_presets())
     if name in (CORNER_45C, LATCH_45C):
         require(items == (LATCH_ITEMS if name == LATCH_45C else CORNER_ITEMS), "Corner plate contents")
         apply_presets(settings, corner_presets(pilot_d, items))
@@ -602,7 +632,7 @@ def project_entries(raw, name, items, pilot_d):
             ET.SubElement(obj, "metadata", key=key, value=value)
         for node in (obj, volume):
             node[:] = sorted(node, key=lambda child: (child.tag != "metadata", child.get("key", "")))
-        add_enforcers(part, mesh_root, parent, obj, path, uid)
+        add_volumes(part, mesh_root, parent, obj, path, uid)
         entries[path] = xml(mesh_root)
         config.append(obj)
 
@@ -661,7 +691,7 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
     storage = part in TRAYS
     fast = caps and not journal
     require(not corner_45c or items in (CORNER_ITEMS, LATCH_ITEMS), "Corner plate contents")
-    polyterra = fast or storage or items in (KEY_ITEMS, CUP_ITEMS) or corner_45c
+    polyterra = fast or storage or items in (KEY_ITEMS, CUP_ITEMS, LID_ITEMS) or corner_45c
     for key, value in dict(values, printer_settings_id=estimate.MACHINE, print_settings_id=estimate.PROCESS,
                            filament_settings_id=[cap_plates.MATERIAL if polyterra else estimate.FILAMENT],
                            filament_colour=[cap_plates.CHARCOAL if polyterra else FILAMENT_COLOUR]).items():
@@ -677,6 +707,8 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
             require(settings["wipe_tower_x"] == settings["wipe_tower_y"] == ["135"], "Tower position")
         elif corner_45c:
             groups = corner_presets(pilot_d, items)
+        elif items == LID_ITEMS:
+            groups = lid_presets()
         elif items == KEY_ITEMS:
             groups = key_presets()
         else:
@@ -726,11 +758,14 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
         component, *boxes = root.findall(f".//{{*}}object[@id='{oid}']/{{*}}components/{{*}}component")
         body, *volumes = config.findall(f"object[@id='{oid}']/part")
         require(body.get("id") == component.get("objectid"), "Missing body")
-        for box, volume, (vid, _, xyz, size) in zip(boxes, volumes, enforcers(part), strict=True):
+        for box, volume, (vid, _, xyz, size) in zip(boxes, volumes, volumes_for(part), strict=True):
             import numpy as np
 
             require(box.get("objectid") == volume.get("id") == vid and
-                    volume.get("subtype") == "support_enforcer", "Enforcer link")
+                    volume.get("subtype") == ("modifier_part" if part == LID else "support_enforcer"),
+                    "Volume link")
+            if part == LID:
+                require(LID_SURFACE.items() <= metadata(volume).items(), "Logo modifier")
             model = ET.fromstring(entries[box.get(P_PATH).lstrip("/")])
             mesh = model.find(f".//{{*}}object[@id='{vid}']/{{*}}mesh")
             points = np.array([[float(v.get(k)) for k in "xyz"] for v in mesh.find("{*}vertices")])
@@ -862,7 +897,11 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False):
     variable = host in VARIABLE
     boxes = list(enforcers(host))
     require(info["outside"] == "false" and info["support_used"] == str(bool(boxes)).lower(), "Bed or support")
-    if host in (*CUPS, BEZEL, SMALL, "left_corner_module"):
+    if host == LID:
+        require(not plate.findall(".//warning"), "Battery plate warning")
+        modifier, = ET.fromstring(z.read(CONFIG)).findall("object/part[@subtype='modifier_part']")
+        require(LID_SURFACE.items() <= metadata(modifier).items(), "Lost logo modifier")
+    if host in (*CUPS, BEZEL, SMALL, "left_corner_module", LID):
         # The CLI serializes config objects in either order. Match by name,
         # then independently verify instance IDs and real layer heights.
         configs = [metadata(obj) for obj in ET.fromstring(z.read(CONFIG)).findall("object")]
@@ -894,7 +933,7 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False):
     supports = defaultdict(list)
     gcode = z.read("Metadata/plate_1.gcode").decode()
     expected = walls(items, p.insert_hole_d)
-    if items in (KEY_ITEMS, CUP_ITEMS) or corner_45c:
+    if items in (KEY_ITEMS, CUP_ITEMS, LID_ITEMS) or corner_45c:
         from omnis_case import cap_roads
         cap_roads.check_bed_cycle(gcode)
         expected.update(hot_plate_temp="45", hot_plate_temp_initial_layer="45",
@@ -920,7 +959,7 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False):
     tower = defaultdict(list)
 
     def collect(label, level, a, b, width, feature, feed):
-        if feature == "Prime tower" and (items in (KEY_ITEMS, CUP_ITEMS) or corner_45c):
+        if feature == "Prime tower" and (items in (KEY_ITEMS, CUP_ITEMS) or corner_45c or host == LID):
             tower[level].append((a, b, width, feature))
             return
         if feature == "Brim":
@@ -972,10 +1011,13 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False):
     else:
         require(not boxes, "Missing local support")
         audit = estimate.verify_support(z, **estimate.support_options(part for part, _, _ in items))
-    if corner_45c or items == CUP_ITEMS:
+    if corner_45c or items == CUP_ITEMS or host == LID:
         from omnis_case import layer_support
         require(tower and all(130 < pt[1] < 175 and 5 < pt[0] < 175
                               for lines in tower.values() for a, b, *_ in lines for pt in (a, b)), "Tower clearance")
+        if host == LID:
+            require(all(pt[0] > 143 for lines in tower.values() for a, b, *_ in lines for pt in (a, b)),
+                    "Battery tower clearance")
         contacts = []
         groups = [(n, group) for n, _, group, _ in objects.values()]
         if tower:
@@ -996,6 +1038,9 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False):
         for group in [tower] + [obj[2] for obj in objects.values()]:
             require(sorted(group) == [i / 5 for i in range(1, 15)], "Missing key or tower layers")
             require(not layer_support.contact(group)["below_60"], "Low layer contact")
+    if host == LID:
+        from omnis_case import battery_logo_checks
+        audit.update(battery_logo_checks.first_layer(layers[.2]))
     if host in CUPS:
         from omnis_case import bezel_roads
         audit["bayonet"] = bezel_roads.audit(objects, supports, brim, gcode)
@@ -1567,6 +1612,10 @@ def replacement(path, stl, p, verify_only, *, name, items):
                 if "m2_clearance_mm" in metrics:
                     print(part, "M2", metrics["m2_clearance_mm"])
             print("04L pin diameters by layer (mm)", lines["corner_pin_diameters_mm"])
+        elif items == LID_ITEMS:
+            require(not results[0][1]["unanchored_ends"], "Unsupported lid bridge")
+            check_walls(results, stl, strict=True)
+            print(report)
         else:
             report["diameters_mm"] = [lines["key_diameters_mm"] for _, lines in results]
         if not verify_only:
@@ -1714,6 +1763,7 @@ def main():
     options.add_argument("--left-upper-latch-45c", type=Path, help="build and slice all four upper latch parts at 45 °C")
     options.add_argument("--right-ball-cup-45c", type=Path, help="build and audit one cup on Smooth PEI at 45 °C")
     options.add_argument("--left-corner-45c", type=Path, help="build and slice 04a on Smooth PEI at 45 °C")
+    options.add_argument("--left-battery-cap-45c", type=Path, help="build and audit the left lid on Smooth PEI at 45 °C")
     options.add_argument("--plate-keys", type=Path, help="build and slice six replacement plate keys")
     options.add_argument("--voice-journal", type=Path, help="build and slice a separate Voice + journal plate")
     parser.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
@@ -1727,7 +1777,7 @@ def main():
     # --keycap-tray can consume the single STL emitted by build.py --keycap-tray.
     reference = STL if args.keycap_tray and not (stl / manifest.NAME).exists() else stl
     _, p, files = manifest.load_intact_set(reference, None, None)
-    fingerprints = {3.22: "a88fc29c2d70", 3.24: "7314494a48e3", 3.25: "914c9c2b1d3b"}
+    fingerprints = {3.22: "131cbdcfbe4c", 3.24: "e1596867a818", 3.25: "5f2c74cb02c7"}
     require(manifest.fingerprint(reference, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:
@@ -1762,6 +1812,10 @@ def main():
         if args.render_preview:
             parser.error("--left-corner-45c is separate from production preview and wall checks")
         return left_corner_45c(args.left_corner_45c, stl, p, args.verify)
+    if args.left_battery_cap_45c:
+        if args.render_preview or args.strict_walls:
+            parser.error("--left-battery-cap-45c is separate from production preview and wall checks")
+        return replacement(args.left_battery_cap_45c, stl, p, args.verify, name=LID + "_45C", items=LID_ITEMS)
     if args.plate_keys:
         if args.render_preview or args.strict_walls:
             parser.error("--plate-keys is separate from production preview and wall checks")

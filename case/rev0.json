@@ -1,7 +1,7 @@
 {
   "core": {
     "stl/left_base.stl": "bcb519bf5862f1c8755768ba404b6724a9b3b3d4527046e28d68d8446060e3ab",
-    "stl/left_battery_cap.stl": "3f20e1e8bc3c53bea872327bb3c39bf42018ebe02242bc23b7c0c23d8b85fa8c",
+    "stl/left_battery_cap.stl": "3f425dfc7b84b125d53b553f9352f913b369869b48ae748b0fc77ae29e1cfbec",
     "stl/left_battery_leaf.stl": "66fbd55f3a98d7ec5f6993b03a04e33860cfab03e5e8ddde94cfeff311de465b",
     "stl/left_battery_roof.stl": "4475427c738d5222288cd43d21c0a46adcb299822b07dd042232f78b7dc4a2dc",
     "stl/left_foot.stl": "d15b1aaa24a41a77bcf321ccbb5b12759d8c95de5365f3e3a32414e8c3f8a633",
@@ -20,7 +20,7 @@
     "3mf/02b_right_plate.3mf": "756edca79e901285cb52aa269562ab1edac2aa16ccabfc69508d4e746f347595",
     "3mf/03a_left_bottom.3mf": "deda2a05b2fc8a1887242dfc4c823bdb9864bede98d5e7b60b2fe7344da441fb",
     "3mf/03b_right_bottom.3mf": "d506fc24254e237a280599e5bebdaee64cdd0eadcc9e44da5ceaddc325965d80",
-    "3mf/03c_battery_parts.3mf": "9831d775b5bd285a3f46d83559e69aa1f4e8539d04536dbbc4aef8e99321aebb",
+    "3mf/03c_battery_parts.3mf": "ac7ce524db93e012a3bc35f42a65e2dc8928e25d617f14b0eb46890bbd691162",
     "3mf/05_right_trackball.3mf": "b835a0eb5bbbf2351f73540fe8c03cc880baea196f21a968ff72c8366415a223",
     "foam/left_floor.svg": "6f414ae2c41d74a402779bf09491c776d5d056e9b16052cec8ccc46f66bd8d5b",
     "foam/left_plate.svg": "2c6ce991c81e9f471d23d25bdde07164dc369bb7c9ce157d8add8aea0034368d",
@@ -28,7 +28,7 @@
     "foam/right_plate.svg": "4fabbc82568ffb03c310e8ba436b9b7a82e7049b321b378a8c119d91f372f008"
   },
   "other": {
-    "stl/build.json": "c077b5e224561ee7647417ad4ca3e3db433cf45dbb06d64b4c89fc115d03b191",
+    "stl/build.json": "e13fb746e2ace96597f59046048bf9c697572997c0d32ea63530322eb9c565a6",
     "stl/keycap_1u.stl": "4267ebafb624d6a7e7ca1d2d335e7cc53755565664f9341d5eb830f1b35a7c86",
     "stl/keycap_home.stl": "e43a81bc315fcc9802517cb209b0858a4448da04d7abb8ca48ce179219a8021a",
     "stl/keycap_macro.stl": "5270de62a13623493f88f4030336d2aa98e7a1f2ccdb862fe94a1ca92b891e57",

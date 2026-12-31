@@ -153,7 +153,7 @@ def slope_test():
     return high < low
 
 
-def door(frame):
+def door(frame, cover):
     delta = catch()
     worst = peak = 0.0
     gap = 5.0
@@ -164,7 +164,7 @@ def door(frame):
         angle = min(i, 154) * 0.1
         travel = max(0, delta(angle) + 0.00005)
         blade = bent(travel) if travel else leaf()
-        cap = flip(lid(), angle, 0, max(0, i - 154) * 0.1)
+        cap = flip(cover, angle, 0, max(0, i - 154) * 0.1)
         gap = min(gap, cap.min_gap(legends, 5))
         peak = max(peak, travel)
         worst = max(worst, *(hit(cap, m) for m in rigid + [blade]))
@@ -304,7 +304,7 @@ def assembled(rep, p, lay, h):
         screws=screws(),
         **wires,
         roof=roof(),
-        cap=lid(),
+        cap=lid(lay.side),
         leaf=bent(catch()(0) + 0.00005),
     )
     conductors = dict(
@@ -425,10 +425,10 @@ def assembled(rep, p, lay, h):
     return obstacles | wires | {"antenna": antenna}
 
 
-def inspect(rep, p, halves):
+def inspect(rep, p, halves, left_cap):
     surroundings = [assembled(rep, p, lay, h) for lay, h in halves]
     frame = coupon()
-    worst, peak, gap = door(frame)
+    worst, peak, gap = door(frame, left_cap)
     rep.expect(gap >= 0.30, f"蓋と極性表示のすき間 {gap}")
     rep.expect(
         worst < EPS and 0.9 < peak < 1.3, f"蓋と板ばねの干渉 {worst}、たわみ {peak}"
