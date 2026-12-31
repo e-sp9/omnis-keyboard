@@ -1,15 +1,16 @@
-//! Runs `device/src/keys.rs`, `studio.rs` and `radio.rs` on the host: the
-//! matrix of the left hand, the queues, `resolve` and RMK's keyboard, up to the
-//! reports that a USB and a BLE host read, and Omnis Studio at any of its
+//! Runs `device/src/keys.rs`, `studio.rs`, `radio.rs` and `usb.rs` on the host:
+//! the matrix of the left hand, the queues, `resolve` and RMK's keyboard, up to
+//! the reports that a USB and a BLE host read, and Omnis Studio at any of its
 //! interfaces. The pins and the lamp are stand-ins, and so is RMK, which
 //! `rmk.rs` cuts down to what its version 0.9.0 does with these keys. In
-//! `air.rs` is a Bluetooth controller.
+//! `air.rs` is a Bluetooth controller, and in `cable.rs` a USB driver.
 //! Time is that of embassy's mock clock, so a run is the same every time.
 extern crate self as embassy_nrf;
 extern crate self as rmk;
 
 mod air;
 mod board;
+mod cable;
 #[path = "../../../device/src/keys.rs"]
 mod keys;
 mod light;
@@ -20,6 +21,8 @@ mod radio;
 mod stand_in;
 #[path = "../../../device/src/studio.rs"]
 mod studio;
+#[path = "../../../device/src/usb.rs"]
+mod usb;
 pub use stand_in::*;
 
 use core::{
@@ -50,7 +53,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
     task::Wake,
 };
-use studio::{Link, Way};
+use studio::{Link, Message, Way};
 use types::{
     action::KeyAction,
     ble::BleState,
@@ -501,20 +504,39 @@ fn bytes(start: &[u8]) -> Bytes {
     all[..start.len()].copy_from_slice(start);
     all
 }
+/// The Bluetooth destinations that RMK has switched to or forgotten since the
+/// last time.
+fn done() -> Vec<Profile> {
+    let next = || state::PROFILES.try_receive().ok();
+    core::iter::from_fn(next).collect()
+}
 /// What goes out on this way next, if anything does within that time. For the
 /// others nothing may be there.
 async fn heard(way: Way, ms: u64) -> Option<Bytes> {
     let next = async {
         let Way::Air(expected) = way else {
-            let [vial, omnis] = [Channel::Vial, Channel::Omnis].map(studio::for_usb);
-            let (Either::First(report) | Either::Second(report)) = select(vial, omnis).await;
-            return report;
+            let found = Cell::new(None);
+            let [vial, omnis] = [Channel::Vial, Channel::Omnis].map(|channel| {
+                studio::to_usb(channel, async |report: &Bytes| {
+                    found.set(Some(*report));
+                    true
+                })
+            });
+            select(vial, omnis).await;
+            return found.take().unwrap();
         };
         loop {
             let mut found = None;
-            studio::for_air(|port, report, _| {
+            studio::for_air(|port, message| {
                 assert_eq!(port.hid, expected.hid);
-                found = Some(report)
+                match message {
+                    Message::Answer(report, order) => {
+                        order.into_iter().for_each(studio::answered);
+                        found = Some(report)
+                    }
+                    Message::News(Some(report)) => found = Some(report),
+                    Message::News(None) => (),
+                }
             })
             .await;
             if let Some(report) = found {
@@ -704,8 +726,11 @@ fn studio_sees_what_is_pressed_while_it_watches_and_no_longer() {
             let mut both = Vec::new();
             if let Way::Air(_) = way {
                 // Only an answer has to get through whatever happens.
-                let put = |_, report: Bytes, answer| both.push((report[0], answer));
-                studio::for_air(put).await;
+                studio::for_air(|_, message| match message {
+                    Message::Answer(report, _) => both.push((report[0], true)),
+                    Message::News(report) => both.push((report.unwrap()[0], false)),
+                })
+                .await;
                 assert_eq!(both, [(0x81, true), (0x20, false)])
             } else {
                 for _ in 0..2 {
@@ -829,10 +854,6 @@ fn studio_chooses_pairs_and_clears_the_bluetooth_destinations() {
         state::switch(|_| 1);
         state::set_ble_state(BleState::Connected);
         pass(400).await;
-        let done = || {
-            let next = || state::PROFILES.try_receive().ok();
-            core::iter::from_fn(next).collect::<Vec<_>>()
-        };
         let slots = async || {
             let all = state_of(WAYS[0]).await;
             (all[14], [all[15], all[16], all[17]])

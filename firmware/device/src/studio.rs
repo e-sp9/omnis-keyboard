@@ -124,7 +124,8 @@ struct Shared {
     /// The right hand is connected, and what it has said since.
     right: bool,
     health: Option<(Health, Instant)>,
-    /// When Studio has last asked something, on each way where it watches.
+    /// When Studio has last asked something, on each way where it watches. See
+    /// `watches`.
     watched: [Option<Instant>; WAYS],
     shown: (u8, u64),
 }
@@ -140,6 +141,20 @@ impl Shared {
         {
             UNSAVED.signal(())
         }
+    }
+    /// A page that is closed over WebHID says nothing, but an open one asks
+    /// something every 15 s, or once a minute in the background. So after
+    /// three minutes without a question nobody is looking.
+    fn watches(&self, way: usize) -> bool {
+        self.watched[way].is_some_and(|t| t.elapsed() < Duration::from_secs(180))
+    }
+    /// Studio has just said so. What still waits to be told is out of date
+    /// then, unless it goes on watching.
+    fn watch(&mut self, way: usize, on: bool) {
+        if !on || !self.watches(way) {
+            NEWS[way].signal(None)
+        }
+        self.watched[way] = on.then(Instant::now)
     }
 }
 static SHARED: Mutex<ThreadModeRawMutex, RefCell<Option<Shared>>> = Mutex::new(RefCell::new(None));
@@ -180,9 +195,20 @@ impl Question {
     }
 }
 static QUESTIONS: Queue<ThreadModeRawMutex, Question, 4> = Queue::new();
-static ANSWERS: [Mail<Report>; 2 * WAYS] = [const { Mail::new() }; 2 * WAYS];
-/// What is pressed, by way. Only the latest is of interest.
-static NEWS: [Mail<Report>; WAYS] = [const { Mail::new() }; WAYS];
+/// An answer, and the order that it is for. The two stay together until the
+/// controller or the cable has taken the answer. If it gets lost before, so
+/// does the order.
+type Answer = (Report, Option<Order>);
+static ANSWERS: [Mail<Answer>; 2 * WAYS] = [const { Mail::new() }; 2 * WAYS];
+/// The orders whose answer is out, and since when. There is always room: on
+/// each way one answer with an order can wait here and one more in `usb.rs` or
+/// the tunnel, and `serve` adds the next one only after this was empty.
+static ANSWERED: Queue<ThreadModeRawMutex, (Order, Instant), { 2 * WAYS + 1 }> = Queue::new();
+/// The time that an answer has to get to its host.
+const ARRIVAL: Duration = Duration::from_millis(150);
+/// What is pressed, by way. Only the latest is of interest, and None takes back
+/// what may still wait after this.
+static NEWS: [Mail<Option<Report>>; WAYS] = [const { Mail::new() }; WAYS];
 /// There may be something for Bluetooth in the two above, or it has to
 /// advertise again.
 static AIR: Mail<()> = Mail::new();
@@ -259,19 +285,15 @@ pub fn set_os(os: Os) {
     })
 }
 /// The state of the keys, after every change. Studio gets it while it
-/// watches. A page that is closed over WebHID says nothing, but an open one
-/// asks something every 15 s, or once a minute in the background. So after
-/// three minutes without a question nobody is looking.
+/// watches.
 pub fn live(layer: u8, down: u64) {
     with(|s| {
         if replace(&mut s.shown, (layer, down)) == (layer, down) {
             return;
         }
         AIR.signal(());
-        for (way, asked) in s.watched.iter().enumerate() {
-            if asked.is_some_and(|t| t.elapsed() < Duration::from_secs(180)) {
-                NEWS[way].signal(pressed(layer, down))
-            }
+        for way in (0..WAYS).filter(|&way| s.watches(way)) {
+            NEWS[way].signal(Some(pressed(layer, down)))
         }
     })
 }
@@ -355,10 +377,10 @@ pub fn gone(link: Link) {
             s.host = None
         }
     });
-    let answers = &ANSWERS[2 * ways.start..2 * ways.end];
-    for mail in NEWS[ways].iter().chain(answers) {
-        mail.reset()
-    }
+    ANSWERS[2 * ways.start..2 * ways.end]
+        .iter()
+        .for_each(Mail::reset);
+    NEWS[ways].iter().for_each(Mail::reset)
 }
 
 /// To be called before the next connection can begin. Only the waiting for
@@ -372,36 +394,75 @@ pub async fn ask(way: Way, report: Report) {
 pub fn try_ask(way: Way, report: Report) {
     let _ = QUESTIONS.try_send(Question::new(way, report));
 }
-/// The next report for this channel of the cable.
-pub async fn for_usb(channel: Channel) -> Report {
+/// Give the next report for this channel to the cable. `write` says whether the
+/// cable has taken it.
+pub async fn to_usb(channel: Channel, write: impl AsyncFnOnce(&Report) -> bool) {
     let way = Way::Usb(channel);
     let news = async {
-        match channel {
-            Channel::Omnis => NEWS[way.number()].wait().await,
-            Channel::Vial => core::future::pending().await,
+        loop {
+            match channel {
+                Channel::Omnis => {
+                    let report = NEWS[way.number()].wait().await;
+                    if let Some(report) = report.filter(|_| with(|s| s.watches(way.number()))) {
+                        return report;
+                    }
+                }
+                Channel::Vial => core::future::pending().await,
+            }
         }
     };
-    match select(ANSWERS[way.place()].wait(), news).await {
-        Either::First(report) | Either::Second(report) => report,
+    let (report, order) = match select(ANSWERS[way.place()].wait(), news).await {
+        Either::First(answer) => answer,
+        Either::Second(report) => (report, None),
+    };
+    let ended = || with(|s| s.ended(way.link()));
+    let before = ended();
+    let taken = write(&report).await;
+    // Another connection by now would mean that the host may not have it.
+    if let Some(order) = order
+        && taken
+        && ended() == before
+    {
+        answered(order)
     }
 }
-/// The next ones for Bluetooth, and whether each is an answer.
-pub async fn for_air(mut put: impl FnMut(Port, Report, bool)) {
+/// What there is for a port of Bluetooth.
+pub enum Message {
+    Answer(Report, Option<Order>),
+    /// As in `NEWS`.
+    News(Option<Report>),
+}
+/// The next ones for Bluetooth.
+pub async fn for_air(mut put: impl FnMut(Port, Message)) {
     AIR.wait().await;
     for hid in [false, true] {
         for channel in [Channel::Vial, Channel::Omnis] {
             let port = Port { hid, channel };
             let way = Way::Air(port);
-            if let Some(report) = ANSWERS[way.place()].try_take() {
-                put(port, report, true)
+            if let Some((report, order)) = ANSWERS[way.place()].try_take() {
+                put(port, Message::Answer(report, order))
             }
             if channel == Channel::Omnis
                 && let Some(report) = NEWS[way.number()].try_take()
             {
-                put(port, report, false)
+                put(port, Message::News(report))
             }
         }
     }
+}
+/// The ports of Bluetooth on which Studio watches the keys right now, by bits.
+pub fn watched() -> u8 {
+    let channel = Channel::Omnis;
+    let ports = [false, true].map(|hid| Port { hid, channel });
+    with(|s| {
+        let watched = ports.iter().filter(|&&p| s.watches(Way::Air(p).number()));
+        watched.fold(0, |all, p| all | p.bit())
+    })
+}
+/// The answer to this order is out. From now on it stands, even if the host is
+/// quicker to end the connection.
+pub fn answered(order: Order) {
+    let _ = ANSWERED.try_send((order, Instant::now()));
 }
 
 const fn number(text: &str) -> u8 {
@@ -439,63 +500,76 @@ fn info(s: &Shared, way: Way) -> Info {
     }
 }
 
-/// Answers, one after the other. Studio waits one second for each. A question
-/// whose connection has ended in the meantime changes nothing.
+/// Answers and orders, one after the other. Studio waits one second for each
+/// answer.
 pub async fn serve() -> ! {
     loop {
-        let question = QUESTIONS.receive().await;
-        let (way, mut report) = (question.way, question.report);
-        // The right hand sends its numbers only when they are asked for. They
-        // come within some intervals of the split link, unless it sleeps.
-        let old = with(|s| {
-            let old = |h: (Health, Instant)| h.1.elapsed() > Duration::from_secs(1);
-            question.counts(s) && s.right && s.health.is_none_or(old)
-        });
-        if old && way.channel() == Channel::Omnis && asks_state(&report) {
-            FRESH.reset();
-            TELL.signal(());
-            let _ = with_timeout(Duration::from_millis(300), FRESH.wait()).await;
-        }
-        // From here to the answer nothing else runs, so the connection cannot
-        // end in between.
-        let order = with(|s| {
-            if !question.counts(s) {
-                return None;
+        match select(ANSWERED.receive(), QUESTIONS.receive()).await {
+            Either::First((order, since)) => {
+                // The answer first: this may end the connection that it takes.
+                Timer::at(since + ARRIVAL).await;
+                let bond = match order {
+                    Order::Select(i) | Order::Pair(i) => Bond::Select(i),
+                    Order::Clear(i) => {
+                        let now = with(|s| s.status.ble.profile);
+                        Bond::Clear(i, (i != now).then_some(now))
+                    }
+                    // `respond` does it.
+                    Order::Watch(_) => continue,
+                };
+                ORDERS.send(bond).await
             }
-            if let Some(asked) = &mut s.watched[way.number()] {
-                *asked = Instant::now()
-            }
-            let info = info(s, way);
-            let (changed, order) = answer(way.channel(), &mut s.config, &info, &mut report);
-            if changed {
-                // Whoever does this is there, and wants to see what it does.
-                LAST_INPUT.store(now(), Release);
-                altered(&s.config);
-                CHANGED.signal(())
-            }
-            ANSWERS[way.place()].signal(report);
-            if way.link() == Link::Air {
-                AIR.signal(())
-            }
-            match order? {
-                Order::Watch(on) => {
-                    s.watched[way.number()] = on.then(Instant::now);
-                    None
-                }
-                Order::Select(i) | Order::Pair(i) => Some(Bond::Select(i)),
-                Order::Clear(i) => {
-                    let now = s.status.ble.profile;
-                    Some(Bond::Clear(i, (i != now).then_some(now)))
+            Either::Second(question) => {
+                if respond(question).await {
+                    // The next answer must not take its place meanwhile.
+                    Timer::after(ARRIVAL).await
                 }
             }
-        });
-        if let Some(order) = order {
-            // The answer first: this may end the connection that it takes. The
-            // order stands also if the host is quicker to end it.
-            Timer::after_millis(150).await;
-            ORDERS.send(order).await
         }
     }
+}
+/// Whether the answer is on its way with an order. A question whose connection
+/// has ended in the meantime changes nothing.
+async fn respond(question: Question) -> bool {
+    let (way, mut report) = (question.way, question.report);
+    // The right hand sends its numbers only when they are asked for. They
+    // come within some intervals of the split link, unless it sleeps.
+    let old = with(|s| {
+        let old = |h: (Health, Instant)| h.1.elapsed() > Duration::from_secs(1);
+        question.counts(s) && s.right && s.health.is_none_or(old)
+    });
+    if old && way.channel() == Channel::Omnis && asks_state(&report) {
+        FRESH.reset();
+        TELL.signal(());
+        let _ = with_timeout(Duration::from_millis(300), FRESH.wait()).await;
+    }
+    // From here to the answer nothing else runs, so the connection cannot
+    // end in between.
+    with(|s| {
+        if !question.counts(s) {
+            return false;
+        }
+        if s.watched[way.number()].is_some() {
+            s.watch(way.number(), true)
+        }
+        let info = info(s, way);
+        let (changed, mut order) = answer(way.channel(), &mut s.config, &info, &mut report);
+        if changed {
+            // Whoever does this is there, and wants to see what it does.
+            LAST_INPUT.store(now(), Release);
+            altered(&s.config);
+            CHANGED.signal(())
+        }
+        if let Some(Order::Watch(on)) = order {
+            s.watch(way.number(), on);
+            order = None
+        }
+        ANSWERS[way.place()].signal((report, order));
+        if way.link() == Link::Air {
+            AIR.signal(())
+        }
+        order.is_some()
+    })
 }
 /// Keep the right hand informed. Its answer has the number of the rule that
 /// it goes by, so what is lost on the way is sent again.

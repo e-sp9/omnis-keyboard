@@ -14,7 +14,7 @@ use embassy_usb::{
 };
 use omnis_core::{
     gatt::report_map,
-    studio::{Channel, REPORT},
+    studio::{Channel, REPORT, Report},
 };
 use static_cell::StaticCell;
 
@@ -63,12 +63,16 @@ impl<D: Driver<'static>> Interface<D> {
         };
         let answers = async {
             loop {
-                let report = studio::for_usb(self.channel).await;
-                // Nobody reads while the bus is asleep, and nothing here may
-                // wake it. Nobody may be reading otherwise, either.
-                if !scanning_paused() {
-                    let _ = with_timeout(Duration::from_secs(1), writer.write(&report)).await;
-                }
+                let write = async |report: &Report| {
+                    // Nobody reads while the bus is asleep, and nothing here
+                    // may wake it. Nobody may be reading otherwise, either.
+                    if scanning_paused() {
+                        return false;
+                    }
+                    let written = with_timeout(Duration::from_secs(1), writer.write(report));
+                    matches!(written.await, Ok(Ok(())))
+                };
+                studio::to_usb(self.channel, write).await
             }
         };
         join(questions, answers).await.0

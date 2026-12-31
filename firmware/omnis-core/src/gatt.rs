@@ -10,7 +10,7 @@
 //! nothing in a search that goes beyond `BASE`, the answer is the one from
 //! here. And the packets sent from here are not in the numbers of those
 //! completed, which RMK's stack counts.
-use crate::studio::{Channel, REPORT, Report};
+use crate::studio::{Channel, Order, REPORT, Report};
 use core::mem::replace;
 
 /// The first handle of this server. RMK has fewer than 100.
@@ -51,6 +51,10 @@ const fn port(i: usize) -> Port {
 impl Port {
     fn index(self) -> usize {
         2 * usize::from(self.hid) + usize::from(self.channel == Channel::Omnis)
+    }
+    /// As it is where several ports are given by bits.
+    pub fn bit(self) -> u8 {
+        1 << self.index()
     }
 }
 
@@ -219,6 +223,8 @@ pub struct Packet {
     len: usize,
     /// Of the message.
     most: usize,
+    /// What stands once the controller has taken this packet.
+    pub order: Option<Order>,
 }
 impl Packet {
     fn new(link: u16, mtu: u16, message: &[u8]) -> Self {
@@ -226,6 +232,7 @@ impl Packet {
             bytes: [0; HEADS + LONGEST],
             len: HEADS,
             most: LONGEST.min(mtu.into()),
+            order: None,
         };
         // The first fragment, of a message that has no other.
         packet.bytes[..2].copy_from_slice(&link.to_le_bytes());
@@ -287,6 +294,9 @@ struct Incoming {
     whole: usize,
 }
 const _: () = assert!(LONGEST_SEARCH <= 3 + REPORT);
+/// For each port, a report that waits for its turn. An order goes the way of
+/// its answer, so it is gone as well if nobody gets that.
+type Waiting = [Option<(Report, Option<Order>)>; 4];
 struct Link {
     handle: u16,
     encrypted: bool,
@@ -303,8 +313,8 @@ struct Link {
     open: usize,
     sent: Sent,
     answer: Option<Packet>,
-    replies: [Option<Report>; 4],
-    news: [Option<Report>; 4],
+    replies: Waiting,
+    news: Waiting,
     /// The ports whose reports the host wants, by bits. None on a new link,
     /// until it says so or `Tunnel::restore` does.
     wanted: u8,
@@ -507,12 +517,20 @@ impl Link {
     /// A whole message to this server.
     fn request(&mut self, message: &[u8], whole: usize) -> Option<Heard> {
         let op = message[0];
+        // `Tunnel::hear` has looked at the handle.
+        let handle = u16::from_le_bytes([message[1], message[2]]);
+        // No message may be longer than both sides have agreed. The answer to
+        // a report would have no room either.
+        if whole > self.mtu.into() {
+            if op != 0x52 {
+                self.answer = Some(self.error(op, handle, INVALID_PDU))
+            }
+            return None;
+        }
         if let 0x04 | 0x06 | 0x08 | 0x10 = op {
             self.answer = Some(self.find(message));
             return None;
         }
-        // `Tunnel::hear` has looked at the handle.
-        let handle = u16::from_le_bytes([message[1], message[2]]);
         let data = &message[3..];
         let mut heard = None;
         let result = match (at(handle), op) {
@@ -649,16 +667,19 @@ impl Tunnel {
             let (Some(&op), Some(start)) = (message.first(), half(message, 1)) else {
                 return (false, None);
             };
-            if channel != ATT || message.len() > whole {
+            if channel != ATT {
                 return (false, None);
             }
             // Read, read a part, write, prepare to write, write as a command.
             let about_one = [0x0a, 0x0c, 0x12, 0x16, 0x52].contains(&op);
             let search = [0x04, 0x06, 0x08, 0x10].contains(&op);
+            let ours = (about_one || search) && start >= BASE;
+            if !ours && message.len() > whole {
+                return (false, None);
+            }
             if op == 0x02 {
                 link.offered = start
             }
-            let ours = (about_one || search) && start >= BASE;
             // A host has one request under way at a time. Commands, and the
             // confirmation of an indication, come at any time.
             if !ours && op & 0x41 == 0 && op != 0x1e {
@@ -692,10 +713,13 @@ impl Tunnel {
         if *have < *whole {
             return (*ours, None);
         }
+        // With more than it has said it is no message, and nothing comes of it.
+        // RMK gets all of its own, and drops them by itself.
+        let valid = *have == *whole;
         let (ours, message, whole) = (*ours, *message, *whole);
         if !ours {
             link.incoming = None;
-            if half(&message, 3).is_some_and(|end| end >= BASE) {
+            if valid && half(&message, 3).is_some_and(|end| end >= BASE) {
                 let copy = core::array::from_fn(|i| message[i]);
                 link.search = Some((copy, whole))
             }
@@ -708,10 +732,9 @@ impl Tunnel {
             have: 0,
             whole: usize::MAX,
         });
-        (
-            true,
-            link.request(&message[..whole.min(message.len())], whole),
-        )
+        let message = &message[..whole.min(message.len())];
+        let heard = valid.then(|| link.request(message, whole));
+        (true, heard.flatten())
     }
     /// A packet from RMK, to be sent as it then is.
     pub fn pass(&mut self, packet: &mut [u8; PACKET]) {
@@ -786,16 +809,26 @@ impl Tunnel {
     fn listener(&mut self, port: Port) -> Option<&mut Link> {
         self.0.as_mut().filter(|l| l.wants(port.index()))
     }
-    /// What Studio gets to its question.
-    pub fn reply(&mut self, port: Port, report: Report) {
+    /// What Studio gets to its question, and what it has ordered with it. That
+    /// comes back with the packet from `due`, or not at all.
+    pub fn reply(&mut self, port: Port, report: Report, order: Option<Order>) {
         if let Some(link) = self.listener(port) {
-            link.replies[port.index()] = Some(report)
+            link.replies[port.index()] = Some((report, order))
         }
     }
     /// What it is told by itself. Only the latest counts.
     pub fn tell(&mut self, port: Port, report: Report) {
         if let Some(link) = self.listener(port) {
-            link.news[port.index()] = Some(report)
+            link.news[port.index()] = Some((report, None))
+        }
+    }
+    /// What waits to be told on these ports, by bits, is of no interest any
+    /// more.
+    pub fn hush(&mut self, ports: u8) {
+        if let Some(link) = &mut self.0 {
+            for i in (0..4).filter(|i| ports & 1 << i != 0) {
+                link.news[i] = None
+            }
         }
     }
     /// The next packet from here that may go out now. It counts as sent.
@@ -813,10 +846,12 @@ impl Tunnel {
                     return None;
                 }
                 let mut waiting = link.replies.iter_mut().chain(&mut link.news).enumerate();
-                let (i, report) = waiting.find_map(|(i, r)| r.take().map(|r| (i % 4, r)))?;
+                let (i, (report, order)) =
+                    waiting.find_map(|(i, r)| r.take().map(|r| (i % 4, r)))?;
                 let [low, high] = REPORTS[i].to_le_bytes();
                 let mut packet = link.packet(&[0x1b, low, high]);
                 packet.push(&report);
+                packet.order = order;
                 packet
             }
         };

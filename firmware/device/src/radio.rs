@@ -3,7 +3,7 @@
 //! that the controller has. Besides, the keyboard goes on advertising while it
 //! is connected, for Web Bluetooth finds a keyboard by that alone. Nobody can
 //! connect to it by then.
-use crate::studio::{self, Link, Way};
+use crate::studio::{self, Link, Message, Way};
 use bt_hci::{
     ControllerToHostPacket, PacketKind, WriteHci,
     cmd::{
@@ -84,9 +84,17 @@ where
     }
     /// Send what may go out by now.
     fn flush(&self) {
-        while let Some(packet) = self.tunnel.borrow_mut().due() {
-            // Only a link that has just ended does not take it.
-            let _ = self.inner.put(packet.bytes());
+        let mut tunnel = self.tunnel.borrow_mut();
+        // What is pressed, only to a Studio that still watches.
+        tunnel.hush(!studio::watched());
+        while let Some(packet) = tunnel.due() {
+            // Only a link that has just ended does not take it. Then nobody
+            // has got the answer, and what it was for is not done.
+            if self.inner.put(packet.bytes()).is_ok()
+                && let Some(order) = packet.order
+            {
+                studio::answered(order)
+            }
         }
     }
     /// Look after advertising and listening. The time to do so again, if no
@@ -253,12 +261,12 @@ where
                     None => pending().await,
                 }
             };
-            let answers = studio::for_air(|port, report, answer| {
+            let answers = studio::for_air(|port, message| {
                 let mut tunnel = self.tunnel.borrow_mut();
-                if answer {
-                    tunnel.reply(port, report)
-                } else {
-                    tunnel.tell(port, report)
+                match message {
+                    Message::Answer(report, order) => tunnel.reply(port, report, order),
+                    Message::News(Some(report)) => tunnel.tell(port, report),
+                    Message::News(None) => tunnel.hush(port.bit()),
                 }
             });
             if let Either3::First(kind) = select3(self.inner.get(buffer), answers, later).await {

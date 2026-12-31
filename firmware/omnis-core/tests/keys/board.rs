@@ -1,7 +1,7 @@
 //! The left half's pins, with a hand on the keys.
 use core::{
     cell::RefCell,
-    sync::atomic::{AtomicBool, AtomicU32},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
 };
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use omnis_core::{
@@ -42,8 +42,10 @@ pub fn switch(row_pin: u8, col_pin: u8, closed: bool) {
     let (r, c) = (row(row_pin).unwrap(), col(col_pin).unwrap());
     HELD.with_borrow_mut(|h| h.0[r][c] = closed)
 }
+/// The PC sleeps.
+pub static ASLEEP: AtomicBool = AtomicBool::new(false);
 pub fn scanning_paused() -> bool {
-    false
+    ASLEEP.load(Relaxed)
 }
 pub fn arm_rows() {}
 pub fn disarm_rows() {}

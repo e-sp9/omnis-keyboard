@@ -1604,11 +1604,13 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
+ "embassy-usb",
  "embedded-io 0.7.1",
  "embedded-storage-async",
  "heapless 0.9.4",
  "rmk-types",
  "sequential-storage",
+ "static_cell",
  "usbd-hid",
 ]
 

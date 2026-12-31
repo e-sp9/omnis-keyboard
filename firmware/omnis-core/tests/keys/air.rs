@@ -1,10 +1,10 @@
 //! `device/src/radio.rs` with everything behind it, between a controller that
 //! a host talks to and the few things that RMK's host stack does here.
 use crate::{
-    Desk, Q, W, board, bytes, pass,
+    Desk, Q, W, board, bytes, done, pass,
     radio::{Radio, Raw},
     run,
-    state::{self, set_ble_state},
+    state::{self, Profile, set_ble_state},
     studio,
     types::ble::BleState,
 };
@@ -43,6 +43,11 @@ struct Air {
     key: Cell<[u8; 16]>,
     /// What the host has got: messages of ATT.
     got: RefCell<VecDeque<Vec<u8>>>,
+    /// How many packets the controller has not reported as sent, while it does
+    /// not get rid of any.
+    stuck: Cell<Option<u16>>,
+    /// It takes no more packets.
+    refuses: Cell<bool>,
     kind: Cell<AdvKind>,
     advertising: Cell<bool>,
 }
@@ -53,6 +58,8 @@ impl Air {
             link: Cell::new(None),
             key: Cell::default(),
             got: RefCell::default(),
+            stuck: Cell::new(None),
+            refuses: Cell::new(false),
             kind: Cell::new(AdvKind::AdvInd),
             advertising: Cell::new(false),
         }
@@ -72,22 +79,47 @@ impl Air {
         self.advertising.set(false);
         self.event(0x3e, &linked);
         self.event(0x3e, &[&[0x05, low, high][..], &[0; 10]].concat());
-        self.send(&[0x02, 247, 0]);
+        self.mtu(247).await
+    }
+    /// The size of the packets that the host can take.
+    async fn mtu(&self, size: u8) {
+        self.send(&[0x02, size, 0]);
         pass(5).await;
         assert_eq!(self.got.borrow_mut().pop_front(), Some(vec![0x03, 247, 0]))
     }
     async fn disconnect(&self) {
         let [low, high] = self.link.take().unwrap().to_le_bytes();
+        self.stuck.set(None);
         self.event(0x05, &[0, low, high, 0x13]);
         pass(5).await;
         self.got.take();
     }
     fn send(&self, message: &[u8]) {
-        let len = message.len() as u16;
-        let head = self.link.get().unwrap() | 0x2000;
-        let head = [head, len + 4, len, 4].map(u16::to_le_bytes).concat();
-        let packet = (PacketKind::AclData, [&head, message].concat());
-        self.packets.try_send(packet).unwrap()
+        self.parts(message, message.len(), &[])
+    }
+    /// The same in several packets, each up to one of these places, and with
+    /// another length in its head.
+    fn parts(&self, message: &[u8], len: usize, cuts: &[usize]) {
+        let whole = [&[len as u8, 0, 4, 0], message].concat();
+        let mut from = 0;
+        for &to in cuts.iter().chain([&whole.len()]) {
+            let start = if from == 0 { 0x2000 } else { 0x1000 };
+            let head = [self.link.get().unwrap() | start, (to - from) as u16];
+            let head = head.map(u16::to_le_bytes).concat();
+            let packet = [&head, &whole[from..to]].concat();
+            (self.packets.try_send((PacketKind::AclData, packet))).unwrap();
+            from = to
+        }
+    }
+    /// The host is out of reach for a while. What the controller has taken
+    /// already gets there all the same.
+    fn stick(&self) {
+        self.stuck.set(Some(0))
+    }
+    fn free(&self) {
+        let [n, _] = self.stuck.take().unwrap().to_le_bytes();
+        let [low, high] = self.link.get().unwrap().to_le_bytes();
+        self.event(0x13, &[1, low, high, n, 0])
     }
     /// The answer to a request.
     async fn ask(&self, op: u8, handle: u16, data: &[u8]) -> Vec<u8> {
@@ -143,12 +175,18 @@ impl Raw for &Air {
     fn put(&self, packet: &[u8]) -> Result<(), ErrorKind> {
         let half = |at: usize| u16::from_le_bytes([packet[at], packet[at + 1]]);
         let link = half(0) & 0x0fff;
+        if self.refuses.get() {
+            return Err(ErrorKind::Other);
+        }
         if self.link.get() == Some(link) {
             assert_eq!(half(6), 4);
             let message = packet[8..][..half(4).into()].to_vec();
             self.got.borrow_mut().push_back(message);
             let [low, high] = link.to_le_bytes();
-            self.event(0x13, &[1, low, high, 1, 0])
+            match self.stuck.get() {
+                Some(n) => self.stuck.set(Some(n + 1)),
+                None => self.event(0x13, &[1, low, high, 1, 0]),
+            }
         }
         Ok(())
     }
@@ -250,6 +288,9 @@ fn on_air(script: impl AsyncFnOnce(&Desk, &Air) + Send + 'static) {
 /// Which system the shortcuts are for. Anybody may ask that at any time.
 const VERSION: [u8; 3] = [0x81, 0, 2];
 const WATCH: [u8; 4] = [0x16, 0, 1, 1];
+const STOP: [u8; 4] = [0x16, 0, 1, 0];
+/// Forget the first destination.
+const CLEAR: [u8; 5] = [0x11, 0, 2, 3, 0];
 const STATE: [u8; 3] = [0x90, 0, 26];
 
 /// The switches of the host are off until it says so, and the keyboard keeps
@@ -442,5 +483,247 @@ fn nobody_finds_a_keyboard_that_nobody_has_used_for_five_minutes() {
         // It ends with the connection, for RMK is the one to advertise then.
         air.disconnect().await;
         assert!(!air.found())
+    })
+}
+
+/// To forget a pairing ends the connection that the answer takes. It is done
+/// 150 ms after the controller has got that answer, whatever becomes of the
+/// host by then, and not at all if it never gets it.
+#[test]
+fn an_order_is_carried_out_only_if_its_answer_has_gone_out() {
+    on_air(async |desk, air| {
+        state::switch(|_| 0);
+        let begin = async |on| {
+            air.connect(0x10, 1).await;
+            air.switch(OMNIS, on).await;
+            assert_ne!(studio::contents().bonds, Default::default());
+            done();
+        };
+        // The room for notifications is full.
+        let fill = async || {
+            air.stick();
+            for _ in 0..2 {
+                air.question(OMNIS, &VERSION);
+                pass(5).await
+            }
+            assert_eq!(air.reports(OMNIS).len(), 2)
+        };
+        // Nothing is done, now or later.
+        let nothing = async |why: &str| {
+            assert_eq!(air.reports(OMNIS), [[0; 32]; 0], "{why}");
+            pass(1_000).await;
+            assert_eq!(done(), [], "{why}");
+            assert_ne!(studio::contents().bonds, Default::default(), "{why}")
+        };
+        let cleared = || {
+            assert_eq!(done(), [Profile::Forget(0)]);
+            assert_eq!(studio::contents().bonds, Default::default())
+        };
+        for wait in [0, 15, 140, 160, 600] {
+            begin(true).await;
+            fill().await;
+            air.question(OMNIS, &CLEAR);
+            pass(wait).await;
+            assert_eq!(air.reports(OMNIS), [[0; 32]; 0]);
+            air.disconnect().await;
+            nothing("the link has ended first").await
+        }
+        // The controller takes nothing more, for the link is about to end.
+        begin(true).await;
+        air.refuses.set(true);
+        air.question(OMNIS, &CLEAR);
+        pass(15).await;
+        air.refuses.set(false);
+        air.disconnect().await;
+        nothing("not taken").await;
+        // Nobody listens, or not any more.
+        begin(false).await;
+        air.question(OMNIS, &CLEAR);
+        pass(15).await;
+        nothing("no listener").await;
+        air.disconnect().await;
+        nothing("no listener").await;
+        begin(true).await;
+        fill().await;
+        air.question(OMNIS, &CLEAR);
+        pass(15).await;
+        air.switch(OMNIS, false).await;
+        air.free();
+        pass(15).await;
+        nothing("switched off").await;
+        air.disconnect().await;
+        // Another answer has taken the place of this one, which nobody saw.
+        begin(true).await;
+        fill().await;
+        air.question(OMNIS, &CLEAR);
+        pass(200).await;
+        air.question(OMNIS, &VERSION);
+        pass(15).await;
+        air.free();
+        pass(15).await;
+        assert_eq!(air.reports(OMNIS).len(), 1);
+        nothing("replaced").await;
+        air.disconnect().await;
+
+        // The answer is out, and the host goes at once.
+        begin(true).await;
+        air.question(OMNIS, &CLEAR);
+        pass(1).await;
+        assert_eq!(air.reports(OMNIS), [bytes(&CLEAR[..3])]);
+        air.disconnect().await;
+        pass(140).await;
+        assert_eq!(done(), []);
+        pass(10).await;
+        cleared();
+        // It has waited for a while, and the time counts from its end.
+        begin(true).await;
+        fill().await;
+        air.question(OMNIS, &CLEAR);
+        pass(200).await;
+        // Studio at the cable is not kept waiting by that.
+        crate::ask(crate::WAYS[0], &VERSION).await;
+        pass(500).await;
+        assert_eq!(air.reports(OMNIS), [[0; 32]; 0]);
+        air.free();
+        pass(1).await;
+        assert_eq!(air.reports(OMNIS), [bytes(&CLEAR[..3])]);
+        pass(144).await;
+        assert_eq!(done(), []);
+        pass(10).await;
+        cleared();
+        air.disconnect().await;
+        // The next question at the same moment keeps neither from its answer.
+        begin(true).await;
+        air.question(OMNIS, &CLEAR);
+        air.question(OMNIS, &VERSION);
+        pass(200).await;
+        let first = |report: &Vec<u8>| report[0];
+        let answers = air.reports(OMNIS);
+        assert_eq!(answers.iter().map(first).collect::<Vec<_>>(), [0x11, 0x81]);
+        cleared();
+        air.disconnect().await;
+        desk.key(W, true);
+        desk.key(W, false);
+        pass(20).await
+    })
+}
+
+/// Studio stops to watch the keys, or nobody is there any more, while the
+/// controller has no room for what is pressed. That is not sent later.
+#[test]
+fn nothing_pressed_before_comes_after_the_answer_to_stop() {
+    on_air(async |desk, air| {
+        state::switch(|_| 0);
+        let press = async |k, down| {
+            desk.key(k, down);
+            pass(12).await
+        };
+        let stop = bytes(&STOP[..3]);
+        for how in ["off", "off and on", "silence", "a question after silence"] {
+            air.connect(0x10, 1).await;
+            air.switch(OMNIS, true).await;
+            // The answer and the first key are under way, and the next one
+            // waits.
+            air.stick();
+            air.question(OMNIS, &WATCH);
+            pass(5).await;
+            press(W, true).await;
+            assert_eq!(air.reports(OMNIS), [bytes(&WATCH[..3]), pressed(0, 1 << W)]);
+            press(W, false).await;
+            assert_eq!(air.reports(OMNIS), [[0; 32]; 0]);
+            let expected = match how {
+                "off" => {
+                    air.question(OMNIS, &STOP);
+                    vec![stop]
+                }
+                "off and on" => {
+                    air.question(OMNIS, &STOP);
+                    air.question(OMNIS, &WATCH);
+                    vec![stop]
+                }
+                "silence" => {
+                    pass(180_000).await;
+                    vec![]
+                }
+                _ => {
+                    pass(180_000).await;
+                    air.question(OMNIS, &VERSION);
+                    pass(5).await;
+                    vec![bytes(&[0x81, 0, 2, 0, 1])]
+                }
+            };
+            pass(5).await;
+            air.free();
+            pass(20).await;
+            let reports = air.reports(OMNIS);
+            assert_eq!(reports.len(), expected.len(), "{how}: {reports:x?}");
+            for (report, expected) in reports.iter().zip(&expected) {
+                assert_eq!(report[..3], expected[..3])
+            }
+            // It goes on only if somebody watches again.
+            press(Q, true).await;
+            let news = air.reports(OMNIS);
+            match how {
+                "off" | "silence" => assert_eq!(news, [[0; 32]; 0]),
+                _ => assert_eq!(news, [pressed(0, 1 << Q)]),
+            }
+            press(Q, false).await;
+            air.disconnect().await
+        }
+    })
+}
+
+/// A question with more bytes than its head says, or with more than fit in the
+/// packets of this link, changes no setting and no switch.
+#[test]
+fn a_question_of_the_wrong_size_changes_nothing() {
+    on_air(async |_, air| {
+        state::switch(|_| 0);
+        air.connect(0x10, 1).await;
+        air.switch(VIAL, true).await;
+        let key = || studio::config().key(0, 0);
+        let write = |op: u8, port: [u16; 3], code: u8| {
+            let head = [&[op][..], &port[0].to_le_bytes()].concat();
+            [&head[..], &bytes(&[0x05, 0, 2, 0, 0, code])].concat()
+        };
+        /// The port of Web Bluetooth, which takes only requests.
+        const OWN: [u16; 3] = [0x102, 0x102, 0x103];
+        let before = key();
+        for (op, port) in [(0x12, OWN), (0x12, VIAL), (0x52, VIAL)] {
+            // 35 bytes and one more, in 26 and 14 bytes.
+            let long = [&write(op, port, 0x2a)[..], &[0]].concat();
+            air.parts(&long, 35, &[26]);
+            // And its switch, with 6 bytes instead of 5.
+            let [low, high] = VIAL[2].to_le_bytes();
+            air.parts(&[0x12, low, high, 0, 0, 0], 5, &[8]);
+            pass(20).await;
+            assert_eq!(air.got.take(), [[0; 0]; 0]);
+            assert_eq!(key(), before);
+            assert_eq!(air.switches().await[0], 1);
+            for size in [23, 34] {
+                air.mtu(size).await;
+                let whole = write(op, port, 0x2a);
+                for cuts in [&[][..], &[26]] {
+                    air.parts(&whole, 35, cuts);
+                    pass(20).await;
+                    let error = vec![0x01, op, whole[1], whole[2], 0x04];
+                    let expected = if op == 0x12 { vec![error] } else { vec![] };
+                    assert_eq!(air.got.take(), expected);
+                    assert_eq!(key(), before)
+                }
+            }
+            // With room for it, the same question is a good one.
+            for size in [35, 247] {
+                for code in [0x2a, before as u8] {
+                    air.mtu(size).await;
+                    air.parts(&write(op, port, code), 35, &[26]);
+                    pass(20).await;
+                    assert_eq!(key(), code.into());
+                    let answered = air.got.take().contains(&vec![0x13]);
+                    assert_eq!(answered, op == 0x12)
+                }
+            }
+        }
+        air.disconnect().await
     })
 }
