@@ -3,10 +3,7 @@
 //! that the controller has. Besides, the keyboard goes on advertising while it
 //! is connected, for Web Bluetooth finds a keyboard by that alone. Nobody can
 //! connect to it by then.
-use crate::{
-    board::{LAST_INPUT, now},
-    studio::{self, Way},
-};
+use crate::studio::{self, Link, Way};
 use bt_hci::{
     ControllerToHostPacket, PacketKind, WriteHci,
     cmd::{
@@ -19,12 +16,14 @@ use bt_hci::{
 use core::{
     cell::{Cell, RefCell},
     future::pending,
-    sync::atomic::Ordering,
 };
 use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer};
 use embedded_io::ErrorType;
-use omnis_core::gatt::{Change, PACKET, Port, Tunnel, scan_response};
+use omnis_core::{
+    bonds::Mark,
+    gatt::{Change, Heard, PACKET, Tunnel, scan_response},
+};
 
 /// What the controller can do besides the commands of HCI.
 pub trait Raw: ErrorType {
@@ -43,9 +42,6 @@ pub const RMKS: u8 = 3;
 /// How long to listen closely after a question. Studio has the next one at
 /// once while it reads or writes settings.
 const ATTEND: Duration = Duration::from_secs(3);
-/// Advertise only if there was an input in this time: Studio is open on the
-/// computer that is being used.
-const NEAR_US: u32 = 300_000_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Advertising {
@@ -63,6 +59,8 @@ pub struct Radio<C> {
     /// The link to the host, and until when to listen closely to it.
     link: Cell<Option<ConnHandle>>,
     attend: Cell<Option<Instant>>,
+    /// The pairing whose key RMK has given for it.
+    mark: Cell<Option<Mark>>,
 }
 impl<C> Radio<C>
 where
@@ -81,6 +79,7 @@ where
             data: Default::default(),
             link: Cell::new(None),
             attend: Cell::new(None),
+            mark: Cell::new(None),
         }
     }
     /// Send what may go out by now.
@@ -93,14 +92,13 @@ where
     /// Look after advertising and listening. The time to do so again, if no
     /// packet comes before.
     async fn upkeep(&self) -> Option<Instant> {
-        let idle = now().wrapping_sub(LAST_INPUT.load(Ordering::Acquire));
-        let near = self.tunnel.borrow().encrypted() && idle < NEAR_US;
+        let end = studio::near().filter(|_| self.tunnel.borrow().encrypted());
         match self.advertising.get() {
-            Advertising::Off if near => {
+            Advertising::Off if end.is_some() => {
                 self.advertising.set(Advertising::Beacon);
                 self.beacon().await
             }
-            Advertising::Beacon if !near => self.silence().await,
+            Advertising::Beacon if end.is_none() => self.silence().await,
             _ => (),
         }
         if self.attend.get().is_some_and(|t| t <= Instant::now()) {
@@ -109,8 +107,7 @@ where
                 self.inner.attend(link, false).await
             }
         }
-        let end = Instant::now() + Duration::from_micros(NEAR_US.saturating_sub(idle).into());
-        let end = (self.advertising.get() == Advertising::Beacon).then_some(end);
+        let end = end.filter(|_| self.advertising.get() == Advertising::Beacon);
         [end, self.attend.get()].into_iter().flatten().min()
     }
     /// If the controller refuses a part of it, Studio is not found. That is
@@ -151,6 +148,14 @@ where
         self.advertising.set(Advertising::Off);
         let _ = self.inner.exec(&LeSetAdvEnable::new(false)).await;
     }
+    /// There is no link to a host, or a new one. Nothing of the old one is
+    /// left.
+    fn over(&self) {
+        studio::gone(Link::Air);
+        self.link.set(None);
+        self.attend.set(None);
+        self.mark.set(None)
+    }
     /// Look at a packet for RMK. False: it is not for RMK.
     async fn see(&self, kind: PacketKind, packet: &mut [u8]) -> bool {
         match kind {
@@ -158,36 +163,42 @@ where
                 let change = self.tunnel.borrow_mut().event(packet);
                 match change {
                     Some(Change::Linked) => {
+                        self.over();
                         self.advertising.set(Advertising::Off);
                         let link = u16::from_le_bytes([packet[4], packet[5]]);
                         self.link.set(Some(ConnHandle::new(link)))
                     }
                     Some(Change::Gone) => {
-                        for hid in [false, true] {
-                            let channel = omnis_core::studio::Channel::Omnis;
-                            studio::gone(Way::Air(Port { hid, channel }))
-                        }
-                        self.link.set(None);
-                        self.attend.set(None);
+                        self.over();
                         // Before RMK knows, for it will advertise next.
                         if self.advertising.get() == Advertising::Beacon {
                             self.silence().await
                         }
                     }
-                    Some(Change::Encrypted) | None => (),
+                    Some(Change::Encrypted) => {
+                        if let Some(mark) = self.mark.get() {
+                            let wanted = studio::encrypted(mark);
+                            self.tunnel.borrow_mut().restore(wanted)
+                        }
+                    }
+                    None => (),
                 }
                 true
             }
             PacketKind::AclData => {
-                let (taken, question) = self.tunnel.borrow_mut().hear(packet);
-                if let Some((port, report)) = question {
-                    studio::try_ask(Way::Air(port), report);
-                    let before = self.attend.replace(Some(Instant::now() + ATTEND));
-                    if let Some(link) = self.link.get()
-                        && before.is_none()
-                    {
-                        self.inner.attend(link, true).await
+                let (taken, heard) = self.tunnel.borrow_mut().hear(packet);
+                match heard {
+                    Some(Heard::Question(port, report)) => {
+                        studio::try_ask(Way::Air(port), report);
+                        let before = self.attend.replace(Some(Instant::now() + ATTEND));
+                        if let Some(link) = self.link.get()
+                            && before.is_none()
+                        {
+                            self.inner.attend(link, true).await
+                        }
                     }
+                    Some(Heard::Wanted(ports)) => studio::subscribed(ports),
+                    None => (),
                 }
                 !taken
             }
@@ -292,12 +303,12 @@ macro_rules! pass {
     };
 }
 pass!(ControllerCmdSync:
-    Reset, SetEventMask, SetEventMaskPage2, HostBufferSize, SetControllerToHostFlowControl,
+    SetEventMask, SetEventMaskPage2, HostBufferSize, SetControllerToHostFlowControl,
     HostNumberOfCompletedPackets<'a>, Disconnect, ReadBdAddr, ReadRssi,
     LeSetEventMask, LeSetRandomAddr, LeReadLocalSupportedFeatures, LeRand,
     LeSetScanParams, LeSetScanEnable, LeSetExtScanEnable, LeSetExtAdvEnable<'a>,
     LeCreateConnCancel, LeReadFilterAcceptListSize, LeClearFilterAcceptList,
-    LeAddDeviceToFilterAcceptList, LeLongTermKeyRequestReply, LeAddDeviceToResolvingList,
+    LeAddDeviceToFilterAcceptList, LeAddDeviceToResolvingList,
     LeRemoveDeviceFromResolvingList, LeClearResolvingList, LeSetAddrResolutionEnable,
     LeSetResolvablePrivateAddrTimeout, LeSetPrivacyMode, LeSetScanResponseData,
 );
@@ -327,6 +338,20 @@ macro_rules! watch {
     )*};
 }
 watch! {
+    Reset: |radio, command| {
+        radio.tunnel.take();
+        radio.advertising.set(Advertising::Off);
+        radio.over();
+        radio.inner.exec(command).await
+    },
+    // Before the link is encrypted, with a new pairing and an old one alike.
+    LeLongTermKeyRequestReply: |radio, command| {
+        let params = command.params();
+        if radio.link.get() == Some(params.handle) {
+            radio.mark.set(Some(Mark::new(&params.long_term_key)))
+        }
+        radio.inner.exec(command).await
+    },
     LeReadBufferSize: |radio, command| {
         let mut size = radio.inner.exec(command).await?;
         size.total_num_le_acl_data_packets = size.total_num_le_acl_data_packets.min(RMKS);

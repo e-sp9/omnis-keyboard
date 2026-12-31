@@ -3,7 +3,7 @@
 //! stays the first, and draw nothing from the bus of their own.
 use crate::{
     board::scanning_paused,
-    studio::{self, Way},
+    studio::{self, Link, Way},
 };
 use embassy_futures::join::join;
 use embassy_time::{Duration, with_timeout};
@@ -58,7 +58,7 @@ impl<D: Driver<'static>> Interface<D> {
                         _ => (),
                     }
                 }
-                studio::gone(way)
+                studio::gone(Link::Usb)
             }
         };
         let answers = async {

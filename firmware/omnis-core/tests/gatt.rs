@@ -59,6 +59,10 @@ struct Host {
     /// The most that one packet to the keyboard holds.
     fragment: usize,
     asked: VecDeque<(Port, Report)>,
+    /// The ports that it wants, as the keyboard should remember it.
+    wanted: Option<u8>,
+    /// The packets that RMK gets.
+    rmks: Vec<Vec<u8>>,
 }
 impl Host {
     fn new() -> Self {
@@ -69,11 +73,15 @@ impl Host {
         assert_eq!(host.connect(LINK), Some(Change::Linked));
         host
     }
-    /// Encrypted, and with room for a report in a packet.
+    /// Encrypted, with room for a report in a packet, and listening.
     fn ready() -> Self {
         let mut host = Self::new();
         host.encrypt(true);
         host.mtu(247);
+        for [.., switch] in HANDLES {
+            assert_eq!(host.ask(&with(0x12, switch, &[1, 0])), [0x13])
+        }
+        assert_eq!(host.wanted, Some(0b1111));
         host
     }
     fn connect(&mut self, link: u16) -> Option<Change> {
@@ -96,12 +104,37 @@ impl Host {
     fn send(&mut self, message: &[u8]) -> Vec<bool> {
         let mut taken = Vec::new();
         for (i, part) in l2cap(4, message).chunks(self.fragment).enumerate() {
-            let how = if i == 0 { START } else { MORE };
-            let (ours, asked) = self.tunnel.hear(&packet(LINK, how, part));
-            self.asked.extend(asked);
-            taken.push(ours)
+            taken.push(self.fragment(i == 0, part))
         }
         taken
+    }
+    fn fragment(&mut self, first: bool, part: &[u8]) -> bool {
+        let mut buffer = [0xee; 259];
+        let whole = packet(LINK, if first { START } else { MORE }, part);
+        buffer[..whole.len()].copy_from_slice(&whole);
+        let (ours, heard) = self.tunnel.hear(&mut buffer);
+        match heard {
+            Some(Heard::Question(port, report)) => self.asked.push_back((port, report)),
+            Some(Heard::Wanted(ports)) => self.wanted = Some(ports),
+            None => (),
+        }
+        if !ours {
+            let len = u16::from_le_bytes([buffer[2], buffer[3]]);
+            self.rmks.push(buffer[..4 + usize::from(len)].to_vec())
+        }
+        ours
+    }
+    /// What RMK makes of the packets that it has got: the only message.
+    fn message(&mut self) -> Vec<u8> {
+        let mut all = Vec::new();
+        for (i, packet) in self.rmks.drain(..).enumerate() {
+            let head = u16::from_le_bytes([packet[0], packet[1]]);
+            assert_eq!(head, LINK | if i == 0 { START } else { MORE });
+            all.extend_from_slice(&packet[4..])
+        }
+        let len = usize::from(u16::from_le_bytes([all[0], all[1]]));
+        assert_eq!((len, &all[2..4]), (all.len() - 4, &[4, 0][..]));
+        all.split_off(4)
     }
     /// Whatever goes out now, without the heads.
     fn due(&mut self) -> Option<Vec<u8>> {
@@ -355,6 +388,7 @@ fn nothing_goes_in_or_out_before_the_link_is_encrypted() {
         }
         assert!(host.asked.is_empty() && !host.tunnel.encrypted());
         if round == 0 {
+            assert_eq!(host.wanted, None);
             // A failed attempt, and one that ends again.
             let [low, high] = LINK.to_le_bytes();
             let mut failed = [0x08, 4, 6, low, high, 1];
@@ -362,20 +396,19 @@ fn nothing_goes_in_or_out_before_the_link_is_encrypted() {
             assert!(!host.tunnel.encrypted());
             assert_eq!(host.encrypt(true), Some(Change::Encrypted));
             assert!(host.tunnel.encrypted());
-            // Now what waited goes out, and is gone from here.
-            while host.due().is_some() {
-                host.completed(1);
-            }
+            // Nothing has waited for this, and nobody has asked for more.
+            assert_eq!(host.due(), None);
             assert_eq!(host.encrypt(false), None)
         }
     }
 }
 
 #[test]
-fn a_report_needs_room_in_a_packet_and_somebody_who_wants_it() {
+fn a_report_needs_room_in_a_packet() {
     let mut host = Host::new();
     host.encrypt(true);
     let [_, give, switch] = HANDLES[1];
+    assert_eq!(host.ask(&with(0x12, switch, &[1, 0])), [0x13]);
     // 23 bytes at first, and then as many as both sides can take.
     for (mtu, fits) in [(None, false), (Some(34), false), (Some(35), true)] {
         if let Some(mtu) = mtu {
@@ -386,23 +419,95 @@ fn a_report_needs_room_in_a_packet_and_somebody_who_wants_it() {
         assert_eq!(host.due(), expected);
         host.completed(u16::from(fits));
     }
-    // On until it is switched off, for hosts that remember the switch.
-    assert_eq!(host.ask(&with(0x0a, switch, &[])), [0x0b, 0, 0]);
-    for on in [0, 1, 0, 1] {
-        assert_eq!(host.ask(&with(0x12, switch, &[on, 0])), [0x13]);
-        assert_eq!(host.ask(&with(0x0a, switch, &[])), [0x0b, on, 0]);
-        host.tunnel.reply(PORTS[1], numbered(5));
-        host.tunnel.tell(PORTS[1], numbered(6));
-        // The other ports do not mind.
-        host.tunnel.reply(PORTS[0], numbered(7));
-        let mut sent = Vec::new();
+}
+
+/// The switch reads as what the keyboard does, at any time.
+#[test]
+fn only_who_has_asked_for_reports_gets_them() {
+    let mut host = Host::new();
+    host.encrypt(true);
+    host.mtu(247);
+    // What comes for each port: an answer and a key, in this order.
+    let sent = |host: &mut Host| {
+        for (n, port) in (0..).zip(PORTS) {
+            host.tunnel.tell(port, numbered(100 + n));
+            host.tunnel.reply(port, numbered(n))
+        }
+        let mut ports = [0; 4];
         while let Some(message) = host.due() {
-            sent.push(message[3]);
+            let from = u16::from_le_bytes([message[1], message[2]]);
+            let port = HANDLES.iter().position(|h| h[1] == from).unwrap();
+            assert_eq!(message[3], port as u8 + 100 * ports[port], "{message:x?}");
+            ports[port] += 1;
             host.completed(1);
         }
-        sent.sort_unstable();
-        assert_eq!(sent, if on == 1 { vec![5, 6, 7] } else { vec![7] })
+        ports
+    };
+    let read = |host: &mut Host| HANDLES.map(|h| host.ask(&with(0x0a, h[2], &[]))[1]);
+    // A host that says nothing gets nothing.
+    assert_eq!((read(&mut host), sent(&mut host)), ([0; 4], [0; 4]));
+    let mut on = [0; 4];
+    for (port, value) in [
+        (1, 1),
+        (1, 1),
+        (3, 1),
+        (0, 1),
+        (1, 0),
+        (2, 1),
+        (1, 1),
+        (3, 0),
+        (0, 0),
+        (2, 0),
+        (1, 0),
+    ] {
+        // What waits when the switch goes off goes nowhere.
+        host.tunnel.reply(PORTS[port], numbered(200));
+        host.tunnel.tell(PORTS[port], numbered(201));
+        host.send(&with(0x12, HANDLES[port][2], &[value, 0]));
+        assert_eq!(host.due(), Some(vec![0x13]));
+        host.completed(1);
+        let kept = value & on[port];
+        for _ in 0..2 * kept {
+            assert_eq!(host.due().unwrap()[1..3], HANDLES[port][1].to_le_bytes());
+            host.completed(1);
+        }
+        assert_eq!(host.due(), None);
+        on[port] = value;
+        let bits = (0..4).fold(0, |all, i| all | on[i] << i);
+        assert_eq!(host.wanted.take(), Some(bits));
+        assert_eq!((read(&mut host), sent(&mut host)), (on, on.map(|b| 2 * b)))
     }
+    // The next link starts without any, whatever this one had.
+    host.tunnel.restore(0b1111);
+    assert_eq!((read(&mut host), sent(&mut host)), ([1; 4], [2; 4]));
+    host.connect(LINK);
+    host.encrypt(true);
+    host.mtu(247);
+    assert_eq!((read(&mut host), sent(&mut host)), ([0; 4], [0; 4]));
+    // Unless it is the host of a pairing that had some, and no more than those.
+    host.tunnel.restore(0b0110);
+    let some = [0, 1, 1, 0];
+    assert_eq!(
+        (read(&mut host), sent(&mut host)),
+        (some, some.map(|b| 2 * b))
+    );
+    host.tunnel.reply(PORTS[1], numbered(1));
+    host.tunnel.restore(0);
+    assert_eq!((host.due(), read(&mut host)), (None, [0; 4]))
+}
+
+/// A link gets a new key while it is up, as after a pairing anew.
+#[test]
+fn every_key_of_a_link_is_reported() {
+    let mut host = Host::new();
+    let [low, high] = LINK.to_le_bytes();
+    let mut refreshed = [0x30, 3, 0, low, high];
+    assert_eq!(host.tunnel.event(&mut refreshed), None);
+    assert_eq!(host.encrypt(true), Some(Change::Encrypted));
+    assert_eq!(host.tunnel.event(&mut refreshed), Some(Change::Encrypted));
+    assert_eq!(host.tunnel.event(&mut [0x30, 3, 5, low, high]), None);
+    assert_eq!(host.tunnel.event(&mut [0x30, 3, 0, 0x22, 0]), None);
+    assert!(host.tunnel.encrypted())
 }
 
 #[test]
@@ -483,10 +588,12 @@ fn the_two_servers_are_one_to_the_host() {
         below[3..5].copy_from_slice(&[0xff, 0x00]);
         assert_eq!(host.send(&below), [false]);
         assert_eq!(host.rmk(&nothing), nothing);
-        // A key typed in between is no answer.
+        // A key typed in between is no answer, nor is an indication.
         assert_eq!(host.send(&request), [false]);
-        let key = with(0x1b, 30, &[0; 8]);
-        assert_eq!(host.rmk(&key), key);
+        for op in [0x1b, 0x1d] {
+            let key = with(op, 30, &[0; 8]);
+            assert_eq!(host.rmk(&key), key)
+        }
         assert_eq!(host.rmk(&nothing), found)
     }
     // Nothing here either.
@@ -508,13 +615,143 @@ fn the_two_servers_are_one_to_the_host() {
     // As are the other channels, whatever their bytes look like.
     let question = with(0x12, HANDLES[0][0], &numbered(1));
     for channel in [5, 6, 0x40] {
-        let other = packet(LINK, START, &l2cap(channel, &question));
-        assert_eq!(host.tunnel.hear(&other), (false, None));
-        assert_eq!(
-            host.tunnel.hear(&packet(LINK, MORE, &question)),
-            (false, None)
-        )
+        for (how, bytes) in [(START, l2cap(channel, &question)), (MORE, question.clone())] {
+            let mut other = packet(LINK, how, &bytes);
+            assert_eq!(host.tunnel.hear(&mut other), (false, None));
+            assert_eq!(other, packet(LINK, how, &bytes))
+        }
     }
+}
+
+/// Searches that begin in RMK's part and end here, with what each finds here.
+fn searches() -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut host = Host::ready();
+    let search = |op, from, what: &[u8]| with(op, from, &[&[0xff, 0xff], what].concat());
+    [
+        (0x04, vec![]),
+        (0x08, vec![0x03, 0x28]),
+        (0x06, vec![0x00, 0x28, 0x12, 0x18]),
+        (0x06, [&[0x00, 0x28], &uuid(TUNNEL[0])[..]].concat()),
+        (0x10, vec![0x00, 0x28]),
+    ]
+    .into_iter()
+    .map(|(op, what)| {
+        let found = host.ask(&search(op, BASE, &what));
+        assert_eq!(found[0], op + 1);
+        (search(op, 41, &what), found)
+    })
+    .collect()
+}
+
+/// A host may write without waiting for an answer at any time, also between
+/// a search and its answer. So the search goes on for as long as RMK has not
+/// answered it.
+#[test]
+fn what_is_no_request_leaves_a_search_alone() {
+    for (request, found) in searches() {
+        let nothing = [0x01, request[0], 41, 0, 0x0a];
+        for between in [
+            // Commands to RMK, to this server, and a signed one.
+            with(0x52, 0x0020, &[2]),
+            with(0x52, 0x0020, &[0; 32]),
+            with(0x52, HANDLES[2][0], &numbered(1)),
+            with(0xd2, 0x0020, &[0; 13]),
+            // An indication of RMK is confirmed, and RMK's own request
+            // answered.
+            vec![0x1e],
+            with(0x03, 247, &[]),
+        ] {
+            for fragment in [251, 9, 5] {
+                let mut host = Host::ready();
+                host.send(&request);
+                host.fragment = fragment;
+                host.send(&between);
+                assert_eq!(host.due(), None);
+                assert_eq!(host.rmk(&nothing), found, "{between:x?}");
+                // It is answered now.
+                assert_eq!(host.rmk(&nothing), nothing)
+            }
+        }
+        // Another response does not take it away, its own and a new request do.
+        let mut host = Host::ready();
+        host.send(&request);
+        assert_eq!(host.rmk(&[0x13]), [0x13]);
+        assert_eq!(
+            host.rmk(&[0x01, 0x12, 9, 0, 0x0a]),
+            [0x01, 0x12, 9, 0, 0x0a]
+        );
+        assert_eq!(host.rmk(&nothing), found);
+        host.send(&request);
+        host.rmk(&[request[0] + 1, 1, 9, 0, 0, 0x28]);
+        assert_eq!(host.rmk(&nothing), nothing);
+        host.send(&request);
+        host.send(&with(0x0a, 9, &[]));
+        assert_eq!(host.rmk(&nothing), nothing)
+    }
+}
+
+/// The controller hands a message over in as many parts as the host has made.
+#[test]
+fn a_search_in_parts_is_a_search_wherever_it_is_cut() {
+    for (request, found) in searches() {
+        let nothing = [0x01, request[0], 41, 0, 0x0a];
+        let whole = l2cap(4, &request);
+        let check = |cuts: &[usize]| {
+            let mut host = Host::ready();
+            host.rmks.clear();
+            let ends = cuts.iter().copied().chain([whole.len()]);
+            let mut from = 0;
+            for to in ends {
+                host.fragment(from == 0, &whole[from..to]);
+                from = to
+            }
+            // RMK gets the same as always, and what it does not find is here.
+            assert_eq!(host.message(), request, "{cuts:?}");
+            assert_eq!(host.due(), None);
+            assert_eq!(host.rmk(&nothing), found, "{cuts:?}");
+            assert_eq!(host.rmk(&nothing), nothing)
+        };
+        check(&[]);
+        for a in 1..whole.len() {
+            check(&[a]);
+            for b in a + 1..whole.len() {
+                check(&[a, b])
+            }
+            let steps: Vec<_> = (a..whole.len()).step_by(a).collect();
+            check(&steps)
+        }
+    }
+    // The same for requests to this server, of which RMK gets nothing.
+    let question = with(0x12, HANDLES[1][0], &numbered(3));
+    for fragment in 1..=43 {
+        let mut host = Host::ready();
+        host.rmks.clear();
+        host.fragment = fragment;
+        assert_eq!(host.ask(&question), [0x13]);
+        assert_eq!(host.asked.pop_front(), Some((PORTS[1], numbered(3))));
+        let types = host.types();
+        assert_eq!(types.len(), 39);
+        assert!(host.rmks.is_empty());
+        // And for other messages to RMK, however short.
+        for message in [vec![0x1e], vec![0x18, 1], with(0x0a, 9, &[]), vec![]] {
+            host.send(&message);
+            assert_eq!(host.message(), message)
+        }
+    }
+    // A start that is never continued has no effect on the next message, nor
+    // has one that would then be too long for RMK.
+    let mut host = Host::ready();
+    host.rmks.clear();
+    let whole = l2cap(4, &question);
+    for rest in [&[0; 251][..], &[]] {
+        assert!(host.fragment(true, &whole[..6]));
+        if !rest.is_empty() {
+            assert!(host.fragment(false, rest))
+        }
+        assert_eq!(host.ask(&question), [0x13]);
+        assert_eq!(host.asked.pop_front(), Some((PORTS[1], numbered(3))))
+    }
+    assert!(host.rmks.is_empty())
 }
 
 /// RMK counts the packets that the controller has room for. Those from here
@@ -590,8 +827,8 @@ fn other_links_and_other_events_are_left_alone() {
     let mut event = [0; 21];
     event[..7].copy_from_slice(&[0x3e, 19, 0x01, 0, 0x22, 0, 0]);
     assert_eq!(host.tunnel.event(&mut event), None);
-    let other = packet(0x22, START, &l2cap(4, &question));
-    assert_eq!(host.tunnel.hear(&other), (false, None));
+    let mut other = packet(0x22, START, &l2cap(4, &question));
+    assert_eq!(host.tunnel.hear(&mut other), (false, None));
     for event in [&[0x08, 4, 0, 0x22, 0, 0][..], &[0x05, 4, 0, 0x22, 0, 0x13]] {
         assert_eq!(host.tunnel.event(&mut event.to_vec()), None);
         assert!(host.tunnel.encrypted())
@@ -604,17 +841,17 @@ fn other_links_and_other_events_are_left_alone() {
     assert_eq!(both, [0x13, 9, 2, 0x22, 0, 2, 0, 0x11, 0, 0, 0]);
     // The host goes in the middle of a question, and comes back.
     host.fragment = 20;
-    host.tunnel
-        .hear(&packet(LINK, START, &l2cap(4, &question)[..20]));
+    host.fragment(true, &l2cap(4, &question)[..20]);
     host.tunnel.reply(PORTS[0], numbered(2));
     let mut gone = [0x05, 4, 0, 0x11, 0, 0x13];
     assert_eq!(host.tunnel.event(&mut gone), Some(Change::Gone));
     host.tunnel.reply(PORTS[0], numbered(2));
     assert_eq!(host.due(), None);
-    let rest = packet(LINK, MORE, &l2cap(4, &question)[20..]);
-    assert_eq!(host.tunnel.hear(&rest), (false, None));
+    let rest = &l2cap(4, &question)[20..];
+    assert!(!host.fragment(false, rest));
     assert_eq!(host.connect(LINK), Some(Change::Linked));
-    assert_eq!(host.tunnel.hear(&rest), (false, None));
+    assert!(!host.fragment(false, rest));
+    assert!(host.asked.is_empty());
     assert!(!host.tunnel.encrypted() && host.due().is_none());
     assert_eq!(host.error(&question), 0x0f)
 }
@@ -660,7 +897,14 @@ fn no_packet_and_no_event_can_break_it() {
         match random(4) {
             0 => drop(host.tunnel.event(&mut bytes)),
             1 => host.tunnel.pass(&mut buffer),
-            _ => drop(host.tunnel.hear(&bytes)),
+            2 => drop(host.tunnel.hear(&mut bytes)),
+            _ => {
+                let before = buffer;
+                let (ours, _) = host.tunnel.hear(&mut buffer);
+                // What RMK gets says how long it is.
+                let len = usize::from(u16::from_le_bytes([buffer[2], buffer[3]]));
+                assert!(ours || 4 + len <= PACKET || buffer == before)
+            }
         }
         host.tunnel.tell(PORTS[random(4)], numbered(1));
         if let Some(packet) = host.tunnel.due() {

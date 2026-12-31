@@ -319,6 +319,12 @@ impl Supply {
                 sys.at_least(FLASH_MV) && !vbus.at_least(VBUS_ABSENT_MV)
             }
     }
+    /// Whether a slot would write settings now, as far as two voltages show
+    /// it. That is only to know when to ask again: the slot looks at them
+    /// itself for every word.
+    pub fn store_ok(self, source: Source, sys: Reading, vbus: Reading, calibrated: bool) -> bool {
+        (!self.attached || source.keep(vbus)) && self.flash_ok(sys, vbus, calibrated)
+    }
     /// On the cell alone: no USB and no power-fail warning. A normal
     /// optical start needs this from its first check to the power edge, and
     /// the lamp for as long as it is lit.

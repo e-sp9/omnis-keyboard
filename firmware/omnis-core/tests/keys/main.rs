@@ -1,17 +1,21 @@
-//! Runs `device/src/keys.rs` and `studio.rs` on the host: the matrix of the
-//! left hand, the queues, `resolve` and RMK's keyboard, up to the reports that
-//! a USB and a BLE host read, and Omnis Studio at any of its interfaces. The
-//! pins and the lamp are stand-ins, and so is RMK, which `rmk.rs` cuts down to
-//! what its version 0.9.0 does with these keys.
+//! Runs `device/src/keys.rs`, `studio.rs` and `radio.rs` on the host: the
+//! matrix of the left hand, the queues, `resolve` and RMK's keyboard, up to the
+//! reports that a USB and a BLE host read, and Omnis Studio at any of its
+//! interfaces. The pins and the lamp are stand-ins, and so is RMK, which
+//! `rmk.rs` cuts down to what its version 0.9.0 does with these keys. In
+//! `air.rs` is a Bluetooth controller.
 //! Time is that of embassy's mock clock, so a run is the same every time.
 extern crate self as embassy_nrf;
 extern crate self as rmk;
 
+mod air;
 mod board;
 #[path = "../../../device/src/keys.rs"]
 mod keys;
 mod light;
 mod pac;
+#[path = "../../../device/src/radio.rs"]
+mod radio;
 #[path = "rmk.rs"]
 mod stand_in;
 #[path = "../../../device/src/studio.rs"]
@@ -30,13 +34,14 @@ use embassy_futures::{
 };
 use embassy_time::{Duration, Instant, MockDriver, Timer, with_timeout};
 use event::{
-    ConnectionStatusChangeEvent, EventSubscriber, KeyboardEvent, PeripheralConnectedEvent,
-    PointingEvent, SubscribableEvent, publish_event, publish_event_async,
+    Axis, AxisEvent, AxisValType, ConnectionStatusChangeEvent, EventSubscriber, KeyboardEvent,
+    PeripheralConnectedEvent, PointingEvent, SubscribableEvent, publish_event, publish_event_async,
 };
 use hid::Report;
 use omnis_core::{
-    config::{Block, Config},
+    config::Block,
     gatt::Port,
+    store::Contents,
     studio::{Channel, pressed},
 };
 use state::Profile;
@@ -45,7 +50,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
     task::Wake,
 };
-use studio::Way;
+use studio::{Link, Way};
 use types::{
     action::KeyAction,
     ble::BleState,
@@ -86,6 +91,8 @@ struct Desk {
     right: RefCell<VecDeque<KeyboardEvent>>,
     /// Milliseconds a host needs for one report.
     gap: Cell<u64>,
+    /// The right hand does not say how it is.
+    asleep: Cell<bool>,
     usb: RefCell<Vec<Sent>>,
     ble: RefCell<Vec<Sent>>,
 }
@@ -111,6 +118,27 @@ impl Desk {
             .unwrap();
         let edge = KeyboardEvent::key(row, col, down);
         self.right.borrow_mut().push_back(edge)
+    }
+    /// The ball, from the right hand.
+    fn roll(&self) {
+        let axes = [(Axis::X, 3), (Axis::Y, 0), (Axis::Z, 0)].map(|(axis, value)| AxisEvent {
+            typ: AxisValType::Rel,
+            axis,
+            value,
+        });
+        publish_event(PointingEvent { device_id: 0, axes })
+    }
+    /// The right hand is the same image here. It shares the settings.
+    async fn follow(&self) {
+        let sleep = async |on| {
+            while self.asleep.get() != on {
+                pass(1).await
+            }
+        };
+        loop {
+            select(studio::follow(), sleep(true)).await;
+            sleep(false).await
+        }
     }
     async fn host(&self, host: ConnectionType) {
         let queue = match host {
@@ -171,20 +199,21 @@ fn run(script: impl AsyncFnOnce(&Desk) + Send + 'static) {
         let desk = Desk {
             right: RefCell::default(),
             gap: Cell::new(1),
+            asleep: Cell::new(false),
             usb: RefCell::default(),
             ble: RefCell::default(),
         };
         let mut task = pin!(async {
-            studio::start(None, 0b010, [7; 8]);
-            WAYS.into_iter().for_each(studio::gone);
+            studio::start(None, Some(0b010), [7; 8]);
+            studio::gone(Link::Usb);
+            studio::gone(Link::Air);
             while state::PROFILES.try_receive().is_ok() {}
             let mut actions = keys::actions();
             let mut behavior = Default::default();
             let positions = Default::default();
             let map = initialize_keymap(&mut actions, &mut behavior, &positions).await;
-            // The right hand is the same image here. It shares the settings.
             let device = join5(
-                join3(keys::central(&map), bridge(), studio::follow()),
+                join3(keys::central(&map), bridge(), desk.follow()),
                 keys::matrix(false),
                 desk.host(ConnectionType::Usb),
                 desk.host(ConnectionType::Ble),
@@ -205,16 +234,16 @@ fn run(script: impl AsyncFnOnce(&Desk) + Send + 'static) {
         let flag = Arc::new(Flag(AtomicBool::new(true)));
         let waker = Waker::from(flag.clone());
         let mut cx = Context::from_waker(&waker);
-        let start = Instant::now();
-        loop {
+        // 25 minutes, besides what a script skips.
+        for _ in 0..15_000_000 {
             while flag.0.swap(false, Ordering::Relaxed) {
                 if let Poll::Ready(done) = task.as_mut().poll(&mut cx) {
                     return assert!(done);
                 }
             }
-            MockDriver::get().advance(Duration::from_micros(100));
-            assert!(start.elapsed().as_secs() < 1_500, "it hangs");
+            MockDriver::get().advance(Duration::from_micros(100))
         }
+        panic!("it hangs")
     });
     if let Err(e) = result.unwrap().join() {
         std::panic::resume_unwind(e)
@@ -460,6 +489,12 @@ fn on(way: Way, channel: Channel) -> Way {
         Way::Air(port) => Way::Air(Port { channel, ..port }),
     }
 }
+fn link(way: Way) -> Link {
+    match way {
+        Way::Usb(_) => Link::Usb,
+        Way::Air(_) => Link::Air,
+    }
+}
 type Bytes = [u8; 32];
 fn bytes(start: &[u8]) -> Bytes {
     let mut all = [0; 32];
@@ -489,12 +524,15 @@ async fn heard(way: Way, ms: u64) -> Option<Bytes> {
     };
     with_timeout(Duration::from_millis(ms), next).await.ok()
 }
-/// Studio waits one second for an answer.
-async fn ask(way: Way, question: &[u8]) -> Bytes {
+async fn post(way: Way, question: &[u8]) {
     match way {
         Way::Usb(_) => studio::ask(way, bytes(question)).await,
         Way::Air(_) => studio::try_ask(way, bytes(question)),
     }
+}
+/// Studio waits one second for an answer.
+async fn ask(way: Way, question: &[u8]) -> Bytes {
+    post(way, question).await;
     heard(way, 1_000).await.expect("an answer")
 }
 /// The key Q on the first layer. It is in row 2 of the first column.
@@ -572,18 +610,22 @@ fn studio_changes_the_running_keyboard_by_cable_and_through_the_air() {
 #[test]
 fn settings_are_stored_once_after_a_series_of_changes() {
     run(async |_| {
-        let saved = RefCell::new(Vec::<(u64, Config)>::new());
+        let saved = RefCell::new(Vec::<(u64, Contents)>::new());
         let keep = async {
             loop {
-                let config = studio::unsaved().await;
-                saved
-                    .borrow_mut()
-                    .push((Instant::now().as_millis(), config))
+                studio::unsaved().await;
+                let now = Instant::now().as_millis();
+                saved.borrow_mut().push((now, studio::contents()))
             }
         };
         let script = async {
+            // Of a test before this one.
             pass(1_000).await;
             saved.take();
+            // The defaults are not worth a word, not even at the first start.
+            studio::start(None, None, [7; 8]);
+            pass(10_000).await;
+            assert!(saved.take().is_empty());
             for code in 4..24 {
                 assign(WAYS[0], code).await;
                 pass(50).await
@@ -596,7 +638,7 @@ fn settings_are_stored_once_after_a_series_of_changes() {
             let all = saved.take();
             assert_eq!(all.len(), 1);
             assert!((250..=300).contains(&(all[0].0 - last)));
-            assert!(all[0].1 == studio::config() && all[0].1.key(0, 0) == 23);
+            assert!(all[0].1.config == studio::config() && all[0].1.config.key(0, 0) == 23);
             // Not much later, even if they do not end.
             for i in 0..100 {
                 assign(WAYS[0], 4 + i % 20).await;
@@ -611,11 +653,7 @@ fn settings_are_stored_once_after_a_series_of_changes() {
             pass(1_000).await;
             let all = saved.take();
             assert_eq!(all.len(), 1);
-            assert!(all[0].1.os() == omnis_core::input::Os::Windows);
-            // The first start of a version has to store them in any case.
-            studio::save();
-            pass(1_000).await;
-            assert_eq!(saved.take().len(), 1)
+            assert!(all[0].1.config.os() == omnis_core::input::Os::Windows)
         };
         let _ = select(keep, script).await;
     })
@@ -684,7 +722,7 @@ fn studio_sees_what_is_pressed_while_it_watches_and_no_longer() {
             watch(way, 1).await;
             desk.key(W, true);
             pass(20).await;
-            studio::gone(way);
+            studio::gone(link(way));
             desk.key(W, false);
             assert_eq!(heard(way, 50).await, None);
             quiet(way, desk).await;
@@ -700,13 +738,87 @@ fn studio_sees_what_is_pressed_while_it_watches_and_no_longer() {
             pass(180_000).await;
             desk.key(W, false);
             assert_eq!(heard(way, 50).await, None);
-            studio::gone(way)
+            studio::gone(link(way))
         }
         // The cable is pulled out.
         watch(WAYS[0], 1).await;
         state::set_usb_state(UsbState::Disabled);
         pass(20).await;
         quiet(WAYS[0], desk).await
+    })
+}
+
+/// The right hand sleeps, so a question about it takes 300 ms, and others wait
+/// behind it. If the connection ends in the meantime, none of them has any
+/// effect, and whoever connects next gets no answer to them.
+#[test]
+fn what_an_ended_connection_has_asked_is_for_nobody() {
+    run(async |desk| {
+        publish_event(PeripheralConnectedEvent {
+            id: 0,
+            connected: true,
+        });
+        desk.asleep.set(true);
+        state::set_usb_state(UsbState::Configured);
+        state::set_ble_state(BleState::Connected);
+        pass(400).await;
+        while state::PROFILES.try_receive().is_ok() {}
+        for way in WAYS {
+            // Before the first is looked at, during the wait, just before its
+            // end, and with an end that only the state of USB tells.
+            for (wait, unplugged) in [(0, false), (100, false), (299, false), (100, true)] {
+                pass(1_500).await;
+                let key = studio::config().key(0, 0);
+                for _ in 0..2 {
+                    post(way, &[0x90, 0, 26]).await
+                }
+                post(way, &[0x16, 0, 1, 1]).await;
+                post(on(way, Channel::Vial), &[0x05, 0, 2, 0, 0, 0x2a]).await;
+                post(way, &[0x11, 0, 2, 2, 2]).await;
+                pass(wait).await;
+                if unplugged && way == WAYS[0] {
+                    state::set_usb_state(UsbState::Disabled);
+                    pass(1).await;
+                    state::set_usb_state(UsbState::Configured)
+                } else {
+                    studio::gone(link(way))
+                }
+                // The next one has its own answer, and no other. It does not
+                // wait for more than the question that was being dealt with.
+                pass(1).await;
+                post(way, &[0x81, 0, 2]).await;
+                let answer = heard(way, 310).await.expect("an answer");
+                assert_eq!(answer[..3], [0x81, 0, 2]);
+                assert_eq!(heard(way, 1_000).await, None);
+                assert_eq!(studio::config().key(0, 0), key);
+                assert!(state::PROFILES.try_receive().is_err());
+                for down in [true, false] {
+                    desk.key(W, down);
+                    assert_eq!(heard(way, 50).await, None)
+                }
+            }
+            // The end of one connection is not that of the other.
+            pass(1_500).await;
+            post(way, &[0x90, 0, 26]).await;
+            pass(100).await;
+            studio::gone(match link(way) {
+                Link::Usb => Link::Air,
+                Link::Air => Link::Usb,
+            });
+            assert_eq!(heard(way, 300).await.unwrap()[0], 0x90);
+            // An order that has its answer is carried out.
+            let answer = ask(way, &[0x11, 0, 2, 2, 2]).await;
+            assert_eq!(answer, bytes(&[0x11, 0, 2]));
+            studio::gone(link(way));
+            pass(400).await;
+            assert_eq!(state::PROFILES.try_receive(), Ok(Profile::Switch(2)));
+            state::switch(|_| 0);
+            pass(20).await;
+            while state::PROFILES.try_receive().is_ok() {}
+            state::set_ble_state(BleState::Connected);
+            pass(20).await
+        }
+        desk.asleep.set(false)
     })
 }
 

@@ -809,6 +809,34 @@ fn keyboards_have_different_numbers_that_do_not_show_the_chip() {
     assert_eq!(ids.len(), seen.len());
 }
 
+/// The start of SHA-256 over a fixed text and the number of the chip, here
+/// from Python's `hashlib`. A digest that is cut short has no way back.
+#[test]
+fn the_number_of_a_keyboard_is_a_digest() {
+    for (chip, digest) in [
+        ([0, 0], 0x70c4_d259_24f8_e823_u64),
+        ([1, 0], 0xe11d_cb80_2112_8667),
+        ([0, 1], 0x096e_f14d_c94e_4aed),
+        ([0x0123_4567, 0x89ab_cdef], 0x0210_4369_3bf8_33bb),
+        ([u32::MAX; 2], 0xc205_98e4_7d88_51ff),
+    ] {
+        assert_eq!(id(chip), digest.to_be_bytes());
+        // Steps that can be undone one by one, as the numbers were made
+        // before, lead to another chip.
+        let mut n = u64::from_le_bytes(id(chip));
+        let inverse = |odd: u64| {
+            (0..6).fold(odd, |x, _| {
+                x.wrapping_mul(2_u64.wrapping_sub(odd.wrapping_mul(x)))
+            })
+        };
+        let unshift = |n: u64| n ^ n >> 31 ^ n >> 62;
+        for odd in [0xbf58_476d_1ce4_e5b9, 0x9e37_79b9_7f4a_7c15] {
+            n = unshift(n).wrapping_mul(inverse(odd))
+        }
+        assert_ne!(unshift(n), u64::from(chip[0]) | u64::from(chip[1]) << 32)
+    }
+}
+
 /// Something that writes nonsense, or another program at the same interface.
 /// Nothing of it may stop the keyboard, or leave settings that Studio cannot
 /// read or that do not come back after a restart.

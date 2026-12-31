@@ -373,6 +373,23 @@ fn erase_requires_new_supply_and_no_suspend() {
     // battery the voltage check and, on the left, the comparator stand.
     assert!(!supply(true).flash_ok(r(3300), r(5000), false));
     assert!(supply(false).flash_ok(cell, r(0), false));
+    // The slot adds the source for whatever is plugged in, so a refused save
+    // waits for that as well.
+    for (usb, attached, source, sealed, ok) in [
+        (false, false, Source::Unknown, false, true),
+        (true, true, Source::Qualified, true, true),
+        (true, true, Source::Unknown, true, false),
+        (true, true, Source::Qualified, false, false),
+        (false, true, Source::Unknown, true, false),
+    ] {
+        let supply = Supply {
+            attached,
+            ..supply(usb)
+        };
+        let (sys, bus) = (r(FLASH_USB_MV), r(if usb { 5000 } else { 0 }));
+        assert_eq!(supply.store_ok(source, sys, bus, sealed), ok);
+        assert!(!supply.store_ok(source, r(FLASH_MV - 1), bus, sealed))
+    }
 }
 
 #[test]

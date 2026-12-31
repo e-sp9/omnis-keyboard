@@ -129,7 +129,7 @@ async fn incoming() {
                 if let KeyboardEventPos::Key(p) = e.pos
                     && let Some(k) = position(true, p.row, p.col)
                 {
-                    LAST_INPUT.store(now(), Ordering::Release);
+                    studio::touched();
                     INPUT.send((Input::Key(k, e.pressed), from)).await
                 }
             }
@@ -150,7 +150,7 @@ async fn incoming() {
                     studio::right_health(Health::decode([x, y, z]));
                     continue;
                 }
-                LAST_INPUT.store(now(), Ordering::Release);
+                studio::touched();
                 INPUT.send((Input::Sensor(x, y), from)).await
             }
             Either4::Third(e) => {
@@ -403,7 +403,7 @@ async fn encoder() {
                 last = a;
                 change = now();
                 if step != 0 {
-                    LAST_INPUT.store(now(), Ordering::Release);
+                    studio::touched();
                     INPUT
                         .send((Input::Dial(step, millis()), output(None).1))
                         .await
@@ -459,7 +459,7 @@ pub async fn matrix(right: bool) {
                     continue;
                 };
                 if keys.update(matrix::index(row, col), pressed, now) {
-                    LAST_INPUT.store(now(), Ordering::Release);
+                    studio::touched();
                     if right {
                         if pressed {
                             ACTIVITY.store(true, Ordering::Release)

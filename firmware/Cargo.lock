@@ -1599,10 +1599,12 @@ dependencies = [
 name = "omnis-core"
 version = "0.1.0"
 dependencies = [
+ "bt-hci",
  "critical-section",
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
+ "embedded-io 0.7.1",
  "embedded-storage-async",
  "heapless 0.9.4",
  "rmk-types",

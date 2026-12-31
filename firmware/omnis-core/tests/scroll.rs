@@ -1730,12 +1730,16 @@ fn only_real_input_puts_off_the_shutdown() {
         let from = source.split(&format!("async fn {name}(")).nth(1).unwrap();
         &from[..from.find("\n}\n").unwrap()]
     };
-    let stores = |s: &str| s.matches("LAST_INPUT.store(").count();
+    // This is what stores it, together with the time for the advertising.
+    let studio = include_str!("../../device/src/studio.rs");
+    let touched = "pub fn touched() {\n    LAST_INPUT.store(now(), Release);\n";
+    assert!(studio.contains(touched) && !source.contains("LAST_INPUT.store("));
+    let stores = |s: &str| s.matches("studio::touched()").count();
     // Keys and the ball of the right hand, notches, and the own matrix.
     assert_eq!(stores(body("incoming")), 2);
     assert_eq!(stores(body("encoder")), 1);
     assert_eq!(stores(body("matrix")), 1);
-    assert_eq!(stores(source), 4);
+    assert_eq!((stores(source), source.matches("touched").count()), (4, 4));
     // The task that coasts neither touches it nor publishes motion that
     // `incoming` would take for the ball, and sleeps when told to.
     let resolve = body("resolve<'a>");

@@ -11,6 +11,7 @@
 //! here. And the packets sent from here are not in the numbers of those
 //! completed, which RMK's stack counts.
 use crate::studio::{Channel, REPORT, Report};
+use core::mem::replace;
 
 /// The first handle of this server. RMK has fewer than 100.
 pub const BASE: u16 = 0x0100;
@@ -25,6 +26,8 @@ pub const PACKET: usize = 4 + 251;
 const LONGEST_SEARCH: usize = 7 + 16;
 /// The heads of ACL and L2CAP.
 const HEADS: usize = 8;
+/// Bytes of a message from the head of L2CAP to the handle that it is about.
+const START: usize = 7;
 /// The channel of ATT.
 const ATT: u16 = 4;
 
@@ -274,17 +277,16 @@ impl Sent {
     }
 }
 
-/// A message to this server may come in several fragments.
-#[derive(Clone, Copy, Default)]
-enum Incoming {
-    #[default]
-    Passes,
-    Ours {
-        message: [u8; 3 + REPORT],
-        have: usize,
-        whole: usize,
-    },
+/// A message that has begun, and may come in several fragments.
+#[derive(Clone, Copy)]
+struct Incoming {
+    /// It is for this server. Else it is a search, and RMK gets it, too.
+    ours: bool,
+    message: [u8; 3 + REPORT],
+    have: usize,
+    whole: usize,
 }
+const _: () = assert!(LONGEST_SEARCH <= 3 + REPORT);
 struct Link {
     handle: u16,
     encrypted: bool,
@@ -293,7 +295,9 @@ struct Link {
     offered: u16,
     /// A search that RMK has yet to answer and that goes on here.
     search: Option<([u8; LONGEST_SEARCH], usize)>,
-    incoming: Incoming,
+    /// A fragment that ends before it is clear who gets it, and its length.
+    start: ([u8; START - 1], usize),
+    incoming: Option<Incoming>,
     /// Bytes that RMK has still to send of its message. Nothing else may come
     /// in between.
     open: usize,
@@ -301,9 +305,9 @@ struct Link {
     answer: Option<Packet>,
     replies: [Option<Report>; 4],
     news: [Option<Report>; 4],
-    /// Some hosts take it for granted that a keyboard they know remembers
-    /// this. So it is on until they switch it off.
-    wanted: [Option<bool>; 4],
+    /// The ports whose reports the host wants, by bits. None on a new link,
+    /// until it says so or `Tunnel::restore` does.
+    wanted: u8,
 }
 impl Link {
     fn new(handle: u16) -> Self {
@@ -313,14 +317,61 @@ impl Link {
             mtu: 23,
             offered: 23,
             search: None,
-            incoming: Incoming::Passes,
+            start: Default::default(),
+            incoming: None,
             open: 0,
             sent: Sent::default(),
             answer: None,
             replies: [None; 4],
             news: [None; 4],
-            wanted: [None; 4],
+            wanted: 0,
         }
+    }
+    fn wants(&self, port: usize) -> bool {
+        self.wanted & 1 << port != 0
+    }
+    /// From now on. What waits for a port without a listener is for nobody.
+    fn want(&mut self, ports: u8) {
+        self.wanted = ports;
+        for i in (0..4).filter(|i| ports & 1 << i == 0) {
+            self.replies[i] = None;
+            self.news[i] = None
+        }
+    }
+    /// Whose a message is comes out with the handle that it is about. A start
+    /// that ends before waits here until it can go in front of the fragment
+    /// after it. Whether the packet starts a message now, or None if it has
+    /// to wait.
+    fn join(&mut self, packet: &mut [u8], first: bool) -> Option<bool> {
+        if first {
+            self.incoming = None;
+            self.start.1 = 0
+        }
+        let (mut start, before) = replace(&mut self.start, ([0; START - 1], 0));
+        if !first && before == 0 {
+            return Some(false);
+        }
+        let (_, _, bytes) = acl(packet)?;
+        let (len, have) = (bytes.len(), before + bytes.len());
+        for (to, b) in start.iter_mut().skip(before).zip(bytes) {
+            *to = *b
+        }
+        let whole = HEADS - 4 + usize::from(u16::from_le_bytes([start[0], start[1]]));
+        if have < START.min(whole) {
+            self.start = (start, have);
+            return None;
+        }
+        if before > 0 {
+            if packet.len() < 4 + have {
+                // More than RMK could get at once.
+                return None;
+            }
+            packet.copy_within(4..4 + len, 4 + before);
+            packet[4..4 + before].copy_from_slice(&start[..before]);
+            packet[1] = packet[1] & 0x0f | 0x20;
+            packet[2..4].copy_from_slice(&(have as u16).to_le_bytes())
+        }
+        Some(true)
     }
     fn packet(&self, message: &[u8]) -> Packet {
         Packet::new(self.handle, self.mtu, message)
@@ -355,7 +406,7 @@ impl Link {
             Item::Ignored(_) => put(&[1]),
             _ if !self.encrypted => return Err(NOT_ENCRYPTED),
             Item::Report(..) => REPORT,
-            Item::Wanted(port) => put(&[u8::from(self.wanted[port] == Some(true)), 0]),
+            Item::Wanted(port) => put(&[self.wants(port).into(), 0]),
         };
         Ok((out, len))
     }
@@ -428,7 +479,7 @@ impl Link {
             out
         }
     }
-    fn write(&mut self, i: usize, op: u8, data: &[u8]) -> Result<Option<(Port, Report)>, u8> {
+    fn write(&mut self, i: usize, op: u8, data: &[u8]) -> Result<Option<Heard>, u8> {
         let how = if op == 0x52 { COMMAND } else { WRITE };
         match TABLE[i] {
             Item::Wanted(_) => (),
@@ -442,18 +493,19 @@ impl Link {
                 let &[on, _] = data else {
                     return Err(WRONG_LENGTH);
                 };
-                self.wanted[port] = Some(on & 1 != 0);
-                Ok(None)
+                let others = self.wanted & !(1 << port);
+                self.want(others | (on & 1) << port);
+                Ok(Some(Heard::Wanted(self.wanted)))
             }
             Item::Report(_, i) => {
                 let report = data.try_into().map_err(|_| WRONG_LENGTH)?;
-                Ok(Some((port(i), report)))
+                Ok(Some(Heard::Question(port(i), report)))
             }
             _ => Err(NO_WRITE),
         }
     }
     /// A whole message to this server.
-    fn request(&mut self, message: &[u8], whole: usize) -> Option<(Port, Report)> {
+    fn request(&mut self, message: &[u8], whole: usize) -> Option<Heard> {
         let op = message[0];
         if let 0x04 | 0x06 | 0x08 | 0x10 = op {
             self.answer = Some(self.find(message));
@@ -462,12 +514,12 @@ impl Link {
         // `Tunnel::hear` has looked at the handle.
         let handle = u16::from_le_bytes([message[1], message[2]]);
         let data = &message[3..];
-        let mut asked = None;
+        let mut heard = None;
         let result = match (at(handle), op) {
             (None, _) => Err(INVALID_HANDLE),
             (Some(_), 0x12 | 0x52) if whole > message.len() => Err(WRONG_LENGTH),
-            (Some(i), 0x12 | 0x52) => self.write(i, op, data).map(|report| {
-                asked = report;
+            (Some(i), 0x12 | 0x52) => self.write(i, op, data).map(|what| {
+                heard = what;
                 self.packet(&[0x13])
             }),
             (Some(i), 0x0a | 0x0c) => self.value(i).and_then(|(value, len)| {
@@ -487,15 +539,24 @@ impl Link {
         if op != 0x52 {
             self.answer = Some(result.unwrap_or_else(|code| self.error(op, handle, code)))
         }
-        asked
+        heard
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
     Linked,
+    /// Also if that happens again, with another key.
     Encrypted,
     Gone,
+}
+/// What a host has told this server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heard {
+    Question(Port, Report),
+    /// The ports whose reports it wants, by bits. To be remembered for as long
+    /// as it is paired.
+    Wanted(u8),
 }
 /// The link to the host, if there is one. The one to the right hand is not
 /// looked at.
@@ -543,6 +604,12 @@ impl Tunnel {
                 link.encrypted = done && on;
                 link.encrypted.then_some(Change::Encrypted)
             }
+            // The same link with a new key.
+            0x30 => {
+                let done = p.first() == Some(&0);
+                let link = self.link(half(p, 1)? & 0x0fff)?;
+                (done && link.encrypted).then_some(Change::Encrypted)
+            }
             0x13 => {
                 let (&mut count, entries) = p.split_first_mut()?;
                 for entry in { entries.as_chunks_mut::<4>().0 }
@@ -559,24 +626,27 @@ impl Tunnel {
             _ => None,
         }
     }
-    /// A packet from a peer. False: it is for RMK. The answer waits for
-    /// `due`, and what Studio asks is for the caller.
-    pub fn hear(&mut self, packet: &[u8]) -> (bool, Option<(Port, Report)>) {
-        let Some((handle, first, bytes)) = acl(packet) else {
+    /// A packet from a peer. False: it is for RMK, as it then is. The answer
+    /// waits for `due`, and what the host has said is for the caller.
+    pub fn hear(&mut self, packet: &mut [u8]) -> (bool, Option<Heard>) {
+        let Some((handle, first, _)) = acl(packet) else {
             return (false, None);
         };
         let Some(link) = self.link(handle) else {
             return (false, None);
         };
+        let Some(first) = link.join(packet, first) else {
+            return (true, None);
+        };
+        let Some((_, _, bytes)) = acl(packet) else {
+            return (false, None);
+        };
         if first {
-            link.incoming = Incoming::Passes;
             let (Some(whole), Some(channel)) = (half(bytes, 0), half(bytes, 2)) else {
                 return (false, None);
             };
             let (message, whole) = (&bytes[4..], usize::from(whole));
             let (Some(&op), Some(start)) = (message.first(), half(message, 1)) else {
-                // No controller cuts a message before the handle that it is
-                // about. RMK would say that there is no such handle.
                 return (false, None);
             };
             if channel != ATT || message.len() > whole {
@@ -588,28 +658,29 @@ impl Tunnel {
             if op == 0x02 {
                 link.offered = start
             }
-            if !(about_one || search) || start < BASE {
-                let beyond = half(message, 3).is_some_and(|end| end >= BASE);
-                let mut copy = [0; LONGEST_SEARCH];
-                let keep = search && beyond && message.len() == whole && whole <= copy.len();
-                link.search = keep.then(|| {
-                    copy[..whole].copy_from_slice(message);
-                    (copy, whole)
-                });
+            let ours = (about_one || search) && start >= BASE;
+            // A host has one request under way at a time. Commands, and the
+            // confirmation of an indication, come at any time.
+            if !ours && op & 0x41 == 0 && op != 0x1e {
+                link.search = None
+            }
+            if !ours && (!search || whole > LONGEST_SEARCH) {
                 return (false, None);
             }
-            link.incoming = Incoming::Ours {
+            link.incoming = Some(Incoming {
+                ours,
                 message: [0; 3 + REPORT],
                 have: 0,
                 whole,
-            }
+            })
         }
         let new = if first { &bytes[4..] } else { bytes };
-        let Incoming::Ours {
+        let Some(Incoming {
+            ours,
             message,
             have,
             whole,
-        } = &mut link.incoming
+        }) = &mut link.incoming
         else {
             return (false, None);
         };
@@ -619,14 +690,24 @@ impl Tunnel {
         }
         *have += new.len();
         if *have < *whole {
-            return (true, None);
+            return (*ours, None);
         }
-        let (message, whole) = (*message, *whole);
-        link.incoming = Incoming::Ours {
+        let (ours, message, whole) = (*ours, *message, *whole);
+        if !ours {
+            link.incoming = None;
+            if half(&message, 3).is_some_and(|end| end >= BASE) {
+                let copy = core::array::from_fn(|i| message[i]);
+                link.search = Some((copy, whole))
+            }
+            return (false, None);
+        }
+        // Whatever still comes of it is not for RMK either.
+        link.incoming = Some(Incoming {
+            ours,
             message,
             have: 0,
             whole: usize::MAX,
-        };
+        });
         (
             true,
             link.request(&message[..whole.min(message.len())], whole),
@@ -651,15 +732,20 @@ impl Tunnel {
             return;
         };
         link.open = (usize::from(whole) + 4).saturating_sub(len);
-        if channel != ATT || link.open > 0 {
+        if channel != ATT {
             return;
         }
         let message = &mut bytes[4..];
-        let search = match message.first() {
-            // Notifications come at any time.
-            Some(0x1b | 0x1d) | None => return,
-            _ => link.search.take(),
+        // Only a response or an error is about a request, and says which.
+        let request = match *message {
+            [0x01, request, ..] => request,
+            [response, ..] => response.wrapping_sub(1),
+            [] => return,
         };
+        let search = link.search.take_if(|(search, _)| search[0] == request);
+        if link.open > 0 {
+            return;
+        }
         let cut = |ends: &mut [u8]| {
             if ends == [0xff; 2] {
                 ends.copy_from_slice(&(BASE - 1).to_le_bytes())
@@ -679,10 +765,8 @@ impl Tunnel {
                     cut(&mut entry[2..4])
                 }
             }
-            &mut [0x01, op, _, _, NOT_FOUND] => {
-                if let Some((request, len)) = search
-                    && request[0] == op
-                {
+            [0x01, _, _, _, NOT_FOUND] => {
+                if let Some((request, len)) = search {
                     let found = link.find(&request[..len]);
                     // Also if it is an error: the same one, or that more is
                     // needed to read what is here.
@@ -692,15 +776,25 @@ impl Tunnel {
             _ => (),
         }
     }
+    /// The ports whose reports this host wanted when it was here before.
+    pub fn restore(&mut self, ports: u8) {
+        if let Some(link) = &mut self.0 {
+            link.want(ports)
+        }
+    }
+    /// The link, if somebody listens on this port.
+    fn listener(&mut self, port: Port) -> Option<&mut Link> {
+        self.0.as_mut().filter(|l| l.wants(port.index()))
+    }
     /// What Studio gets to its question.
     pub fn reply(&mut self, port: Port, report: Report) {
-        if let Some(link) = &mut self.0 {
+        if let Some(link) = self.listener(port) {
             link.replies[port.index()] = Some(report)
         }
     }
     /// What it is told by itself. Only the latest counts.
     pub fn tell(&mut self, port: Port, report: Report) {
-        if let Some(link) = &mut self.0 {
+        if let Some(link) = self.listener(port) {
             link.news[port.index()] = Some(report)
         }
     }
@@ -720,9 +814,6 @@ impl Tunnel {
                 }
                 let mut waiting = link.replies.iter_mut().chain(&mut link.news).enumerate();
                 let (i, report) = waiting.find_map(|(i, r)| r.take().map(|r| (i % 4, r)))?;
-                if link.wanted[i] == Some(false) {
-                    return self.due();
-                }
                 let [low, high] = REPORTS[i].to_le_bytes();
                 let mut packet = link.packet(&[0x1b, low, high]);
                 packet.push(&report);

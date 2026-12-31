@@ -1,7 +1,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod bonds;
 pub mod config;
+pub mod digest;
 pub mod gatt;
 pub mod input;
 pub mod journal;

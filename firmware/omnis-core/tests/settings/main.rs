@@ -6,45 +6,112 @@ mod board;
 mod settings;
 mod studio {
     use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-    use omnis_core::config::Config;
-    pub static UNSAVED: Signal<CriticalSectionRawMutex, Config> = Signal::new();
-    pub async fn unsaved() -> Config {
+    use omnis_core::store::Contents;
+    use std::cell::RefCell;
+    pub static UNSAVED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+    thread_local! {
+        pub static LATEST: RefCell<Contents> = RefCell::default();
+    }
+    pub async fn unsaved() {
         UNSAVED.wait().await
+    }
+    pub fn contents() -> Contents {
+        LATEST.with_borrow(Clone::clone)
+    }
+    pub fn change(contents: &Contents) {
+        LATEST.set(contents.clone());
+        UNSAVED.signal(())
     }
 }
 
-use board::{Board, CALIBRATION, COUNT, END, FLASH, LOG, OTHERS, SETTINGS, read_word};
+use board::{
+    Board, CALIBRATION, COUNT, END, FEED, FLASH, Feed, LOG, OTHERS, SAG, SEALED, SETTINGS, STUCK,
+    allowed, read_word,
+};
 use embassy_futures::{
     block_on,
     select::{Either3, select3},
     yield_now,
 };
 use embedded_storage_async::nor_flash::{NorFlash, ReadNorFlash};
-use omnis_core::{config::Config, store::RECORD};
+use omnis_core::{
+    config::Config,
+    journal::ERASE_STEPS,
+    schedule::{Refusals, Retry, STORE_REFUSED_US},
+    store::{Contents, RECORD, SECTOR, SLOT},
+};
 use sequential_storage::{
     cache::Cache,
     map::{MapConfig, MapStorage},
 };
-use settings::{RMKS, Request, Settings, open};
-use std::sync::{Mutex, PoisonError};
+use settings::{ALLOWED, REFUSED, REQUEST, RMKS, Request, Settings, open};
+use std::{
+    cell::Cell,
+    sync::{Mutex, PoisonError, atomic::Ordering::*},
+};
 
 /// Where the half of RMK ends and that of Studio starts.
 const MIDDLE: usize = SETTINGS + RMKS as usize * 4096;
+
+thread_local! {
+    /// The time in microseconds, how many requests there have been, and when
+    /// the last one was in the way of the optics.
+    static NOW: Cell<u32> = const { Cell::new(u32::MAX - 3_000_000) };
+    static REQUESTS: Cell<u32> = const { Cell::new(0) };
+    static LAST_IO: Cell<Option<u32>> = const { Cell::new(None) };
+}
+fn pass(us: u32) {
+    NOW.set(NOW.get().wrapping_add(us))
+}
+/// This much time, in which everything else goes on.
+async fn wait(seconds: u32) {
+    let start = NOW.get();
+    while NOW.get().wrapping_sub(start) < seconds * 1_000_000 {
+        yield_now().await
+    }
+}
 
 /// The power task and the task that stores what Studio changes.
 fn run(script: impl AsyncFnOnce()) {
     static TURN: Mutex<()> = Mutex::new(());
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    REFUSED.store(false, Release);
+    // As power.rs and slot.rs do it: a request is given up when it has been
+    // refused for long enough, and then the supply is looked at.
     let power = async {
         let mut board = Board::default();
+        let mut retry = Retry::default();
+        let mut feed = FEED.get();
+        let mut job: Option<(Request, Refusals)> = None;
         loop {
-            let request = settings::REQUEST.wait().await;
-            loop {
-                if let Some(ok) = request.execute(&mut board) {
-                    break Request::finish(ok);
-                }
-                yield_now().await
+            let changed = FEED.replace(FEED.get()) != feed;
+            feed = FEED.get();
+            if job.is_none()
+                && let Some(request) = REQUEST.try_take()
+            {
+                REQUESTS.set(REQUESTS.get() + 1);
+                job = Some((request, Refusals::default()))
             }
+            if retry.due(NOW.get(), REFUSED.load(Acquire), changed)
+                && job.is_none()
+                && retry.look(NOW.get(), allowed())
+            {
+                ALLOWED.signal(())
+            }
+            if let Some((request, refusals)) = &mut job {
+                LAST_IO.set(Some(NOW.get()));
+                let done = request.execute(&mut board);
+                let done = done.or_else(|| refusals.refused(NOW.get()).then_some(false));
+                // Slots after a refusal are 40 ms apart.
+                pass(if done.is_some() { 1_000 } else { 40_000 });
+                if let Some(ok) = done {
+                    job = None;
+                    Request::finish(ok)
+                }
+            } else {
+                pass(1_000)
+            }
+            yield_now().await
         }
     };
     block_on(async {
@@ -59,15 +126,28 @@ fn run(script: impl AsyncFnOnce()) {
         assert!(outside.into_iter().all(|&w| w == OTHERS))
     })
 }
+fn with(config: &Config) -> Contents {
+    let (config, bonds) = (config.clone(), Default::default());
+    Contents { config, bonds }
+}
 async fn store(config: &Config) {
     let end = COUNT.get().0 + RECORD as u32 / 4;
-    studio::UNSAVED.signal(config.clone());
+    studio::change(&with(config));
     while COUNT.get().0 < end {
         yield_now().await
     }
     yield_now().await;
-    let saved = open().await.saved;
-    assert!(saved.is_some_and(|s| s.config == *config))
+    assert!(saved().await == Some(with(config)))
+}
+async fn saved() -> Option<Contents> {
+    open().await.saved.map(|s| s.contents)
+}
+/// The words of Studio's half that are not blank, by slot.
+fn used() -> Vec<usize> {
+    let words = |slot: usize| (MIDDLE + slot * SLOT..).step_by(4).take(SLOT / 4);
+    (0..(LOG - MIDDLE) / SLOT)
+        .filter(|&slot| words(slot).any(|at| read_word(at) != u32::MAX))
+        .collect()
 }
 /// An entry as RMK 0.9.0 writes it: the number of its key, and then of what
 /// the value is.
@@ -212,7 +292,7 @@ fn a_new_build_of_rmk_finds_its_pairings_still_there() {
         assert!(rmks() == before && COUNT.get().1 == erased);
         let found = open().await;
         assert_eq!(found.paired, Some(0b110));
-        assert!(found.saved.unwrap().config == config);
+        assert!(found.saved.unwrap().contents == with(&config));
         // A single sector is what its storage erases as it goes round.
         assert!(Settings::rmk(true).erase(from, from + 4096).await.is_ok());
         // With nothing to keep, all of it goes, and nothing of Studio's.
@@ -220,7 +300,7 @@ fn a_new_build_of_rmk_finds_its_pairings_still_there() {
         assert!(rmks().iter().all(|&w| w == u32::MAX));
         let found = open().await;
         assert_eq!(found.paired, Some(0));
-        assert!(found.saved.unwrap().config == config);
+        assert!(found.saved.unwrap().contents == with(&config));
     })
 }
 
@@ -240,5 +320,135 @@ fn both_halves_go_round_at_the_same_time() {
             assert_eq!(open().await.paired, Some(expected), "{round}")
         }
         assert!(COUNT.get().1 > 20);
+    })
+}
+
+fn numbered(n: u16) -> Contents {
+    let mut config = Config::default();
+    config.set_key(2, 7, n);
+    with(&config)
+}
+
+/// The first start with the defaults, on either hand, leaves the flash alone.
+#[test]
+fn nothing_is_stored_before_something_changes() {
+    for feed in [Feed::Cell(3000), Feed::Cell(2000), Feed::Usb] {
+        FEED.set(feed);
+        SEALED.set(false);
+        run(async || {
+            wait(300).await;
+            assert_eq!(
+                (REQUESTS.get(), LAST_IO.get(), COUNT.get()),
+                (0, None, (0, 0))
+            )
+        })
+    }
+}
+
+/// An empty flash, and a supply that allows nothing: USB without a sealed
+/// calibration, or a cell that is too low.
+#[test]
+fn a_refused_save_stops_and_starts_again_when_the_supply_allows_it() {
+    for (n, bad, good) in [
+        (10, Feed::Usb, Feed::Cell(3000)),
+        (20, Feed::Cell(2700), Feed::Cell(2715)),
+        (30, Feed::Cell(2000), Feed::Usb),
+    ] {
+        FEED.set(bad);
+        SEALED.set(good == Feed::Usb);
+        REQUESTS.set(0);
+        FLASH.with_borrow_mut(|f| f[SETTINGS / 4..LOG / 4].fill(u32::MAX));
+        run(async || {
+            let before = COUNT.get();
+            // The only request ends after 2 s. Then nothing asks any more, so
+            // it is not in the way of the optics or of sleep.
+            let start = NOW.get();
+            studio::change(&numbered(n));
+            wait(4).await;
+            assert_eq!(REQUESTS.get(), 1);
+            let end = LAST_IO.get().unwrap();
+            assert!(end.wrapping_sub(start) <= STORE_REFUSED_US + 100_000);
+            wait(4_000).await;
+            assert_eq!((REQUESTS.get(), LAST_IO.get()), (1, Some(end)));
+            // A new change gets one attempt of its own.
+            studio::change(&numbered(n + 1));
+            wait(600).await;
+            assert_eq!(REQUESTS.get(), 2);
+            assert!(COUNT.get() == before && saved().await.is_none());
+            // The supply recovers, and the latest settings are stored.
+            FEED.set(good);
+            wait(30).await;
+            assert!(saved().await == Some(numbered(n + 1)), "{bad:?}");
+            assert!(!REFUSED.load(Acquire));
+            let requests = REQUESTS.get();
+            wait(600).await;
+            assert_eq!(REQUESTS.get(), requests)
+        })
+    }
+}
+
+/// The supply fails in the middle of an erase, when a part of the sector
+/// already looks blank. What is written there may not last.
+#[test]
+fn a_sector_with_an_interrupted_erase_is_passed_over() {
+    const PER_SECTOR: usize = SECTOR / SLOT;
+    for pulses in [0, 1, ERASE_STEPS as u32 / 2, ERASE_STEPS as u32 - 2] {
+        run(async || {
+            FEED.set(Feed::Cell(3000));
+            let first = used().last().map_or(0, |last| last + 1);
+            // Fill the sector, so that the next record needs an erase.
+            for slot in first..first.next_multiple_of(PER_SECTOR) {
+                studio::change(&numbered(100 + slot as u16));
+                wait(30).await
+            }
+            let old = saved().await;
+            let torn = first.div_ceil(PER_SECTOR);
+            let words = COUNT.get().0;
+            SAG.set(Some(pulses));
+            studio::change(&numbered(200 + pulses as u16));
+            wait(60).await;
+            assert_eq!((COUNT.get().0, saved().await), (words, old));
+            assert!(SAG.get().is_none() && REFUSED.load(Acquire));
+            // It goes on in the next sector, after an erase of that one.
+            FEED.set(Feed::Cell(3000));
+            wait(30).await;
+            assert!(saved().await == Some(numbered(200 + pulses as u16)));
+            let slots = used();
+            assert_eq!(slots.last(), Some(&((torn + 1) * PER_SECTOR)));
+            for slot in 1..PER_SECTOR {
+                assert!(!slots.contains(&(torn * PER_SECTOR + slot)), "{slots:?}")
+            }
+            assert_eq!(COUNT.get().0, words + RECORD as u32 / 4)
+        })
+    }
+}
+
+/// A sector that does not get blank costs one erase, and a flash in which none
+/// does costs one for each sector.
+#[test]
+fn a_worn_out_flash_ends_the_attempt_after_one_round() {
+    run(async || {
+        let last = |sector: usize| MIDDLE + sector * SECTOR + SECTOR - 4;
+        STUCK.set(vec![last(0), last(1)]);
+        studio::change(&numbered(1));
+        wait(30).await;
+        assert!(saved().await == Some(numbered(1)));
+        assert_eq!(COUNT.get(), (RECORD as u32 / 4, 3));
+        // The other three slots of the good sector, and then nothing more.
+        STUCK.set((0..8).filter(|&s| s != 2).map(last).collect());
+        for n in 2..5 {
+            studio::change(&numbered(n));
+            wait(30).await;
+            assert!(saved().await == Some(numbered(n)))
+        }
+        for n in 5..8 {
+            let (words, erased) = COUNT.get();
+            studio::change(&numbered(n));
+            wait(600).await;
+            assert_eq!(COUNT.get(), (words, erased + 7));
+            assert!(saved().await == Some(numbered(4)));
+            // That is no matter of the supply, so there is nothing to wait for.
+            assert!(!REFUSED.load(Acquire))
+        }
     })
 }

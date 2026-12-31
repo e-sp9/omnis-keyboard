@@ -5,6 +5,7 @@
 //! replaced. One that makes no sense changes nothing and says so.
 use crate::{
     config::{Block, Config, LAYERS, MACRO_BYTES, MACROS, SLOTS},
+    digest::number,
     input::KEYS,
     pins::position,
 };
@@ -243,15 +244,14 @@ const PROFILE: u8 = 0x11;
 const WATCH: u8 = 0x16;
 const PRESSED: u8 = 0x20;
 
-/// The number of a keyboard, from that of its chip. No two chips give the same
-/// one, but it is not the number by which anything else knows the chip.
+/// The number of a keyboard, from that of its chip. It stays the same, and
+/// there is no way back from it but to try the numbers of all chips.
 pub fn id(chip: [u32; 2]) -> [u8; 8] {
-    let mut n = u64::from(chip[0]) | u64::from(chip[1]) << 32;
-    // Each step can be undone, so different numbers stay different.
-    for odd in [0x9e37_79b9_7f4a_7c15, 0xbf58_476d_1ce4_e5b9] {
-        n = (n ^ n >> 31).wrapping_mul(odd)
-    }
-    (n ^ n >> 31).to_le_bytes()
+    let [a, b] = chip.map(u32::to_le_bytes);
+    let mut all = [0; 8];
+    all[..4].copy_from_slice(&a);
+    all[4..].copy_from_slice(&b);
+    number(b"Omnis Studio id1", &all)
 }
 /// Whether the keyboard has to say something about itself.
 pub fn asks_state(r: &Report) -> bool {

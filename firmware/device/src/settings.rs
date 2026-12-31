@@ -6,13 +6,15 @@ use crate::{
     board::{Board, LOG, SETTINGS, read_word},
     studio,
 };
+use core::sync::atomic::{AtomicBool, Ordering::*};
+use embassy_futures::select::select;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, mutex::Mutex, signal::Signal};
 use embedded_storage_async::nor_flash::{
-    ErrorType, NorFlash, NorFlashErrorKind as Error, ReadNorFlash,
+    ErrorType, NorFlash, NorFlashError, NorFlashErrorKind, ReadNorFlash,
 };
 use omnis_core::{
     journal::{ERASE_STEPS, Flash},
-    store::{PAIRINGS, SECTOR, SECTORS, Saved, Store},
+    store::{PAIRINGS, Place, RECORD, SECTOR, SECTORS, Saved, Store},
 };
 use sequential_storage::{
     cache::Cache,
@@ -24,6 +26,27 @@ const OURS: usize = LOG - SECTORS * SECTOR;
 /// Sectors in the half of RMK.
 pub const RMKS: u8 = ((OURS - SETTINGS) / SECTOR) as u8;
 const _: () = assert!(SETTINGS == 0xee000 && OURS == 0xf6000 && LOG == 0xfe000 && RMKS == 8);
+
+/// Why something has not been done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    OutOfBounds,
+    NotAligned,
+    /// The supply does not allow it, so whatever comes next would wait for
+    /// the same in vain.
+    Refused,
+    /// The flash has not taken it.
+    Failed,
+}
+impl NorFlashError for Error {
+    fn kind(&self) -> NorFlashErrorKind {
+        match self {
+            Self::OutOfBounds => NorFlashErrorKind::OutOfBounds,
+            Self::NotAligned => NorFlashErrorKind::NotAligned,
+            Self::Refused | Self::Failed => NorFlashErrorKind::Other,
+        }
+    }
+}
 
 /// One of the halves.
 pub struct Settings {
@@ -114,20 +137,51 @@ async fn pairings() -> Option<u8> {
     }
     Some(paired)
 }
+/// The latest settings of Studio are not stored, for the supply has not
+/// allowed it. Nothing asks for the flash until there are newer ones, or
+/// until the power task says that it would be allowed now.
+pub static REFUSED: AtomicBool = AtomicBool::new(false);
+pub static ALLOWED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Store the settings of Studio after every change.
 pub async fn keep(mut store: Store) -> ! {
     let mut flash = Settings::studio();
     loop {
-        let record = store.record(&studio::unsaved().await);
-        while let Some(place) = store.place(word) {
-            let at = (OURS + place.at) as u32;
-            if place.erase && flash.erase(at, at + SECTOR as u32).await.is_err() {
-                continue;
-            }
-            if flash.write(at, &record).await.is_ok() && store.check(place.at, &record, word) {
-                break;
-            }
+        select(studio::unsaved(), ALLOWED.wait()).await;
+        REFUSED.store(false, Release);
+        let refused = save(&mut store, &mut flash).await == Err(Error::Refused);
+        ALLOWED.reset();
+        REFUSED.store(refused, Release)
+    }
+}
+/// One attempt. It ends with the first refusal, and after one time round.
+async fn save(store: &mut Store, flash: &mut Settings) -> Result<(), Error> {
+    let Some(record) = store.record(&studio::contents(), word) else {
+        return Ok(());
+    };
+    while let Some(place) = store.place(word) {
+        let done = put(store, flash, place, &record).await;
+        if matches!(done, Ok(()) | Err(Error::Refused)) {
+            return done;
         }
+    }
+    Err(Error::Failed)
+}
+async fn put(
+    store: &mut Store,
+    flash: &mut Settings,
+    place: Place,
+    record: &[u8; RECORD],
+) -> Result<(), Error> {
+    let at = (OURS + place.at) as u32;
+    if place.erase {
+        flash.erase(at, at + SECTOR as u32).await?;
+        store.erased(place)
+    }
+    flash.write(at, record).await?;
+    if store.check(place.at, record, word) {
+        Ok(())
+    } else {
+        Err(Error::Failed)
     }
 }
 
@@ -137,16 +191,18 @@ pub enum Request {
 }
 pub static REQUEST: Signal<CriticalSectionRawMutex, Request> = Signal::new();
 static DONE: Signal<CriticalSectionRawMutex, bool> = Signal::new();
+/// The flash has not taken a word. Else what is not done has been refused.
+static FAILED: AtomicBool = AtomicBool::new(false);
 /// Who has the only request.
 static TURN: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
 impl Request {
     async fn submit(self) -> Result<(), Error> {
         let _turn = TURN.lock().await;
         REQUEST.signal(self);
-        if DONE.wait().await {
-            Ok(())
-        } else {
-            Err(Error::Other)
+        match (DONE.wait().await, FAILED.swap(false, AcqRel)) {
+            (true, _) => Ok(()),
+            (false, true) => Err(Error::Failed),
+            (false, false) => Err(Error::Refused),
         }
     }
     pub fn execute(&self, board: &mut Board) -> Option<bool> {
@@ -156,14 +212,13 @@ impl Request {
         match *self {
             Self::Word(addr, value) => {
                 let before = read_word(addr);
-                if before & value != value {
-                    return Some(false);
-                }
-                if board.program_at(addr, value) {
+                let blank = before & value == value;
+                if blank && board.program_at(addr, value) {
                     Some(true)
-                } else if read_word(addr) == before {
+                } else if blank && read_word(addr) == before {
                     None // Refused at the final voltage/deadline check.
                 } else {
+                    FAILED.store(true, Release);
                     Some(false)
                 }
             }
@@ -207,7 +262,7 @@ impl NorFlash for Settings {
         let len = to.checked_sub(from).ok_or(Error::OutOfBounds)? as usize;
         let base = self.bounds(from, len, 4096)?;
         if self.keep && len == self.end - self.start {
-            return Err(Error::Other);
+            return Err(Error::Failed);
         }
         for addr in (base..to as usize).step_by(4096) {
             for _ in 0..ERASE_STEPS {
@@ -217,7 +272,7 @@ impl NorFlash for Settings {
                 .step_by(4)
                 .any(|p| read_word(p) != u32::MAX)
             {
-                return Err(Error::Other);
+                return Err(Error::Failed);
             }
         }
         Ok(())

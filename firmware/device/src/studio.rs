@@ -4,7 +4,7 @@
 //! there over RMK's split link.
 use crate::board::{LAST_INPUT, now};
 use core::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     mem::replace,
     sync::atomic::{AtomicU8, AtomicU16, Ordering::*},
 };
@@ -16,10 +16,12 @@ use embassy_sync::{
 };
 use embassy_time::{Duration, Instant, Timer, with_deadline, with_timeout};
 use omnis_core::{
+    bonds::{Bond as Host, Bonds, Mark},
     config::Config,
     gatt::Port,
     input::Os,
     link::{DEVICE, Health, Rule},
+    store::Contents,
     studio::{Channel, Info, Order, Report, Slot, answer, asks_state, pressed},
 };
 use rmk::{
@@ -48,6 +50,25 @@ fn obey(new: Rule) {
     RULE.store(new.encode(), Release)
 }
 
+/// When somebody has last used a key, the drum or the ball. The start counts
+/// as the first time. `LAST_INPUT`, which decides when to go to sleep, also
+/// moves on while there is USB.
+static TOUCHED: Mutex<ThreadModeRawMutex, Cell<Instant>> = Mutex::new(Cell::new(Instant::MIN));
+/// Bluetooth advertises for this long after that: Studio is open on the
+/// computer that is being used.
+pub const NEAR: Duration = Duration::from_secs(300);
+pub fn touched() {
+    LAST_INPUT.store(now(), Release);
+    let before = TOUCHED.lock(|t| t.replace(Instant::now()));
+    if before.elapsed() >= NEAR {
+        AIR.signal(())
+    }
+}
+/// Until when Bluetooth advertises, or None if that is over.
+pub fn near() -> Option<Instant> {
+    Some(TOUCHED.lock(Cell::get) + NEAR).filter(|&end| end > Instant::now())
+}
+
 /// Where a question comes from and its answer goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -55,7 +76,19 @@ pub enum Way {
     Air(Port),
 }
 const WAYS: usize = 3;
+/// What the ways go over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Link {
+    Usb,
+    Air,
+}
 impl Way {
+    fn link(self) -> Link {
+        match self {
+            Self::Usb(_) => Link::Usb,
+            Self::Air(_) => Link::Air,
+        }
+    }
     fn channel(self) -> Channel {
         match self {
             Self::Usb(channel) | Self::Air(Port { channel, .. }) => channel,
@@ -78,15 +111,36 @@ struct Shared {
     id: [u8; 8],
     /// Bluetooth destinations with a pairing, by bits.
     paired: u8,
+    /// And which reports each of them wants.
+    bonds: Bonds,
+    /// How many connections of each `Link` have ended. What was asked over an
+    /// earlier one has no effect on the next, and its answer is for nobody.
+    ended: [u32; 2],
     status: ConnectionStatus,
     /// The destination for which the connection of this moment was made.
     linked: Option<u8>,
+    /// The host at the other end of it, once the connection is encrypted.
+    host: Option<Host>,
     /// The right hand is connected, and what it has said since.
     right: bool,
     health: Option<(Health, Instant)>,
     /// When Studio has last asked something, on each way where it watches.
     watched: [Option<Instant>; WAYS],
     shown: (u8, u64),
+}
+impl Shared {
+    fn ended(&self, link: Link) -> u32 {
+        self.ended[link as usize]
+    }
+    /// RMK says to which destination the connection belongs, and the
+    /// controller which host it is. With both, remember what it wants.
+    fn settle(&mut self) {
+        if let (Some(i), Some(host)) = (self.linked, self.host)
+            && self.bonds.set(i, Some(host))
+        {
+            UNSAVED.signal(())
+        }
+    }
 }
 static SHARED: Mutex<ThreadModeRawMutex, RefCell<Option<Shared>>> = Mutex::new(RefCell::new(None));
 fn with<T>(f: impl FnOnce(&mut Shared) -> T) -> T {
@@ -95,8 +149,11 @@ fn with<T>(f: impl FnOnce(&mut Shared) -> T) -> T {
             config: Config::default(),
             id: [0; 8],
             paired: 0,
+            bonds: Bonds::default(),
+            ended: [0; 2],
             status: ConnectionStatus::new(),
             linked: None,
+            host: None,
             right: false,
             health: None,
             watched: [None; WAYS],
@@ -106,16 +163,32 @@ fn with<T>(f: impl FnOnce(&mut Shared) -> T) -> T {
 }
 
 type Mail<T> = Signal<ThreadModeRawMutex, T>;
-static QUESTIONS: Queue<ThreadModeRawMutex, (Way, Report), 4> = Queue::new();
+struct Question {
+    way: Way,
+    /// Of its link, when it came in.
+    ended: u32,
+    report: Report,
+}
+impl Question {
+    fn new(way: Way, report: Report) -> Self {
+        let ended = with(|s| s.ended(way.link()));
+        Self { way, ended, report }
+    }
+    /// The connection that it came over is still there.
+    fn counts(&self, s: &Shared) -> bool {
+        s.ended(self.way.link()) == self.ended
+    }
+}
+static QUESTIONS: Queue<ThreadModeRawMutex, Question, 4> = Queue::new();
 static ANSWERS: [Mail<Report>; 2 * WAYS] = [const { Mail::new() }; 2 * WAYS];
 /// What is pressed, by way. Only the latest is of interest.
 static NEWS: [Mail<Report>; WAYS] = [const { Mail::new() }; WAYS];
-/// There may be something for Bluetooth in the two above. Every key does this,
-/// for `radio.rs` advertises only while the keyboard is in use.
+/// There may be something for Bluetooth in the two above, or it has to
+/// advertise again.
 static AIR: Mail<()> = Mail::new();
 /// The keys go by older settings than these.
 static CHANGED: Mail<()> = Mail::new();
-/// And so does the flash.
+/// And so does the flash, or the hosts want other reports than it says.
 static UNSAVED: Mail<()> = Mail::new();
 static ORDERS: Queue<ThreadModeRawMutex, Bond, 2> = Queue::new();
 /// The right hand has to be told, or asked. It has answered.
@@ -131,11 +204,16 @@ pub enum Bond {
     Clear(u8, Option<u8>),
 }
 
-/// Before anything else here.
-pub fn start(config: Option<Config>, paired: u8, id: [u8; 8]) {
+/// Before anything else here. `paired`: the destinations with a pairing, if
+/// that is known. Else the old ones may be gone, and what they wanted, too.
+pub fn start(saved: Option<Contents>, paired: Option<u8>, id: [u8; 8]) {
     with(|s| {
-        s.config = config.unwrap_or_default();
-        s.paired = paired;
+        Contents {
+            config: s.config,
+            bonds: s.bonds,
+        } = saved.unwrap_or_default();
+        s.paired = paired.unwrap_or(0);
+        s.bonds.retain(s.paired);
         s.id = id;
         RULE.store(wanted_of(&s.config).encode(), Release)
     })
@@ -148,6 +226,13 @@ fn wanted_of(config: &Config) -> Rule {
 }
 pub fn config() -> Config {
     with(|s| s.config.clone())
+}
+/// What the flash should have.
+pub fn contents() -> Contents {
+    with(|s| Contents {
+        config: s.config.clone(),
+        bonds: s.bonds.clone(),
+    })
 }
 fn altered(config: &Config) {
     let new = wanted_of(config);
@@ -193,7 +278,7 @@ pub fn live(layer: u8, down: u64) {
 /// Every change of RMK's connections, in order.
 pub fn connections(status: ConnectionStatus) {
     if !matches!(status.usb, UsbState::Configured | UsbState::Suspended) {
-        gone(Way::Usb(Channel::Omnis))
+        gone(Link::Usb)
     }
     with(|s| {
         // On its way to another destination RMK names the new one while the
@@ -204,14 +289,43 @@ pub fn connections(status: ConnectionStatus) {
             s.linked = None
         } else if was != BleState::Connected {
             s.linked = Some(status.ble.profile);
-            s.paired |= 1 << status.ble.profile
+            s.paired |= 1 << status.ble.profile;
+            s.settle()
         }
         s.status = status
     })
 }
 /// This destination has just been told to forget its pairing.
 pub fn cleared(profile: u8) {
-    with(|s| s.paired &= !(1 << profile))
+    with(|s| {
+        s.paired &= !(1 << profile);
+        if s.linked == Some(profile) {
+            s.host = None
+        }
+        if s.bonds.set(profile, None) {
+            UNSAVED.signal(())
+        }
+    })
+}
+/// The connection over Bluetooth is encrypted, with the key of this pairing.
+/// The ports whose reports its host wants, by bits.
+pub fn encrypted(mark: Mark) -> u8 {
+    with(|s| {
+        // A pairing anew over the same connection takes nothing back.
+        let wanted = s.bonds.find(mark).or(s.host).map_or(0, |h| h.wanted);
+        s.host = Some(Host { mark, wanted });
+        s.settle();
+        wanted
+    })
+}
+/// That host has changed its mind.
+pub fn subscribed(wanted: u8) {
+    with(|s| {
+        if let Some(host) = &mut s.host {
+            host.wanted = wanted;
+            s.settle()
+        }
+    })
 }
 pub fn right_hand(connected: bool) {
     with(|s| {
@@ -225,23 +339,38 @@ pub fn right_health(health: Health) {
     TOLD.signal(());
     FRESH.signal(())
 }
-/// Nobody is there any more on this way, whatever the channel, and what was
-/// not sent is for nobody.
-pub fn gone(way: Way) {
-    let n = way.number();
-    with(|s| s.watched[n] = None);
-    for mail in [&NEWS[n], &ANSWERS[2 * n], &ANSWERS[2 * n + 1]] {
+/// This connection has ended. What was asked over it, is still on its way or
+/// was not sent is for nobody, whoever comes next.
+pub fn gone(link: Link) {
+    let ways = match link {
+        Link::Usb => 0..1,
+        Link::Air => 1..WAYS,
+    };
+    with(|s| {
+        let ended = &mut s.ended[link as usize];
+        *ended = ended.wrapping_add(1);
+        s.watched[ways.clone()].fill(None);
+        if link == Link::Air {
+            s.linked = None;
+            s.host = None
+        }
+    });
+    let answers = &ANSWERS[2 * ways.start..2 * ways.end];
+    for mail in NEWS[ways].iter().chain(answers) {
         mail.reset()
     }
 }
 
+/// To be called before the next connection can begin. Only the waiting for
+/// room may take longer.
 pub async fn ask(way: Way, report: Report) {
-    QUESTIONS.send((way, report)).await
+    let question = Question::new(way, report);
+    QUESTIONS.send(question).await
 }
 /// The same where nothing can wait. Without room the question is lost, and
 /// Studio asks again.
 pub fn try_ask(way: Way, report: Report) {
-    let _ = QUESTIONS.try_send((way, report));
+    let _ = QUESTIONS.try_send(Question::new(way, report));
 }
 /// The next report for this channel of the cable.
 pub async fn for_usb(channel: Channel) -> Report {
@@ -310,22 +439,29 @@ fn info(s: &Shared, way: Way) -> Info {
     }
 }
 
-/// Answers, one after the other. Studio waits one second for each.
+/// Answers, one after the other. Studio waits one second for each. A question
+/// whose connection has ended in the meantime changes nothing.
 pub async fn serve() -> ! {
     loop {
-        let (way, mut report) = QUESTIONS.receive().await;
+        let question = QUESTIONS.receive().await;
+        let (way, mut report) = (question.way, question.report);
         // The right hand sends its numbers only when they are asked for. They
         // come within some intervals of the split link, unless it sleeps.
         let old = with(|s| {
             let old = |h: (Health, Instant)| h.1.elapsed() > Duration::from_secs(1);
-            s.right && s.health.is_none_or(old)
+            question.counts(s) && s.right && s.health.is_none_or(old)
         });
         if old && way.channel() == Channel::Omnis && asks_state(&report) {
             FRESH.reset();
             TELL.signal(());
             let _ = with_timeout(Duration::from_millis(300), FRESH.wait()).await;
         }
+        // From here to the answer nothing else runs, so the connection cannot
+        // end in between.
         let order = with(|s| {
+            if !question.counts(s) {
+                return None;
+            }
             if let Some(asked) = &mut s.watched[way.number()] {
                 *asked = Instant::now()
             }
@@ -336,6 +472,10 @@ pub async fn serve() -> ! {
                 LAST_INPUT.store(now(), Release);
                 altered(&s.config);
                 CHANGED.signal(())
+            }
+            ANSWERS[way.place()].signal(report);
+            if way.link() == Link::Air {
+                AIR.signal(())
             }
             match order? {
                 Order::Watch(on) => {
@@ -349,12 +489,9 @@ pub async fn serve() -> ! {
                 }
             }
         });
-        ANSWERS[way.place()].signal(report);
-        if let Way::Air(_) = way {
-            AIR.signal(())
-        }
         if let Some(order) = order {
-            // The answer first: this may end the connection that it takes.
+            // The answer first: this may end the connection that it takes. The
+            // order stands also if the host is quicker to end it.
             Timer::after_millis(150).await;
             ORDERS.send(order).await
         }
@@ -404,8 +541,9 @@ pub async fn follow() -> ! {
         publish_event_async(PointingEvent { device_id, axes }).await
     }
 }
-/// The settings to store, once Studio is through with a series of them.
-pub async fn unsaved() -> Config {
+/// There is something new to store, and Studio is through with a series of
+/// changes.
+pub async fn unsaved() {
     UNSAVED.wait().await;
     let latest = Instant::now() + Duration::from_secs(5);
     loop {
@@ -414,11 +552,7 @@ pub async fn unsaved() -> Config {
             .await
             .is_err()
         {
-            return config();
+            return;
         }
     }
-}
-/// Store them even if none has changed.
-pub fn save() {
-    UNSAVED.signal(())
 }

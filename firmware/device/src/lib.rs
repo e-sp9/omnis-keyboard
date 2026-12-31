@@ -335,21 +335,14 @@ where
             saved,
             paired,
         } = settings::open().await;
-        studio::start(saved.map(|s| s.config), paired.unwrap_or(0), id());
+        studio::start(saved.map(|s| s.contents), paired, id());
         let parts = Parts {
             controller,
             usb: p.USBD,
             vbus,
             flash: settings::Settings::rmk(paired.is_some()),
         };
-        // The next start has to find that the pairings are from this version.
-        let keep = async {
-            if paired.is_none() {
-                studio::save()
-            }
-            settings::keep(store).await
-        };
-        Hand::<RIGHT>::services(parts, keep).await
+        Hand::<RIGHT>::services(parts, settings::keep(store)).await
     };
     interrupt::EGU1_SWI1.set_priority(interrupt::Priority::P5);
     let safety = SAFETY.start(interrupt::EGU1_SWI1);

@@ -1,7 +1,7 @@
 use crate::{
     board::*,
     light::{self, Note},
-    settings::{REQUEST, Request},
+    settings::{ALLOWED, REFUSED, REQUEST, Request},
     slot::{self, Job, Work},
     studio,
 };
@@ -20,7 +20,7 @@ use omnis_core::{
         Battery, CELL_EVERY_S, CELL_RECHECK_S, Channel, FAINT_MV, Link, Monitor, OpticalGate,
         Reading, Source, under_load,
     },
-    schedule::Stall,
+    schedule::{Retry, Stall},
     sensor::{Delta, MotionBuffer},
     supervisor::{Port, State, Supervisor},
 };
@@ -369,6 +369,7 @@ pub async fn run(
     let mut progress = now();
     let mut pending = None;
     let mut stall = Stall::default();
+    let mut retry = Retry::default();
     let mut thread_tick = 0;
     loop {
         // START, page rotation and RMK writes run only inside MPSL slots.
@@ -410,6 +411,23 @@ pub async fn run(
         if pending.is_none() {
             pending = REQUEST.try_take()
         }
+        // A refused save goes on once the supply has recovered. This is a
+        // look at two voltages and no request, so nothing waits for it.
+        if retry.due(now(), REFUSED.load(Acquire), changed || supply.transition)
+            && w.job.is_none()
+            && pending.is_none()
+            && let Some(calibrated) = s.idle().map(|b| b.calibrated())
+        {
+            let fit = supply.usable()
+                && s.sample(Channel::Usb)
+                    .zip(s.sample(Channel::System))
+                    .is_some_and(|(usb, sys)| supply.store_ok(s.source, sys, usb, calibrated));
+            if retry.look(now(), fit) {
+                ALLOWED.signal(())
+            }
+        }
+        // On USB the keyboard does not go to sleep. `studio::touched` has the
+        // time of the last input for whatever does not depend on the cable.
         if host.usb {
             LAST_INPUT.store(now(), Release);
         }
