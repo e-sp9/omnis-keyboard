@@ -1603,8 +1603,10 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
+ "embedded-storage-async",
  "heapless 0.9.4",
  "rmk-types",
+ "sequential-storage",
  "usbd-hid",
 ]
 
@@ -1612,6 +1614,7 @@ dependencies = [
 name = "omnis-device"
 version = "0.1.0"
 dependencies = [
+ "bt-hci",
  "cortex-m",
  "cortex-m-rt",
  "defmt 1.2.0",
@@ -1621,11 +1624,14 @@ dependencies = [
  "embassy-nrf",
  "embassy-sync",
  "embassy-time",
+ "embassy-usb",
+ "embedded-io 0.7.1",
  "embedded-storage-async",
  "nrf-mpsl",
  "nrf-sdc",
  "omnis-core",
  "rmk",
+ "sequential-storage",
  "static_cell",
  "usbd-hid",
 ]

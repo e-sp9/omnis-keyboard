@@ -1,4 +1,8 @@
-use crate::{board::*, light::Note};
+use crate::{
+    board::*,
+    light::Note,
+    studio::{self, Bond},
+};
 use core::{
     cell::RefCell,
     future::poll_fn,
@@ -6,7 +10,8 @@ use core::{
     sync::atomic::Ordering,
     task::{Context, Poll},
 };
-use embassy_futures::select::{Either, Either3, Either4, select, select3, select4};
+use embassy_futures::join::join3;
+use embassy_futures::select::{Either, Either4, select, select4};
 use embassy_sync::{
     blocking_mutex::{Mutex, raw::ThreadModeRawMutex},
     channel::Channel,
@@ -14,8 +19,11 @@ use embassy_sync::{
 };
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use omnis_core::{
-    input::{Dial, Edge, PROFILE, SERVICE, SHUTDOWN, ServiceKeys, TRANSPORT},
+    input::{
+        Dial, EDGES, Edge, PREVIOUS, PROFILE, SELECT, SERVICE, SHUTDOWN, ServiceKeys, TRANSPORT,
+    },
     light::Key,
+    link::{DEVICE, Health},
     matrix::{self, Debounce},
     pins::*,
     scroll::{Controls, Input, Outputs, Report},
@@ -37,15 +45,22 @@ use rmk::{
 };
 use usbd_hid::descriptor::MouseReport;
 
-// The split peripheral emits physical row/column coordinates. Rows 0..3
-// are inert in RMK; the shared layout resolves both hands into rows 4..19.
-// This keeps combo, tap-hold and OS state in one place on the central.
+/// Makes RMK forget the pairing of the profile in use. No key does this.
+const FORGET: u8 = PREVIOUS + 1;
+/// The split peripheral emits physical row/column coordinates. Rows 0..3
+/// are inert in RMK; the shared layout resolves both hands into rows 4..19.
+/// This keeps combos, tap-hold and the settings of Studio in one place on the
+/// central. RMK has one key for each code, and that never changes.
 pub fn actions() -> KeymapData<20, 16, 1, 0> {
+    const PROFILES: u8 = NUM_BLE_PROFILE as u8;
     let mut map = [[KeyAction::No; 16]; 20];
-    for code in 1..=TRANSPORT {
+    for code in 1..=FORGET {
         let action = match code {
-            PROFILE => Action::User(NUM_BLE_PROFILE as u8),
-            TRANSPORT => Action::User(NUM_BLE_PROFILE as u8 + 3),
+            SELECT..PREVIOUS => Action::User(code - SELECT),
+            PROFILE => Action::User(PROFILES),
+            PREVIOUS => Action::User(PROFILES + 1),
+            FORGET => Action::User(PROFILES + 2),
+            TRANSPORT => Action::User(PROFILES + 3),
             _ => Action::Key(KeyCode::Hid(HidKeyCode::from(code))),
         };
         map[4 + usize::from(code / 16)][usize::from(code % 16)] = KeyAction::Single(action);
@@ -121,18 +136,25 @@ async fn incoming() {
             // From `resolve`, for RMK alone.
             Either4::Second(e) if e.device_id == CALL => (),
             Either4::Second(e) => {
-                LAST_INPUT.store(now(), Ordering::Release);
-                let (mut x, mut y) = (0, 0);
+                let (mut x, mut y, mut z) = (0, 0, 0);
                 for a in e.axes {
                     match a.axis {
                         Axis::X => x = a.value,
                         Axis::Y => y = a.value,
+                        Axis::Z => z = a.value,
                         _ => (),
                     }
                 }
-                INPUT.send((Input::Ball(x, y), from)).await
+                if e.device_id == DEVICE {
+                    // The right hand says how it is. That is no input.
+                    studio::right_health(Health::decode([x, y, z]));
+                    continue;
+                }
+                LAST_INPUT.store(now(), Ordering::Release);
+                INPUT.send((Input::Sensor(x, y), from)).await
             }
             Either4::Third(e) => {
+                studio::right_hand(e.connected);
                 // The right hand's battery warning shows only while linked.
                 crate::light::peer_linked(e.connected);
                 if !e.connected {
@@ -143,15 +165,44 @@ async fn incoming() {
         }
     }
 }
-fn motion(device_id: u8, x: i16, y: i16) -> PointingEvent {
-    let axis = |axis, value| AxisEvent {
-        typ: AxisValType::Rel,
-        axis,
-        value,
-    };
-    PointingEvent {
-        device_id,
-        axes: [axis(Axis::X, x), axis(Axis::Y, y), axis(Axis::Z, 0)],
+/// Once RMK has given up advertising, it waits for any event of a pointer and
+/// drops it. Else only `incoming` sees this one. Without room for it, it must
+/// not push the ball's out.
+fn call_host() {
+    if let Ok(events) = PointingEvent::publisher_async() {
+        let axes = [Axis::X, Axis::Y, Axis::Z].map(|axis| AxisEvent {
+            typ: AxisValType::Rel,
+            axis,
+            value: 0,
+        });
+        let device_id = CALL;
+        let _ = events.try_publish(PointingEvent { device_id, axes });
+    }
+}
+fn event(code: u8, down: bool) -> KeyboardEvent {
+    KeyboardEvent::key(4 + code / 16, code % 16, down)
+}
+/// Do what Studio wants with a Bluetooth destination. RMK takes one step at a
+/// time, each once it is through with the one before.
+async fn arrange(keyboard: &mut Keyboard<'_>, bond: Bond) {
+    call_host();
+    let mut steps = rmk::heapless::Vec::<u8, 3>::new();
+    let mut add = |code| steps.push(code).unwrap();
+    match bond {
+        Bond::Select(i) => add(SELECT + i),
+        // RMK can only forget the one in use.
+        Bond::Clear(i, back) => {
+            back.inspect(|_| add(SELECT + i));
+            add(FORGET);
+            back.inspect(|back| add(SELECT + back));
+        }
+    }
+    for code in steps {
+        // The release alone does it.
+        keyboard.process_inner(event(code, false)).await
+    }
+    if let Bond::Clear(i, _) = bond {
+        studio::cleared(i)
     }
 }
 /// Put a report into RMK's queue for this output, which has to have room.
@@ -178,6 +229,9 @@ fn send(output: ConnectionType, buttons: u8, report: Report) {
 /// host then holds up the hands, and all goes on when it reads again.
 async fn resolve<'a>(keymap: &'a KeyMap<'a>) {
     let mut controls = Controls::default();
+    controls.configure(&studio::config(), millis());
+    // The keys can choose the system, too.
+    let mut os = controls.config().os();
     loop {
         let (active, number) = output(None);
         // RMK's keyboard, a new one for each output. RMK 0.9.0 only empties
@@ -196,7 +250,12 @@ async fn resolve<'a>(keymap: &'a KeyMap<'a>) {
         'output: loop {
             // By itself the keyboard only sees what `incoming` does, which
             // types nothing. But it has to read that, or the queue stays full.
-            let next = select3(output_after(number), keyboard.run(), INPUT.receive());
+            let next = select4(
+                output_after(number),
+                keyboard.run(),
+                INPUT.receive(),
+                studio::wanted(),
+            );
             let next = match controls.wait(millis()) {
                 Some(ms) => with_timeout(Duration::from_millis(ms.into()), next)
                     .await
@@ -204,22 +263,29 @@ async fn resolve<'a>(keymap: &'a KeyMap<'a>) {
                 // Without a deadline no timer runs, so rest costs no wake-ups.
                 None => Some(next.await),
             };
-            let event = match next {
-                Some(Either3::First(_)) => break,
-                Some(Either3::Third(event)) => Some(event),
+            let input = match next {
+                Some(Either4::First(_)) => break,
+                Some(Either4::Third(input)) => Some(input),
+                Some(Either4::Fourth(None)) => {
+                    controls.configure(&studio::config(), millis());
+                    os = controls.config().os();
+                    None
+                }
+                Some(Either4::Fourth(Some(bond))) => {
+                    // If RMK does not get on with it, the keys go on without.
+                    let done = arrange(&mut keyboard, bond);
+                    let _ = with_timeout(Duration::from_secs(5), done).await;
+                    None
+                }
                 None => None,
             };
             let now = millis();
-            let mut edges = rmk::heapless::Vec::<Edge, 64>::new();
+            // Both `input` and `tick` make some.
+            let mut edges = rmk::heapless::Vec::<Edge, { 2 * EDGES }>::new();
             let mut emit = |e| edges.push(e).unwrap();
-            if let Some((input, from)) = event {
-                if input.calls_host()
-                    && let Ok(events) = PointingEvent::publisher_async()
-                {
-                    // Once RMK has given up advertising, it waits for any such
-                    // event and drops it. Else only `incoming` sees this one.
-                    // Without room for it, it must not push the ball's out.
-                    let _ = events.try_publish(motion(CALL, 0, 0));
+            if let Some((input, from)) = input {
+                if input.calls_host() {
+                    call_host()
                 }
                 controls.input(input, from, now, &mut emit)
             }
@@ -228,15 +294,25 @@ async fn resolve<'a>(keymap: &'a KeyMap<'a>) {
                 controls.brake()
             }
             controls.tick(now, &mut emit);
+            let (layer, down) = controls.live();
+            studio::live(layer, down);
+            if controls.config().os() != os {
+                os = controls.config().os();
+                studio::set_os(os)
+            }
             for e in edges {
+                if e.down && (SELECT..PREVIOUS).contains(&e.code) {
+                    // RMK forgets a pairing if these are held for long, and
+                    // looks at nothing else meanwhile. The release does it.
+                    continue;
+                }
                 if e.down {
                     buttons |= e.button()
                 }
                 // One key at a time: the last one may have changed the output,
                 // and this keyboard still holds keys of the old host. It is
                 // done with a key once the report is in the queue.
-                let key = KeyboardEvent::key(4 + e.code / 16, e.code % 16, e.down);
-                let key = keyboard.process_inner(key);
+                let key = keyboard.process_inner(event(e.code, e.down));
                 if let Either::First(_) = select(output_after(number), key).await {
                     break 'output;
                 }
@@ -245,9 +321,11 @@ async fn resolve<'a>(keymap: &'a KeyMap<'a>) {
                     released = Some(millis())
                 }
                 // The lamp shows a profile or output change only after its key.
-                match e.code {
-                    PROFILE if e.down => crate::light::tell(Note::Key(Key::Profile)),
-                    TRANSPORT if e.down => crate::light::tell(Note::Key(Key::Output)),
+                match (e.code, e.down) {
+                    (PROFILE | PREVIOUS, true) | (SELECT..PREVIOUS, false) => {
+                        crate::light::tell(Note::Key(Key::Profile))
+                    }
+                    (TRANSPORT, true) => crate::light::tell(Note::Key(Key::Output)),
                     _ => false,
                 };
             }
@@ -289,7 +367,8 @@ async fn resolve<'a>(keymap: &'a KeyMap<'a>) {
     }
 }
 pub async fn central<'a>(keymap: &'a KeyMap<'a>) {
-    embassy_futures::join::join3(incoming(), resolve(keymap), encoder()).await;
+    let keys = join3(incoming(), resolve(keymap), encoder());
+    join3(keys, studio::serve(), studio::inform()).await;
 }
 
 async fn encoder() {

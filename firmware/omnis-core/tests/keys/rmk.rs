@@ -1,5 +1,5 @@
-//! What `keys.rs` uses of RMK 0.9.0, for keys that send one code each or
-//! choose the output. RMK keeps the state of the connections private, so it
+//! What `keys.rs` and `studio.rs` use of RMK 0.9.0, for keys that send one
+//! code each or choose the output. RMK keeps the state of the connections private, so it
 //! cannot play two hosts by itself in a test. Queues have the sizes of its
 //! default configuration, and each of them waits, wakes and drops where the
 //! one in RMK does. Names and order of steps follow its sources: `event/`,
@@ -54,6 +54,8 @@ pub mod event {
         X,
         Y,
         Z,
+        H,
+        V,
     }
     #[derive(Clone, Copy)]
     pub struct PeripheralConnectedEvent {
@@ -62,6 +64,13 @@ pub mod event {
     }
     #[derive(Clone, Copy)]
     pub struct ConnectionStatusChangeEvent(pub ConnectionStatus);
+    #[derive(Clone, Copy)]
+    pub struct LayerChangeEvent(pub u8);
+    impl LayerChangeEvent {
+        pub fn new(layer: u8) -> Self {
+            Self(layer)
+        }
+    }
 
     #[expect(async_fn_in_trait)]
     pub trait EventSubscriber {
@@ -131,6 +140,7 @@ pub mod event {
         PointingEvent: 8, 4, 4;
         PeripheralConnectedEvent: 1, 1, 1;
         ConnectionStatusChangeEvent: 2, 3, 2;
+        LayerChangeEvent: 1, 1, 2;
     }
 }
 
@@ -207,6 +217,28 @@ pub mod state {
     pub fn set_ble_state(ble: BleState) {
         update(|s| s.ble.state = ble)
     }
+    /// What is done with the Bluetooth destinations, one after the other.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Profile {
+        Switch(u8),
+        Forget(u8),
+    }
+    pub static PROFILES: Channel<RawMutex, Profile, 8> = Channel::new();
+    pub fn switch(to: impl FnOnce(u8) -> u8) {
+        let old = STATUS.lock(Cell::get).ble.profile;
+        let new = to(old);
+        let _ = PROFILES.try_send(Profile::Switch(new));
+        if new != old {
+            update(|s| {
+                s.ble.profile = new;
+                s.ble.state = BleState::Inactive
+            })
+        }
+    }
+    /// The one in use. The host stays until it goes by itself.
+    pub(super) fn forget() {
+        let _ = PROFILES.try_send(Profile::Forget(STATUS.lock(Cell::get).ble.profile));
+    }
     pub(super) fn toggle_preferred() {
         update(|s| {
             s.preferred = match s.preferred {
@@ -282,9 +314,17 @@ pub mod keyboard {
             let code = match self.map.0[usize::from(at.row)][usize::from(at.col)] {
                 KeyAction::Single(Action::Key(KeyCode::Hid(code))) => code as u8,
                 KeyAction::Single(Action::User(id)) => {
-                    // The profiles need the Bluetooth stack, so none here.
-                    if !down && usize::from(id) == NUM_BLE_PROFILE + 3 {
-                        state::toggle_preferred()
+                    const PROFILES: u8 = NUM_BLE_PROFILE as u8;
+                    match id.checked_sub(PROFILES) {
+                        // Held for 5 s it forgets the pairing, too.
+                        None if down => panic!("RMK does nothing else for 5 s"),
+                        _ if down => (),
+                        None => state::switch(|_| id),
+                        Some(0) => state::switch(|p| (p + 1) % PROFILES),
+                        Some(1) => state::switch(|p| (p + PROFILES - 1) % PROFILES),
+                        Some(2) => state::forget(),
+                        Some(3) => state::toggle_preferred(),
+                        _ => (),
                     }
                     return;
                 }

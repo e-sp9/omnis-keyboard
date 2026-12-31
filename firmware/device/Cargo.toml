@@ -13,6 +13,11 @@ status-light-qualified = []
 [dependencies]
 omnis-core = { path = "../omnis-core" }
 rmk = { version = "=0.9.0", default-features = false, features = ["defmt", "nrf52840_ble", "split"] }
+# The parts of RMK that `radio.rs`, `usb.rs` and `settings.rs` stand between.
+bt-hci = "=0.10.1"
+embassy-usb = "0.6"
+embedded-io = "0.7"
+sequential-storage = "=8.0.2"
 nrf-mpsl = { version = "0.4", features = ["nrf52840", "critical-section-impl", "defmt"] }
 nrf-sdc = { version = "0.4", features = ["nrf52840", "peripheral", "central", "defmt"] }
 embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-thread", "executor-interrupt"] }

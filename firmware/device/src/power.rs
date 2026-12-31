@@ -1,8 +1,9 @@
 use crate::{
     board::*,
     light::{self, Note},
-    settings::{POINTER, REQUEST, Request},
+    settings::{REQUEST, Request},
     slot::{self, Job, Work},
+    studio,
 };
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::*};
 use embassy_nrf::{
@@ -20,7 +21,7 @@ use omnis_core::{
         Reading, Source, under_load,
     },
     schedule::Stall,
-    sensor::{Delta, MotionBuffer, Rotation},
+    sensor::{Delta, MotionBuffer},
     supervisor::{Port, State, Supervisor},
 };
 use rmk::{
@@ -114,6 +115,7 @@ pub async fn bridge(m: &'static nrf_mpsl::MultiprotocolServiceLayer<'static>, ri
         }
         if let Some(sub) = &mut statuses {
             while let Some(e) = sub.try_next_message_pure() {
+                studio::connections(e.0);
                 let usb_ready = matches!(e.0.usb, UsbState::Configured | UsbState::Suspended);
                 ENUMERATED.store(usb_ready, Release);
                 link = Some(omnis_core::light::Link {
@@ -349,7 +351,6 @@ pub async fn run(
     };
     let mut battery = Battery::default();
     let mut gate = OpticalGate::default();
-    let mut rotation = Rotation::new(POINTER);
     let mut motion = MotionBuffer::default();
     let mut baseline = TEMP.load(Acquire);
     let mut next_battery = now();
@@ -412,7 +413,7 @@ pub async fn run(
         if host.usb {
             LAST_INPUT.store(now(), Release);
         }
-        if !host.usb && now().wrapping_sub(LAST_INPUT.load(Acquire)) >= 1_800_000_000 {
+        if !host.usb && studio::rule().ends(now().wrapping_sub(LAST_INPUT.load(Acquire))) {
             STOP.store(true, Release)
         }
         if STOP.load(Acquire) || (pending.is_some() && s.running()) {
@@ -485,7 +486,7 @@ pub async fn run(
             if d != Delta::default() {
                 LAST_INPUT.store(now(), Release)
             }
-            motion.add(rotation.apply(d));
+            motion.add(d);
         }
         if let Some(d) = motion.take(now()) {
             X.fetch_add(i32::from(d.x), AcqRel);
@@ -496,19 +497,18 @@ pub async fn run(
             progress = now();
         }
         if right {
-            OMNIS_OPTICAL.store(
-                match s.state() {
-                    State::Locked => 2,
-                    State::Uncalibrated => 3,
-                    State::Temperature => 8,
-                    State::Servicing if now().wrapping_sub(progress) >= 60_000_000 => 5,
-                    State::Servicing => 4,
-                    State::Running => 6,
-                    State::Off => 1,
-                    _ => 7,
-                },
-                Release,
-            )
+            let code = match s.state() {
+                State::Locked => 2,
+                State::Uncalibrated => 3,
+                State::Temperature => 8,
+                State::Servicing if now().wrapping_sub(progress) >= 60_000_000 => 5,
+                State::Servicing => 4,
+                State::Running => 6,
+                State::Off => 1,
+                _ => 7,
+            };
+            OMNIS_OPTICAL.store(code.into(), Release);
+            studio::OPTICS.store(code, Release)
         }
         let temp = TEMP.load(Acquire);
         if temp != i32::MIN
@@ -533,7 +533,11 @@ pub async fn run(
             if let Some(rest) = board.measure_cell(Measurement::Periodic) {
                 let cell = under_load(rest.mv.map(Reading::floor), host.usb);
                 let level = cell.and_then(|v| battery.update(v, host.usb));
-                LEVEL.signal(level);
+                // How full that is depends on the kind of cell. When to
+                // switch off does not.
+                let chemistry = studio::rule().chemistry;
+                LEVEL.signal(cell.and_then(|v| chemistry.level(level, v)));
+                studio::CELL.store(cell.unwrap_or(0), Release);
                 light::reading(cell);
                 if !host.usb && cell.is_none_or(|v| v < FAINT_MV) {
                     light::cut()

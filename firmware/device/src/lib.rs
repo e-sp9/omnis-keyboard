@@ -4,21 +4,26 @@ mod board;
 mod keys;
 mod light;
 mod power;
+mod radio;
 mod settings;
 mod slot;
+mod studio;
+mod usb;
 use embassy_nrf::interrupt::{self, InterruptExt};
 
+use bt_hci::controller::ControllerCmdSync;
 use defmt_rtt as _;
 use embassy_executor::Spawner;
-use embassy_futures::join::{join, join3};
+use embassy_futures::join::{join, join3, join4};
 use embassy_nrf::usb::vbus_detect::SoftwareVbusDetect;
 use embassy_nrf::{
     self as nrf, bind_interrupts,
     peripherals::{RNG, USBD},
-    rng, usb,
+    rng,
 };
 use nrf_mpsl::{self as mpsl, MultiprotocolServiceLayer};
 use nrf_sdc as sdc;
+use omnis_core::gatt::OURS;
 use rmk::{config::*, core_traits::Runnable, split::PeripheralMatrixConfig};
 use static_cell::StaticCell;
 
@@ -28,7 +33,7 @@ bind_interrupts!(struct Irqs {
     TIMER2 => board::DeadlineIrq;
     TIMER3 => light::EdgeIrq;
     RTC2 => light::CutoffIrq;
-    USBD => power::UsbIrq,usb::InterruptHandler<USBD>;
+    USBD => power::UsbIrq, nrf::usb::InterruptHandler<USBD>;
     RNG => rng::InterruptHandler<RNG>;
     EGU0_SWI0 => mpsl::LowPrioInterruptHandler;
     CLOCK_POWER => mpsl::ClockInterruptHandler;
@@ -79,6 +84,30 @@ fn addr() -> [u8; 6] {
         .try_into()
         .unwrap()
 }
+/// So that Studio knows this keyboard again, by cable or Bluetooth.
+fn id() -> [u8; 8] {
+    let f = nrf::pac::FICR;
+    omnis_core::studio::id([f.deviceid(0).read(), f.deviceid(1).read()])
+}
+impl radio::Raw for sdc::SoftdeviceController<'_> {
+    async fn get(&self, buffer: &mut [u8]) -> Result<bt_hci::PacketKind, Self::Error> {
+        self.hci_get(buffer).await
+    }
+    fn put(&self, packet: &[u8]) -> Result<(), Self::Error> {
+        self.hci_data_put(packet)
+    }
+    async fn attend(&self, link: bt_hci::param::ConnHandle, on: bool) {
+        use sdc::vendor::{NordicPeripheralLatencyModeSet, NordicPeripheralLatencyModeSetParams};
+        // 1: every interval, 0: as agreed with the host.
+        let mode = on.into();
+        let params = NordicPeripheralLatencyModeSetParams { handle: link, mode };
+        let _ = self
+            .exec(&NordicPeripheralLatencyModeSet::new(params))
+            .await;
+    }
+}
+const _: () = assert!(sdc::raw::HCI_MSG_BUFFER_MAX_SIZE as usize <= radio::BUFFER);
+
 /// The board has no 32.768 kHz crystal: the low-frequency clock is the
 /// chip's RC oscillator in both images. VDD and VDDH are tied together, so
 /// only regulator stage 1 works, and its DC/DC converter has its inductor on
@@ -109,7 +138,86 @@ pub async fn bringup<const RIGHT: bool>() {
     bench::run(board, RIGHT, board::watchdog(p.WDT), lamp).await
 }
 
-pub async fn run<const RIGHT: bool>(spawner: Spawner) {
+/// What both hands hand over to RMK.
+pub struct Parts<'a> {
+    controller: sdc::SoftdeviceController<'a>,
+    usb: nrf::Peri<'static, USBD>,
+    vbus: &'static SoftwareVbusDetect,
+    flash: settings::Settings,
+}
+fn partition() -> StorageConfig {
+    StorageConfig {
+        start_addr: board::SETTINGS,
+        num_sectors: settings::RMKS,
+        ..Default::default()
+    }
+}
+/// One of the hands. A future of both would have the code of both in each
+/// image.
+pub struct Hand<const RIGHT: bool>;
+#[expect(async_fn_in_trait)]
+pub trait Services {
+    /// `keep` has to run besides, once RMK has seen to its storage.
+    async fn services(parts: Parts<'_>, keep: impl Future);
+}
+impl Services for Hand<true> {
+    async fn services(parts: Parts<'_>, keep: impl Future) {
+        let mut storage = rmk::storage::new_storage_without_keymap(parts.flash, partition()).await;
+        let link = rmk::split::peripheral::run_rmk_split_peripheral(0, parts.controller, addr());
+        join4(storage.run(), link, studio::follow(), keep).await;
+    }
+}
+impl Services for Hand<false> {
+    async fn services(parts: Parts<'_>, keep: impl Future) {
+        let device_config = DeviceConfig {
+            manufacturer: "Omnis",
+            product_name: "Omnis 40",
+            ..Default::default()
+        };
+        let mut actions = keys::actions();
+        let mut behavior = BehaviorConfig::default();
+        let positions = PositionalConfig::default();
+        let (map, mut storage) = rmk::initialize_keymap_and_storage(
+            &mut actions,
+            parts.flash,
+            &partition(),
+            &mut behavior,
+            &positions,
+        )
+        .await;
+        let config = RmkConfig {
+            device_config,
+            storage_config: partition(),
+            ble_battery_config: BleBatteryConfig::default(),
+        };
+        let driver = nrf::usb::Driver::new(parts.usb, Irqs, parts.vbus);
+        let mut usb = rmk::usb::UsbTransport::builder(driver, device_config);
+        let [vial, omnis] = usb::Interface::both(usb.usb_builder());
+        let mut usb = usb.build();
+        let mut ble = rmk::ble::BleTransport::new(
+            radio::Radio::new(parts.controller),
+            addr(),
+            config,
+            [PeripheralMatrixConfig {
+                rows: 4,
+                cols: 5,
+                row_offset: 0,
+                col_offset: 0,
+            }],
+        );
+        join3(
+            keys::central(&map),
+            join(vial.run(), omnis.run()),
+            join4(usb.run(), ble.run(), storage.run(), keep),
+        )
+        .await;
+    }
+}
+
+pub async fn run<const RIGHT: bool>(spawner: Spawner)
+where
+    Hand<RIGHT>: Services,
+{
     let p = chip(false);
     let mut board = board::Board::new(
         RIGHT,
@@ -183,7 +291,7 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
         p.PPI_CH17, p.PPI_CH18, p.PPI_CH20, p.PPI_CH21, p.PPI_CH22, p.PPI_CH23, p.PPI_CH24,
         p.PPI_CH25, p.PPI_CH26, p.PPI_CH27, p.PPI_CH28, p.PPI_CH29,
     );
-    let mut mem = sdc::Mem::<8192>::new();
+    let mut mem = sdc::Mem::<10240>::new();
     // The controller takes its default output only between sdc_init and
     // sdc_enable, so set it first. It covers every role: RMK asks for
     // +8 dBm, but trouble-host's legacy advertising has no HCI field for
@@ -207,72 +315,41 @@ pub async fn run<const RIGHT: bool>(spawner: Spawner) {
             .support_dle_central()
             .support_phy_update_central()
     };
+    // Of the packets on their way, those for Studio have their own room.
+    let studios = if RIGHT { 0 } else { OURS as u8 };
+    let packets = radio::RMKS + studios;
     let controller = builder
         .central_count(u8::from(!RIGHT))
         .unwrap()
         .peripheral_count(1)
         .unwrap()
-        .buffer_cfg(251, 251, 3, 3)
+        .buffer_cfg(251, 251, packets, 3)
         .unwrap()
         .build(resources, &mut rng, m, &mut mem)
         .unwrap();
-    let storage_config = StorageConfig {
-        start_addr: board::SETTINGS,
-        num_sectors: 16,
-        ..Default::default()
-    };
     static VBUS: StaticCell<SoftwareVbusDetect> = StaticCell::new();
     let vbus: &'static _ = VBUS.init(SoftwareVbusDetect::new(false, false));
     let services = async {
-        if RIGHT {
-            let mut storage =
-                rmk::storage::new_storage_without_keymap(settings::Settings, storage_config).await;
-            join(
-                storage.run(),
-                rmk::split::peripheral::run_rmk_split_peripheral(0, controller, addr()),
-            )
-            .await;
-        } else {
-            let device_config = DeviceConfig {
-                manufacturer: "Omnis",
-                product_name: "Omnis 40",
-                ..Default::default()
-            };
-            let mut actions = keys::actions();
-            let mut behavior = BehaviorConfig::default();
-            let positions = PositionalConfig::default();
-            let (map, mut storage) = rmk::initialize_keymap_and_storage(
-                &mut actions,
-                settings::Settings,
-                &storage_config,
-                &mut behavior,
-                &positions,
-            )
-            .await;
-            let config = RmkConfig {
-                device_config,
-                storage_config,
-                ble_battery_config: BleBatteryConfig::default(),
-            };
-            let mut usb =
-                rmk::usb::UsbTransport::new(usb::Driver::new(p.USBD, Irqs, vbus), device_config);
-            let mut ble = rmk::ble::BleTransport::new(
-                controller,
-                addr(),
-                config,
-                [PeripheralMatrixConfig {
-                    rows: 4,
-                    cols: 5,
-                    row_offset: 0,
-                    col_offset: 0,
-                }],
-            );
-            join(
-                keys::central(&map),
-                join3(usb.run(), ble.run(), storage.run()),
-            )
-            .await;
-        }
+        let settings::Found {
+            store,
+            saved,
+            paired,
+        } = settings::open().await;
+        studio::start(saved.map(|s| s.config), paired.unwrap_or(0), id());
+        let parts = Parts {
+            controller,
+            usb: p.USBD,
+            vbus,
+            flash: settings::Settings::rmk(paired.is_some()),
+        };
+        // The next start has to find that the pairings are from this version.
+        let keep = async {
+            if paired.is_none() {
+                studio::save()
+            }
+            settings::keep(store).await
+        };
+        Hand::<RIGHT>::services(parts, keep).await
     };
     interrupt::EGU1_SWI1.set_priority(interrupt::Priority::P5);
     let safety = SAFETY.start(interrupt::EGU1_SWI1);

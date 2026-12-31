@@ -867,3 +867,27 @@ fn warning_and_stop_judge_the_cell_under_load() {
     assert_eq!(under_load(None, false), None);
     assert_eq!(under_load(Some(1120), true), Some(1120));
 }
+
+/// The numbers of `battery.ts` in Omnis Studio, so both show the same.
+#[test]
+fn the_level_of_a_cell_follows_its_chemistry() {
+    let at = [1160, 1175, 1201, 1237, 1250, 1287, 1349, 1399, 1449, 1501];
+    for (chemistry, expected) in [
+        (Chemistry::NiMh, [12, 19, 31, 56, 65, 82, 94, 100, 100, 100]),
+        (
+            Chemistry::Alkaline,
+            [12, 16, 22, 31, 34, 42, 56, 69, 82, 91],
+        ),
+        (Chemistry::Linear, [15, 19, 25, 34, 38, 47, 62, 75, 87, 100]),
+    ] {
+        let levels = at.map(|mv| chemistry.level(Some(50), mv));
+        assert_eq!(levels, expected.map(Some), "{chemistry:?}");
+        // Empty, low and absent are for the voltage alone to say.
+        for found in [None, Some(0), Some(5)] {
+            assert!(at.iter().all(|&mv| chemistry.level(found, mv) == found))
+        }
+        // It never looks low or empty for another reason, and it rises.
+        let all: Vec<_> = (0..2000).map(|mv| chemistry.level(Some(6), mv)).collect();
+        assert!(all.is_sorted() && all[0] == Some(6) && all[1999] == Some(100))
+    }
+}

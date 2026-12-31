@@ -3,16 +3,20 @@
 //! while Nav is held. Pointer output waits here rather than in RMK's queue,
 //! so a brake can still take back what the host has not been sent.
 //! Times are wrapping milliseconds.
-use crate::input::{Emit, Layout, NAV, SHIFT};
+use crate::{
+    config::{Config, Drum},
+    input::{Emit, KEYS, Layout, RIGHT},
+    sensor::{Delta, Rotation},
+};
 
 /// Period at which the flywheel makes steps, a little longer than the 15 ms
 /// connection interval that RMK asks Apple hosts for. Steps that had to wait
 /// go out as soon as the queue is empty, so two reports may be closer.
 pub const TICK: u32 = 16;
-/// Notches at most this far apart belong to a flick. Deliberate steps, also
-/// brisk ones, are slower. Only the speed above this one counts, so a coast
-/// starts from zero: the first step of it takes notches 30 ms apart, or
-/// 25 ms sideways.
+/// Notches at most this far apart belong to a flick, unless Studio has set
+/// another time. Deliberate steps, also brisk ones, are slower. Only the
+/// speed above this one counts, so a coast starts from zero: the first step
+/// of it takes notches 30 ms apart, or 25 ms sideways.
 pub const FLICK: u32 = 40;
 /// Intervals of a flick in a row before the flywheel takes up speed, so
 /// three quick notches are still exactly three steps.
@@ -29,19 +33,21 @@ const RESEND: u32 = 2;
 
 /// One step. The flywheel counts in 1/65,536 of it.
 const ONE: u32 = 1 << 16;
-/// Part of the speed lost per tick: a time constant of 24 * 16 ms = 384 ms.
-const DECAY: u32 = 24;
+/// Time constant of a coast in ms, unless Studio has set another one: each
+/// tick takes 1/24 of the speed.
+pub const GLIDE: u32 = 24 * TICK;
 /// Below one step per 8 ticks (128 ms) the wheel stands still.
 const REST: u32 = ONE / 8;
 /// Fastest coast in steps per tick: 3 up and down, 1.25 sideways. From
 /// there it takes 1.2 s and 0.9 s to stop.
 const FULL: [u32; 2] = [3 * ONE, 5 * ONE / 4];
-/// Quarters of the speed above `FLICK` that one notch adds, up and down and
+/// Quarters of the speed above that of a flick that one notch adds, up and down and
 /// sideways.
 const PUSH: [u32; 2] = [6, 3];
 
-/// Counts of the ball per step: 1.35 mm of its surface at the default
-/// 1,200 cpi of the PMW3610 (RES_STEP resets to 0x86, 6 * 200 cpi).
+/// Counts of the ball per step, unless Studio has set another number: 1.35 mm
+/// of its surface at the default 1,200 cpi of the PMW3610 (RES_STEP resets to
+/// 0x86, 6 * 200 cpi).
 pub const BALL_STEP: i32 = 64;
 /// Motion reaches the central later than a key: the right hand collects it
 /// for 8 ms and sends it every 8 ms, and the link adds up to 7.5 ms. Until
@@ -86,7 +92,10 @@ pub enum Input {
     Key(u8, bool),
     /// A notch and the time it was read, since its speed counts.
     Dial(i8, u32),
+    /// Motion of the ball, right and down.
     Ball(i16, i16),
+    /// The same as the sensor counts it, for the pointer settings to turn.
+    Sensor(i16, i16),
     /// The right hand is gone.
     Disconnected,
 }
@@ -101,7 +110,7 @@ impl Input {
         match self {
             Self::Key(..) => true,
             Self::Dial(turn, _) => turn != 0,
-            Self::Ball(..) | Self::Disconnected => false,
+            Self::Ball(..) | Self::Sensor(..) | Self::Disconnected => false,
         }
     }
 }
@@ -156,7 +165,7 @@ impl Flywheel {
     }
     /// True if this notch is a step of its own, false if the flywheel has
     /// already run ahead of it.
-    fn notch(&mut self, way: (usize, i32), now: u32) -> bool {
+    fn notch(&mut self, way: (usize, i32), now: u32, flick: u32) -> bool {
         if way != self.way {
             self.stop();
             self.way = way
@@ -166,13 +175,13 @@ impl Flywheel {
             .replace(now)
             .map_or(u32::MAX, |t| now.wrapping_sub(t));
         let ahead = core::mem::take(&mut self.ahead);
-        if gap > FLICK {
+        if gap > flick {
             self.run = 0;
             return true;
         }
         self.run = self.run.saturating_add(1);
         if self.run >= RUN || self.speed != 0 {
-            let over = TICK * ONE / gap.max(FASTEST) - TICK * ONE / FLICK;
+            let over = TICK * ONE / gap.max(FASTEST) - TICK * ONE / flick;
             let speed = (self.speed + over * PUSH[way.0] / 4).min(FULL[way.0]);
             if self.speed == 0 {
                 self.ticked = now
@@ -185,7 +194,7 @@ impl Flywheel {
         }
         !ahead
     }
-    fn tick(&mut self, now: u32) -> i32 {
+    fn tick(&mut self, now: u32, decay: u32) -> i32 {
         let mut steps = 0;
         while self.speed != 0 {
             let late = now.wrapping_sub(self.ticked).cast_signed();
@@ -200,7 +209,7 @@ impl Flywheel {
             self.part += self.speed;
             steps += (self.part / ONE).cast_signed() * self.way.1;
             self.part %= ONE;
-            self.speed -= self.speed / DECAY;
+            self.speed -= self.speed / decay;
             if self.speed < REST {
                 self.speed = 0;
                 self.part = 0
@@ -216,6 +225,9 @@ pub struct Controls {
     /// Number of the output that everything below is meant for.
     output: u32,
     layout: Layout,
+    rotation: Rotation,
+    /// The keys that are down, one bit for each, whoever they were meant for.
+    down: u64,
     wheel: Flywheel,
     /// The last notch of the drum, whatever it did.
     turned: Option<(i8, u32)>,
@@ -248,6 +260,16 @@ impl Controls {
     /// is the time it is handled.
     pub fn input(&mut self, input: Input, from: u32, now: u32, out: Emit) {
         match input {
+            Input::Key(k, true) if usize::from(k) < KEYS => self.down |= 1 << k,
+            Input::Key(k, false) if usize::from(k) < KEYS => self.down &= !(1 << k),
+            Input::Disconnected => self.down &= !RIGHT,
+            _ => (),
+        }
+        if matches!(input, Input::Ball(..) | Input::Sensor(..)) && from == self.output {
+            // Keys from before the motion are no clicks.
+            self.change(now, |l| l.tick(now, out))
+        }
+        match input {
             // True for any host. Whatever the right hand did for a newer one
             // has been read after this.
             Input::Disconnected => self.release_right(now, out),
@@ -258,7 +280,25 @@ impl Controls {
             Input::Key(k, down) => self.key(k, down, now, out),
             Input::Dial(turn, at) => self.dial(turn, at, out),
             Input::Ball(x, y) => self.ball(x, y, now),
+            Input::Sensor(x, y) => {
+                let Delta { x, y } = self.rotation.apply(Delta { x, y });
+                self.ball(x, y, now)
+            }
         }
+    }
+    /// New settings from Studio. What is held or on its way stays.
+    pub fn configure(&mut self, config: &Config, now: u32) {
+        if config.pointer() != self.layout.config().pointer() {
+            self.rotation = Rotation::new(config.pointer())
+        }
+        self.change(now, |l| l.configure(config))
+    }
+    pub fn config(&self) -> &Config {
+        self.layout.config()
+    }
+    /// The layer in effect and the keys that are down, for Studio to show.
+    pub fn live(&self) -> (u8, u64) {
+        (self.layout.layer() as u8, self.down)
     }
     /// Steps join those that wait for the host. Both kinds together stay
     /// within the limit, and those of the hand come first.
@@ -288,9 +328,9 @@ impl Controls {
     /// Nav turns the ball from the cursor to scrolling and back. A fraction of
     /// a step ends there. Whole steps and counts still go out.
     fn change(&mut self, now: u32, change: impl FnOnce(&mut Layout)) {
-        let nav = self.layout.down(NAV);
+        let nav = self.layout.scrolls();
         change(&mut self.layout);
-        if nav != self.layout.down(NAV) {
+        if nav != self.layout.scrolls() {
             self.rest = [0; 2];
             self.released = nav.then_some(now)
         }
@@ -332,12 +372,18 @@ impl Controls {
             None => out(e),
         });
         let Some(way) = way else { return };
+        let Drum {
+            inertia, flick_ms, ..
+        } = self.layout.config().drum();
         // The axis changes under a coast. With any key but Shift held, a
         // notch may zoom or extend a selection, so none drives the flywheel.
-        if way.0 != self.wheel.way.0 || !self.layout.only(SHIFT) {
+        if way.0 != self.wheel.way.0 || !self.layout.only_shift() || !inertia {
             self.brake()
         }
-        if self.wheel.notch(way, now) {
+        if !inertia {
+            return self.wait_steps(way.0, way.1, 0);
+        }
+        if self.wheel.notch(way, now, flick_ms) {
             let (hand, coast) = match self.wheel.speed {
                 0 => (way.1, 0),
                 _ => (0, way.1),
@@ -347,7 +393,7 @@ impl Controls {
     }
     /// Relative counts of the ball, right and down positive.
     pub fn ball(&mut self, x: i16, y: i16, now: u32) {
-        if !self.layout.down(NAV) {
+        if !self.layout.scrolls() {
             if self.released.is_some_and(|t| now.wrapping_sub(t) < LAG) {
                 return;
             }
@@ -361,16 +407,18 @@ impl Controls {
         // Scrolling is not pointing: J, K and L stay letters after it.
         self.layout.still();
         // Rolling towards the hand scrolls down, like the drum.
-        for (axis, d) in [(WHEEL, -i32::from(y)), (PAN, i32::from(x))] {
+        let s = self.layout.config().scroll();
+        let turn = |v: i16, back: bool| if back { -i32::from(v) } else { v.into() };
+        for (axis, d) in [(WHEEL, turn(y, !s.invert_y)), (PAN, turn(x, s.invert_x))] {
             let sum = self.rest[axis] + d;
-            self.rest[axis] = sum % BALL_STEP;
-            self.wait_steps(axis, sum / BALL_STEP, 0)
+            self.rest[axis] = sum % s.step;
+            self.wait_steps(axis, sum / s.step, 0)
         }
     }
     pub fn tick(&mut self, now: u32, out: Emit) {
-        self.layout.tick(now, out);
+        self.change(now, |l| l.tick(now, out));
         let axis = self.wheel.way.0;
-        let steps = self.wheel.tick(now);
+        let steps = self.wheel.tick(now, self.layout.config().drum().decay);
         self.wait_steps(axis, 0, steps)
     }
     /// Milliseconds until `tick` or `take` has something to do. None: only
