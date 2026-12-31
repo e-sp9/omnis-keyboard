@@ -46,7 +46,7 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 
 Bambu Lab A1 mini用の[3MF](case/3mf/)のうち01a〜06を各1回、計12枚印刷します。06の1枚にキーキャップ40個をまとめました。1u（V1）が30個、HomeとThumb_Mainが各2個、Thumb_Subが4個、VoiceとMacroが各1個です。01aと01bにはツリーサポートを指定しました。印刷前に[プレート配置図](case/preview/bambu_plates.png)と[サポートの外し方](case/README.md#サポートを外す)を確認してください。
 
-次の表はBambuStudio 02.09.02.65で実際にスライスした見積もりです。ノズル径は0.4 mmです。実際の造形時間と使用量は環境によって変わります。
+次の表はBambuStudio 02.09.02.65で実際にスライスした見積もりです。ノズル径は0.4 mmです。同じ3MFをスライスし直すとノズルの移動経路が変わり、見積もり時間に05で10秒、06で2分15秒の差が出ました。実際の造形時間と使用量は環境によって変わります。
 
 - 01a〜05の11枚はBambu PLA Basicを使い、`Textured PEI Plate` を65 °Cに設定します。
 - 06のキーキャップはPolymaker Panchroma Matte PLAを使います。フィラメント設定は `PolyTerra PLA @BBL A1M`、プレートは `Smooth PEI Plate / High Temp Plate` を選び、ベッド温度は初層から最後まで45 °Cにします。[積層ピッチと支えの外し方](case/README.md#キーキャップの印刷と支えの外し方)も確認してください。
@@ -63,9 +63,9 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)のうち01a〜06を各1回、計12枚印
 | [04a_left_corner_module.3mf](case/3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層）  | 01:00:42 | 18.83 |
 | [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne  | 00:26:04 | 3.58 |
 | [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ドラム・手前の軸受・エンコーダー押さえ・背当て板・かんぬき・固定部品・電源スライダー | 2・Classic | 01:02:01 | 17.13 |
-| [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 01:14:40 | 19.44 |
-| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ6種類40個（音声入力・マクロを含む） | 24・Arachne  | 07:49:02 | 66.87 |
-| **合計** | **12枚** | | **25:30:58** | **449.57** |
+| [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 01:14:50 | 19.44 |
+| [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ6種類40個（音声入力・マクロを含む） | 24・Arachne  | 07:51:02 | 66.87 |
+| **合計** | **12枚** | | **25:33:08** | **449.57** |
 
 かんぬきで固定した左側の音声入力キーやマクロキーが引っ掛かる場合は、[04aと大型キー2個だけを交換できます](case/README.md#左操作モジュールを交換する)。八角枠と固定具、ほかの38個のキーキャップはそのまま使えます。
 

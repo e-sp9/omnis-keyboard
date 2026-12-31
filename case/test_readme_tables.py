@@ -184,7 +184,7 @@ class EstimatedMass(unittest.TestCase):
 
     def test_stale_specs(self):
         for old, new in (("15.30 mm", "16.30 mm"), ("40キー", "39キー"), ("全30種類", "全28種類"),
-                         ("25:30:58", "25:13:41"), ("449.57", "446.55")):
+                         ("25:33:08", "25:30:58"), ("449.57", "446.55")):
             for text in (README, OVERVIEW):
                 with self.subTest(old=old), self.assertRaises(AssertionError):
                     self.check_specs(text.replace(old, new))
@@ -240,7 +240,7 @@ class StorageGuide(unittest.TestCase):
             self.assertIn("CLICK 1", text)
             self.assertIn("CLICK 2", text)
             self.assertIn("真上へ", text)
-            self.assertIn("**25:30:58** | **449.57**", text)
+            self.assertIn("**25:33:08** | **449.57**", text)
             self.assertIn(f"下線付きの{tray.WIDTH:.2f} mm", text)
         self.assertIn("、".join(f"{w:.2f}" for w in tray.STEPS), README)
         stress, base = tray_checks.bending()
