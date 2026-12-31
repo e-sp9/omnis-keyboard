@@ -12,8 +12,8 @@ from omnis_case import manifest
 from omnis_case.params import DEFAULT
 
 BEFORE_CUP = "1eb49eff798849adcb6a589c8a3a32541576f5be"
-CUP_MESH = {"right_ball_cup.stl": "10ad33e1d4737a33bd8053348179e2babe6fa249060accdb9ecb1e0281cbdc41"}
-CUP_PROJECT = {"05_right_trackball.3mf": "c16433fac106484c5aee3ff325a14de2bf10aab5d7f53f59dc0c0dcf5970ff8c"}
+CUP_MESH = {"right_ball_cup.stl": "7332a2304c157f0710eb1130905b4bef4aab16add1425e8b861d251dc847db3e"}
+CUP_PROJECT = {"05_right_trackball.3mf": "b835a0eb5bbbf2351f73540fe8c03cc880baea196f21a968ff72c8366415a223"}
 BEFORE_FOAM = "7e101d8607d8c33565f2f40975913d64efae575d"
 BEFORE_STAGGER = "d5f379f6411e5ca4c4ae03d49da5befc0ad27873"
 BASE = "5cb43a36fb1434138812bf6664a710da1dc63324"

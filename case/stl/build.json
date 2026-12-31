@@ -1,6 +1,6 @@
 {
  "format": 2,
- "code_digest": "c02d1b63b96c",
+ "code_digest": "6767f356fbc6",
  "sets": {
   "81008a9c94": {
    "model": "REV.0",
@@ -977,7 +977,7 @@
   },
   "right_ball_cup.stl": {
    "set": "81008a9c94",
-   "sha256": "10ad33e1d4737a33bd8053348179e2babe6fa249060accdb9ecb1e0281cbdc41"
+   "sha256": "7332a2304c157f0710eb1130905b4bef4aab16add1425e8b861d251dc847db3e"
   },
   "right_base.stl": {
    "set": "81008a9c94",

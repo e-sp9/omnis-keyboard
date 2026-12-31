@@ -84,6 +84,41 @@ def section_properties(body):
     return inverse, (np.array(body.exterior.coords) - q) @ inverse
 
 
+def column_stress(layers):
+    """Worst bending stress per lateral newton before each column rejoins the shell.
+
+    Follow the extruded cross sections downwards. A split still loads its
+    common stem up to the taller tip. A merger ends the unsupported span of
+    both stems. Ignore incidental overlaps under 5% of the smaller section
+    when deciding whether a neighbouring stem braces the column.
+    """
+    from .roof_audit import ink
+
+    above = []
+    worst = None
+    levels = sorted(layers)
+    for lo, hi in reversed(list(zip([0.] + levels, levels))):
+        bodies = sh.get_parts(ink(layers[hi]))
+        tops = [hi] * len(bodies)
+        for child, top in above:
+            parents = [i for i, body in enumerate(bodies)
+                       if body.intersection(child).area > .05 * min(body.area, child.area)]
+            if len(parents) == 1:
+                i, = parents
+                tops[i] = max(tops[i], top)
+        above = list(zip(bodies, tops))
+        for body, top in above:
+            # The largest dot product over all unit load directions is
+            # the norm of the stress vector. Check every neck, even mid-span.
+            _, fibers = section_properties(body)
+            stress = (top - lo) * np.linalg.norm(fibers, axis=1).max()
+            if worst is None or stress > worst["MPa_per_N"]:
+                worst = dict(MPa_per_N=stress, area_mm2=body.area, height_mm=top - lo,
+                             root_z_mm=lo, center_mm=body.centroid.coords[0])
+    require(worst and worst["MPa_per_N"] <= 25, f"isolated cup column: {worst}")
+    return worst
+
+
 def loaded_clearance(profile, load, centers):
     """Propagate the worst seated load along the arm. Check both lift positions."""
     probes, radii = centers

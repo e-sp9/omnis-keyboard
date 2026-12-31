@@ -381,10 +381,17 @@ def lip_clearance(layers):
     return float(bound(0))
 
 
+def layer_contact(layers):
+    from . import layer_support
+
+    contact = layer_support.contact(layers)
+    roof_audit.require(not contact["below_60"], f"Low support: {contact}")
+    return contact["minimum"][0]
+
+
 def audit(objects, supports, brim, gcode):
     from .bezel_checks import sliced_mechanics
 
-    from . import layer_support
     roof_audit.require(not any(z>=8 and d>1 for z,d in ceiling.flat_travel(gcode)), "High flat travel")
     labels = {label: (part, origin) for label, (part, origin, *_) in objects.items()}
     paths = profile_paths(gcode, labels)
@@ -397,14 +404,13 @@ def audit(objects, supports, brim, gcode):
         stats, _ = ceiling_check(part, layers, supports, feeds, local)
         air = air_check(layers, supports)
         roof_audit.require(stats["passed"] and air["passed"], str(stats["failures"] + air["failures"]))
-        contact = layer_support.contact(layers)
-        roof_audit.require(not contact["below_60"], f"Low support: {contact}")
-        parts[part] = dict(min_contact=contact["minimum"][0], layers=len(layers), air_mm=air["total_mm"],
+        parts[part] = dict(min_contact=layer_contact(layers), layers=len(layers), air_mm=air["total_mm"],
                            weak_mm=stats["longest_weak"]["weak_mm"])
         clearance = ceramic_roads.gaps(layers, part == FACE, positions)
         parts[part]["sphere_gaps"] = clearance
         roof_audit.require(min(clearance["worst_mm"]) > 0, f"Locked pinch: {part} {clearance}")
         if part == CUP:
+            parts[part]["worst_column"] = ceramic_roads.column_stress(layers)
             roof_audit.require(min(clearance["seated_mm"] + clearance["raised_mm"]) >= RIM_MIN,
                                f"Socket rim too close: {clearance}")
             parts[part]["clips"] = clips

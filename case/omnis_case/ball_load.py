@@ -17,13 +17,15 @@ def surface(solid, point, start, end):
 
 def mount(cup, upper, foot, allowance=(0.0, 0.0, 0.0)):
     """Compare the three chamfers and four rear pads on the mating solids."""
-    front, rear = [], []
+    raw, front, rear = [], [], []
     for (a, w, r), comp in zip(cad.FLANGE_FACES, allowance, strict=True):
         for d in (0.35, 0.65, 0.8):
             for y in (-w / 4, 0, w / 4):
                 pt = cad.g.rot_z(a) @ [r + d, y, 0]
                 lift = comp + cad.FLANGE_TAPER * (d + cad.BEVEL_Z - 1.2) if comp else 0.0
-                front.append(surface(cup, pt, -1, 4) - lift - surface(upper, pt, 3, 0))
+                gap = surface(cup, pt, -1, 4) - surface(upper, pt, 3, 0)
+                raw.append(gap)
+                front.append(gap - lift)
     for side in (-1, 1):
         for pt in [[x, y, 0] for x in (27, 27.5) for y in (5.7, 6.3)] + [
             cad.xyz(a, r) for a in (246, 247, 248) for r in (28.6, 28.75)
@@ -32,7 +34,9 @@ def mount(cup, upper, foot, allowance=(0.0, 0.0, 0.0)):
             rear.append(surface(foot, xy, 24, 28) - surface(cup, xy, 27, 25))
     require(max(map(abs, front)) < 0.0001, f"front flange gap {front}")
     require(max(map(abs, rear)) < 0.0001, f"rear post gap {rear}")
-    return max(map(abs, front)), max(map(abs, rear))
+    # A rigid axial translation ends at the first post, not the last one.
+    return dict(window_mm=(min(raw), max(raw)), window_error_mm=max(map(abs, front)),
+                post_error_mm=max(map(abs, rear)), post_play_mm=max(0., min(rear)))
 
 
 def posts():
@@ -104,11 +108,16 @@ def inspect(cup, face, foot, centers):
     states, base = [], []
     margin = np.full(3, np.inf)
     side = []
-    peak = 0.0
+    peak = play = 0.0
     # The load box is affine at each diameter. Check its four corners
     # plus the previous failure load and a light operating load.
     for r, q, _, _ in cc.focus(centers, cad.p, np.linspace(*cc.RADII[::2], 301)):
         axes = (centers - q) / (r + 1.5)
+        # Axial motion to first contact with a rear bearing. Positive
+        # reactions throughout the load box keep the ball seated there.
+        delta = centers[1:] - q
+        stop = delta[:, 2] - np.sqrt((r + 1.5)**2 - np.sum(delta[:, :2]**2, axis=1))
+        play = max(play, stop.min())
         for press, up in [(0, 0), (0, 0.5), (0.2, 0), (0.5, 0), (5, 0), (5, 0.5)]:
             n = cc.reactions(axes, press, up)
             margin = np.minimum(margin, n)
@@ -122,6 +131,7 @@ def inspect(cup, face, foot, centers):
     require(peak < 0.0085, "rear arm strain")
     return dict(
         minimum_N=margin,
+        ball_play_mm=play,
         side_N=side,
         arm_mm_N=max(compliance),
         post_N_mm=k,

@@ -102,13 +102,16 @@ def arm(center, seat):
 
     slot = loft(wall, [H0, -5.3, -4, -3, -2, -1, -0.4, 3.0])
 
+    # Carry the floor into the bowl wall at its root. Taper the extra
+    # width away before the insertion path reaches the bearing surface.
     def face(z):
         x = np.interp(
             z,
             [H0, -4, -3, -2, -1.5, -1.15, -0.9, -0.6, -0.3, 0],
-            [4.86, 3.62, 2.9, 2, 1.53, 1.2, 1.2, 1.68, 1.74, 1.66],
+            [4.30, 3.00, 2.30, 1.72, 1.50, 1.2, 1.2, 1.68, 1.74, 1.66],
         )
-        return land(x, 6, -0.56, 0.56)
+        half = np.interp(z, [H0, -3], [0.68, 0.56])
+        return land(x, 6, -half, half)
 
     floor = loft(face, [H0, -4, -3, -2, -1.5, -1.15, -0.9, -0.6, -0.3, 0, 3])
 

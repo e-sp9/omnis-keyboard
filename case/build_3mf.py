@@ -1724,7 +1724,7 @@ def main():
     # --keycap-tray can consume the single STL emitted by build.py --keycap-tray.
     reference = STL if args.keycap_tray and not (stl / manifest.NAME).exists() else stl
     _, p, files = manifest.load_intact_set(reference, None, None)
-    fingerprints = {3.22: "3cfcdd737582", 3.24: "a83ac593500e", 3.25: "6f3e90e992b4"}
+    fingerprints = {3.22: "a88fc29c2d70", 3.24: "7314494a48e3", 3.25: "914c9c2b1d3b"}
     require(manifest.fingerprint(reference, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:

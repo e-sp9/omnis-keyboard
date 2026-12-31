@@ -1152,11 +1152,16 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
         clips = ceramic_roads.solid_clips(cup)
         if part == files["right_ball_cup"]:
             bezel_checks.rear_slope(build.to_trimesh(cup))
-            front, back = ball_load.mount(cup, bezel.local(base), bezel.local(foot), bezel.FLANGE_COMP)
+            mount = ball_load.mount(cup, bezel.local(base), bezel.local(foot), bezel.FLANGE_COMP)
             load = ball_load.inspect(cup, face, bezel.local(foot), centers)
+            play = mount["post_play_mm"] + load["ball_play_mm"]
+            low, high = mount["window_mm"]
             rep.add(f"15°で直径54.85〜55.15 mmを0.001 mm刻みで確認。"
-                    f"奥0〜5 Nと上0〜0.5 Nで支持反力は最小{min(load['minimum_N']):.3f} N、奥への遊びは0.000 mm。"
-                    f"窓との隙間は{front:.3f} mm、背面4支柱とは{back:.3f} mm。"
+                    f"奥0〜5 Nと上0〜0.5 Nで支持反力は最小{min(load['minimum_N']):.3f} N、"
+                    f"奥への遊びは最大{play:.3f} mm。背面4支柱との隙間は最大{mount['post_error_mm']:.3f} mm。"
+                    f"窓側の軸方向の隙間はSTLの測定点で{low:.3f}〜{high:.3f} mm。"
+                    f"積層段差を見込んだ補正（{min(bezel.FLANGE_COMP):.3f}〜{max(bezel.FLANGE_COMP):.3f} mmと傾き分）"
+                    f"との差は最大{mount['window_error_mm']:.3f} mm。"
                     f"弾性変形を含めた大玉との最小隙間は、ボトムが{load['foot']:.3f} mm、"
                     f"カップが{load['cup']:.3f} mm、ベゼルが{load['bezel']:.3f} mm。")
         rep.add(f"`{part}` の底と奥の上側2面から求めた直径3 mmの支持球3個の着座位置。"
