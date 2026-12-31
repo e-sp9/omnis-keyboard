@@ -120,6 +120,8 @@ def verify_corner_changes(folder, names, changed, *, added=frozenset(), removed=
 
 
 def verify(folder, repeat):
+    import rev0
+    rev0.verify()
     public_sources()
     if repeat.resolve() == folder.resolve():
         raise ValueError("別の出力先でビルドし直してください")

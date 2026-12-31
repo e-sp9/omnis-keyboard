@@ -32,6 +32,45 @@ class WindowClearance(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertGreater(min(self.check(name, frame)), 0)
 
+    def test_keyboard_sweep(self):
+        from check import Report, HERE
+        from omnis_case import manifest
+        files = {name: name + ".stl" for name in manifest.PARTS}
+        report = Report()
+        fit.keyboard_stroke(report, DEFAULT, HERE / "stl", files)
+        fit.corner_clearances(report, DEFAULT, part, self.module, self.frame)
+        self.assertEqual(len(report.lines), 6)
+
+    def test_intermediate_only_and_full_stroke(self):
+        key = self.keys["click1"]
+        cap = part("keycap_1u").rotate((0, 180, 0)).translate((key.u, key.v, DEFAULT.corner_sink))
+        lip = geom.box(24.10, 25, 3, 5, -1.05, -.95)
+        shoulder = geom.box(23.9, 25, 3, 5, .7, .9)
+        for fault, depth in ((lip, 1.8), (shoulder, 3.6)):
+            self.assertGreater(cap.min_gap(fault, 1), 0)
+            self.assertGreater((cap.translate((0, 0, depth)) ^ fault).volume(), .001)
+        self.assertGreater(cap.translate((0, 0, 3.6)).min_gap(lip, 1), 0)
+        self.reject("click1", lip)
+        with self.assertRaisesRegex(ValueError, "click1 04a"):
+            self.check("click1", fit.corner_stroke(DEFAULT, self.frame),
+                       fit.corner_stroke(DEFAULT, self.module + shoulder))
+
+    def test_divider_only_with_rock_and_registration(self):
+        key = self.keys["click1"]
+        fault = geom.box(14, 18, -5.1, -4.36, -1.6, 0)
+        raw = part("keycap_1u")
+        cap = raw.rotate((0, 180, 0)).translate((key.u, key.v, DEFAULT.corner_sink))
+        tilted = cap.translate((-key.u, -key.v, -.6)).rotate((-5, 0, 0)).translate((key.u, key.v, .6))
+        swept = fit.corner_stroke(DEFAULT, fault)
+        self.assertGreater(cap.min_gap(swept, 1), .09)
+        self.assertGreater(tilted.min_gap(swept, 1), 0)
+        self.assertGreater((tilted.translate((0, -.09, 1.)) ^ fault).volume(), .001)
+        with self.assertRaisesRegex(ValueError, "click1 04b 積層"):
+            fit.layer_clearance(DEFAULT, key, raw, fit.corner_stroke(DEFAULT, self.frame + fault), self.well)
+
+    def test_one_corner_lip(self):
+        self.reject("click1", geom.box(23.55, 25, 10, 11, -1.05, -.95))
+
     def reject(self, name, fault):
         self.assertGreater((fault ^ self.frame).volume(), 0)
         with self.assertRaisesRegex(ValueError, name + " 04b"):
