@@ -103,7 +103,7 @@ impl Delta {
 }
 /// Cosine and sine in ten-thousandths. Apply swap, inversion,
 /// in-plane rotation, then gain (milli-units). Preserve sub-count motion.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Transform {
     pub cos: i16,
     pub sin: i16,
@@ -127,6 +127,11 @@ pub const RIGHT_TRACKBALL: Transform = Transform {
     gain: 1000,
 };
 
+impl Default for Rotation {
+    fn default() -> Self {
+        Self::new(RIGHT_TRACKBALL)
+    }
+}
 pub struct Rotation {
     t: Transform,
     x: i64,

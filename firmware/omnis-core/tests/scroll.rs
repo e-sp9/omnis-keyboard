@@ -985,10 +985,11 @@ fn the_device_numbers_every_input_when_it_is_read() {
     assert!(incoming.contains("select4(key, point, peer, output_after(from))"));
     // `resolve` looks for a change of the output before it takes an input,
     // before each key and before the report.
-    let resolve = body("resolve<'a>");
+    let resolve = body("resolve<'a>").split_whitespace().collect::<String>();
     let at = |s: &str| {
-        assert_eq!(resolve.matches(s).count(), 1, "{s}");
-        resolve.find(s).unwrap()
+        let s: String = s.split_whitespace().collect();
+        assert_eq!(resolve.matches(&s).count(), 1, "{s}");
+        resolve.find(&s).unwrap()
     };
     // RMK lets go of nothing, so each output has a keyboard of its own.
     let steps = [
@@ -997,12 +998,12 @@ fn the_device_numbers_every_input_when_it_is_read() {
         "controls.output(number, millis(), &mut |_| ())",
         "let mut buttons = 0;",
         "'output: loop {",
-        "select3(output_after(number), keyboard.run(), INPUT.receive())",
-        "Some(Either3::First(_)) => break,",
+        "select4(output_after(number), keyboard.run(), INPUT.receive(), studio::wanted(),)",
+        "Some(Either4::First(_)) => break,",
         "controls.input(input, from, now,",
         "for e in edges {",
         "buttons |= e.button()",
-        "keyboard.process_inner(key)",
+        "keyboard.process_inner(event(e.code, e.down))",
         "= select(output_after(number), key).await {",
         "break 'output;",
         "buttons &= !e.button()",
@@ -1029,12 +1030,16 @@ fn the_device_numbers_every_input_when_it_is_read() {
             .count(),
         1
     );
-    // RMK is called only by an input, and `incoming` drops that event before
-    // it counts as motion.
-    let call = "if input.calls_host()";
-    assert!(at("if let Some((input, from)) = event {") < at(call));
-    assert!(at(call) < at("events.try_publish(motion(CALL, 0, 0))"));
-    assert_eq!(source.matches("motion(CALL").count(), 1);
+    // RMK is called only by an input and by what Studio wants with a Bluetooth
+    // destination, and `incoming` drops that event before it counts as motion.
+    let call = "if input.calls_host() { call_host() } controls.input(";
+    assert!(at("if let Some((input, from)) = input {") < at(call));
+    assert_eq!(source.matches("call_host()").count(), 3);
+    let arrange = source.split("async fn arrange(").nth(1).unwrap();
+    let orders = arrange.split_once("{\n").unwrap().1;
+    assert!(orders.trim_start().starts_with("call_host();"));
+    assert_eq!(all.matches("letdevice_id=CALL;").count(), 1);
+    assert_eq!(source.matches("events.try_publish(").count(), 1);
     let drop = incoming.find("Either4::Second(e) if e.device_id == CALL => ()");
     assert!(drop.unwrap() < incoming.find("Either4::Second(e) => {").unwrap());
 }
@@ -1725,12 +1730,16 @@ fn only_real_input_puts_off_the_shutdown() {
         let from = source.split(&format!("async fn {name}(")).nth(1).unwrap();
         &from[..from.find("\n}\n").unwrap()]
     };
-    let stores = |s: &str| s.matches("LAST_INPUT.store(").count();
+    // This is what stores it, together with the time for the advertising.
+    let studio = include_str!("../../device/src/studio.rs");
+    let touched = "pub fn touched() {\n    LAST_INPUT.store(now(), Release);\n";
+    assert!(studio.contains(touched) && !source.contains("LAST_INPUT.store("));
+    let stores = |s: &str| s.matches("studio::touched()").count();
     // Keys and the ball of the right hand, notches, and the own matrix.
     assert_eq!(stores(body("incoming")), 2);
     assert_eq!(stores(body("encoder")), 1);
     assert_eq!(stores(body("matrix")), 1);
-    assert_eq!(stores(source), 4);
+    assert_eq!((stores(source), source.matches("touched").count()), (4, 4));
     // The task that coasts neither touches it nor publishes motion that
     // `incoming` would take for the ball, and sleeps when told to.
     let resolve = body("resolve<'a>");

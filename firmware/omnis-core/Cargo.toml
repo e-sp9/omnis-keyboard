@@ -4,12 +4,19 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# For tests/keys, which runs the device's keys.rs on the host.
+# For tests/keys and tests/settings, which run the device's keys.rs, studio.rs,
+# radio.rs, usb.rs and settings.rs on the host.
 [dev-dependencies]
+bt-hci = "=0.10.1"
 critical-section = { version = "1", features = ["std"] }
 embassy-futures = "0.1"
 embassy-sync = { version = "0.8", features = ["std"] }
 embassy-time = { version = "0.5", features = ["generic-queue-16", "mock-driver"] }
+embassy-usb = "0.6"
+embedded-io = "0.7"
+embedded-storage-async = "0.4"
 heapless = "0.9"
 rmk-types = { version = "=0.4.0", features = ["_ble"] }
+sequential-storage = "=8.0.2"
+static_cell = "2"
 usbd-hid = "0.10"

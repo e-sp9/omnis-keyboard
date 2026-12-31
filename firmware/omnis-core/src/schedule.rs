@@ -90,3 +90,47 @@ impl Refusals {
             || (self.count >= STORE_REFUSED_MIN && now.wrapping_sub(first) >= STORE_REFUSED_US)
     }
 }
+
+/// When to try a save again that the supply has refused. Each attempt takes
+/// up to `STORE_REFUSED_US`, and as long as nothing has changed it would end
+/// the same way. So look at the supply first, which costs next to nothing.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Retry {
+    /// When it was refused, and when the supply was last looked at.
+    since: Option<(u32, u32)>,
+    /// The supply has changed, or would not have allowed a write.
+    other: bool,
+}
+pub const LOOK_EVERY_US: u32 = 1_000_000;
+/// If the supply looks good all the time, something else was in the way.
+pub const RETRY_US: u32 = 60_000_000;
+impl Retry {
+    /// Whether to look now. `refused`: a save is waiting. `changed`: USB has
+    /// come or gone.
+    pub fn due(&mut self, now: u32, refused: bool, changed: bool) -> bool {
+        if !refused {
+            *self = Self::default();
+            return false;
+        }
+        let (_, looked) = self.since.get_or_insert((now, now));
+        if changed {
+            self.other = true;
+            *looked = now
+        }
+        now.wrapping_sub(*looked) >= LOOK_EVERY_US
+    }
+    /// `fit`: the supply would allow a write. True: try again.
+    pub fn look(&mut self, now: u32, fit: bool) -> bool {
+        let Some((since, looked)) = &mut self.since else {
+            return false;
+        };
+        *looked = now;
+        self.other |= !fit;
+        let again = fit && (self.other || now.wrapping_sub(*since) >= RETRY_US);
+        if again {
+            self.since = None;
+            self.other = false
+        }
+        again
+    }
+}

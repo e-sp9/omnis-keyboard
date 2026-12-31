@@ -319,6 +319,12 @@ impl Supply {
                 sys.at_least(FLASH_MV) && !vbus.at_least(VBUS_ABSENT_MV)
             }
     }
+    /// Whether a slot would write settings now, as far as two voltages show
+    /// it. That is only to know when to ask again: the slot looks at them
+    /// itself for every word.
+    pub fn store_ok(self, source: Source, sys: Reading, vbus: Reading, calibrated: bool) -> bool {
+        (!self.attached || source.keep(vbus)) && self.flash_ok(sys, vbus, calibrated)
+    }
     /// On the cell alone: no USB and no power-fail warning. A normal
     /// optical start needs this from its first check to the power edge, and
     /// the lamp for as long as it is lit.
@@ -596,6 +602,55 @@ impl Battery {
         } else {
             Some((mv.saturating_sub(1000) / 5).clamp(6, 100) as u8)
         }
+    }
+}
+
+/// What the cell is made of, chosen in Omnis Studio. It only changes the
+/// number shown: every limit stays with the voltage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Chemistry {
+    #[default]
+    NiMh,
+    Alkaline,
+    Linear,
+}
+impl Chemistry {
+    pub const ALL: [Self; 3] = [Self::NiMh, Self::Alkaline, Self::Linear];
+    /// Millivolts and percent, the same as Studio draws.
+    const fn curve(self) -> &'static [(u16, u16)] {
+        match self {
+            Self::NiMh => &[
+                (1100, 0),
+                (1150, 8),
+                (1200, 30),
+                (1250, 65),
+                (1300, 88),
+                (1400, 100),
+            ],
+            Self::Alkaline => &[
+                (1100, 0),
+                (1150, 10),
+                (1250, 34),
+                (1350, 56),
+                (1450, 82),
+                (1550, 100),
+            ],
+            Self::Linear => &[(1100, 0), (1500, 100)],
+        }
+    }
+    /// The level to show for what `Battery` has found. It alone decides on
+    /// empty, on low and on an absent cell, which stay as they are.
+    pub fn level(self, found: Option<u8>, mv: u16) -> Option<u8> {
+        if !found.is_some_and(|l| l > 5) {
+            return found;
+        }
+        let rise = self.curve().windows(2).find(|w| mv <= w[1].0);
+        let percent = rise.map_or(100, |w| {
+            let [(a, x), (b, y)] = [w[0], w[1]].map(|(v, p)| (u32::from(v), u32::from(p)));
+            let over = u32::from(mv).saturating_sub(a);
+            x + (2 * over * (y - x) + (b - a)) / (2 * (b - a))
+        });
+        Some(percent.clamp(6, 100) as u8)
     }
 }
 

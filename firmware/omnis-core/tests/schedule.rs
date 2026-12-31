@@ -63,3 +63,45 @@ fn refused_store_gives_up_after_two_seconds_and_three_refusals() {
         (2_000_000, 3, 50)
     );
 }
+
+/// Calls `Retry` as the power task does, once per `step`, until it says to
+/// try again, and gives the time that has passed and how often it has looked.
+fn retry(mut fit: impl FnMut(u32) -> bool, changed: Option<u32>) -> Option<(u32, u32)> {
+    let start = u32::MAX - 30_000_000;
+    let mut retry = Retry::default();
+    assert!(!retry.due(start, false, false) && !retry.due(start, false, true));
+    let mut looks = 0;
+    for passed in (0..600_000_000).step_by(10_000) {
+        let now = start.wrapping_add(passed);
+        if retry.due(now, true, changed == Some(passed)) {
+            looks += 1;
+            if retry.look(now, fit(passed)) {
+                // From the start again, if that fails as well.
+                assert!(!retry.due(now, true, false));
+                return Some((passed, looks));
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn a_refused_save_waits_until_the_supply_has_recovered() {
+    const S: u32 = 1_000_000;
+    // As long as it would be refused, nothing asks for the flash. That holds
+    // for ten minutes of it, with a look every second.
+    assert_eq!(retry(|_| false, None), None);
+    // The voltage recovers, or USB comes or goes and makes it possible.
+    assert_eq!(retry(|t| t >= 90 * S, None), Some((90 * S, 90)));
+    assert_eq!(retry(|_| true, Some(5 * S / 2)), Some((7 * S / 2, 3)));
+    // USB has gone, but that is not enough.
+    assert_eq!(retry(|t| t >= 20 * S, Some(3 * S)), Some((20 * S, 19)));
+    // Something that the voltages do not show was in the way.
+    assert_eq!(retry(|_| true, None), Some((RETRY_US, 60)));
+    // A new change has been stored in the meantime.
+    let mut retry = Retry::default();
+    assert!(!retry.due(0, true, true));
+    assert!(retry.due(LOOK_EVERY_US, true, false));
+    assert!(!retry.due(LOOK_EVERY_US, false, false));
+    assert!(!retry.look(LOOK_EVERY_US, true));
+}

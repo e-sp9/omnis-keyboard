@@ -373,6 +373,23 @@ fn erase_requires_new_supply_and_no_suspend() {
     // battery the voltage check and, on the left, the comparator stand.
     assert!(!supply(true).flash_ok(r(3300), r(5000), false));
     assert!(supply(false).flash_ok(cell, r(0), false));
+    // The slot adds the source for whatever is plugged in, so a refused save
+    // waits for that as well.
+    for (usb, attached, source, sealed, ok) in [
+        (false, false, Source::Unknown, false, true),
+        (true, true, Source::Qualified, true, true),
+        (true, true, Source::Unknown, true, false),
+        (true, true, Source::Qualified, false, false),
+        (false, true, Source::Unknown, true, false),
+    ] {
+        let supply = Supply {
+            attached,
+            ..supply(usb)
+        };
+        let (sys, bus) = (r(FLASH_USB_MV), r(if usb { 5000 } else { 0 }));
+        assert_eq!(supply.store_ok(source, sys, bus, sealed), ok);
+        assert!(!supply.store_ok(source, r(FLASH_MV - 1), bus, sealed))
+    }
 }
 
 #[test]
@@ -866,4 +883,28 @@ fn warning_and_stop_judge_the_cell_under_load() {
     // device and carries no load.
     assert_eq!(under_load(None, false), None);
     assert_eq!(under_load(Some(1120), true), Some(1120));
+}
+
+/// The numbers of `battery.ts` in Omnis Studio, so both show the same.
+#[test]
+fn the_level_of_a_cell_follows_its_chemistry() {
+    let at = [1160, 1175, 1201, 1237, 1250, 1287, 1349, 1399, 1449, 1501];
+    for (chemistry, expected) in [
+        (Chemistry::NiMh, [12, 19, 31, 56, 65, 82, 94, 100, 100, 100]),
+        (
+            Chemistry::Alkaline,
+            [12, 16, 22, 31, 34, 42, 56, 69, 82, 91],
+        ),
+        (Chemistry::Linear, [15, 19, 25, 34, 38, 47, 62, 75, 87, 100]),
+    ] {
+        let levels = at.map(|mv| chemistry.level(Some(50), mv));
+        assert_eq!(levels, expected.map(Some), "{chemistry:?}");
+        // Empty, low and absent are for the voltage alone to say.
+        for found in [None, Some(0), Some(5)] {
+            assert!(at.iter().all(|&mv| chemistry.level(found, mv) == found))
+        }
+        // It never looks low or empty for another reason, and it rises.
+        let all: Vec<_> = (0..2000).map(|mv| chemistry.level(Some(6), mv)).collect();
+        assert!(all.is_sorted() && all[0] == Some(6) && all[1999] == Some(100))
+    }
 }
