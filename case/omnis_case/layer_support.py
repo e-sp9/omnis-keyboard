@@ -68,12 +68,16 @@ def inspect(project):
 
     def collect(label, z, a, b, width, kind, feed):
         if "support" not in kind.lower() and kind not in ("Skirt", "Brim"):
-            layers[label][z].append((a, b, width, kind))
+            # Prime towers have toolpaths but no model object in slice_info.
+            key = "tower" if kind == "Prime tower" else label
+            layers[key][z].append((a, b, width, kind))
 
     with zipfile.ZipFile(project) as archive:
         data = ET.fromstring(archive.read("Metadata/slice_info.config"))
         names = {int(o.get("identify_id")): o.get("name") for o in data.findall("plate/object")}
         toolpaths._segments(archive, (), collect=collect)
+    if "tower" in layers:
+        names["tower"] = "Prime tower"
     if not names or layers.keys() != names.keys():
         raise ValueError(f"Unexpected object IDs in {project}")
     return {i: dict(name=name, **contact(layers[i])) for i, name in names.items()}

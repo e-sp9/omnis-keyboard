@@ -81,7 +81,15 @@ def leaf():
 
 
 @cache
-def lid():
+def lid(side=None):
+    if side == "left":
+        from . import battery_logo
+        return battery_logo.engrave(blank_lid())
+    return blank_lid()
+
+
+@cache
+def blank_lid():
     skin = g.prism(aperture().offset(-0.36), 0, 1.6)
     # Compensate the rocking clearance at the long left edge.
     skin += g.prism(aperture().offset(-0.24), 0, 1.6) ^ B(2, 3.55, -16, 16, 0, 1.6)
@@ -677,7 +685,7 @@ def print_set():
     return {
         f"{side}_battery_{k}": printpart(k, v, side == "right")
         for side in ("left", "right")
-        for k, v in (("roof", roof()), ("leaf", leaf()), ("cap", lid()))
+        for k, v in (("roof", roof()), ("leaf", leaf()), ("cap", lid(side)))
     }
 
 

@@ -46,6 +46,13 @@ LOCATOR_PROJECTS = {
     "04b_left_corner_bezel.3mf": "c1cb22c01ec9680099d7a8f1e976488ac361893545177eb58320245b9dd0afff",
     "04c_small_parts.3mf": "cd6bc0901963b012cb6bc08e7494f43282dcbd53e251b8124805e703e9fb12bc",
 }
+BEFORE_LOGO = "bcc8c6a22ad59f5c52db79cac6b0812d2038ed8b"
+LOGO_MESH = {
+    "left_battery_cap.stl": "3f425dfc7b84b125d53b553f9352f913b369869b48ae748b0fc77ae29e1cfbec",
+}
+LOGO_PROJECT = {
+    "03c_battery_parts.3mf": "ac7ce524db93e012a3bc35f42a65e2dc8928e25d617f14b0eb46890bbd691162",
+}
 HERE = Path(__file__).resolve().parent
 
 
@@ -138,17 +145,19 @@ def verify(folder, repeat):
     import tray_checks
     accessory = {f"{tray.PART}.stl"}
     tray_checks.load(folder)
-    released = PILOTS | LOCATOR_MESHES | CUP_MESH
-    verify_corner_changes(folder, expected | accessory, CUP_MESH.keys(), base=BEFORE_CUP)
+    released = PILOTS | LOCATOR_MESHES | CUP_MESH | LOGO_MESH
+    recent = CUP_MESH.keys() | LOGO_MESH.keys()
+    verify_corner_changes(folder, expected | accessory, LOGO_MESH.keys(), base=BEFORE_LOGO)
+    verify_corner_changes(folder, expected | accessory, recent, base=BEFORE_CUP)
     added = {"left_corner_bridge.stl", "left_corner_latch.stl"}
     removed = {"left_corner_washer.stl"}
     verify_corner_changes(folder, expected | accessory, released.keys() - added, added=added | accessory, removed=removed)
-    verify_corner_changes(folder, expected | accessory, (LOCATOR_MESHES.keys() | BARS | CUP_MESH.keys()) - added,
+    verify_corner_changes(folder, expected | accessory, (LOCATOR_MESHES.keys() | BARS | recent) - added,
                           base=BEFORE_LOCATORS, added=added, removed=removed)
     for base in (BEFORE_CORNER_PINS, BEFORE_LOCK):
-        verify_corner_changes(folder, expected | accessory, {"left_corner_module.stl", "left_control_frame.stl"} | BARS | CUP_MESH.keys(),
+        verify_corner_changes(folder, expected | accessory, {"left_corner_module.stl", "left_control_frame.stl"} | BARS | recent,
                               base=base, added=added, removed=removed)
-    verify_corner_changes(folder, expected | accessory, {"left_corner_module.stl"} | BARS | CUP_MESH.keys(), base=BEFORE_BARS)
+    verify_corner_changes(folder, expected | accessory, {"left_corner_module.stl"} | BARS | recent, base=BEFORE_BARS)
     # Recreate the exact former STLs before using their solids as the datum in check.py.
     import build
     from omnis_case import assembly, foam, geom, plate
@@ -163,9 +172,10 @@ def verify(folder, repeat):
             baseline = subprocess.check_output(["git", "show", f"{BASE}:case/foam/{path.name}"], cwd=HERE)
             if path.read_bytes() != foam.sheet(side, kind) or path.read_bytes() != baseline:
                 raise ValueError(f"Stale foam template: {path}")
-            prior = subprocess.check_output(["git", "show", f"{BEFORE_CUP}:case/foam/{path.name}"], cwd=HERE)
-            if manifest.digest(path) != hashlib.sha256(prior).hexdigest():
-                raise ValueError(f"Changed foam template: {path}")
+            for base in (BEFORE_CUP, BEFORE_LOGO):
+                prior = subprocess.check_output(["git", "show", f"{base}:case/foam/{path.name}"], cwd=HERE)
+                if manifest.digest(path) != hashlib.sha256(prior).hexdigest():
+                    raise ValueError(f"Changed foam template since {base}: {path}")
     for path in (folder, repeat):
         if {file.name for file in path.iterdir()} != expected | accessory | {manifest.NAME}:
             raise ValueError(f"{path} のファイル一覧が一致しません")
@@ -207,13 +217,15 @@ def verify_projects(repeat):
         raise ValueError("Supply an independent 3MF build")
     expected = {f"{name}.3mf" for name in PLATES}
     extra = {f"{name}.3mf" for name in ACCESSORIES}
-    released = PROJECTS_CHANGED | LOCATOR_PROJECTS | CUP_PROJECT
-    verify_corner_changes(PROJECTS, expected | extra, CUP_PROJECT.keys(), base=BEFORE_CUP)
+    released = PROJECTS_CHANGED | LOCATOR_PROJECTS | CUP_PROJECT | LOGO_PROJECT
+    recent = CUP_PROJECT.keys() | LOGO_PROJECT.keys()
+    verify_corner_changes(PROJECTS, expected | extra, LOGO_PROJECT.keys(), base=BEFORE_LOGO)
+    verify_corner_changes(PROJECTS, expected | extra, recent, base=BEFORE_CUP)
     verify_corner_changes(PROJECTS, expected | extra, released.keys(), added=extra)
     verify_corner_changes(PROJECTS, expected | extra, released.keys(), base=BEFORE_LOCATORS)
     for base in (BEFORE_CORNER_PINS, BEFORE_LOCK):
         verify_corner_changes(PROJECTS, expected | extra, released.keys(), base=base)
-    verify_corner_changes(PROJECTS, expected | extra, {"04a_left_corner_module.3mf", "06_keycaps.3mf"} | CUP_PROJECT.keys(),
+    verify_corner_changes(PROJECTS, expected | extra, {"04a_left_corner_module.3mf", "06_keycaps.3mf"} | recent,
                           base=BEFORE_BARS)
     if len(expected) != 12 or {part for items in PLATES.values() for part, _, _ in items} != set(manifest.PARTS):
         raise ValueError("Unexpected production set")

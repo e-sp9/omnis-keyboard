@@ -1594,7 +1594,11 @@ def main() -> None:
     for lay, h in halves:
         roof = read(stl / files[lay.side + "_battery_roof"])[1]
         battery_checks.inspect_screws(rep, lay, h["foot"], roof)
-    battery_checks.inspect(rep, p, halves)
+    from omnis_case import battery_logo_checks
+    left_cap = read(stl / files["left_battery_cap"])[1]
+    depth, backing, outside = battery_logo_checks.geometry(left_cap)
+    rep.add(f"- 左電池蓋の刻印は深さ {depth:.2f} mm、残肉 {backing:.2f} mm、刻印範囲外の体積差 {outside:.3f} mm³。")
+    battery_checks.inspect(rep, p, halves, left_cap)
     if args.rear_gcode:
         from omnis_case import rear_roads, satellite_roads
 

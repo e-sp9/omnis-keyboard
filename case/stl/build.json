@@ -1,6 +1,6 @@
 {
  "format": 2,
- "code_digest": "6767f356fbc6",
+ "code_digest": "64b65fa75f5b",
  "sets": {
   "81008a9c94": {
    "model": "REV.0",
@@ -913,7 +913,7 @@
   },
   "left_battery_cap.stl": {
    "set": "81008a9c94",
-   "sha256": "3f20e1e8bc3c53bea872327bb3c39bf42018ebe02242bc23b7c0c23d8b85fa8c"
+   "sha256": "3f425dfc7b84b125d53b553f9352f913b369869b48ae748b0fc77ae29e1cfbec"
   },
   "left_battery_leaf.stl": {
    "set": "81008a9c94",

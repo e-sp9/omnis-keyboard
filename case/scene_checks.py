@@ -26,7 +26,7 @@ def check_items(items, references):
 def loose_parts(p, side):
     """Individual parts in the common assembly frame, before reflecting the right half."""
     parts = {"base": assembly.base_world(p, side), "foot": assembly.foot_world(p, side),
-             "battery": battery.gauge(fixtures.aa_print(p)), "battery_cap": battery.lid(),
+             "battery": battery.gauge(fixtures.aa_print(p)), "battery_cap": battery.lid(side),
              "battery_roof": battery.roof(), "battery_leaf": battery.leaf()}
     parts.update({f"contact_{key}": mesh for key, mesh in battery.contacts().items()})
     screws = battery.screws().decompose()

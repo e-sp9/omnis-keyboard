@@ -238,7 +238,7 @@ def check_exploded(p, stl, files):
 def populated(p, side, **kw):
     from omnis_case import battery, battery_checks, fasteners, rear
     h = assembly.half(p, side, **kw)
-    h["foot"] += battery.lid() + battery.roof() + battery_checks.bent(battery_checks.catch()(0) + .00005)
+    h["foot"] += battery.lid(side) + battery.roof() + battery_checks.bent(battery_checks.catch()(0) + .00005)
     h["battery"] += battery.screws() + geom.union_all(battery.contacts().values())
     frame = fasteners.rear_frame(p, assembly.layout(p, side))
     h["slider"] = geom.move(rear.slider().translate((p.switch_x, 0, 0)), *frame)

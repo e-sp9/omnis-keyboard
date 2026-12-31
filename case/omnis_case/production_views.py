@@ -25,7 +25,7 @@ def render(p, stl, files, out, read):
         h["vbatt"] = leads["fuse_in"] + leads["fuse_out"]
         h["batn"] = leads["minus_out"]
         h["lug"] = battery.lug(side)
-        h["holder"] = battery.roof() + battery.leaf() + battery.lid()
+        h["holder"] = battery.roof() + battery.leaf() + battery.lid(side)
         h["contact"] = geom.union_all(battery.contacts().values()) + battery.screws()
         palette["lug"] = ("#41b5e5", "電池用小基板")
         palette["holder"] = ("#9f784a", "電池受け・板ばね・蓋")
