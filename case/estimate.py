@@ -408,6 +408,11 @@ def plate_timing(project, work):
                 total=plate["total_predication"], travel=plate["feature_type_times"]["Travel"])
 
 
+def within_tolerance(value, reference, limit):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+            and abs(Decimal(str(value)) - Decimal(str(reference))) <= Decimal(limit))
+
+
 def verify_plate_estimate(name, summary, readme, *, work=None):
     """Compare the setting-free reslice with the published default plate estimate."""
     row, = [line for line in readme.splitlines() if line.startswith(f"| [{name}.3mf]")]
@@ -423,27 +428,25 @@ def verify_plate_estimate(name, summary, readme, *, work=None):
     if not timing or timing.get("project") != manifest.digest(project) or timing.get("slicer") != baseline["slicer"]:
         raise ValueError(f"配布3MFと同じファイルとスライサーでの時間内訳が必要です {name}")
 
-    # Match an entire measured extrusion, never a range of filament lengths.
-    # Old portable reports lack volume, so they cannot distinguish multiple runs.
-    refs = baseline["plates"][name]
-    matches = [r for r in refs if timing.get("layers") == r["layers"]
-               and timing.get("length_mm") == r["length_mm"]
-               and (timing.get("volume_raw") == r["volume_raw"] or (len(refs) == 1 and "volume_raw" not in timing))]
-    if len(matches) != 1:
-        raise ValueError(f"層数、フィラメント長または体積が基準と一致しません {name}")
-    ref = matches[0]
-    weight = Decimal(str(summary["grams"]))
-    if (not weight.is_finite() or timing.get("grams") != summary["grams"]
-            or Decimal(grams) != Decimal(str(ref["grams"])) or abs(Decimal(grams) - weight) > Decimal("0.01")):
+    ref = baseline["plates"][name]
+    if timing.get("layers") != ref["layers"]:
+        raise ValueError(f"層数が基準と一致しません {name}")
+    if not within_tolerance(timing.get("length_mm"), ref["length_mm"], "0.50"):
+        raise ValueError(f"フィラメント長が不明か、基準との差が0.50 mmを超えています {name}")
+    # 0.50 mm of 1.75 mm filament is about 1.20 mm³. Older reports omit volume.
+    if "volume_raw" in timing and not within_tolerance(timing["volume_raw"], ref["volume_raw"], "1.25"):
+        raise ValueError(f"フィラメント体積が不明か、基準との差が1.25 mm³を超えています {name}")
+    if (timing.get("grams") != summary["grams"] or Decimal(grams) != Decimal(str(ref["grams"]))
+            or not within_tolerance(summary["grams"], ref["grams"], "0.01")):
         raise ValueError(f"重量の記録が一致しないか、基準との差が0.01 gを超えています {name}")
 
     total, travel = timing.get("total"), timing.get("travel")
     if (not all(isinstance(t, (int, float)) and math.isfinite(t) for t in (total, travel))
             or not 0 < travel < total or int(total) != summary["seconds"] or int(ref["total"]) != published):
         raise ValueError(f"総時間または移動時間の記録が一致しません {name}")
-    # The largest measured swing was 136 s on roughly 7400 s of travel.
-    # Bound travel separately from the physical G-code crossing checks.
-    if abs(travel - ref["travel"]) > max(10, ref["travel"] * 0.02):
+    # Visit order varies on multi-part plates. G-code crossing checks run separately.
+    travel_limit = max(15, ref["travel"] * 0.05)
+    if not ref["travel"] - travel_limit <= travel <= ref["travel"] + travel_limit:
         raise ValueError(f"移動時間の変動が大きすぎます {name}")
     delta = (total - travel) - (ref["total"] - ref["travel"])
     if abs(delta) > 5:

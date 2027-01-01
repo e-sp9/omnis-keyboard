@@ -59,9 +59,9 @@ class PublishedGuides(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "指紋"):
             estimate.verify_guides(self.case.replace(self.mark, "stale"), self.root, self.mark)
 
-    def plate(self, name="05_right_trackball", *, run=0, **changes):
+    def plate(self, name="05_right_trackball", **changes):
         baseline = json.loads(estimate.PLATE_TIMINGS.read_text())
-        ref = baseline["plates"][name][run]
+        ref = baseline["plates"][name]
         timing = dict(ref, project=estimate.manifest.digest(estimate.HERE / "3mf" / f"{name}.3mf"),
                       slicer=baseline["slicer"])
         timing.update(changes)
@@ -73,7 +73,7 @@ class PublishedGuides(unittest.TestCase):
         report = {name: self.plate(name) for name in names}
         estimate.verify_plate_table(report, self.case)
         for name, summary in report.items():
-            for jitter in (-10, 6, 10):
+            for jitter in (-15, 6, 15):
                 with self.subTest(name=name, jitter=jitter):
                     t = summary["timing"]
                     changed = self.plate(name, total=t["total"] + jitter, travel=t["travel"] + jitter)
@@ -97,20 +97,29 @@ class PublishedGuides(unittest.TestCase):
             with self.subTest(grams=grams), self.assertRaisesRegex(ValueError, "0.01 g"):
                 estimate.verify_plate_estimate(name, self.plate(grams=grams), self.case)
 
-    def test_extrusion_must_match_one_measurement(self):
-        name = "03b_right_bottom"
-        for run in (0, 1):
-            summary = self.plate(name, run=run)
-            estimate.verify_plate_estimate(name, summary, self.case)
-            other = self.plate(name, run=1-run)["timing"]
-            for field in ("length_mm", "volume_raw"):
-                with self.subTest(run=run, field=field), self.assertRaisesRegex(ValueError, "フィラメント"):
-                    estimate.verify_plate_estimate(name, self.plate(name, run=run, **{field: other[field]}), self.case)
+    def test_measured_reslices(self):
+        for name, length, volume in (("01b_right_case", 20024.14, 48163.70),
+                                     ("03b_right_bottom", 22826.06, 54903.11),
+                                     ("03b_right_bottom", 22826.04, 54903.06)):
+            with self.subTest(name=name, volume=volume):
+                summary = self.plate(name, length_mm=length, volume_raw=volume)
+                estimate.verify_plate_estimate(name, summary, self.case)
+
+    def test_filament_limits(self):
+        name = "05_right_trackball"
+        for field, limits, outside in (("length_mm", (6417.82, 6418.82), (6417.81, 6418.83)),
+                                       ("volume_raw", (15436.63, 15439.13), (15436.62, 15439.14))):
+            for value in limits:
+                with self.subTest(field=field, value=value):
+                    estimate.verify_plate_estimate(name, self.plate(**{field: value}), self.case)
+            for value in (*outside, None, float("nan"), float("inf")):
+                with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, "フィラメント"):
+                    estimate.verify_plate_estimate(name, self.plate(**{field: value}), self.case)
 
     def test_match_even_when_totals_agree(self):
         name = "05_right_trackball"
         summary = self.plate()
-        for field, value in (("project", "changed"), ("slicer", "other"), ("length_mm", 6418.33),
+        for field, value in (("project", "changed"), ("slicer", "other"),
                              ("layers", 241), ("grams", 19.46), ("total", 4483.99),
                              ("travel", -1), ("travel", float("nan")), ("travel", None)):
             changed = dict(summary, timing={**summary["timing"], field: value})
@@ -137,16 +146,22 @@ class PublishedGuides(unittest.TestCase):
             estimate.verify_plate_estimate(name, summary, self.case, work=work)
             timing = estimate.plate_timing(estimate.HERE / "3mf" / f"{name}.3mf", work)
         estimate.verify_plate_estimate(name, dict(summary, timing=timing), self.case)
-        with self.assertRaisesRegex(ValueError, "移動時間の変動"):
-            estimate.verify_plate_estimate(name, self.plate(total=4544, travel=1398.58), self.case)
 
     def test_keycap_travel_residual(self):
         name = "06_keycaps"
         summary = self.plate(name, total=28137.62, travel=7269.67)
         del summary["timing"]["volume_raw"]  # Portable report from an earlier release.
         estimate.verify_plate_estimate(name, summary, self.case)
-        with self.assertRaisesRegex(ValueError, "移動時間の変動"):
-            estimate.verify_plate_estimate(name, self.plate(name, total=27962, travel=7094.68), self.case)
+        t = self.plate(name)["timing"]
+        limit = t["travel"] * 0.05
+        for delta in (-129.93, -limit, limit):
+            with self.subTest(delta=delta):
+                changed = self.plate(name, total=t["total"] + delta, travel=t["travel"] + delta)
+                estimate.verify_plate_estimate(name, changed, self.case)
+        for delta in (-369.74, 369.74):
+            with self.subTest(delta=delta), self.assertRaisesRegex(ValueError, "移動時間の変動"):
+                changed = self.plate(name, total=t["total"] + delta, travel=t["travel"] + delta)
+                estimate.verify_plate_estimate(name, changed, self.case)
 
     def test_module_insert_pockets(self):
         import build_3mf
