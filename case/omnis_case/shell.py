@@ -1098,4 +1098,5 @@ def foot_printable(p: Params, lay: Layout) -> Manifold:
     m = foot(p, lay)
     if lay.side == "right":
         m = m.mirror((1.0, 0.0, 0.0))
-    return m
+    from . import rear
+    return rear.marked(p, m, lay.side + "_foot")

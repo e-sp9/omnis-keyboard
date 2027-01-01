@@ -90,6 +90,15 @@ def inspect(rep, p, lay, foot):
     underside = foot.slice(EPS)
     floor = geom.section(max(underside.to_polygons(), key=lambda loop: abs(geom.section(loop).area())))
     openings = (slab ^ floor) - underside
+    # Separate the measured one-layer lettering from the deeper pockets.
+    # The full 2.50 mm ring and ceiling tests below still use the unmodified STL.
+    from . import rear, battery_logo
+    center = rear.legend_center(p, side + "_foot")
+    legend = battery_logo.tapered(rear.legend()).slice(EPS).translate(center)
+    if side == "right":
+        legend = legend.mirror((1, 0))
+    rep.expect((legend - openings).area() < .001, f"{side} 電源表示の輪郭")
+    openings -= legend
     holes = [h for h in openings.decompose() if h.area() > EPS]
     rep.expect(len(holes) == 6, f"{side} ゴム足のくぼみが{len(holes)}か所")
     outline = max(slab.to_polygons(), key=lambda loop: abs(geom.section(loop).area()))

@@ -11,6 +11,17 @@ import keycap_tray as tray
 from omnis_case import manifest
 from omnis_case.params import DEFAULT
 
+BEFORE_POWER = "546d7460b0c5bd5ea461650d618b97e5f72f29ab"
+POWER_MESH = {
+    "left_foot.stl": "62af693ef3010b033fd577373b771b968b0591b9909a7d175ed464cd33b70984",
+    "right_foot.stl": "2c1ce9dd6899aa36820ef967d0067620a7dfeb38865096a407ff43900d76b050",
+    "rear_switch_slider.stl": "8a424a3b0d1b94db267d80cb24438f1a793588045141000d6f7c4197db231a83",
+}
+POWER_PROJECT = {
+    "03a_left_bottom.3mf": "e4d90263bb56cb4f02d8aad6ac5629228de985969afc8707dd3d467f18e8cfea",
+    "03b_right_bottom.3mf": "24b6c7c5498039ca5bb79019c4cb9fe6824b142c0605495bdc22c6ecc29af727",
+    "04c_small_parts.3mf": "d9da800813a8e7ee21d818b7867fffffef5d70cac9e7cbb507fe80ab6b1512a1",
+}
 BEFORE_CUP = "1eb49eff798849adcb6a589c8a3a32541576f5be"
 CUP_MESH = {"right_ball_cup.stl": "7332a2304c157f0710eb1130905b4bef4aab16add1425e8b861d251dc847db3e"}
 CUP_PROJECT = {"05_right_trackball.3mf": "b835a0eb5bbbf2351f73540fe8c03cc880baea196f21a968ff72c8366415a223"}
@@ -114,6 +125,23 @@ def check_foot(old, new, side):
         raise ValueError(f"Change outside bevel and lips: {side} +{extra} -{lost} mm³")
 
 
+def check_marked_foot(old, new, side):
+    """Compare the complete solid to the previous release with only the marks cut."""
+    import numpy as np
+    import trimesh
+    from manifold3d import Manifold, Mesh
+    from omnis_case import rear
+
+    def solid(data):
+        mesh = trimesh.load(io.BytesIO(data), file_type="stl")
+        return Manifold(Mesh(np.float32(mesh.vertices), np.uint32(mesh.faces)))
+
+    expected = rear.marked(DEFAULT, solid(old), side + "_foot")
+    actual = solid(new)
+    if abs((actual - expected).volume()) + abs((expected - actual).volume()) >= .0005:
+        raise ValueError(f"Unexpected change outside power marks: {side}")
+
+
 def verify_corner_changes(folder, names, changed, *, added=frozenset(), removed=frozenset(), base=BASE):
     tree = f"{base}:case/{folder.name}"
     old_names = subprocess.check_output(["git", "ls-tree", "--name-only", tree], cwd=HERE.parent, text=True)
@@ -146,11 +174,12 @@ def verify(folder, repeat):
     import tray_checks
     accessory = {f"{tray.PART}.stl"}
     tray_checks.load(folder)
-    released = PILOTS | LOCATOR_MESHES | CUP_MESH | LOGO_MESH
+    released = PILOTS | LOCATOR_MESHES | CUP_MESH | LOGO_MESH | POWER_MESH
+    verify_corner_changes(folder, expected | accessory, POWER_MESH.keys(), base=BEFORE_POWER)
     skirts = BARS | {"left_corner_module.stl"}
-    verify_corner_changes(folder, expected | accessory, skirts, base=BEFORE_SKIRTS)
-    recent = CUP_MESH.keys() | LOGO_MESH.keys()
-    verify_corner_changes(folder, expected | accessory, LOGO_MESH.keys() | skirts, base=BEFORE_LOGO)
+    verify_corner_changes(folder, expected | accessory, skirts | POWER_MESH.keys(), base=BEFORE_SKIRTS)
+    recent = CUP_MESH.keys() | LOGO_MESH.keys() | POWER_MESH.keys()
+    verify_corner_changes(folder, expected | accessory, LOGO_MESH.keys() | POWER_MESH.keys() | skirts, base=BEFORE_LOGO)
     verify_corner_changes(folder, expected | accessory, recent | skirts, base=BEFORE_CUP)
     added = {"left_corner_bridge.stl", "left_corner_latch.stl"}
     removed = {"left_corner_washer.stl"}
@@ -175,7 +204,7 @@ def verify(folder, repeat):
             baseline = subprocess.check_output(["git", "show", f"{BASE}:case/foam/{path.name}"], cwd=HERE)
             if path.read_bytes() != foam.sheet(side, kind) or path.read_bytes() != baseline:
                 raise ValueError(f"Stale foam template: {path}")
-            for base in (BEFORE_CUP, BEFORE_LOGO):
+            for base in (BEFORE_CUP, BEFORE_LOGO, BEFORE_SKIRTS, BEFORE_POWER):
                 prior = subprocess.check_output(["git", "show", f"{base}:case/foam/{path.name}"], cwd=HERE)
                 if manifest.digest(path) != hashlib.sha256(prior).hexdigest():
                     raise ValueError(f"Changed foam template since {base}: {path}")
@@ -204,7 +233,9 @@ def verify(folder, repeat):
         if name.endswith("_base.stl"):
             check_upper(original, data, side)
         if name.endswith("_foot.stl"):
-            check_foot(original, data, side)
+            prior = subprocess.check_output(["git", "show", f"{BEFORE_POWER}:case/stl/{name}"], cwd=HERE.parent)
+            check_foot(original, prior, side)
+            check_marked_foot(prior, data, side)
         if manifest.digest(folder / name) != released.get(name, digest):
             raise ValueError(f"Unexpected release mesh: {name}")
     print(f"{len(expected - released.keys())} STL identical to {BASE}, "
@@ -220,11 +251,12 @@ def verify_projects(repeat):
         raise ValueError("Supply an independent 3MF build")
     expected = {f"{name}.3mf" for name in PLATES}
     extra = {f"{name}.3mf" for name in ACCESSORIES}
-    released = PROJECTS_CHANGED | LOCATOR_PROJECTS | CUP_PROJECT | LOGO_PROJECT
+    released = PROJECTS_CHANGED | LOCATOR_PROJECTS | CUP_PROJECT | LOGO_PROJECT | POWER_PROJECT
+    verify_corner_changes(PROJECTS, expected | extra, POWER_PROJECT.keys(), base=BEFORE_POWER)
     skirts = {"04a_left_corner_module.3mf", "06_keycaps.3mf"}
-    verify_corner_changes(PROJECTS, expected | extra, skirts, base=BEFORE_SKIRTS)
-    recent = CUP_PROJECT.keys() | LOGO_PROJECT.keys()
-    verify_corner_changes(PROJECTS, expected | extra, LOGO_PROJECT.keys() | skirts, base=BEFORE_LOGO)
+    verify_corner_changes(PROJECTS, expected | extra, skirts | POWER_PROJECT.keys(), base=BEFORE_SKIRTS)
+    recent = CUP_PROJECT.keys() | LOGO_PROJECT.keys() | POWER_PROJECT.keys()
+    verify_corner_changes(PROJECTS, expected | extra, LOGO_PROJECT.keys() | POWER_PROJECT.keys() | skirts, base=BEFORE_LOGO)
     verify_corner_changes(PROJECTS, expected | extra, recent | skirts, base=BEFORE_CUP)
     verify_corner_changes(PROJECTS, expected | extra, released.keys(), added=extra)
     verify_corner_changes(PROJECTS, expected | extra, released.keys(), base=BEFORE_LOCATORS)

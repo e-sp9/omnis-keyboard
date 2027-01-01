@@ -99,8 +99,8 @@ class PublishedGuides(unittest.TestCase):
 
     def test_measured_reslices(self):
         for name, length, volume in (("01b_right_case", 20024.14, 48163.70),
-                                     ("03b_right_bottom", 22826.06, 54903.11),
-                                     ("03b_right_bottom", 22826.04, 54903.06)):
+                                     ("03b_right_bottom", 22823.84, 54897.77),
+                                     ("03b_right_bottom", 22823.88, 54897.87)):
             with self.subTest(name=name, volume=volume):
                 summary = self.plate(name, length_mm=length, volume_raw=volume)
                 estimate.verify_plate_estimate(name, summary, self.case)

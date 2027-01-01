@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import math
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -81,6 +82,17 @@ def load_manifold(path: Path) -> tuple[trimesh.Trimesh, Manifold]:
     m = Manifold(Mesh(vert_properties=np.asarray(mesh.vertices, dtype=np.float32),
                       tri_verts=np.asarray(mesh.faces, dtype=np.uint32)))
     return mesh, m
+
+
+def load_rear_coupon(p):
+    """Round-trip the test piece through STL without publishing it."""
+    from omnis_case import rear
+
+    workdir.scratch().mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=workdir.scratch()) as tmp:
+        path = Path(tmp) / "rear_fit_test.stl"
+        build.write_stl(rear.coupon(p), path)
+        return load_manifold(path)
 
 
 def check_bezel(rep, p, stl, files):
@@ -1572,6 +1584,7 @@ def main() -> None:
         rep.expect(False, f"積層と取付公差の検査　{error}")
     from omnis_case import dial_fit, foam_checks, joint_checks, pad_checks, rear_checks, satellite_checks
     from omnis_case import seam_checks
+    coupon_stl = load_rear_coupon(p)[1]
     halves = []
     for side, pose in (("right", fixture_checks.pose_parts), ("left", left_checks.pose)):
         lay = assembly.layout(p, side)
@@ -1589,7 +1602,7 @@ def main() -> None:
         joint_checks.inspect(rep, p, lay, h)
         joint_checks.boundaries(rep, p, lay, h)
         satellite_checks.inspect(rep, p, lay, h)
-        rear_checks.inspect(rep, p, lay, h, stl, files, read)
+        rear_checks.inspect(rep, p, lay, h, stl, files, read, coupon_stl)
         if side == "left":
             from omnis_case import encoder_tilt
             encoder_tilt.inspect(rep, p, lay, h, stiffness)

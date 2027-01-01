@@ -1,5 +1,6 @@
 """Exercise the byte lock on disposable copies only."""
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -50,6 +51,14 @@ class ReleaseLock(unittest.TestCase):
             (self.root / name).unlink()
         (self.root / "stl/keycap_tray.stl").unlink()
         self.rejected("keycap_tray.stl")
+
+    def test_locked_coupon_is_still_not_a_release_part(self):
+        name = "stl/rear_fit_test.stl"
+        (self.root / name).touch()
+        lock = json.loads((rev0.HERE / "rev0.json").read_text())
+        lock["other"][name] = rev0.manifest.digest(self.root / name)
+        with patch.object(rev0.json, "loads", return_value=lock):
+            self.rejected(name)
 
     def test_limited_change(self):
         os.environ["OMNIS_ALLOW_REV0_CHANGE"] = "left_corner_module.stl,04a_left_corner_module.3mf"

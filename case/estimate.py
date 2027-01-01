@@ -515,6 +515,8 @@ def support_options(parts):
     from omnis_case import keycaps
 
     parts = set(parts)
+    if parts == {"rear_fit_test", "rear_switch_slider"}:
+        return dict(allow_no_support=True, walls=False, per_object=False)
     if not parts or parts.intersection(UPPER_CASES) or not parts <= set(manifest.PARTS):
         return {}
     # Other bridges are checked at both ends by layer_audit.

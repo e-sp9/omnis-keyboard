@@ -208,9 +208,8 @@ def counterbore_walls(lines, name, p):
 
 
 def bezel(lines, name, p, *, classic=False):
-    x, y, z = p.rear_origin
-    if name == "right_foot":
-        x = -x
+    from . import rear
+    x, y, z = rear.origin(p, name)
     layers = {
         round(height - z, 3): ink(roads, np.array([x, y]), (x - 17, y - 7, x + 19, y + 2.5))
         for height, roads in lines.items()
@@ -358,7 +357,7 @@ def inspect(lines, name, p, *, feeds=None):
         result = bridge(lines, feeds, name, p) | single_window(lines, name, p)
     elif name == "rear_switch_slider":
         result = slider(lines, p.layer)
-    elif name in ("left_foot", "right_foot"):
+    elif name in ("left_foot", "right_foot", "rear_fit_test"):
         result = bezel(lines, name, p)
     else:
         return {}

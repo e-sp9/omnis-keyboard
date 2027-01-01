@@ -100,6 +100,8 @@ def slider():
     )
     arms -= g.prism(mouth, 5, 7)
     arms -= along_y(g.section([(-0.87, 6.65), (0.87, 6.65), (1.07, 6.85), (-1.07, 6.85)]), -4.5, -1.4)
+    # Leave the high shoulder towards ON (+X), beyond the guide and skirt.
+    thumb -= g.box(-1.2, -.07, 1.83, 2.7, 3, 5.2)
     return g.weld(skirt + thumb + arms)
 
 
@@ -204,4 +206,51 @@ def coupon(p):
     for x in (LEFT, RIGHT):
         web += g.box(x - 1, x + 1, -.4, 1.4, -6.16, -2.36)
     bridge = g.box(-6.3, 6.3, .60, 1.60, 6.44, 7.64)
-    return g.weld((seat + web + bridge + bezel(p) + support - solder_relief()).translate((0, 0, 6.16)))
+    blank = seat + web + bridge + bezel(p) + support - solder_relief()
+    return marked(p, g.weld(blank).translate((0, 0, 6.16)), "rear_fit_test")
+
+
+def origin(p, part):
+    if part == "rear_fit_test":
+        return (0, 0, 6.16)
+    x, y, z = p.rear_origin
+    return (-x if part == "right_foot" else x, y, z)
+
+
+def legend_center(p, part):
+    # Leave room for the left pad and the right screw counterbore.
+    x, y, _ = origin(p, part)
+    dx = 2.60 if part == "left_foot" else -.4
+    return x + p.switch_x + dx, y - 2.4
+
+
+def signs(p):
+    x = p.switch_x
+    return g.rect(x + 2.2, -.46, .92, 2.6) + (
+        rounded(x - 2.2, -.46, 2.8, 2.6, 1.06) - rounded(x - 2.2, -.46, 1.16, 1, .22))
+
+
+def legend():
+    """Jost O and N from the lid, in reading order with the rear edge down."""
+    from shapely import Polygon, affinity
+    from . import battery_logo
+
+    o, _, n, _, _ = battery_logo.letters()
+    glyphs = []
+    left = 0
+    for shape in (o, n, Polygon([(0, -1.4), (2.2, 0), (0, 1.4)])):
+        x0, y0, x1, y1 = shape.bounds
+        glyphs.append(affinity.translate(shape, left - x0, -(y0 + y1) / 2))
+        left += x1 - x0 + 1.24 / .78
+    width = glyphs[-1].bounds[2]
+    return [affinity.affine_transform(q, [.78, 0, 0, -.78, -.39 * width, 0]) for q in glyphs]
+
+
+def marked(p, blank, part):
+    # Work after the foot unions and final mirror to preserve the inside rib
+    # and the PCB's +X direction on both halves.
+    from . import battery_logo
+
+    wall = along_y(signs(p), 1.98, 2.55).translate(origin(p, part))
+    bed = battery_logo.tapered(legend()).translate((*legend_center(p, part), 0))
+    return g.weld(blank - wall - g.weld(bed.simplify(.0005), .0003), .0003)

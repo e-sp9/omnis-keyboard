@@ -30,7 +30,8 @@ def base_world(p: Params, side: str) -> Manifold:
 
 @lru_cache(maxsize=16)
 def foot_world(p: Params, side: str) -> Manifold:
-    return shell.foot(p, layout(p, side))
+    part = shell.foot_printable(p, layout(p, side))
+    return part.mirror((1, 0, 0)) if side == "right" else part
 
 
 @lru_cache(maxsize=16)

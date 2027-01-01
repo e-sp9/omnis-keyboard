@@ -1,6 +1,6 @@
 {
  "format": 2,
- "code_digest": "f2af42e5bdcb",
+ "code_digest": "cf7dd3f5240d",
  "sets": {
   "81008a9c94": {
    "model": "REV.0",
@@ -949,7 +949,7 @@
   },
   "left_foot.stl": {
    "set": "81008a9c94",
-   "sha256": "d15b1aaa24a41a77bcf321ccbb5b12759d8c95de5365f3e3a32414e8c3f8a633"
+   "sha256": "62af693ef3010b033fd577373b771b968b0591b9909a7d175ed464cd33b70984"
   },
   "left_plate.stl": {
    "set": "81008a9c94",
@@ -969,7 +969,7 @@
   },
   "rear_switch_slider.stl": {
    "set": "81008a9c94",
-   "sha256": "91b551937e71d662d50417834212af33b96790fa2eaeca90c4c7da0c068a3d2f"
+   "sha256": "8a424a3b0d1b94db267d80cb24438f1a793588045141000d6f7c4197db231a83"
   },
   "right_ball_bezel.stl": {
    "set": "81008a9c94",
@@ -997,7 +997,7 @@
   },
   "right_foot.stl": {
    "set": "81008a9c94",
-   "sha256": "329c7653372653bdcdb1b7c631241b842463d928cd7025ecfc4e3c61ca9c68b9"
+   "sha256": "2c1ce9dd6899aa36820ef967d0067620a7dfeb38865096a407ff43900d76b050"
   },
   "right_plate.stl": {
    "set": "81008a9c94",
