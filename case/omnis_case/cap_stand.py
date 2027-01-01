@@ -12,7 +12,10 @@ import numpy as np
 import shapely as sh
 from manifold3d import CrossSection, JoinType, Manifold
 
-from .keycaps import LETTERS, LETTER_LEAN, POST, roof, TAPER, WIDTH, depth, fit, g, height, hem, nominal, skirt_origin
+from .keycaps import (
+    BAR_FLAT, BAR_LEAN, LETTERS, LETTER_LEAN, POST, TAPER, VOICE_SHIELD, WIDTH,
+    depth, fit, g, height, hem, nominal, roof, skirt_origin, stem,
+)
 
 LAYER, FIRST = 0.08, 0.12
 PLY = 5  # layers of the pad above the first
@@ -39,11 +42,8 @@ def lean(name):
     """Angle at which the flat of the rear wall lies on the bed, so that the open side looks up a little."""
     if name in LETTERS:
         return LETTER_LEAN
-    if name == "voice":
-        # Retain the bed angle of the original sloping bar after shortening its skirt.
-        return 5.270686538061027
-    if name == "macro":
-        return 5.82
+    if name in BAR_LEAN:
+        return BAR_LEAN[name]
     low, d = skirt_origin(name) + 0.20, depth(name) / 2
     x = np.linspace(0, WIDTH[name] / 2 - 2.0, 60)
     top = height(name, x, np.full(len(x), d - TAPER)) - fit(name, "edge")
@@ -79,12 +79,7 @@ def at(name, q, z):
     return np.stack([r[1, 1] * y + r[1, 2] * up, np.broadcast_to(z, np.shape(y))], -1)
 
 
-def slab(outline, x, thick):
-    """A profile in the y-z plane of the print with a thickness along x."""
-    # (u, v, w) = (y, z, x), a cyclic change of the axes.
-    turn = np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]], float)
-    ring = sh.geometry.polygon.orient(sh.Polygon(outline)).exterior.coords[:-1]
-    return g.move(g.prism(g.section(ring), x - thick / 2, x + thick / 2), turn, np.zeros(3))
+slab = g.slab_yz
 
 
 def sides(name):
@@ -96,7 +91,7 @@ def sides(name):
 
 def levels(name):
     if name == "macro":
-        return {**TIES, "high": 12.60}
+        return {**TIES, "high": 11.00}
     # Place the upper pair under the thicker centre of the sloping voice roof.
     return {**TIES, "high": 8.04} if name == "voice" else TIES
 
@@ -202,7 +197,7 @@ def stand(name):
     """Pad, two ribs with their ties, the prop below the post and the handle that joins them."""
     x = sides(name)
     back = rear(name) + HANDLE[0] + {"macro": 1.5, "voice": .2}.get(name, 0.)
-    skirt = roof(name) - hem(name)
+    skirt = roof(name) - (VOICE_SHIELD if name == "voice" else hem(name))
     top = levels(name)["high"] + 0.7
     low = 1.05 if skirt else 0.0
     one, more = pad(name)
@@ -235,8 +230,14 @@ def prop(name, inner, climb, back):
     profile = [*inner, at(name, APART, climb), at(name, APART, high), at(name, roof(name) - POST + 0.10, high), (back + RIB, 0.6 * high), (back + RIB, 0)]
     wall = slab(profile, 0.0, 2 * REACH)
     r = fit(name, "round")
-    post = Manifold.cylinder(roof(name) - POST + 6, r, r, 96).translate((0, 0, POST - 5))
-    post = to_print(post.trim_by_plane((0, -1, 0), -fit(name, "flat")), name)
+    if name in BAR_LEAN:
+        extension = Manifold.cylinder(5.1, r, r, 96).translate((0, 0, POST - 5))
+        post = stem(name, roof(name) + .12) + extension.trim_by_plane((0, -1, 0), -fit(name, "flat"))
+        post = post.trim_by_plane((0, -1, 0), -BAR_FLAT)
+    else:
+        post = Manifold.cylinder(roof(name) - POST + 6, r, r, 96).translate((0, 0, POST - 5))
+        post = post.trim_by_plane((0, -1, 0), -fit(name, "flat"))
+    post = to_print(post, name)
     around = [(SHY * np.cos(t), SHY * np.sin(t), -SAG) for t in np.arange(8) * np.pi / 4]
     clear = Manifold.batch_hull([post.translate(v) for v in [*around, (0, 0, 8)]])
     return wall - clear

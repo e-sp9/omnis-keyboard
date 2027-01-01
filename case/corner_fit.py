@@ -134,9 +134,7 @@ def edge_clearance(p, key, cap, frame, well):
     centred = cap.translate(-pivot)
     long = max(np.subtract(cap.bounding_box()[3:5], cap.bounding_box()[:2])) > 1.5 * p.hole
     yaw = np.pi / 4 - np.arccos(p.hole / (p.sw_body * np.sqrt(2)))
-    poses = list(cap_fit.ROCK)
-    if long:
-        poses += EDGE_ROCK
+    poses = cap_fit.press_angles(keycaps.kind(key))
     # Half the coarsest cap layer, independent of the layer phase. The well
     # can also start half a module layer early. The straight bezel throat
     # is already included over its full depth by the axial sweep.
@@ -165,7 +163,7 @@ def edge_clearance(p, key, cap, frame, well):
     return least
 
 
-EDGE_ROCK = ((5, 0, 0), (-5, 0, 0), (0, 5, 0), (0, -5, 0))
+EDGE_ROCK = keycaps.EDGE_ROCK
 
 
 def printed_hull(raw, name):
@@ -213,6 +211,121 @@ def layer_clearance(p, key, raw, frame, well):
     return least
 
 
+# Regression ceilings in mm² of switch housing projected through the installed
+# 04b aperture, with the keyboard on its feet. Allow for raster quantisation.
+EXPOSURE = {"voice": {"top": 10., "seat": 19., "front": .20},
+            "macro": {"top": 15., "seat": 20., "front": 8.}}
+
+
+def sightlines(p):
+    """Desk vertical and the same perspective camera as the seated preview."""
+    import render
+    from omnis_case import assembly, shell
+
+    lay = assembly.layout(p, "left")
+    rotation, offset = shell.ball_cup_frame(p, lay)
+    foot = geom.polygons(shell.foot_outline(p, lay))[0]
+    pivot = foot[foot[:, 0].argmax()]
+    yaw = geom.rot_z(-render.SEAT["yaw"])
+    origin = yaw @ (offset - np.r_[pivot, 0]) + [-render.SEAT["gap"] / 2, pivot[1], 0]
+    axes = yaw @ rotation
+    return {"top": axes.T[:, 2], "seat": axes.T @ (render._orbit(render.SEAT) - origin),
+            "front": np.array([0., 0., -1.])}
+
+
+def window_depth(solid, centre, view, direction, grid, pitch):
+    """Front depth on the 04b plane, by triangle rasterisation in bounded batches."""
+    mesh = solid.to_mesh64()
+    v = mesh.vert_properties[:, :3].copy()
+    if view == "seat":
+        # Reciprocal eye distance is affine in the perspective projection.
+        eye = direction
+        v[:, 2] = -1 / (v[:, 2] - eye[2])
+        v[:, :2] = eye[:2] + (v[:, :2] - eye[:2]) * (HEIGHT + eye[2]) * v[:, 2:3]
+    else:
+        v[:, :2] -= (v[:, 2:3] + HEIGHT) * (direction[:2] / direction[2])
+    v[:, :2] = (v[:, :2] - centre) / pitch + (grid - 1) / 2
+    a, b, c = v[mesh.tri_verts].transpose(1, 0, 2)
+    lo = np.maximum(0, np.ceil(np.minimum(np.minimum(a, b), c)[:, :2])).astype(int)
+    hi = np.minimum(grid - 1, np.floor(np.maximum(np.maximum(a, b), c)[:, :2])).astype(int)
+    width, height = np.maximum(hi - lo + 1, 0).T
+    u, w = b - a, c - a
+    det = u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]
+    counts = width * height * (abs(det) > 1e-10)
+    ends = np.cumsum(counts)
+    depth = np.full(tuple(grid[::-1]), np.inf)
+    for start in range(0, ends[-1], 250000):
+        pixel = np.arange(start, min(start + 250000, ends[-1]))
+        i = np.searchsorted(ends, pixel, side="right")
+        dy, dx = np.divmod(pixel - ends[i] + counts[i], width[i])
+        x, y = lo[i, 0] + dx, lo[i, 1] + dy
+        dx, dy = x - a[i, 0], y - a[i, 1]
+        r = (dx * w[i, 1] - dy * w[i, 0]) / det[i]
+        t = (dy * u[i, 0] - dx * u[i, 1]) / det[i]
+        hit = (r >= -1e-9) & (t >= -1e-9) & (r + t <= 1 + 1e-9)
+        z = a[i, 2] + u[i, 2] * r + w[i, 2] * t
+        np.minimum.at(depth, (y[hit], x[hit]), z[hit])
+    return depth
+
+
+def exposure(p, key, view, direction, obstacles, pitch=.02):
+    """Project only unobstructed switch faces inside the installed opening."""
+    from omnis_case import control_frame, parts
+
+    top, bottom = parts.switch(p)
+    switch = (top + bottom - parts.stem(p, 3)).rotate((0, 180, key.rot))
+    switch = switch.translate((key.u, key.v, p.corner_sink))
+    window = sh.Polygon(geom.polygons(corner.cap_window(p, key, control_frame.LIP_BEVEL))[0])
+    centre = np.array([key.u, key.v])
+    half = abs(np.reshape(window.bounds, (2, 2)) - centre).max(axis=0)
+    grid = 2 * np.ceil(half / pitch).astype(int)
+    x, y = [c + pitch * (np.arange(n) - (n - 1) / 2) for c, n in zip(centre, grid, strict=True)]
+    visible = sh.intersects_xy(window, x, y[:, None])
+    target = window_depth(switch, centre, view, direction, grid, pitch)
+    for solid in obstacles:
+        visible &= target < window_depth(solid, centre, view, direction, grid, pitch)
+    normal = geom.unit(direction - [*centre, -HEIGHT]) if view == "seat" else direction
+    area = visible.sum() * pitch**2 * abs(normal[2])
+    require(area <= EXPOSURE[key.name][view], f"{key.name} {view} switch exposure {area:.3f} mm²")
+    return area
+
+
+def bar_dimensions(name, raw):
+    vertices = raw.to_mesh64().vert_properties
+    skirt = vertices[np.hypot(*vertices[:, :2].T) > 4]
+    centre = raw.ray_cast((0, 0, 14), (0, 0, 0))[0].position[2]
+    if name == "macro":
+        require(centre <= 9.70 and raw.bounding_box()[5] <= 10.40, "high macro dish")
+        for sign in (-1, 1):
+            tip = skirt[sign * skirt[:, 0] > 15]
+            require(len(tip) and tip[:, 2].min() <= 6.05, "short macro skirt")
+    else:
+        require(skirt[:, 2].min() <= 5.63, "short voice shield")
+        for sign in (-1, 1):
+            # Horizontal normal to the clipped shoulder at the old breakthrough.
+            hits = raw.ray_cast((sign * 12, 4.59, 7.85), (sign * 8, .59, 7.85))
+            require(len(hits) >= 2 and np.linalg.norm(np.subtract(hits[0].position, hits[1].position)) >= 1.30,
+                    f"thin voice shoulder {sign}")
+    return centre, skirt[:, 2].min()
+
+
+def installed_bars(rep, p, solid):
+    keys = corner.keys(p)
+    raw = {k.name: solid(keycaps.FILES[keycaps.kind(k)]) for k in keys}
+    obstacles = [solid("left_control_frame").translate((0, 0, -HEIGHT)), solid("left_corner_module"),
+                 geom.move(corner.dial_print(p, solid("left_wheel")), *corner.dial_frame(p))]
+    obstacles.extend(raw[k.name].rotate((0, 180, k.rot)).translate((k.u, k.v, p.corner_sink)) for k in keys)
+    views = sightlines(p)
+    from omnis_case import cap_fit
+    for key in keys:
+        if key.name in EXPOSURE:
+            cap_fit.edge_switch(key.name, raw[key.name])
+            centre, hem = bar_dimensions(key.name, raw[key.name])
+            areas = [exposure(p, key, view, direction, obstacles) for view, direction in views.items()]
+            rep.add(f"- {key.name} 皿中央 {centre:.3f} mm、裾 {hem:.2f} mm。スイッチ露出は"
+                    f"真上 {areas[0]:.3f}、着座 {areas[1]:.3f}、正面 {areas[2]:.3f} mm²。")
+
+
 def corner_clearances(rep, p, solid, module, frame):
     from omnis_case import rear_checks
 
@@ -258,7 +371,7 @@ def key_play(p, solid, module, frame, wheel, journal, yaw):
         cap = solid(keycaps.FILES[keycaps.kind(key)]).rotate((0, 180, key.rot))
         cap = cap.translate((key.u, key.v, p.corner_sink))
         pivot = np.array([key.u, key.v, cap.bounding_box()[5]])
-        for angle in cap_fit.ROCK:
+        for angle in cap_fit.press_angles(keycaps.kind(key)):
             caps.append((cap.translate(-pivot).rotate(angle).translate(pivot), pivot))
     # Sweep the obstacles backwards over the entire stroke. Rotation
     # about the board normal and XY play leave this height bound unchanged.
@@ -380,7 +493,7 @@ def inspect(rep, p, solid, radial):
     upper_lock.inspect(rep, p, module, frame, **lock)
     corner_clearances(rep, p, solid, module, frame)
     margin = key_play(p, solid, module, frame + geom.union_all(lock.values()), wheel, journal, yaw)
-    rep.add(f"- 04a の座に収まる4キーのずれを含め、前後左右 ±3°、0〜{p.travel_max + p.sw_stem_tol:.2f} mm で"
+    rep.add(f"- 04a の座に収まる4キーのずれを含め、前後左右 ±3°（大型キーは±5°も）、0〜{p.travel_max + p.sw_stem_tol:.2f} mm で"
             f"04a・04b・ドラム・軸受との干渉 0.000 mm³（すき間の下限 {margin:.5f} mm）。")
     reference = board(p, outline(p, EDGE, setback=0), max(THICKNESS))
     rep.add(f"- 公開輪郭をそのまま {EDGE:.2f} mm 広げると、板厚 1.76 mm で "
@@ -430,5 +543,5 @@ def keyboard_stroke(rep, p, stl, files):
             gaps.append(gap)
 
         cap_fit.edge_fit(side, p, stl, targets, {}, compare)
-        rep.add(f"- {side} 直押し・±3°でプレート、開口部、隣接キーとの全行程の干渉 0.000 mm³、"
+        rep.add(f"- {side} 直押し・±3°（大型キーは±5°も）でプレート、開口部、隣接キーとの全行程の干渉 0.000 mm³、"
                 f"最小すき間 {min(gaps):.4f} mm。")

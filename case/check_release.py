@@ -20,14 +20,15 @@ BASE = "5cb43a36fb1434138812bf6664a710da1dc63324"
 PILOTS = {
     "keycap_1u.stl": "4267ebafb624d6a7e7ca1d2d335e7cc53755565664f9341d5eb830f1b35a7c86",
     "keycap_home.stl": "e43a81bc315fcc9802517cb209b0858a4448da04d7abb8ca48ce179219a8021a",
-    "keycap_macro.stl": "5270de62a13623493f88f4030336d2aa98e7a1f2ccdb862fe94a1ca92b891e57",
+    "keycap_macro.stl": "09f6d48d8830e7f248e59b619908670718b8b53023d67a1e8cdbe4c54b7324ad",
     "keycap_thumb_main.stl": "a82415c810d591d58d561f0fde202b5ef89f85699c8587fc4d96bb4377ba2200",
     "keycap_thumb_sub.stl": "e05b5759a01685c2ce9c140d568147fd6b70530b0995ba3d2ae61bf5ad18d1d0",
-    "keycap_voice.stl": "cb61b01aa3daa9e35c8b7f8c4d1592ccf3fe48bac52fc025e05a92bebbbb75d5",
+    "keycap_voice.stl": "ff0046c34e34b4836a4e001d457233a6f649cca88f9a9973c32e363374891414",
 }
 PROJECTS_CHANGED = {
-    "06_keycaps.3mf": "af6fe8e693c042b5405013ffbfc786e687c1678974371e4b9ee2deaadca18782",
+    "06_keycaps.3mf": "3b99307fdbf899e1b2c382572cddd32bf8cfd625eeb4817f856da45686dbc080",
 }
+BEFORE_SKIRTS = "ed4c9a800d0c8b595afa096cfeba07f159788a1b"
 BEFORE_BARS = "4f52d5ee817df707ec616d21e366585a609e9e81"
 BARS = {"keycap_voice.stl", "keycap_macro.stl"}
 BEFORE_LOCK = "294db3a10af4eadc9566cbd5f941953a741aa57f"
@@ -37,12 +38,12 @@ LOCATOR_MESHES = {
     "left_control_frame.stl": "01a1ebfd2f67ce1adb1d9c88170baff9d868a1f50e8d6818c1642a72e4664fb8",
     "left_corner_bridge.stl": "aad11072e74754ff4515132c1e561f3ba7e434e5333056fa7bf427f81773f019",
     "left_corner_latch.stl": "d345a0cd62430a7ea89ddea0f28ef5a99b31909afe92577c268e1d3e86aa6671",
-    "left_corner_module.stl": "b1be27ab7720ee04a4c8c653239fafbddb9652aabd6ee504d5f88fd8a49babfa",
+    "left_corner_module.stl": "90544e10c0f4433f92a27e5bbf103c8c1019b113d9bc9fa4d02b1a8431e27bb4",
     "left_encoder_retainer.stl": "02f6886fdf5f28ed9b22c08c7b5db38c0d257171624ae96d703b255a320bfeb7",
     "plate_key.stl": "f6ecada6008333227298c0d9a379d8020003ca9d6a33ed89d0b4f357a8f6b302",
 }
 LOCATOR_PROJECTS = {
-    "04a_left_corner_module.3mf": "6114c8e5ede86d6db89ff678101c45ee80696f9c10c2a60a5d06ba618fb42c84",
+    "04a_left_corner_module.3mf": "fd222dcf573483e17616bf4a7e2f5ccaffcf1239e148f7e2434f4845f352b3bd",
     "04b_left_corner_bezel.3mf": "c1cb22c01ec9680099d7a8f1e976488ac361893545177eb58320245b9dd0afff",
     "04c_small_parts.3mf": "cd6bc0901963b012cb6bc08e7494f43282dcbd53e251b8124805e703e9fb12bc",
 }
@@ -146,9 +147,11 @@ def verify(folder, repeat):
     accessory = {f"{tray.PART}.stl"}
     tray_checks.load(folder)
     released = PILOTS | LOCATOR_MESHES | CUP_MESH | LOGO_MESH
+    skirts = BARS | {"left_corner_module.stl"}
+    verify_corner_changes(folder, expected | accessory, skirts, base=BEFORE_SKIRTS)
     recent = CUP_MESH.keys() | LOGO_MESH.keys()
-    verify_corner_changes(folder, expected | accessory, LOGO_MESH.keys(), base=BEFORE_LOGO)
-    verify_corner_changes(folder, expected | accessory, recent, base=BEFORE_CUP)
+    verify_corner_changes(folder, expected | accessory, LOGO_MESH.keys() | skirts, base=BEFORE_LOGO)
+    verify_corner_changes(folder, expected | accessory, recent | skirts, base=BEFORE_CUP)
     added = {"left_corner_bridge.stl", "left_corner_latch.stl"}
     removed = {"left_corner_washer.stl"}
     verify_corner_changes(folder, expected | accessory, released.keys() - added, added=added | accessory, removed=removed)
@@ -218,9 +221,11 @@ def verify_projects(repeat):
     expected = {f"{name}.3mf" for name in PLATES}
     extra = {f"{name}.3mf" for name in ACCESSORIES}
     released = PROJECTS_CHANGED | LOCATOR_PROJECTS | CUP_PROJECT | LOGO_PROJECT
+    skirts = {"04a_left_corner_module.3mf", "06_keycaps.3mf"}
+    verify_corner_changes(PROJECTS, expected | extra, skirts, base=BEFORE_SKIRTS)
     recent = CUP_PROJECT.keys() | LOGO_PROJECT.keys()
-    verify_corner_changes(PROJECTS, expected | extra, LOGO_PROJECT.keys(), base=BEFORE_LOGO)
-    verify_corner_changes(PROJECTS, expected | extra, recent, base=BEFORE_CUP)
+    verify_corner_changes(PROJECTS, expected | extra, LOGO_PROJECT.keys() | skirts, base=BEFORE_LOGO)
+    verify_corner_changes(PROJECTS, expected | extra, recent | skirts, base=BEFORE_CUP)
     verify_corner_changes(PROJECTS, expected | extra, released.keys(), added=extra)
     verify_corner_changes(PROJECTS, expected | extra, released.keys(), base=BEFORE_LOCATORS)
     for base in (BEFORE_CORNER_PINS, BEFORE_LOCK):

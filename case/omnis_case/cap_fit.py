@@ -14,6 +14,7 @@ from omnis_case import assembly, battery, cap_checks, fasteners, fixture_checks,
 
 from . import cap_stand as stand, cap_plates, rear_checks, satellite_checks
 from .keycaps import (
+    BAR_HEM, EDGE_ROCK,
     FILES as CAPS,
     LETTERS, SEAT, RELIEF,
     roof,
@@ -216,15 +217,19 @@ def click_play(p):
 ROCK = ((0, 0, 0), (3, 0, 0), (-3, 0, 0), (0, 3, 0), (0, -3, 0))
 
 
-def edge_poses(cap):
+def press_angles(name):
+    return ROCK + EDGE_ROCK if name in BAR_HEM else ROCK
+
+
+def edge_poses(cap, angles=ROCK):
     """Pitch and roll about the bottom of the socket, the datum used for end presses."""
-    for angle in ROCK:
+    for angle in angles:
         yield cap.translate((0, 0, -POST)).rotate(angle).translate((0, 0, POST))
 
 
-def edge_hull(cap):
-    """Conservative hulls of the shell and post over all five poses and every travel height."""
-    pts = np.vstack([m.to_mesh64().vert_properties[:, :3] for m in edge_poses(cap)])
+def edge_hull(cap, angles=ROCK):
+    """Conservative hulls of the shell and post over all requested poses and every travel height."""
+    pts = np.vstack([m.to_mesh64().vert_properties[:, :3] for m in edge_poses(cap, angles)])
     post = np.hypot(*pts[:, :2].T) < 3.5
 
     def swept(points):
@@ -241,7 +246,8 @@ def edge_switch(name, cap):
     bore = Manifold.cylinder(20, RING / 2, RING / 2, 96).translate((0, 0, -1))
     ring = rear_checks.travel(Manifold.cylinder(P.sw_top + P.sw_height_tol, 3.3, 3.3, 96) - bore, 2, -UP, DOWN)
     gaps = []
-    for angle, pose in zip(ROCK, edge_poses(cap), strict=True):
+    angles = press_angles(name)
+    for angle, pose in zip(angles, edge_poses(cap, angles), strict=True):
         hit, gap = spacing(pose, housing)
         guide, radial = spacing(pose, ring)
         require(max(hit, guide) < 1e-7 and gap > 0 and radial > 0, name, "edge press", angle, hit, guide)
@@ -254,7 +260,7 @@ def edge_switch(name, cap):
 def edge_fit(side, p, stl, obstacles, switches, compare):
     """Check adjacent keys even when both are tilted and pressed independently."""
     caps = {n: scarred(n, stl) for n in WIDTH if side == "left" or n not in ("voice", "macro")}
-    poses = dict(on_keys(side, {n: edge_hull(m) for n, m in caps.items()}, p))
+    poses = dict(on_keys(side, {n: edge_hull(m, press_angles(n)) for n, m in caps.items()}, p))
     targets = dict(obstacles)
     if side == "left":
         lay = assembly.layout(p, side)
@@ -268,7 +274,7 @@ def edge_fit(side, p, stl, obstacles, switches, compare):
     for key, body in poses.items():
         for label, target in targets.items():
             if label == "corner_module" and key.kind in ("voice", "macro"):
-                for pose in edge_poses(caps[kind(key)]):
+                for pose in edge_poses(caps[kind(key)], press_angles(kind(key))):
                     cap = pose.rotate((0, 180, key.rot)).translate((key.u, key.v, p.corner_sink))
                     compare("edge_" + label, cap, module, key.name)
             else:
@@ -286,16 +292,12 @@ def half(side, p, stl, files):
     An envelope holds every height, so a pair of them covers one key pressed alone, both together
     and all heights in between.
     """
-    from . import keycaps
-    solids = {k: envelope(scarred(k, stl)) for k in WIDTH if k not in ("macro", "voice")}
+    solids = {k: envelope(scarred(k, stl)) for k in WIDTH if k not in BAR_HEM}
     if side == "left":
-        # The skirt narrows towards the roof. Its cavity at full depression
-        # stays clear of both bosses throughout the stroke. Keep the post.
-        for name in ("voice", "macro"):
-            cap = scarred(name, stl)
-            cavity = keycaps.cavity(name).translate((0, 0, -DOWN))
-            column = Manifold.cylinder(roof(name) - POST + DOWN + UP, 2.61, 2.61, 96)
-            solids[name] = (envelope(cap) - cavity) + column.translate((0, 0, POST - DOWN))
+        # The stepped hems and diagonal reliefs are non-convex. Sweeping
+        # the actual surfaces keeps the socket, tie stubs and open skirt.
+        for name in BAR_HEM:
+            solids[name] = rear_checks.travel(scarred(name, stl), 2, -DOWN, UP)
     housing = Manifold.hull_points(np.vstack([np.asarray(m.to_mesh64().vert_properties)[:, :3] for m in parts.switch(p, p.sw_height_tol)[:1]]))
     obstacles, used = pose(side, p, stl, files)
     counts, worst, least, places = Counter(), Counter(), {}, {}

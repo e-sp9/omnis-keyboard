@@ -135,20 +135,26 @@ def macro_clearance(rep, p, lay, h, local, cap):
     module, frame = local(h["corner_module"]), local(h["control_frame"])
     bar = cap.rotate((0, 180, k.rot)).translate((k.u, k.v, p.corner_sink))
     a, b, _, u, v, _ = bar.bounding_box()
-    rep.expect(np.allclose([a, b, u, v], [-24.20, -21.86, -8.64, 11.86], atol=.001), "マクロキーの外形")
+    rep.expect(np.allclose([a, b, u, v], [-24.161, -21.86, -8.64, 11.86], atol=.001), "マクロキーの外形")
     section = geom.planar_slice(frame, -.05)
     throat, = (sh.Polygon(q) for q in section.interiors if sh.Polygon(q).contains(sh.Point(k.u, k.v)))
     mouth = geom.section(np.asarray(sh.orient_polygons(throat).exterior.coords)[:-1])
     clearance = throat.exterior.distance(sh.Polygon(bar.project().to_polygons()[0]))
     visible = mouth - bar.project()
     shelf = (visible ^ module.slice(.00001)).area()
-    holes = (visible - module.project()).area()
-    rep.expect(clearance >= .82 - 1e-5 and shelf + holes < .0005 and throat.area > 500, "マクロ窓の余裕と棚・穴")
-    rep.add(f"- マクロ窓の余裕 {clearance:.3f} mm、棚と貫通穴の正面投影 {shelf:.2f} / {holes:.2f} mm²。")
-
     sw, low = parts.switch(p, 0)
     fixed = sw + low - parts.stem(p, 3.) + geom.union_all(parts.legs(p))
     sk4 = fixed.rotate((0, 180, k.rot + k.turn)).translate((k.u, k.v, p.corner_sink))
+    # The inclined rear wall uncovers a narrow strip along the switch seat.
+    # Bound that strip separately and check for daylight past the fitted switch.
+    opening = visible - module.project()
+    holes = (opening - sk4.project()).area()
+    rep.expect(opening.area() <= .02 * p.hole and (opening - k.square(p.hole)).area() < .0005,
+               "マクロキーの裾とスイッチ座のすき間")
+    rep.expect(clearance >= .82 - 1e-5 and shelf + holes < .0005 and throat.area > 500, "マクロ窓の余裕と棚・穴")
+    rep.add(f"- マクロ窓の余裕 {clearance:.3f} mm、座の開口 {opening.area():.3f} mm²、"
+            f"スイッチ装着後の棚と貫通穴の正面投影 {shelf:.2f} / {holes:.2f} mm²。")
+
     sk4 += c.sockets(p.with_(corner_keys=tuple(key for key in p.corner_keys if key[1] == "macro")))
     # The encoder seat stays fixed. The solder side moves along -X by 0.08 mm.
     q = p.with_(encoder_board=(*p.encoder_board[:2], 1.54))

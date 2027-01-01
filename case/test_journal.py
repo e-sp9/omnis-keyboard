@@ -1,4 +1,4 @@
-"""Fault injection for the removable bearing and the separate two-object plate."""
+"""Fault injection for the removable bearing and its production plate."""
 
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
@@ -8,7 +8,6 @@ import pytest
 import shapely as sh
 
 import build_3mf as bs
-import estimate
 from omnis_case import journal_roads as jr
 
 
@@ -48,25 +47,21 @@ def test_deposited_pin_rejects_seam_and_early_stop():
         jr.compare(result, result | {"diameter_mm": 4.08})
 
 
-def test_companion_profile_is_scoped_to_the_pair():
-    pair = bs.voice_journal_items()
-    assert bs.object_settings(jr.PIN, bs.walls(pair)) == bs.object_settings(jr.PIN, bs.walls(bs.PLATES["04c_small_parts"]))
-    with pytest.raises(ValueError, match="Mixed cap"):
-        bs.walls(pair + [pair[-1]])
+def test_journal_cannot_share_a_cap_plate():
+    for pair in (bs.corner_key_items(), [("keycap_voice", 77, 90)]):
+        with pytest.raises(ValueError, match="Mixed cap"):
+            bs.walls(pair + [(jr.PIN, 110, 90)])
 
 
-@pytest.mark.skipif(not (estimate.APP.exists() and estimate.PRESETS.exists()), reason="A1 mini presets required")
-def test_pair_round_trip_and_corrupt_preset(tmp_path, monkeypatch):
-    monkeypatch.setenv("OMNIS_SCRATCH", str(tmp_path))
-    project = tmp_path / "pair.3mf"
-    bs.voice_journal(project, bs.PROJECTS, bs.STL, bs.DEFAULT, False)
+def test_production_journal_corrupt_preset(tmp_path):
+    project = bs.PROJECTS / "04c_small_parts.3mf"
     with ZipFile(project) as z:
         entries = {name: z.read(name) for name in z.namelist()}
     config = ET.fromstring(entries[bs.CONFIG])
-    voice, journal = config.findall("object")
-    assert bs.metadata(voice)["name"] == "keycap_voice.stl"
+    journal, = [obj for obj in config.findall("object") if bs.metadata(obj)["name"] == jr.PIN + ".stl"]
     journal.find("metadata[@key='outer_wall_line_width']").set("value", "0.5")
     entries[bs.CONFIG] = bs.xml(config)
+    project = tmp_path / project.name
     bs.write_project(project, entries)
     with pytest.raises(ValueError, match="Object settings: left_wheel_journal"):
-        bs.check_project(project, bs.voice_journal_items())
+        bs.check_project(project, bs.PLATES[project.stem])

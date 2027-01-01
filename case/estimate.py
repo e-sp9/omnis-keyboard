@@ -485,12 +485,12 @@ def slice_cap(stl, work, settings):
     return report | dict(support="false", support_sections=0, support_interface_sections=0)
 
 
-def audit_caps(path, sliced, seats=None, *, companion=None):
+def audit_caps(path, sliced, seats=None):
     import cap_seams
     from omnis_case import cap_roads
     plate, = json.loads((sliced.parent / "result.json").read_text())["sliced_plates"]
-    report = cap_roads.verify(path, sliced, plate, seats, companion=companion)
-    cap_seams.audit(path, sliced, seats, report["objects"], companion=companion)
+    report = cap_roads.verify(path, sliced, plate, seats)
+    cap_seams.audit(path, sliced, seats, report["objects"])
     with zipfile.ZipFile(sliced) as archive:
         from xml.etree import ElementTree as ET
         support = verify_support(archive, allow_no_support=True, per_object=True)
