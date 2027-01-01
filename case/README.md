@@ -628,7 +628,23 @@ python check.py --rear-gcode "$OMNIS_SCRATCH/estimate" \
   --support-gcode "$OMNIS_SCRATCH"/roundtrip/01*/out.3mf
 ```
 
-同じ3MFでも、05の移動時間は1,334〜1,345秒、06は7,269〜7,406秒の範囲で変わりました（上下限は秒単位で外側に丸めています）。見積もりが表から5秒（06は25秒）を超えてずれた場合、`--verify-plates` はこの範囲と照合します。3MFのSHA-256、BambuStudioの版、層数、フィラメント長、重量が基準と一致し、移動時間の差を引いた残りが5秒以内なら合格です。他のプレートの許容差は5秒、重量差の上限は全プレートで0.01 gです。
+配布3MFにはスライス後の時間内訳がありません。`plate_timings.json` には表の時間・重量と一致したスライスの実測値を保存しています。基準を更新するときは `python estimate.py --projects --json "$OMNIS_SCRATCH/plates.json"` で各プレートの `timing` を取得し、表と照合してください。`project` は配布3MFのSHA-256と毎回照合するため、基準には転記しません。
+
+`--verify-plates` はプレートごとに1回分の実測値を基準とし、BambuStudioのバージョンとG-codeの層数が一致するかを確認します。同じ3MFをスライスし直してもフィラメントの使用量にわずかな差が出るため、長さは0.50 mm、重量は0.01 gまでの差を許容します。体積の記録がある場合は体積の差も1.25 mm³以内かを確認します。
+
+総時間が表と同じでも、`result.json` の総時間（`total_predication`）から移動時間（`feature_type_times.Travel`）を引き、基準との差が5秒以内かを確認します。06では約7,400秒の移動時間に136秒の変動がありました。部品を回る順序によって移動時間が変わるため、移動時間の差の上限は15秒と基準の移動時間の5%のうち大きい方です。
+
+検証中に `main` が進んだときは、開始前に記録したコミットと最新の `origin/main` を比較できます。次のコマンドは `case/` で実行します。
+
+```sh
+git fetch origin main
+base=$(git rev-parse origin/main)
+# この時点の main を基に検証を実行
+git fetch origin main
+python rev0.py --check-base "$base"
+```
+
+`--target <ref>` で比較先を指定できます。両コミットの差分がルートとcaseのREADME、`case/preview/`、`docs/`、`firmware/`、ルートの `LICENSE*`、`.github/` に限られる場合は造形検証をやり直す必要はありません。ほかの差分があると該当パスを表示して失敗します。コミットを特定できない場合や、比較先が基準と同じコミットでもその子孫でもない場合も失敗します。引数なしの `python rev0.py` は作業ツリーの凍結ファイルだけを検査します。
 
 - 圧入穴33か所の周囲で、幅1.20 mmの帯に疎充填やノズル径以上の空白がないことを確認します。
 - 01aと01bではツリーの接地面、層間の重なり、移動時の横断を調べます。
