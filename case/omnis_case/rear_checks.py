@@ -187,7 +187,7 @@ def fork_entry(part, rail_z):
     return True
 
 
-def inspect(rep, p, lay, h, stl, files, read):
+def inspect(rep, p, lay, h, stl, files, read, coupon_stl):
     web = battery_web(h["foot"])
     rep.expect(web >= 0.75, f"底ねじ座ぐりと電池室の間の壁厚 {web:.3f} mm")
     frame = f.rear_frame(p, lay)
@@ -204,7 +204,14 @@ def inspect(rep, p, lay, h, stl, files, read):
     x = p.switch_x
     part = read(stl / files["rear_switch_slider"])[1].rotate((180, 0, 0)).translate((0, 0, 6.85))
     slide = part.translate((x, 0, 0))
-    coupon = rear.coupon(p).translate((0, 0, -6.16))
+    from . import power_checks
+    power_checks.shoulder(part.slice(3.8))
+    coupon = coupon_stl.translate((0, 0, -6.16))
+    if lay.side == "left":
+        power_checks.geometry(coupon_stl, "rear_fit_test", p)
+    name = lay.side + "_foot"
+    front, bed = power_checks.geometry(read(stl / files[name])[1], name, p)
+    rep.add(f"- {name} の電源表示の O の島は背面 {front['island_mm2']:.3f} mm²、底面 {bed['island_mm2']:.3f} mm²。")
     common = g.box(-8.5, 20.6, 1.20, 2.5, -0.35, 9) + g.box(8.55, 17.45, -0.85, 2.5, -2.2, 6.39)
     rep.expect(hit(foot - coupon, common) + hit(coupon - foot, common) < EPS,
                "試験片と本体の開口とガイド上端の逃げ")

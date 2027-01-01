@@ -241,6 +241,14 @@ def folds(foot, p) -> list[Face]:
     down = -foot.normal[:, 2]
     left = ((foot.points[foot.tri][:, :, 2].max(axis=1) < p.keel_z + RIDGE) & (foot.area > 1e-6)
             & (down > math.sin(math.radians(20.0))) & (down < math.sin(math.radians(80.0))))
+    # 接地輪郭の内側に収まる凹刻印の斜面は外周の折り返しではない。
+    # 外周上の点は残し、合わせ目をたどる検査とは独立に調べる。
+    bed = ring(foot.points[foot.points[:, 2] < LEVEL, :2])
+    exterior = np.zeros(len(foot.points), bool)
+    for a, b in zip(bed, np.roll(bed, -1, axis=0)):
+        outward = geom.unit(np.array([b[1] - a[1], a[0] - b[0]]))
+        exterior |= (foot.points[:, :2] - a) @ outward >= -ON_PLANE
+    left &= exterior[foot.tri].any(axis=1)
     out = []
     while left.any():
         face = foot.face(np.flatnonzero(left))

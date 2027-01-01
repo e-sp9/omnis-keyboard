@@ -1,4 +1,4 @@
-"""Byte lock for the REV.0 release (keyboard fingerprint 69fbed2420bd)."""
+"""Byte lock for the REV.0 release (keyboard fingerprint 2a516f177bb4)."""
 
 import argparse
 import json
@@ -16,6 +16,11 @@ def verify(root=HERE):
         return
     groups = json.loads((HERE / "rev0.json").read_text())
     expected = groups["core"] | groups["other"]
+    # A test piece must stay out of the release even if added to the byte lock.
+    published = {f"stl/{part}.stl" for part in manifest.PARTS} | {"stl/keycap_tray.stl", f"stl/{manifest.NAME}"}
+    locked = {name for name in expected if name.startswith("stl/")}
+    if locked != published:
+        raise ValueError(f"REV.0 配布対象の過不足: {sorted(locked ^ published)}")
     actual = set()
     for folder in ("stl", "3mf", "foam"):
         directory = root / folder

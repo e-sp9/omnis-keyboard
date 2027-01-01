@@ -125,13 +125,12 @@ def letters():
     return [sh.Polygon(shell, holes) for shell, *holes in OUTLINES]
 
 
-@cache
-def cutter():
+def tapered(outlines):
     # Offset each edge by its distance from the floor of the recess (45°).
     # Extend 0.05 mm through the bed and round joins with cones.
     height = DEPTH + .05
     pieces = []
-    for letter in letters():
+    for letter in outlines:
         floor = letter.buffer(.04 - DEPTH, join_style="mitre", mitre_limit=2).simplify(.004)
         rings = [np.array(r.coords)[:-1] for r in (floor.exterior, *floor.interiors)]
         core = md.CrossSection(rings, md.FillRule.EvenOdd)
@@ -144,7 +143,12 @@ def cutter():
                          for pt, z in ((q, DEPTH), (q + normal, -.05), (q - normal, -.05))]
                 pieces.append(md.Manifold.hull_points(np.array(wedge)))
                 pieces.append(md.Manifold.cylinder(height, height, 0, 24).translate((*a, -.05)))
-    return geom.move(md.Manifold.batch_boolean(pieces, md.OpType.Add), BASIS, CENTER)
+    return md.Manifold.batch_boolean(pieces, md.OpType.Add)
+
+
+@cache
+def cutter():
+    return geom.move(tapered(tuple(letters())), BASIS, CENTER)
 
 
 def engrave(blank):
