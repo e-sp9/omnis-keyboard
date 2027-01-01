@@ -59,70 +59,94 @@ class PublishedGuides(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "指紋"):
             estimate.verify_guides(self.case.replace(self.mark, "stale"), self.root, self.mark)
 
-    def test_plate_times(self):
-        row = "| [04a_left_corner_module.3mf](3mf/04a_left_corner_module.3mf) | 1 | 5 | 01:00:00 | 22.17 |"
-        for sec, grams in ((3606, 22.17), (3600, 22.19)):
-            with self.subTest(seconds=sec, grams=grams), self.assertRaises(ValueError):
-                estimate.verify_plate_estimate("04a_left_corner_module", dict(seconds=sec, grams=grams), row)
+    def plate(self, name="05_right_trackball", *, run=0, **changes):
+        baseline = json.loads(estimate.PLATE_TIMINGS.read_text())
+        ref = baseline["plates"][name][run]
+        timing = dict(ref, project=estimate.manifest.digest(estimate.HERE / "3mf" / f"{name}.3mf"),
+                      slicer=baseline["slicer"])
+        timing.update(changes)
+        return dict(seconds=int(timing["total"]), grams=timing["grams"], timing=timing)
 
-    def test_keycap_reslice_range(self):
-        for seconds in (55777, 55827):
-            row = "| [06_keycaps.3mf](3mf/06_keycaps.3mf) | 39 | 24 | 15:30:02 | 61.98 |"
-            estimate.verify_plate_estimate("06_keycaps", dict(seconds=seconds, grams=61.98), row)
+    def test_all_plates(self):
+        names = {p.stem for p in (estimate.HERE / "3mf").glob("*.3mf")}
+        self.assertEqual(names, json.loads(estimate.PLATE_TIMINGS.read_text())["plates"].keys())
+        report = {name: self.plate(name) for name in names}
+        estimate.verify_plate_table(report, self.case)
+        for name, summary in report.items():
+            for jitter in (-10, 6, 10):
+                with self.subTest(name=name, jitter=jitter):
+                    t = summary["timing"]
+                    changed = self.plate(name, total=t["total"] + jitter, travel=t["travel"] + jitter)
+                    estimate.verify_plate_estimate(name, changed, self.case)
 
-        for seconds, grams in ((55776, 61.98), (55828, 61.98), (55802, 62.00)):
-            with self.subTest(seconds=seconds, grams=grams), self.assertRaises(ValueError):
-                estimate.verify_plate_estimate("06_keycaps", dict(seconds=seconds, grams=grams), row)
+    def test_non_travel_boundary_and_cancellation(self):
+        for name in ("05_right_trackball", "06_keycaps", "01a_left_case"):
+            t = self.plate(name)["timing"]
+            for delta in (-5, 5):
+                estimate.verify_plate_estimate(name, self.plate(name, total=t["total"] + delta), self.case)
+            for total_delta, travel_delta in ((6, 0), (-6, 0), (0, -6), (0, -20), (1, 7), (5.01, 0)):
+                changed = self.plate(name, total=t["total"] + total_delta, travel=t["travel"] + travel_delta)
+                with self.subTest(name=name, delta=(total_delta, travel_delta)), self.assertRaisesRegex(ValueError, "5秒"):
+                    estimate.verify_plate_estimate(name, changed, self.case)
 
     def test_plate_weight_limit(self):
         name = "05_right_trackball"
         for grams in (19.44, 19.46):
-            estimate.verify_plate_estimate(name, dict(seconds=4484, grams=grams), self.case)
+            estimate.verify_plate_estimate(name, self.plate(grams=grams), self.case)
         for grams in (19.439999, 19.460001, 19.47, float("nan")):
             with self.subTest(grams=grams), self.assertRaisesRegex(ValueError, "0.01 g"):
-                estimate.verify_plate_estimate(name, dict(seconds=4484, grams=grams), self.case)
+                estimate.verify_plate_estimate(name, self.plate(grams=grams), self.case)
+
+    def test_extrusion_must_match_one_measurement(self):
+        name = "03b_right_bottom"
+        for run in (0, 1):
+            summary = self.plate(name, run=run)
+            estimate.verify_plate_estimate(name, summary, self.case)
+            other = self.plate(name, run=1-run)["timing"]
+            for field in ("length_mm", "volume_raw"):
+                with self.subTest(run=run, field=field), self.assertRaisesRegex(ValueError, "フィラメント"):
+                    estimate.verify_plate_estimate(name, self.plate(name, run=run, **{field: other[field]}), self.case)
+
+    def test_match_even_when_totals_agree(self):
+        name = "05_right_trackball"
+        summary = self.plate()
+        for field, value in (("project", "changed"), ("slicer", "other"), ("length_mm", 6418.33),
+                             ("layers", 241), ("grams", 19.46), ("total", 4483.99),
+                             ("travel", -1), ("travel", float("nan")), ("travel", None)):
+            changed = dict(summary, timing={**summary["timing"], field: value})
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                estimate.verify_plate_estimate(name, changed, self.case)
+        for old, new in (("01:14:44", "01:14:45"), ("19.45", "19.46")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                estimate.verify_plate_estimate(name, summary, self.case.replace(old, new))
+        del summary["timing"]
+        with self.assertRaises(ValueError):
+            estimate.verify_plate_estimate(name, summary, self.case)
 
     def test_travel_breakdown(self):
-        # A saved report can travel without the scratch directory. Older reports
-        # require the matching CLI result and G-code for the same slice.
         name = "05_right_trackball"
         summary = dict(seconds=4490, grams=19.45)
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            with self.assertRaises(ValueError):
-                estimate.verify_plate_estimate(name, summary, self.case, work=work)
             plate = dict(total_predication=4490.16, feature_type_times={"Travel": 1344.43})
             (work / "result.json").write_text(json.dumps({"sliced_plates": [plate]}))
             (work / "plate_1.gcode").write_text(
                 "; HEADER_BLOCK_START\n; BambuStudio 02.09.02.65\n; total layer number: 242\n"
-                "; total filament length [mm] : 6418.32\n; total filament weight [g] : 19.45\n")
+                "; total filament length [mm] : 6418.32\n; total filament volume [cm^3] : 15437.88\n"
+                "; total filament weight [g] : 19.45\n")
             estimate.verify_plate_estimate(name, summary, self.case, work=work)
             timing = estimate.plate_timing(estimate.HERE / "3mf" / f"{name}.3mf", work)
         estimate.verify_plate_estimate(name, dict(summary, timing=timing), self.case)
-
-        for field, value in (("project", "changed"), ("slicer", "other"), ("length_mm", 6418.33),
-                             ("layers", 241), ("grams", 19.46), ("total", 4489.99),
-                             ("travel", 1338.58), ("travel", 1345.01)):
-            changed = dict(summary, timing={**timing, field: value})
-            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
-                estimate.verify_plate_estimate(name, changed, self.case)
-        for seconds, grams, travel in ((4490, 19.47, 1344.43), (4490, 19.46, 1344.43),
-                                       (4496, 19.45, 1344.43), (4544, 19.45, 1398.58)):
-            changed = dict(seconds=seconds, grams=grams, timing=dict(timing, total=seconds, travel=travel))
-            with self.subTest(seconds=seconds, grams=grams), self.assertRaises(ValueError):
-                estimate.verify_plate_estimate(name, changed, self.case)
+        with self.assertRaisesRegex(ValueError, "移動時間の変動"):
+            estimate.verify_plate_estimate(name, self.plate(total=4544, travel=1398.58), self.case)
 
     def test_keycap_travel_residual(self):
         name = "06_keycaps"
-        timing = dict(project=estimate.manifest.digest(estimate.HERE / "3mf" / f"{name}.3mf"),
-                      slicer="BambuStudio 02.09.02.65", layers=196, length_mm=21223.63,
-                      grams=66.87, total=28137.62, travel=7269.67)
-        summary = dict(seconds=28137, grams=66.87, timing=timing)
+        summary = self.plate(name, total=28137.62, travel=7269.67)
+        del summary["timing"]["volume_raw"]  # Portable report from an earlier release.
         estimate.verify_plate_estimate(name, summary, self.case)
-        for seconds, travel in ((28137, 7394.68), (28143, 7269.67), (27962, 7094.68)):
-            changed = dict(summary, seconds=seconds, timing=dict(timing, total=seconds, travel=travel))
-            with self.subTest(seconds=seconds), self.assertRaises(ValueError):
-                estimate.verify_plate_estimate(name, changed, self.case)
+        with self.assertRaisesRegex(ValueError, "移動時間の変動"):
+            estimate.verify_plate_estimate(name, self.plate(name, total=27962, travel=7094.68), self.case)
 
     def test_module_insert_pockets(self):
         import build_3mf

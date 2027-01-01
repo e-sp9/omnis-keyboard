@@ -1,0 +1,143 @@
+{
+  "slicer": "BambuStudio 02.09.02.65",
+  "plates": {
+    "01a_left_case": [
+      {
+        "layers": 450,
+        "length_mm": 21046.14,
+        "grams": 63.78,
+        "total": 12089.6279296875,
+        "travel": 2276.322021484375,
+        "volume_raw": 50621.91
+      }
+    ],
+    "01b_right_case": [
+      {
+        "layers": 450,
+        "length_mm": 20024.06,
+        "grams": 60.69,
+        "total": 11027.041015625,
+        "travel": 2217.41650390625,
+        "volume_raw": 48163.52
+      }
+    ],
+    "02a_left_plate": [
+      {
+        "layers": 33,
+        "length_mm": 7378.59,
+        "grams": 22.36,
+        "total": 3806.45654296875,
+        "travel": 669.467041015625,
+        "volume_raw": 17747.59
+      }
+    ],
+    "02b_right_plate": [
+      {
+        "layers": 33,
+        "length_mm": 7377.69,
+        "grams": 22.36,
+        "total": 3812.348876953125,
+        "travel": 674.660400390625,
+        "volume_raw": 17745.43
+      }
+    ],
+    "03a_left_bottom": [
+      {
+        "layers": 245,
+        "length_mm": 21039.66,
+        "grams": 63.76,
+        "total": 7341.56396484375,
+        "travel": 1081.028076171875,
+        "volume_raw": 50606.31
+      }
+    ],
+    "03b_right_bottom": [
+      {
+        "layers": 245,
+        "length_mm": 22826.06,
+        "grams": 69.18,
+        "total": 8207.939453125,
+        "travel": 1122.35400390625,
+        "volume_raw": 54903.12
+      },
+      {
+        "layers": 245,
+        "length_mm": 22826.04,
+        "grams": 69.18,
+        "total": 8207.392578125,
+        "travel": 1122.9658203125,
+        "volume_raw": 54903.06
+      }
+    ],
+    "03c_battery_parts": [
+      {
+        "layers": 283,
+        "length_mm": 8299.58,
+        "grams": 25.15,
+        "total": 4549.275390625,
+        "travel": 1010.855712890625,
+        "volume_raw": 19962.83
+      }
+    ],
+    "04a_left_corner_module": [
+      {
+        "layers": 132,
+        "length_mm": 6212.49,
+        "grams": 18.83,
+        "total": 3642.26025390625,
+        "travel": 673.9345092773438,
+        "volume_raw": 14942.78
+      }
+    ],
+    "04b_left_corner_bezel": [
+      {
+        "layers": 113,
+        "length_mm": 1182.87,
+        "grams": 3.58,
+        "total": 1564.8033447265625,
+        "travel": 343.1856384277344,
+        "volume_raw": 2845.12
+      }
+    ],
+    "04c_small_parts": [
+      {
+        "layers": 104,
+        "length_mm": 5650.8,
+        "grams": 17.13,
+        "total": 3721.23095703125,
+        "travel": 461.4677429199219,
+        "volume_raw": 13591.76
+      }
+    ],
+    "05_right_trackball": [
+      {
+        "layers": 242,
+        "length_mm": 6418.32,
+        "grams": 19.45,
+        "total": 4484.154296875,
+        "travel": 1339.296142578125,
+        "volume_raw": 15437.88
+      }
+    ],
+    "06_keycaps": [
+      {
+        "layers": 196,
+        "length_mm": 21223.63,
+        "grams": 66.87,
+        "total": 28262.326171875,
+        "travel": 7394.68408203125,
+        "volume_raw": 51048.81
+      }
+    ],
+    "07_keycap_tray": [
+      {
+        "layers": 41,
+        "length_mm": 16374.51,
+        "grams": 51.59,
+        "total": 8282.921875,
+        "travel": 901.517822265625,
+        "volume_raw": 39385.32
+      }
+    ]
+  }
+}
