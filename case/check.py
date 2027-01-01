@@ -1562,6 +1562,9 @@ def main() -> None:
 
     try:
         radial = print_fit.inspect(rep, p, printed)
+        for name in keycaps.FILES.values():
+            keycaps.shell_integrity(name, printed(name))
+        corner_fit.installed_bars(rep, p, printed)
         corner_fit.keyboard_stroke(rep, p, stl, files)
         corner_fit.inspect(rep, p, printed, radial)
         pin_fit.inspect(rep, p, printed)

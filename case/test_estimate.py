@@ -149,7 +149,8 @@ class PublishedGuides(unittest.TestCase):
 
     def test_keycap_travel_residual(self):
         name = "06_keycaps"
-        summary = self.plate(name, total=28137.62, travel=7269.67)
+        ref = self.plate(name)["timing"]
+        summary = self.plate(name, total=ref["total"] - 125, travel=ref["travel"] - 124.6)
         del summary["timing"]["volume_raw"]  # Portable report from an earlier release.
         estimate.verify_plate_estimate(name, summary, self.case)
         t = self.plate(name)["timing"]
@@ -158,7 +159,7 @@ class PublishedGuides(unittest.TestCase):
             with self.subTest(delta=delta):
                 changed = self.plate(name, total=t["total"] + delta, travel=t["travel"] + delta)
                 estimate.verify_plate_estimate(name, changed, self.case)
-        for delta in (-369.74, 369.74):
+        for delta in (-limit - .01, limit + .01):
             with self.subTest(delta=delta), self.assertRaisesRegex(ValueError, "移動時間の変動"):
                 changed = self.plate(name, total=t["total"] + delta, travel=t["travel"] + delta)
                 estimate.verify_plate_estimate(name, changed, self.case)

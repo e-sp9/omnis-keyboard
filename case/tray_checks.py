@@ -129,6 +129,20 @@ def bending():
     return stress, base
 
 
+def tilted_removal(places, solids):
+    """Bound all heights of a lift. A seated cross must first come off straight."""
+    from omnis_case import cap_fit
+
+    bounds = {}
+    for name, cap in solids.items():
+        angles = cap_fit.press_angles(name)
+        poses = cap_fit.edge_poses(cap, angles)
+        bounds[name] = [sh.union_all([sh.MultiPoint(body.to_mesh64().vert_properties[:, :2]).convex_hull
+                                      for body in poses])]
+    gap, = gaps(places, bounds)
+    return gap
+
+
 def inspect(stl):
     board = load(stl)
     solids = caps(stl)
@@ -149,9 +163,11 @@ def inspect(stl):
         volume += clear(board, cap) + clear(board, cap.translate((0, 0, tray.LENGTH/2)))
     # The conservative stem prism in coupon() covers the complete vertical stroke.
     static, yaw, tilt = gaps(places, {k: envelopes(m) for k, m in solids.items()})
+    removal = tilted_removal(places, solids)
     stress, base = bending()
     lines = [f"保管用40個の着座・引き抜き途中の干渉 {volume:.3f} mm³。"
              f"隣接すき間の下限は静止 {static:.3f} mm、±3°回転 {yaw:.3f} mm、±3°傾き {tilt:.3f} mm。",
+             f"軸から抜いた後、大型キーを前後左右に±5°まで傾けたときの隣接すき間は {removal:.3f} mm。",
              f"先端に横荷重10 Nをかけたときの曲げ応力は十字根元 {stress:.2f} MPa、台座根元 {base:.2f} MPa。"]
     for kind, (foot, depth, mouth, hem) in measurements.items():
         lines.append(f"{kind} 挿入 {tray.LENGTH:.2f} mm、直線部 {tray.LENGTH-tray.LEAD-mouth:.2f} mm、"

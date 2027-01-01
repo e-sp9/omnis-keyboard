@@ -72,7 +72,10 @@ def keycap_parts(p: Params) -> dict:
     positions.extend(left_corner.keys(p))
     if {keycaps.kind(k) for k in positions} != keycaps.FILES.keys():
         raise ValueError("Cap production set does not match the assembled keys")
-    return {part: cap_stand.shape(k) for k, part in keycaps.FILES.items()}
+    caps = {part: cap_stand.shape(k) for k, part in keycaps.FILES.items()}
+    for part, solid in caps.items():
+        keycaps.shell_integrity(part, solid)
+    return caps
 
 
 def all_parts(p: Params) -> dict:

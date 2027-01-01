@@ -14,6 +14,7 @@ from manifold3d import Manifold
 from omnis_case import bezel_support, roof_audit
 
 from . import cap_plates as plates, cap_stand as stand, cap_mechanics
+from . import keycaps
 from .keycaps import ARM, CROSSES, DOWN, GAP, RING, require, POST, roof, TIP, KINDS, P
 
 PITCH = 0.025  # distance of the samples along a road
@@ -692,18 +693,79 @@ def fragmented_post_wall(cap, post, height, section, core, ink, layer=stand.LAYE
                for z in (height - layer, height))
 
 
+class ShellRaster:
+    """Flood the actual bead widths, stacked in print order, at 40 µm XY.
+
+    Stop at the first continuous rim just inside the hem bevel. Below it
+    the cavity and blind socket are intentionally open to the outside.
+    The CAD-section coverage test in shape() also checks the skirt below
+    this virtual seal, including the centre extension on Voice.
+    """
+    pitch = .04
+
+    def __init__(self, item, cap):
+        self.item = item
+        self.name = item[0]
+        self.origin = shift(item)
+        self.pose = stand.pose(self.name)
+        x0, y0, _, x1, y1, _ = cap.bounding_box()
+        self.x = np.arange(x0 - .5, x1 + .5, self.pitch)
+        self.y = np.arange(y0 - .5, y1 + .5, self.pitch)
+        self.air = []
+        self.seeds = []
+
+    def layer(self, mid, ink):
+        # Inverse rotation about X. Every X in this scanline has the same key Y and Z.
+        y, z = (self.y - self.origin[1], mid - self.origin[2])
+        rear = y * self.pose[1, 1] + z * self.pose[2, 1]
+        height = y * self.pose[1, 2] + z * self.pose[2, 2]
+        rim = keycaps.rim_height(self.name, rear)
+        air = np.zeros((len(y), len(self.x)), bool)
+        above = height > rim + keycaps.SOFT + .03
+        air[above] = ~sh.intersects_xy(ink, self.x, self.y[above, None])
+        # Probe the open cavity on both sides of the post, away from the stand ribs.
+        row = np.argmin(abs(height - (roof(self.name) - .45)))
+        if abs(rear[row]) < 2:
+            for dx in (-4.6, 4.6):
+                col = np.argmin(abs(self.x - self.origin[0] - dx))
+                if air[row, col]:
+                    self.seeds.append((len(self.air) + 1, row, col))
+        self.air.append(air)
+
+    def verify(self):
+        from scipy import ndimage
+
+        require(self.seeds, self.item, "missing cavity")
+        volume = np.pad(self.air, ((1, 1), (0, 0), (0, 0)), constant_values=True)
+        labels, _ = ndimage.label(volume, np.ones((3, 3, 3), bool))
+        exterior = labels[0, 0, 0]
+        require(all(labels[point] != exterior for point in self.seeds), self.item, "open shell")
+        return len(self.seeds)
+
+
+def wall_speeds(layers, item):
+    maxima = {}
+    for feature in ("Inner wall", "Outer wall"):
+        speeds = [r[4] for roads in layers.values() for r in roads if r[3] == feature]
+        require(speeds and all(0 < v <= 30.0001 for v in speeds), item, "fast wall", feature)
+        maxima[feature] = max(speeds)
+    return maxima
+
+
 def shape(layers, item):
     """Missing plastic in the key, and plastic outside of key and stand: thickest strip of all layers.
 
     The post is given apart: the layer that closes the lateral arm leaves a short gap in one bead.
     """
     solid, cap = placed(item), key_solid(item)
+    shell = ShellRaster(item, cap)
     post = Manifold.cylinder(9.7, 3.0, 3.0, 48).translate((0, 0, POST - 2))
     post = placed(item, lambda name: stand.to_print(post, name))
     breaks = []
     missing = inside = extra = 0.0
     for height, z, roads in middles(layers):
         ink = roof_audit.ink(roads)
+        shell.layer(z, ink)
         section, core = outline(cap, z), outline(post, z)
         if fragmented_post_wall(cap, post, height, section, core, ink, 2 * (height - z)):
             breaks.append(height)
@@ -713,7 +775,7 @@ def shape(layers, item):
         extra = max(extra, thickness(ink - outline(solid, z)))
     require(not breaks, item, "fragmented post wall", breaks)
     require(missing < 0.35 and inside < 0.47 and extra < 0.20, item, "shape", missing, inside, extra)
-    return {"missing_in_cap_mm": round(missing, 3), "missing_in_post_mm": round(inside, 3),
+    return {"cavity_probes": shell.verify(), "missing_in_cap_mm": round(missing, 3), "missing_in_post_mm": round(inside, 3),
             "extra_mm": round(extra, 3), "fragmented_post_layers": len(breaks)}
 
 
@@ -738,6 +800,7 @@ def check_support(layers, item, prop=None):
 
 def one(job):
     layers, item = job
+    speeds = wall_speeds(layers, item) if item[0] in keycaps.BAR_HEM else None
     parts = owners(layers, item)
     owned = {"all": layers, "key": {z: k for z, (k, _) in parts.items()}, "stand": {z: r for z, (_, r) in parts.items()}}
     found, speed, length = check_support(layers, item, lambda z, roads: owned["stand"][z])
@@ -747,6 +810,7 @@ def one(job):
         "item": list(item),
         "layers": len(layers),
         "support": found,
+        "bar_wall_max_mm_s": speeds,
         "fastest_overhang_mm_s": speed,
         "longest_weak_run_mm": length,
         "ties": ties,
@@ -835,8 +899,7 @@ def check_layers(raw, items, variable, other=()):
     levels = np.array([float(s) for s in re.findall(r"^; Z_HEIGHT: (.+)$", raw, re.MULTILINE)])
     require(len(levels) == raw.count("; CHANGE_LAYER\n") == int(re.search(r"total layer number: (\d+)", raw)[1]),
             "layer count")
-    # Studio interleaves independent profiles. A layer of the module or
-    # another copy must never disguise a missing layer of a key.
+    # A layer of another copy must never disguise a missing layer of a key.
     require(np.array_equal(levels, sorted(set().union(*(ls for ls, _ in items), *other))), "empty layer")
     for layers, item in items:
         heights = np.array(sorted(layers))
@@ -852,12 +915,9 @@ def check_layers(raw, items, variable, other=()):
     return dict(layers=len(levels), heights_mm=Counter(steps.tolist()))
 
 
-def settings(path, header, companion=None):
+def settings(path, header):
     import build_3mf as bs
-    process, filament, machine = plates.presets(is_journal(companion))
-    items = bs.corner_key_items() if companion == bs.MODULE else None
-    if items:
-        process, filament, machine = bs.cap_presets(items)
+    process, filament, machine = plates.presets()
     wanted = process | filament | machine
     with ZipFile(path) as project:
         config = json.loads(project.read(bs.SETTINGS))
@@ -868,7 +928,7 @@ def settings(path, header, companion=None):
         own = bs.metadata(obj)
         part = own.pop("name").removesuffix(".stl")
         own.pop("extruder")
-        require((part in KINDS or part == companion) and own == bs.object_settings(part, process, items), part, own)
+        require(part in KINDS and own == bs.object_settings(part, process), part, own)
     wanted |= {
         "nozzle_diameter": "0.4",
         "printer_model": "Bambu Lab A1 mini",
@@ -889,49 +949,26 @@ def first_layer(groups):
     return ink, separation
 
 
-def cap_groups(groups, archive, companion):
-    """Limit key-specific checks to keys. Keep every object for bed and travel checks."""
-    if companion is None:
-        return groups
-    from xml.etree import ElementTree as ET
-
-    with ZipFile(archive) as z:
-        objects = ET.fromstring(z.read("Metadata/slice_info.config")).findall("plate/object")
-    label, = [int(o.get("identify_id")) for o in objects if o.get("name") == companion + ".stl"]
-    caps = groups.copy()
-    caps.pop(label)
-    return caps
-
-
-def is_journal(companion):
-    from .journal_roads import PIN
-    return companion == PIN
-
-
-def verify(path, archive, result, seats=None, *, companion=None):
+def verify(path, archive, result, seats=None):
     """Check every copy on a sliced project, matching actual footprints to switch seats."""
     seats = plates.seats(path.stem) if seats is None else seats
-    variable = not is_journal(companion)
-    header, groups, travels, lifts = read(archive, bed_temperature=plates.BED_TEMP if variable else 65)
+    header, groups, travels, lifts = read(archive)
     with ZipFile(archive) as z:
         raw = z.read("Metadata/plate_1.gcode").decode()
     checks = {}
-    if variable:
-        check_project_bed(path)
-        check_project_bed(archive)
-        require((archive.parent / "plate_1.gcode").read_bytes() == raw.encode(), "G-code mismatch")
-        checks.update(check_bed_cycle(raw))
-        require(result["filaments"][0]["filament_id"] == "GFL01", result["filaments"])
-    settings(path, header, companion)
-    caps = cap_groups(groups, archive, companion)
-    items = list(match(caps, path.stem, seats))
+    check_project_bed(path)
+    check_project_bed(archive)
+    require((archive.parent / "plate_1.gcode").read_bytes() == raw.encode(), "G-code mismatch")
+    checks.update(check_bed_cycle(raw))
+    require(result["filaments"][0]["filament_id"] == "GFL01", result["filaments"])
+    settings(path, header)
+    items = list(match(groups, path.stem, seats))
     require(len(items) == len(seats), "objects", len(items))
     first = [r for layers, _ in items for r in layers[min(layers)]]
     features = Counter(r[3] for layers, _ in items for roads in layers.values() for r in roads)
     require(result["warning_message"] == "", result["warning_message"])
     require(not any("support" in f.lower() for f in features), features)
-    other = [groups[label] for label in groups.keys() - caps.keys()]
-    checks.update(check_layers(raw, items, variable, other))
+    checks.update(check_layers(raw, items, True))
     for layers, item in items:
         for feature in ("Inner wall", "Outer wall"):
             limit = float(header[feature.lower().replace(" ", "_") + "_speed"])
@@ -959,7 +996,7 @@ def verify(path, archive, result, seats=None, *, companion=None):
     for o in objects:
         sections = tuple((k, v["area_mm2"]) for k, v in o["ties"].items())
         o["mechanics"] = cap_mechanics.evaluate(o["item"][0], sections)
-    contact_area = (ink.area if companion is None else roof_audit.ink(first).area) / len(items)
+    contact_area = ink.area / len(items)
     require(contact_area >= 500, "bed contact", contact_area)
     return {
         **checks,

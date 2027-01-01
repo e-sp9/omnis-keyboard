@@ -277,3 +277,12 @@ def weld(m: Manifold, tol: float = 1e-3) -> Manifold:
     tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])]
     out = Manifold(Mesh(vert_properties=merged.astype(np.float32), tri_verts=tri.astype(np.uint32)))
     return out if out.status() == Error.NoError and not out.is_empty() else m
+
+
+def slab_yz(outline, x, thick):
+    """A profile in the y-z plane of the print with a thickness along x."""
+    # (u, v, w) = (y, z, x), a cyclic change of the axes.
+    import shapely as sh
+    turn = np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]], float)
+    ring = sh.geometry.polygon.orient(sh.Polygon(outline)).exterior.coords[:-1]
+    return move(prism(section(ring), x - thick / 2, x + thick / 2), turn, np.zeros(3))

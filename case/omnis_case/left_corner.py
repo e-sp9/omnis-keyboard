@@ -469,6 +469,26 @@ def encoder_pocket(p):
     return cut + geom.box(left - p.dial_gap, seat, p.dial_y, p.corner_bridge_y + .1, p.corner_datum, 50)
 
 
+def macro_channel(p):
+    """Taper the skirt recess to a ridge, deeper at the two ends of SK4."""
+    key, = (k for k in keys(p) if k.name == "macro")
+    window = cap_window(p, key)
+    inner, mid = geom.grow(window, -2.96), geom.grow(window, -1.48)
+
+    def channel(depth, tip):
+        base = geom.prism(window - inner, -1., depth + .01)
+        return base + (geom.loft(window, depth, mid, tip) - geom.loft(inner, depth, mid, tip))
+
+    def stop(span):
+        return geom.rect(key.u, key.v, 30, 2 * span)
+
+    # Start the deeper cut before the two diagonals meet the taper.
+    # A later transition leaves triangular fins narrower than two roads.
+    guard = geom.loft(stop(10.50), 1.30, stop(11.15), 3.84) + geom.prism(stop(10.50), -1, 1.31)
+    # End the side taper on a layer boundary to support the roof at Z=3.10.
+    return channel(1.30, 3.00), channel(2.03, 3.80) - guard
+
+
 @lru_cache(maxsize=8)
 def module(p, lay):
     bezel = parts.ball_bezel_section(p)
@@ -549,7 +569,8 @@ def module(p, lay):
     m -= geom.box(-10.6, -7.29, -21.0, 5.1, 5.40, 40)
     m -= geom.move(geom.prism(geom.grow(card_outline(p), .28), -.01, 1.77), *encoder_transform(p))
     m -= upper_lock.module_cut(p)
-    return geom.weld(connected(m))
+    sides, ends = macro_channel(p)
+    return (geom.weld(connected(m)) - sides - ends).as_original().simplify(1e-5)
 
 
 def axle(r, x1, x2, n=144):

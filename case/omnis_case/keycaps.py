@@ -43,7 +43,13 @@ TAPER = 0.34
 VOICE_TAPER = .220
 # Keep the window and storage-tray datums. Only the moving shell is inset.
 BAR_INSET = {"voice": .500, "macro": .470}
-BAR_LIFT = {"voice": .99, "macro": .85}
+BAR_HEM = {"voice": 6.29, "macro": 6.03}
+VOICE_SHIELD = 5.61
+MACRO_REAR = 7.49
+MACRO_RAMP = (1.60, 6.40)
+BAR_LEAN = {"voice": 5.270686538061027, "macro": 5.82}
+BAR_FLAT = 2.322
+EDGE_ROCK = ((5, 0, 0), (-5, 0, 0), (0, 5, 0), (0, -5, 0))
 CORNER = 1.75
 SOFT = 0.20  # 45-degree break on the outside of the hem
 FLOOR = 8.52  # lowest point of the letter dishes
@@ -73,19 +79,19 @@ OWN = {
 
 
 # Keep the cross clear at both cap and locating-pin slicer resolutions.
-OWN["voice"] = dict(OWN["thumb_main"], edge=.64, flat=2.49, arms=(1.345, .710, .670))
+OWN["voice"] = dict(OWN["thumb_main"], edge=.64, visor=.04, flat=2.49, arms=(1.345, .710, .670))
 OWN["macro"] = dict(OWN["voice"], visor=0., edge=.85)
 # In the print frame +Y is the long rear edge. The cross is closer to
 # that edge, clearing the encoder's two soldered mounting tabs.
 MACRO_OFFSET = .76
 MACRO_TAPER = .225
 MACRO_CLIP = 6.20
-RISE = {"c1": 0.36, "home": 0.36, "thumb_main": 0.03, "thumb_sub": 0.06, "voice": 0.48, "macro": 1.56}
+RISE = {"c1": 0.36, "home": 0.36, "thumb_main": 0.03, "thumb_sub": 0.06, "voice": 0.48}
 HEM_RELIEF = 0.33
 
 
 def roof(name):
-    return ROOF + (RISE.get(name, 0.0))
+    return 8.38 if name == "macro" else ROOF + RISE.get(name, 0.0)
 
 
 def fit(name, key):
@@ -126,12 +132,15 @@ def height(name, x, y):
             - 0.34 * t
             - 1.14 * t * t
             - (0.37 * u + 0.245 * u * u) * np.clip((8.0 - y) / 6.0, 0.0, 1.0)
+            + .58 * np.clip((-x - 3) / 8, 0, 1) * np.clip((2 - y) / 7, 0, 1)
         )
     a, b = span(name)
     u2, v2 = (x / a) ** 2, (y / b) ** 2
     if name == "macro":
         side = ((y + MACRO_OFFSET) / b) ** 2
-        return 8.63 + RISE[name] + .37 * eased(side, .5) + .52 * (abs(x) / a) ** 2 * (1 - .87 * side)
+        # Keep enough skin over the two deep tie pockets away from the dish centre.
+        pad = .32 * np.clip((abs(x) - 3) / 4, 0, 1) * np.clip((16 - abs(x)) / 5, 0, 1)
+        return 9.68 + .37 * eased(side, .5) + .52 * (abs(x) / a) ** 2 * (1 - .87 * side) + pad * np.clip((2 - y) / 5, 0, 1)
     if name in THUMB:
         t, (one, two, side) = (7.25 - y) / 14.5, fit(name, "slope")
         return 9.61 + RISE[name] + fit(name, "lift") - one * t - two * t * t + side * eased(u2, 0.3)
@@ -210,14 +219,67 @@ def tidy(solid, tolerance=1e-5):
     return result
 
 
+def shell_integrity(name, raw):
+    # The open underside and the cross are blind recesses. Any through
+    # tunnel adds a handle, even if all mesh edges still belong to two faces.
+    require(len(raw.decompose()) == 1 and raw.genus() == 0, f"{name} through hole or detached shell")
+
+
 def skirt_origin(name):
-    return LIP + RISE.get(name, 0.) + BAR_LIFT.get(name, 0.)
+    return BAR_HEM.get(name, LIP + RISE.get(name, 0.))
 
 
 def hem(name):
+    if name == "macro":
+        return MACRO_REAR
     return skirt_origin(name) + (HEM_RELIEF if name == "thumb_main" else 0.0)
 
 
+def rim_height(name, y):
+    """Skirt edge at local Y, before bevels and the Voice centre shield."""
+    if name != "macro":
+        return hem(name)
+    base = BAR_HEM[name]
+    return np.maximum(base, np.interp(y, MACRO_RAMP, [base - .02, MACRO_REAR]))
+
+
+def bar_shell(name, body):
+    """Align the back with the bed. The macro skirt rises over the switch at the rear."""
+    voice = name == "voice"
+    lean = np.deg2rad(BAR_LEAN[name])
+    base, rear = BAR_HEM[name], hem(name)
+    side, taper, offset = (7.75, VOICE_TAPER, 8.37003) if voice else (7.02, MACRO_TAPER, 7.74645)
+    full = (offset - np.sin(lean) * (rear + SOFT)) / np.cos(lean)
+
+    def warp(vertices):
+        _, y, z = vertices.T
+        top = height(name, np.zeros_like(y), np.full_like(y, side - taper)) - fit(name, "edge")
+        run = top - rear - SOFT
+        dy = full - side + (taper - np.tan(lean) * run) * np.clip((z - rear - SOFT) / run, 0, 1)
+        y += dy * np.clip((y - side + 1.8) / 1.3, 0, 1)
+        if not voice:
+            y += .08 * np.clip(y - 5.6, 0, 1) * np.clip((top - z) / (top - base), 0, 1)
+        return vertices
+
+    body = body.warp_batch(warp)
+    if not voice:
+        a, b = MACRO_RAMP
+        profile = [(-15, 1), (-15, base - .02), (-7, base - .02), (a, base - .02),
+                   (b, rear), (15, rear), (15, 1)]
+        return body - g.slab_yz(profile, 0, 50)
+
+    # Only the centre of the clipped edge can descend past the two shoulders.
+    def strip(width, inner, z, bevel=0):
+        outer = (8.3696 - z * np.sin(lean)) / np.cos(lean) - bevel
+        return np.array([[x, y, z] for x in (-width, width) for y in (inner, outer)])
+
+    return body + Manifold.hull_points(np.vstack([
+        strip(5.8, 7.22, VOICE_SHIELD, .095), strip(5.96, 7.17, VOICE_SHIELD + .12),
+        strip(6.65, 6.97, base + .23),
+    ]))
+
+
+@cache
 def external(name, rings=56):
     levels, edge = [], fit(name, "edge")
     for inset, rise in ((SOFT, 0), (0, SOFT)):
@@ -252,40 +314,51 @@ def external(name, rings=56):
         # Narrow only the skirt and outer shoulder to leave room during a tilted stroke.
         verts[:, 0] -= .08 * np.sign(verts[:, 0]) * np.clip((abs(verts[:, 0])-7.1)/.5, 0, 1)
         verts[:, 1] -= np.where(verts[:, 1] > 0, .08 * np.hypot(1, slope), -.11) * np.clip((abs(verts[:, 1])-7.1)/.5, 0, 1)
-    return Manifold(Mesh64(verts, faces.astype(np.uint64))).simplify(fit(name, "smooth"))
+    body = Manifold(Mesh64(verts, faces.astype(np.uint64))).simplify(fit(name, "smooth"))
+    return bar_shell(name, body) if name in BAR_HEM else body
 
 
 WALL = 0.845, 0.975  # inset of the cavity at the hem and at the roof: sides and rear
 FRONT = 0.775, 1.88  # the same at the front, the last wall of the print: it rises by itself
 
 
-def cavity(name):
-    if name in ("voice", "macro"):
+def bar_cavity(name):
+    voice = name == "voice"
+    base, top = BAR_HEM[name], roof(name)
 
-        def level(inset, front, z):
-            inset += BAR_INSET[name]
-            front += BAR_INSET[name]
-            if name == "macro":
-                vs = macro_outline(inset)
-                vs[:2, 1] = -8.25 - MACRO_OFFSET + front
-                pts = corners(vs, .55, 6, 1)
-                return np.c_[pts, np.full(len(pts), z + RISE[name])]
-            vs = voice_outline(inset)
-            vs[:2, 1] = -8.25 + front
-            pts = corners(vs, 0.45, 6, 1) * [-1, 1]
-            return np.c_[pts, np.full(len(pts), z + RISE["voice"])]
+    def level(side, front, rear, z):
+        inset = BAR_INSET[name]
+        vs = (voice_outline if voice else macro_outline)(side + inset)
+        vs[:2, 1] = -8.25 - (0 if voice else MACRO_OFFSET) + front + inset
+        vs[3:5, 1] += side - rear
+        vs[3, 0] -= side - rear
+        vs[4, 0] += side - rear
+        pts = corners(vs, .42 if voice else .55, 8, 1)
+        return np.c_[pts, np.full(len(pts), z)]
 
+    if voice:
         inside = Manifold.hull_points(np.vstack([
-            level(.76, .74, 4.91 + BAR_LIFT[name]), level(.92, 1.36, 7.10)
-        ]))
-        if name == "voice":
-            # Clear the two shoulders under a tilted end without moving the
-            # dish, the socket or any of the four breakaway tie pockets.
-            for sign in (-1, 1):
-                low = g.rect(9.55 * sign, .1, 5.9, 12.2)
-                high = g.rect(10.6 * sign, .05, 3., 9.3)
-                inside += g.loft(low, roof(name) - .05, high, roof(name) + .54)
-        return inside.as_original().simplify(.0002)
+            level(.69, .72, .71, base - .06), level(.96, 1.32, .97, top)]))
+        # Clip BOTH ends of the relief to |x| + y <= limit. A rectangular
+        # pocket cuts through the diagonal even though the mesh stays closed.
+        def relief(sign, x0, x1, y, limit, z):
+            return np.array([[sign*x, v, z] for x, v in
+                             [(x0, y), (x1, y), (x1, limit - x1), (x0, limit - x0)]])
+
+        for sign in (-1, 1):
+            inside += Manifold.hull_points(np.vstack([
+                relief(sign, 6.6, 12.6, -6.04, 13.14, top - .06),
+                relief(sign, 8.6, 11.93, -4.76, 12.22, 8.13)]))
+    else:
+        inside = Manifold.hull_points(np.vstack([
+            level(.78, .77, .70, base - .08), level(.96, 1.95, .78, top)]))
+        inside -= g.loft(g.rect(0, -2.35, 7, 3), 7.70, g.rect(0, -2.35, 9, 5), top + .01)
+    return inside.as_original().simplify(.0002)
+
+
+def cavity(name):
+    if name in BAR_HEM:
+        return bar_cavity(name)
 
     w, d = WIDTH[name] / 2, depth(name) / 2
 
@@ -319,7 +392,13 @@ def stem(name, top):
     post += Manifold.cylinder(top - end, 2.519, 2.519, 96).translate((0, 0, end))
     for x in (-1, 1):
         post = post.trim_by_plane((x, 0, 0), -fit(name, "cheek"))
-    return post.trim_by_plane((0, -1, 0), -fit(name, "flat"))
+    post = post.trim_by_plane((0, -1, 0), -fit(name, "flat"))
+    if name in BAR_HEM:
+        guide = Manifold.cylinder(12, 2.745, 2.745, 192).translate((0, 0, -4))
+        for angle in EDGE_ROCK:
+            post ^= guide.rotate(angle).translate((0, 0, POST))
+        post = post.trim_by_plane((0, -1, 0), -BAR_FLAT)
+    return post
 
 
 def slot(name):
@@ -348,6 +427,8 @@ def slot(name):
     for s in (-1, 1):
         ends = lateral(*sorted((0.72 * s, a / 2 * s))) + g.rect(0, s * middle, along, length)
         body += g.prism(ends, end - 0.1, end + RELIEF)
+    if name in BAR_HEM:
+        body -= g.box(-.71, .71, -2.2, -1., 6.60, 7.)
     return body
 
 

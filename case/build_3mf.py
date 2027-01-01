@@ -130,21 +130,12 @@ RANGES = "Metadata/layer_config_ranges.xml"
 BEZEL = "left_control_frame"
 SMALL = "plate_key"
 KEY_ITEMS = row(SMALL, 6, pitch=9)
-VOICE_SEAT = ("voice", 77, 90)
 MODULE = "left_corner_module"
 BAR_SEATS = (("macro", 62, 119), ("voice", 110, 119))
 
 
 def corner_key_items():
-    return [(keycaps.FILES[n], *(cap_plates.middle(n) + [x, y])) for n, x, y in BAR_SEATS] + [(MODULE, 88, 62)]
-
-
-def cap_presets(items):
-    process, filament, machine = cap_plates.presets(items == voice_journal_items())
-    if items == corner_key_items():
-        # Keep the centre road inside each of the two locating pins.
-        process = process | {"resolution": "0.001"}
-    return process, filament, machine
+    return [(keycaps.FILES[n], *(cap_plates.middle(n) + [x, y])) for n, x, y in BAR_SEATS]
 
 
 def key_presets():
@@ -159,12 +150,6 @@ def key_presets():
               "outer_wall_speed", "inner_wall_speed"}
     return ({k: [v] if k in speeds else v for k, v in process.items()}, cap_plates.FILAMENT,
             dict(z_hop=["0.4"], z_hop_types=["Normal Lift"], retraction_minimum_travel=["0"]))
-
-
-def voice_journal_items():
-    kind, x, y = VOICE_SEAT
-    return [(keycaps.FILES[kind], *(cap_plates.middle(kind) + [x, y])),
-            ("left_wheel_journal", 110, 90)]
 
 
 def layer_ranges(part, count=1):
@@ -194,13 +179,6 @@ def cap_profiles(names):
     root, lines = ET.Element("objects"), []
     for i, part in enumerate(names, 1):
         group = ET.SubElement(root, "object", id=str(i))
-        if part == MODULE:
-            # Share the cap's first two layers. The transition is between
-            # the second and third midplanes, before the first 0.20 mm road.
-            band = ET.SubElement(group, "range", min_z="0.12", max_z="0.20")
-            ET.SubElement(band, "option", opt_key="layer_height").text = "0.08"
-            lines.append(f"object_id={i}|0;0.08;0.24;0.08;0.24;0.2;26.375;0.2\n")
-            continue
         name = keycaps.KINDS[part]
         points = [0, cap_stand.LAYER]
         for lo, hi, options in cap_plates.bands(name):
@@ -214,25 +192,24 @@ def cap_profiles(names):
     return {RANGES: xml(root), PROFILE: "".join(lines).encode()}
 
 
-def apply_presets(settings, groups, *, journal=False):
-    if not journal:
-        root = estimate.APP.parents[1] / "Resources/profiles/BBL"
-        preset = estimate.resolve("filament", cap_plates.MATERIAL, root=root)
-        require(estimate.MACHINE in preset["compatible_printers"], "Incompatible filament")
-        # Replace the complete single-filament profile, retaining Studio's project encoding.
-        for key, value in preset.items():
-            if isinstance(settings.get(key), list) and isinstance(value, list) and len(value) == 1:
-                settings[key] = value
-        for key in ("pre_start_fan_time", "fins_extrude_safe_temp"):
-            if key not in preset:
-                settings.pop(key, None)
-        settings["filament_ids"] = [preset["filament_id"]]
-        settings["filament_settings_id"] = [cap_plates.MATERIAL]
-        settings["filament_colour"] = [cap_plates.CHARCOAL]
-        settings.update({key: [str(cap_plates.BED_TEMP)] for key in cap_plates.BED_KEYS})
+def apply_presets(settings, groups):
+    root = estimate.APP.parents[1] / "Resources/profiles/BBL"
+    preset = estimate.resolve("filament", cap_plates.MATERIAL, root=root)
+    require(estimate.MACHINE in preset["compatible_printers"], "Incompatible filament")
+    # Replace the complete single-filament profile, retaining Studio's project encoding.
+    for key, value in preset.items():
+        if isinstance(settings.get(key), list) and isinstance(value, list) and len(value) == 1:
+            settings[key] = value
+    for key in ("pre_start_fan_time", "fins_extrude_safe_temp"):
+        if key not in preset:
+            settings.pop(key, None)
+    settings["filament_ids"] = [preset["filament_id"]]
+    settings["filament_settings_id"] = [cap_plates.MATERIAL]
+    settings["filament_colour"] = [cap_plates.CHARCOAL]
+    settings.update({key: [str(cap_plates.BED_TEMP)] for key in cap_plates.BED_KEYS})
     for slot, group in enumerate(groups):
         keys = group
-        if not journal and slot == 1:
+        if slot == 1:
             keys = cap_plates.BED_OVERRIDES
             require(group.items() <= settings.items(), "PolyTerra profile changed")
         settings["different_settings_to_system"][slot] = ";".join(sorted(keys))
@@ -249,8 +226,10 @@ def object_settings(part, values, items=None):
     if part in keycaps.KINDS:
         if keycaps.KINDS[part] in keycaps.LETTERS:
             return {"min_bead_width": "80%", "min_feature_size": "90%"}
-        if keycaps.KINDS[part] == "voice":
-            return {"min_bead_width": "70%", "min_feature_size": "75%"}
+        if keycaps.KINDS[part] in keycaps.BAR_HEM:
+            return dict(min_bead_width="55%", min_feature_size="51%", resolution="0.001",
+                        outer_wall_speed="30", inner_wall_speed="30",
+                        seam_position="aligned" if part == keycaps.FILES["voice"] else "back")
         return {"min_bead_width": "75%", "min_feature_size": "85%"}
     if part in CUPS:
         return values | dict(xy_hole_compensation="0.035", elefant_foot_compensation="0.1",
@@ -258,13 +237,6 @@ def object_settings(part, values, items=None):
                              brim_object_gap="0.15", inner_wall_speed="300")
     if part in ("left_wheel", "left_encoder_retainer", "left_wheel_journal"):
         return estimate.reinforcement(part)
-    if part == MODULE and items == corner_key_items():
-        return estimate.reinforcement(part) | dict(outer_wall_line_width="0.42", inner_wall_line_width="0.45",
-                                                    seam_gap="10%", layer_height="0.2",
-                                                    seam_position="aligned", wall_transition_angle="10",
-                                                    wall_transition_length="100%", min_feature_size="25%",
-                                                    slice_closing_radius="0.049", resolution="0.001",
-                                                    top_one_wall_type="all top", top_surface_pattern="concentric")
     if part == "left_corner_module" and items == LATCH_ITEMS:
         return estimate.reinforcement(part) | dict(outer_wall_line_width="0.42", seam_gap="10%")
     if part in estimate.LOCK or part == "left_corner_module":
@@ -301,9 +273,9 @@ def walls(items, pilot_d=DEFAULT.insert_hole_d):
     if items[0][0] in TRAYS:
         require(items == row(items[0][0]), "Expected one centred tray")
         return {k: v[0] if isinstance(v, list) else v for k, v in tray_presets()[0].items()}
-    if items[0][0] in keycaps.KINDS:
-        require(all(name in keycaps.KINDS for name, _, _ in items) or items in (voice_journal_items(), corner_key_items()), "Mixed cap presets")
-        return {k: v[0] if isinstance(v, list) else v for k, v in cap_presets(items)[0].items()}
+    if any(part in keycaps.KINDS for part, _, _ in items):
+        require(all(name in keycaps.KINDS for name, _, _ in items), "Mixed cap presets")
+        return {k: v[0] if isinstance(v, list) else v for k, v in cap_plates.presets()[0].items()}
     settings = estimate.reinforcement(items[0][0], pilot_d)
     part = items[0][0]
     if part == SMALL:
@@ -496,10 +468,9 @@ def generate(work, target, name, items, stl, pilot_d):
     if names[0] == tray.PART:
         from tray_checks import load
         load(stl)
-    if names[0] in keycaps.KINDS:
+    if any(part in keycaps.KINDS for part in names):
+        require(all(part in keycaps.KINDS for part in names), "Mixed cap presets")
         for part in names:
-            if part not in keycaps.KINDS:
-                continue
             kind = keycaps.KINDS[part]
             # The print solid includes the stand. Refuse a stale finished STL.
             require(keycaps.to_mesh(cap_stand.shape(kind)).export(file_type="stl") ==
@@ -566,10 +537,8 @@ def project_entries(raw, name, items, pilot_d):
         apply_presets(settings, key_presets())
         settings.update(wipe_tower_x=["81"], wipe_tower_y=["110"])
     if part in keycaps.KINDS:
-        journal = items == voice_journal_items()
-        apply_presets(settings, cap_presets(items), journal=journal)
-        if not journal:
-            entries.update(cap_profiles(names))
+        apply_presets(settings, cap_plates.presets())
+        entries.update(cap_profiles(names))
     entries[SETTINGS] = json.dumps(settings, sort_keys=True, indent=1).encode()
 
     # Resolve all old references before assigning new IDs. Each input is a single-volume STL.
@@ -687,11 +656,9 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
     values = walls(items, pilot_d)
     part = items[0][0]
     caps = part in keycaps.KINDS
-    journal = caps and items == voice_journal_items()
     storage = part in TRAYS
-    fast = caps and not journal
     require(not corner_45c or items in (CORNER_ITEMS, LATCH_ITEMS), "Corner plate contents")
-    polyterra = fast or storage or items in (KEY_ITEMS, CUP_ITEMS, LID_ITEMS) or corner_45c
+    polyterra = caps or storage or items in (KEY_ITEMS, CUP_ITEMS, LID_ITEMS) or corner_45c
     for key, value in dict(values, printer_settings_id=estimate.MACHINE, print_settings_id=estimate.PROCESS,
                            filament_settings_id=[cap_plates.MATERIAL if polyterra else estimate.FILAMENT],
                            filament_colour=[cap_plates.CHARCOAL if polyterra else FILAMENT_COLOUR]).items():
@@ -712,14 +679,14 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
         elif items == KEY_ITEMS:
             groups = key_presets()
         else:
-            groups = tray_presets() if storage else cap_presets(items)
+            groups = tray_presets() if storage else cap_plates.presets()
         for slot, group in enumerate(groups):
             keys = cap_plates.BED_OVERRIDES if polyterra and slot == 1 else group
             require(group.items() <= settings.items() and
                     settings["different_settings_to_system"][slot] == ";".join(sorted(keys)), "Preset overrides")
     if part in estimate.UPPER_CASES:
         require(settings["reduce_crossing_wall"] == "0", "reduce_crossing_wall")
-    expected = cap_profiles(dict.fromkeys(n for n, _, _ in items)) if fast else {}
+    expected = cap_profiles(dict.fromkeys(n for n, _, _ in items)) if caps else {}
     if part in (*VARIABLE, *CUPS, BEZEL):
         expected[PROFILE] = profile(part, items)
     if part in (*CUPS, BEZEL):
@@ -744,6 +711,10 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
     config = ET.fromstring(entries[CONFIG])
     plate, = config.findall("plate")
     objects = {obj.get("id"): metadata(obj) for obj in config.findall("object")}
+    if caps:
+        require(len(objects) == len(config.findall("object")) == len({name for name, _, _ in items})
+                and all(Path(obj["name"]).stem in keycaps.KINDS for obj in objects.values()),
+                "Mixed cap objects")
     root = ET.fromstring(entries[MODEL])
     counts = Counter()
     offsets = []
@@ -752,6 +723,9 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
         oid = item.get("objectid")
         obj = objects[oid]
         require(obj["name"] == f"{part}.stl" and object_settings(part, values, items).items() <= obj.items(), f"Object settings: {part}")
+        if caps:
+            require(obj.keys() == {"name", "extruder"} | object_settings(part, values, items).keys(),
+                    f"Unexpected keycap overrides: {part}")
         meta = metadata(instance)
         require(meta["object_id"] == oid and int(meta["instance_id"]) == counts[oid], "Instance mismatch")
         counts[oid] += 1
@@ -1070,6 +1044,15 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False):
         from check import load_manifold
         body = load_manifold(stl / f"{part}.stl")[1] if variable or host == BEZEL else None
         lines.update(audit_layers(layers, body))
+        if items == CORNER_ITEMS:
+            import pin_fit
+            from check import Report
+            module = load_manifold(stl / (MODULE + ".stl"))[1]
+            heights = np.arange(p.layer, module.bounding_box()[-1] + p.layer / 2, p.layer)
+            require(sorted(layers) == heights.round(3).tolist(), "Module layer schedule")
+            gauge = Report()
+            pin_fit.corner(gauge, p, module, layers)
+            print(*gauge.lines)
         if part in (BEZEL, "left_corner_module"):
             audit["voice_webs"] = satellite_roads.voice_webs(layers, p, part == BEZEL)
         if part == BEZEL:
@@ -1632,11 +1615,9 @@ def left_corner_45c(path, stl, p, verify_only):
     return replacement(path, stl, p, verify_only, name=CORNER_45C, items=CORNER_ITEMS)
 
 
-def corner_keys_45c(path, stl, p, verify_only):
-    """One plate. Both schedules start at .12/.20, then 04a resumes its .20 pitch."""
-    import numpy as np
-    from omnis_case import cap_roads, layer_audit, layer_support, satellite_roads, toolpaths
-    from check import load_manifold
+def corner_keycaps_45c(path, stl, p, verify_only):
+    """The same supported keys and per-object process as 06, on a separate bed."""
+    from omnis_case import layer_support
 
     path = path.expanduser().resolve()
     require(path.suffix == ".3mf" and PROJECTS not in path.parents, "Choose a .3mf outside case/3mf")
@@ -1645,82 +1626,21 @@ def corner_keys_45c(path, stl, p, verify_only):
         work = Path(directory)
         project = path
         if not verify_only:
-            name = "left_corner_keys_45C"
+            name = "left_corner_keycaps_45C"
             build(work, stl, p.insert_hole_d, {name: items})
             project = work / f"{name}.3mf"
-        offsets = check_project(project, items, p.insert_hole_d)
+        check_project(project, items, p.insert_hole_d)
         sliced = slice_project(project, work / "slice")
-        # The union of print heights is not the schedule of either object.
-        # Check every copy at its own heights and every travel across the whole plate.
-        report = estimate.audit_caps(project, sliced, BAR_SEATS, companion=MODULE)
+        report = estimate.audit_caps(project, sliced, BAR_SEATS)
         contacts = layer_support.inspect(sliced)
         require(len(contacts) == len(items) and all(not c["below_60"] for c in contacts.values()),
                 f"Layer contact: {contacts}")
-        _, groups, _, _ = cap_roads.read(sliced)
-        label, = [i for i, obj in contacts.items() if obj["name"] == MODULE + ".stl"]
-        origin = np.asarray(offsets[-1])
-        layers = {h: [(np.subtract(a, origin), np.subtract(b, origin), w, t) for a, b, w, t, _ in roads]
-                  for h, roads in groups[label].items()}
-        feeds = {h: [r[-1] for r in roads] for h, roads in groups[label].items()}
-        source = stl / f"{MODULE}.stl"
-        body = load_manifold(source)[1]
-        height = body.bounding_box()[-1]
-        require(sorted(layers) == [cap_stand.FIRST, *np.arange(p.layer, height + p.layer/2, p.layer).round(3)],
-                "Module layer schedule")
-        with zipfile.ZipFile(sliced) as archive:
-            lines = toolpaths.inspect(archive, MODULE, p, source, roads=(layers, feeds), variable=True)
-        lines.update(layer_audit.roads(layers, body))
-        require(not lines["floating_islands"] and not estimate.failed_roads(lines, MODULE), f"Module: {lines}")
-        check_inserts([(MODULE, lines)], expected=4)
-        check_walls([(MODULE, lines)], stl, strict=True)
-        report.update(contacts=contacts, module=lines, webs=satellite_roads.voice_webs(layers, p, False))
+        report.update(contacts=contacts)
         if not verify_only:
             path.parent.mkdir(exist_ok=True, parents=True)
             path.write_bytes(project.read_bytes())
         print(path, estimate.clock(report["seconds"]), f"{report['grams']:.2f} g", contacts, report["moves_from_2mm"])
         return report
-
-
-def voice_journal(path, folder, stl, p, verify_only):
-    """Use a stable internal name so the destination does not affect UUIDs."""
-    from omnis_case import journal_roads as jr, rear_roads
-
-    path = path.expanduser().resolve()
-    require(path.suffix == ".3mf" and PROJECTS not in path.parents, "Choose a .3mf outside case/3mf")
-    items = voice_journal_items()
-    name = "voice_and_journal"
-    with tempfile.TemporaryDirectory(dir=workdir.scratch()) as tmp:
-        work = Path(tmp).resolve()
-        if not verify_only:
-            build(work, stl, p.insert_hole_d, {name: items})
-        project = path if verify_only else work / f"{name}.3mf"
-        offsets = check_project(project, items, p.insert_hole_d)
-        sliced = slice_project(project, work / name)
-        report = estimate.audit_caps(project, sliced, [VOICE_SEAT], companion=jr.PIN)
-        moves = report["moves_from_2mm"]
-        # Bambu can emit a one-coordinate rounding step at a painted seam.
-        require(moves["longest_without_lift_mm"] <= .001 and not moves["walls_crossed"],
-                "Unlifted travel above 2 mm")
-        mixed = jr.read(sliced, items, offsets)
-        report["voice"] = rear_roads.adhesion(mixed["keycap_voice"], None)
-        reference = {}
-        for plate in ("04a_left_corner_module", "04c_small_parts"):
-            source = folder / (plate + ".3mf")
-            origins = check_project(source, PLATES[plate], p.insert_hole_d)
-            printed = slice_project(source, work / plate)
-            reference.update(jr.read(printed, PLATES[plate], origins))
-        slot = jr.slide(reference[jr.MODULE])
-        bores = jr.bore(reference[jr.WHEEL])
-        normal = jr.measure(reference[jr.PIN], slot, bores, .2, .2)
-        pair = jr.measure(mixed[jr.PIN], slot, bores, .12, .08)
-        report.update(journal=pair, normal=normal, bore_diameters_mm=[2*r for r in bores],
-                      delta_mm=jr.compare(normal, pair))
-        workdir.scratch("voice_journal.json").write_text(json.dumps(report, indent=2))
-        if not verify_only:
-            path.parent.mkdir(exist_ok=True, parents=True)
-            path.write_bytes(project.read_bytes())
-        print(path, estimate.clock(report["seconds"]), f"{report['grams']:.2f} g",
-              json.dumps(pair), report["delta_mm"])
 
 
 def tray_project(stl, folder, name, *, verify_only=False, reference=None):
@@ -1758,13 +1678,14 @@ def main():
     options = parser.add_mutually_exclusive_group()
     options.add_argument("--keycap-tray-fit", action="store_true", help="build and audit a fit coupon in scratch/out")
     options.add_argument("--keycap-tray", action="store_true", help="build and audit only the storage tray")
-    options.add_argument("--left-corner-keys-45c", type=Path, help="build and audit 04a, Voice and Macro at 45 °C")
+    options.add_argument("--left-corner-keys-45c", nargs="?", const=True, help=argparse.SUPPRESS)
+    options.add_argument("--left-corner-keycaps-45c", type=Path, help="build and audit Voice and Macro at 45 °C")
     options.add_argument("--left-upper-latch-45c", type=Path, help="build and slice all four upper latch parts at 45 °C")
     options.add_argument("--right-ball-cup-45c", type=Path, help="build and audit one cup on Smooth PEI at 45 °C")
     options.add_argument("--left-corner-45c", type=Path, help="build and slice 04a on Smooth PEI at 45 °C")
     options.add_argument("--left-battery-cap-45c", type=Path, help="build and audit the left lid on Smooth PEI at 45 °C")
     options.add_argument("--plate-keys", type=Path, help="build and slice six replacement plate keys")
-    options.add_argument("--voice-journal", type=Path, help="build and slice a separate Voice + journal plate")
+    options.add_argument("--voice-journal", nargs="?", const=True, help=argparse.SUPPRESS)
     parser.add_argument("--verify", action="store_true", help="slice and audit existing projects without presets")
     parser.add_argument("--render-preview", action="store_true", help="draw the projects using the README estimates")
     parser.add_argument("--strict-walls", action="store_true",
@@ -1772,11 +1693,15 @@ def main():
     parser.add_argument("--dir", type=Path, default=PROJECTS, help="project directory")
     parser.add_argument("--stl-dir", type=Path, default=STL, help="complete STL set with build.json")
     args = parser.parse_args()
+    if args.left_corner_keys_45c is not None:
+        parser.error("Use --left-corner-keycaps-45c and --left-corner-45c on separate plates")
+    if args.voice_journal is not None:
+        parser.error("Use --left-corner-keycaps-45c and 04c_small_parts.3mf on separate plates")
     stl = args.stl_dir.resolve()
     # --keycap-tray can consume the single STL emitted by build.py --keycap-tray.
     reference = STL if args.keycap_tray and not (stl / manifest.NAME).exists() else stl
     _, p, files = manifest.load_intact_set(reference, None, None)
-    fingerprints = {3.22: "131cbdcfbe4c", 3.24: "e1596867a818", 3.25: "5f2c74cb02c7"}
+    fingerprints = {3.22: "69fbed2420bd", 3.24: "82bf0191b860", 3.25: "e1ef2f2d3dcd"}
     require(manifest.fingerprint(reference, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:
@@ -1795,10 +1720,10 @@ def main():
         else:
             tray_project(stl, args.dir.resolve(), tray.PROJECT, verify_only=args.verify, reference=reference)
         return
-    if args.left_corner_keys_45c:
+    if args.left_corner_keycaps_45c:
         if args.render_preview:
             parser.error("No production preview for the corner replacement set")
-        return corner_keys_45c(args.left_corner_keys_45c, stl, p, args.verify)
+        return corner_keycaps_45c(args.left_corner_keycaps_45c, stl, p, args.verify)
     if args.left_upper_latch_45c:
         if args.render_preview:
             parser.error("No production preview for the upper latch set")
@@ -1819,10 +1744,6 @@ def main():
         if args.render_preview or args.strict_walls:
             parser.error("--plate-keys is separate from production preview and wall checks")
         return plate_keys(args.plate_keys, stl, p, args.verify)
-    if args.voice_journal:
-        if args.render_preview or args.strict_walls:
-            parser.error("--voice-journal is separate from production preview and wall checks")
-        return voice_journal(args.voice_journal, args.dir.resolve(), stl, p, args.verify)
     if args.verify:
         verify(args.dir.resolve(), p, files, stl, strict=args.strict_walls)
     if args.render_preview:

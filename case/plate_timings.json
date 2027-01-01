@@ -59,11 +59,11 @@
     },
     "04a_left_corner_module": {
       "layers": 132,
-      "length_mm": 6212.49,
-      "grams": 18.83,
-      "total": 3642.26025390625,
-      "travel": 673.9345092773438,
-      "volume_raw": 14942.78
+      "length_mm": 6135.79,
+      "grams": 18.6,
+      "total": 3664.931396484375,
+      "travel": 688.8208618164062,
+      "volume_raw": 14758.3
     },
     "04b_left_corner_bezel": {
       "layers": 113,
@@ -91,11 +91,11 @@
     },
     "06_keycaps": {
       "layers": 196,
-      "length_mm": 21223.63,
-      "grams": 66.87,
-      "total": 28262.326171875,
-      "travel": 7394.68408203125,
-      "volume_raw": 51048.81
+      "length_mm": 21247.28,
+      "grams": 66.95,
+      "total": 30109.3828125,
+      "travel": 7327.32373046875,
+      "volume_raw": 51105.7
     },
     "07_keycap_tray": {
       "layers": 41,

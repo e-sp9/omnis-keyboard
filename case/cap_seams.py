@@ -38,9 +38,9 @@ def paint(kind, mesh, translation):
             return None
         if n[2] > 0.3:
             return BLOCK
-        if n[2] < -0.9 or z <= hem + 0.02 or x * n[0] + y * n[1] < 0:
+        if n[2] < -0.9 or (kind not in keycaps.BAR_HEM and z <= hem + 0.02) or x * n[0] + y * n[1] < 0:
             return ENFORCE
-        if z > hem + 0.21 and not body.ray_cast(p + step, p + 50 * n):
+        if (kind in keycaps.BAR_HEM or z > hem + 0.21) and not body.ray_cast(p + step, p + 50 * n):
             return BLOCK
         return None
 
@@ -91,7 +91,7 @@ def outer_seams(layers, item):
             later = roof_audit.ink(roads[b:]) if b < len(roads) else None
             if later is not None and later.contains(point) and later.boundary.distance(point) >= width / 2:
                 covered.append(p)
-            elif p[2] <= keycaps.hem(name) + 0.35 and normal[2] <= 0.3:
+            elif p[2] <= keycaps.rim_height(name, p[1]) + 0.35 and normal[2] <= 0.3:
                 hem.append(p)
             else:
                 exposed.append(p)
@@ -113,10 +113,9 @@ def check_seams(layers, item):
     return seams
 
 
-def audit(path, sliced, seats, objects, *, companion=None):
+def audit(path, sliced, seats, objects):
     """Attach per-copy seam locations to the existing physical audit."""
-    _, groups, _, _ = cap_roads.read(sliced, bed_temperature=65 if cap_roads.is_journal(companion) else cap_plates.BED_TEMP)
-    groups = cap_roads.cap_groups(groups, sliced, companion)
+    _, groups, _, _ = cap_roads.read(sliced)
     for (layers, item), obj in zip(cap_roads.match(groups, path.stem, seats), objects, strict=True):
         keycaps.require(tuple(obj["item"]) == item, "seam audit object mismatch")
         obj["seams"] = check_seams(layers, item)

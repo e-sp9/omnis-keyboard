@@ -7,7 +7,16 @@ import shapely as sh
 
 from . import cap_stand as stand, keycaps
 
-JOURNAL_PROCESS = {
+# The A1 mini only applies its texture offset to Textured PEI. Use Studio's
+# internal spelling of Smooth PEI Plate / High Temp Plate for the Glacier.
+BED = "High Temp Plate"
+BED_TEMP = 45
+BED_KEYS = {
+    f"{plate}_plate_temp{suffix}"
+    for plate in ("hot", "supertack", "cool", "eng", "textured", "effect")
+    for suffix in ("", "_initial_layer")
+}
+PROCESS = {
     "layer_height": "0.08",
     "initial_layer_print_height": "0.12",
     "wall_loops": "24",
@@ -16,8 +25,8 @@ JOURNAL_PROCESS = {
     "resolution": "0.012",
     "wall_generator": "arachne",
     "brim_type": "no_brim",  # the pad is part of the model and keeps away from the shoulder of the key
-    "top_shell_layers": "16",
-    "bottom_shell_layers": "16",
+    "top_shell_layers": "8",
+    "bottom_shell_layers": "8",
     "minimum_sparse_infill_area": "1000",
     "seam_position": "back",  # the open side of the keys faces the back of the printer
     "seam_gap": "0%",
@@ -28,8 +37,8 @@ JOURNAL_PROCESS = {
     "initial_layer_line_width": "0.48",
     "initial_layer_speed": ["25"],
     "initial_layer_infill_speed": ["25"],
-    "outer_wall_speed": ["30"],
-    "inner_wall_speed": ["30"],  # also for short roads that the slicer does not take for overhangs
+    "outer_wall_speed": ["130"],
+    "inner_wall_speed": ["200"],
     "enable_overhang_speed": ["1"],
     "overhang_1_4_speed": ["0"],  # below a quarter of the width: no change, so that the dish stays even
     "overhang_2_4_speed": ["25"],
@@ -39,7 +48,7 @@ JOURNAL_PROCESS = {
     "bridge_speed": ["20"],
     "reduce_crossing_wall": "1",
     "reduce_infill_retraction_mode": "Disabled",
-    "curr_bed_type": "Textured PEI Plate",
+    "curr_bed_type": BED,
     "wall_distribution_count": "1",
     "min_feature_size": "100%",
     "min_bead_width": "85%",
@@ -47,16 +56,13 @@ JOURNAL_PROCESS = {
     "wall_transition_length": "50%",
     "wall_transition_filter_deviation": "25%",
     "top_one_wall_type": "not apply",
-    "small_perimeter_speed": ["80%"],
+    "small_perimeter_speed": ["100%"],
+    "outer_wall_acceleration": "6000",
+    "inner_wall_acceleration": "7000",
 }
-JOURNAL_FILAMENT = {
-    "slow_down_layer_time": ["6"],
-    "textured_plate_temp": ["65"],
-    "textured_plate_temp_initial_layer": ["65"],
-}
-JOURNAL_MACHINE = {
+MACHINE = {
     "wipe": ["0"],
-    "z_hop": ["0.6"],
+    "z_hop": ["0.26"],
     "z_hop_types": ["Normal Lift"],
     "retraction_minimum_travel": ["0"],
 }
@@ -70,34 +76,12 @@ def coarse_bands(name):
     return ((1.24, 3.16), (4.20, 4.68), (11.32, 12.28), (13.08, 15.48))
 
 
-# The A1 mini only applies its texture offset to Textured PEI. Use Studio's
-# internal spelling of Smooth PEI Plate / High Temp Plate for the Glacier.
-BED = "High Temp Plate"
-BED_TEMP = 45
-BED_KEYS = {
-    f"{plate}_plate_temp{suffix}"
-    for plate in ("hot", "supertack", "cool", "eng", "textured", "effect")
-    for suffix in ("", "_initial_layer")
-}
-PROCESS = JOURNAL_PROCESS | {
-    "curr_bed_type": BED,
-    "outer_wall_speed": ["130"],
-    "inner_wall_speed": ["200"],
-    "small_perimeter_speed": ["100%"],
-    "outer_wall_acceleration": "6000",
-    "inner_wall_acceleration": "7000",
-    "top_shell_layers": "8",
-    "bottom_shell_layers": "8",
-}
-MACHINE = JOURNAL_MACHINE | {"z_hop": ["0.26"], "retraction_minimum_travel": ["0"]}
-
-
 def slow_bands(n):
     """Layer boundaries enclosing the short socket bridges and the first roads above the prop."""
     if n == "macro":
-        return [(0.12, 0.20), (4.36, 5.08), (6.52, 6.60), (7.80, 7.88), (9.16, 9.64)]
+        return [(0.12, 0.20), (4.36, 5.40), (6.52, 6.60), (7.80, 7.88), (9.16, 9.64)]
     if n == "voice":
-        return [(5.16, 5.72), (8.52, 8.60), (9.80, 10.36)]
+        return [(5.16, 5.96), (8.52, 8.60), (9.80, 10.36)]
     if n in keycaps.THUMB:
         return [(0.12, 0.20), (5.56, 6.04), (7.56, 7.64), (8.84, 8.92), (10.20, 10.68), (10.92, 11.00)]
     return [(5.40, 5.96), (9.16, 9.24), (10.04, 10.52)]
@@ -119,10 +103,7 @@ FILAMENT.update(
 BED_OVERRIDES = BED_KEYS - {"supertack_plate_temp", "supertack_plate_temp_initial_layer"}
 
 
-def presets(journal):
-    # Keep the journal's qualified fixed layer schedule and filament.
-    if journal:
-        return JOURNAL_PROCESS, JOURNAL_FILAMENT, JOURNAL_MACHINE
+def presets():
     return PROCESS, FILAMENT, MACHINE
 
 
@@ -136,8 +117,9 @@ def bands(name):
         end = lo in (9.80, 10.04, 10.20) or (name == "macro" and lo == 9.16)
         if end or lo in (4.36, 5.16, 5.56):
             options["inner_wall_speed"] = "30"
-        if end:
-            options.update(outer_wall_line_width="0.46", inner_wall_line_width="0.46")
+        if end or lo in (4.36, 5.16):
+            width = {4.36: "0.58", 5.16: "0.61"}.get(lo, "0.5" if name == "voice" else "0.46")
+            options.update(outer_wall_line_width=width, inner_wall_line_width=width)
         yield lo, hi, options
 
 
