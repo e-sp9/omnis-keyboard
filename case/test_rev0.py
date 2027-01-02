@@ -37,7 +37,7 @@ class ReleaseLock(unittest.TestCase):
             rev0.verify(self.root)
 
     def test_single_byte(self):
-        for name in ("stl/left_corner_module.stl", "stl/build.json", "3mf/04b_left_corner_bezel.3mf",
+        for name in ("stl/right_ball_keeper.stl", "stl/left_corner_module.stl", "stl/build.json", "3mf/04b_left_corner_bezel.3mf",
                      "foam/left_floor.svg"):
             with self.subTest(name=name):
                 self.change(name)
@@ -70,7 +70,7 @@ class ReleaseLock(unittest.TestCase):
 
     def test_core_requires_both_permissions(self):
         for name in ("3mf/01a_left_case.3mf", "stl/right_battery_leaf.stl",
-                     "stl/right_ball_cup.stl", "foam/right_plate.svg"):
+                     "stl/right_ball_keeper.stl", "stl/right_ball_cup.stl", "foam/right_plate.svg"):
             with self.subTest(name=name):
                 self.change(name)
                 with patch.dict(os.environ, OMNIS_UNLOCK_FROZEN_CORE="1"):

@@ -11,6 +11,9 @@ def render(p, stl, files, out, read):
         lay = assembly.layout(p, side)
         h = pose(p, stl, files, read)
         left = side == "left"
+        if not left:
+            import scene_checks
+            h["ball_keeper"] = scene_checks.keeper_set(read(stl / files["right_ball_keeper"])[1], h["ball_cup"])
         if left:
             left_views.main_pcb_thumb_view(p, lay, fixtures.main_print(p, lay), out)
         prefix, hand = ("left_", "左手") if left else ("", "右手")
@@ -155,9 +158,9 @@ def render(p, stl, files, out, read):
             palette["rail"] = ("#536987", "光学基板の受け")
             explode(
                 1,
-                "光学基板とレンズ受け",
+                "支持球カバーと光学基板",
                 -face[:, 2],
-                {"rail": 0, "ball_pcb": 16, "sensor_chip": 16},
+                {"rail": 0, "ball_pcb": 16, "sensor_chip": 16, "ball_cup": 85, "ball_keeper": 133},
                 {"光学": 30},
                 face @ [0.95, 0.3, -0.46],
             )
@@ -191,7 +194,7 @@ def render(p, stl, files, out, read):
         front = (
             ["control_frame", "corner_module", "corner_pcb", "encoder", "saddle", "wheel", "journal", "corner_bridge", "corner_latch", "clamps"]
             if left
-            else ["ball", "ball_bezel", "ball_cup", "ball_pcb", "sensor_chip"]
+            else ["ball", "ball_bezel", "ball_keeper", "ball_cup", "ball_pcb", "sensor_chip"]
         )
         im = v.sheet(
             hand + "の縦断面",

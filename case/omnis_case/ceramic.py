@@ -37,20 +37,11 @@ def socket(cup, center, direction, bias=0.):
         return g.union_all(g.loft(section(a), a, section(b), b)
                            for a, b in zip(stations, stations[1:]))
 
-    # Stand two springs on separate feet. Leave the lower web thick at the root.
+    # Retain the lower web at the root.
     def depth(z):
         return .31 + .76 * np.clip((-z - 1.65) / 2., 0, 1) + shift(z, direction)
 
-    def finger(z):
-        y = shift(z, direction) - .91
-        back = depth(z) - .44
-        edge = outer_edge(z)
-        throat = THROAT + bias * np.clip(z + 1.65, 0, 1)
-        return g.section([(throat + .23, y), (edge, y), (edge, back),
-                          (throat + .065, back), (throat, back - .19), (throat, y + .40)])
-
     stations = [-LENGTH, -7.65, -3.65, -3.05, -1.65, -.65, .9]
-    leaf = loft(finger, stations)
     w = 5.2
     top = (26.375 if side else 20.6) - origin[2]
 
@@ -88,18 +79,4 @@ def socket(cup, center, direction, bias=0.):
         return g.rect(0, .42 + shift(z, direction), 1.58, 1.62)
     floor = loft(web, [-LENGTH - .05, -7.65, -SEAT_R])
     return ((cup + g.move(boss, rot, origin)) - g.move(slot, rot, origin)
-            + g.move(leaf + leaf.mirror((1, 0, 0)) + floor, rot, origin))
-
-
-def coupon():
-    """Three central sockets at production layer phase, loose to tight from the clipped corner."""
-    from .bezel import C, SEATS
-
-    base = g.box(-18, 18, -32.4, -26.3, 4.8, 6.4)
-    base -= g.box(-2, 2, -2, 2, 4, 7).rotate((0, 0, 45)).translate((-18, -26.3, 0))
-    blank = g.box(-5.2, 5.2, -31.8, -27.9, 4.8, 18.4)
-    for x, bias in [(-12, .05), (0, 0), (12, -.05)]:
-        piece = socket(blank, C, SEATS[0], bias)
-        piece ^= g.box(-6, 6, -33, -26, 4.8, 18.4)
-        base += piece.translate((x, 0, 0))
-    return g.weld(base.translate((0, 29, -4.8)))
+            + g.move(floor, rot, origin))

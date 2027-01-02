@@ -30,7 +30,7 @@ BASES = ("left_base", "right_base", "left_foot", "right_foot")
 
 PARTS = (*BASES, "left_plate", "right_plate", "plate_key", "rear_switch_slider",
          "left_corner_module", "left_control_frame", "left_wheel", "left_wheel_journal", "left_encoder_retainer",
-         "left_corner_clamp", "left_corner_bridge", "left_corner_latch", "right_ball_cup", "right_ball_bezel",
+         "left_corner_clamp", "left_corner_bridge", "left_corner_latch", "right_ball_cup", "right_ball_bezel", "right_ball_keeper",
          *BATTERY, *CAPS.values())
 
 
@@ -131,6 +131,13 @@ def record(folder: Path, written: dict[str, Params]) -> None:
     used = {entry.get("set") for entry in files.values()}
     sets = {key: value for key, value in sorted(doc["sets"].items()) if key in used}
     out = {"format": FORMAT, "code_digest": code_digest(), "sets": sets, "files": files}
+    if "right_ball_keeper.stl" in files:
+        files["right_ball_keeper.stl"]["quantity"] = 3
+    if all(f"{name}.stl" in files for name in PARTS):
+        out["fingerprint"] = _fingerprint(files, [f"{name}.stl" for name in PARTS])
+    tray = folder / "keycap_tray.stl"
+    if tray.exists():
+        out["accessories"] = {tray.name: {"sha256": digest(tray), "model": MODEL}}
     (folder / NAME).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
 
 
@@ -175,8 +182,11 @@ def fingerprint(folder: Path, files: dict[str, str]) -> str:
 
     check.py と estimate.py の出力でこれが同じなら、同じ一式を見ている。
     """
-    entries = _load(folder)["files"]
-    text = "\n".join(f"{name}:{entries.get(name, {}).get('sha256', '-')}" for name in sorted(files.values()))
+    return _fingerprint(_load(folder)["files"], files.values())
+
+
+def _fingerprint(entries, names):
+    text = "\n".join(f"{name}:{entries.get(name, {}).get('sha256', '-')}" for name in sorted(names))
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 

@@ -1,6 +1,6 @@
 {
  "format": 2,
- "code_digest": "cf7dd3f5240d",
+ "code_digest": "4efc576ebed5",
  "sets": {
   "81008a9c94": {
    "model": "REV.0",
@@ -977,7 +977,12 @@
   },
   "right_ball_cup.stl": {
    "set": "81008a9c94",
-   "sha256": "7332a2304c157f0710eb1130905b4bef4aab16add1425e8b861d251dc847db3e"
+   "sha256": "a8f9dd98f1c64dba7c6c67253f49e7399190dcced8d0cf364a2126ad0be8e3ce"
+  },
+  "right_ball_keeper.stl": {
+   "set": "81008a9c94",
+   "sha256": "103ea851c478104f7d0d6f00249ad716094aaed4de37230e078176b286edcbba",
+   "quantity": 3
   },
   "right_base.stl": {
    "set": "81008a9c94",
@@ -1002,6 +1007,13 @@
   "right_plate.stl": {
    "set": "81008a9c94",
    "sha256": "093ad6c322916734db050b411adcf43b19533dbbde57163fddd138bce83f2410"
+  }
+ },
+ "fingerprint": "4c046b25a50c",
+ "accessories": {
+  "keycap_tray.stl": {
+   "sha256": "7198965caa25efed7c0cf85c8861bb6d9856a57596ce0080063ac09131ea087f",
+   "model": "REV.0"
   }
  }
 }

@@ -12,7 +12,7 @@ import shapely as sh
 from manifold3d import CrossSection, Error, Manifold, Mesh64
 from omnis_case import assembly, battery, cap_checks, fasteners, fixture_checks, left_checks, left_corner, parts, shell
 
-from . import cap_stand as stand, cap_plates, rear_checks, satellite_checks
+from . import cap_stand as stand, cap_plates, keeper, manifest, rear_checks, satellite_checks
 from .keycaps import (
     BAR_HEM, EDGE_ROCK,
     FILES as CAPS,
@@ -176,6 +176,11 @@ def pose(side, p, stl, files):
 
     loader = left_checks.pose if side == "left" else fixture_checks.pose_parts
     out = {k: m for k, m in loader(p, stl, files, read).items() if k not in MATES}
+    if side == "right":
+        frame = shell.ball_cup_frame(p, assembly.layout(p, side))
+        part = read(stl / files["right_ball_keeper"])[1].translate((0, 0, keeper.F))
+        for seat in range(3):
+            out[f"ball_keeper_{seat}"] = g.move(keeper.installed(part, seat), *frame)
     for part, tilt in (("cap", (0, 0, 0)), ("roof", (90, 0, 0)), ("leaf", (0, -90, 0))):
         m = read(stl / files[f"{side}_battery_{part}"])[1]
         m = (m.mirror((1, 0, 0)) if side == "right" else m).rotate(tilt)
@@ -543,6 +548,8 @@ def lights(side, pcb_angle, p, stl, files):
 
 
 def verify(p, stl, files):
+    unexpected = set(files) ^ set(manifest.PARTS)
+    require(not unexpected, "Unexpected STL inventory", unexpected)
     with ProcessPoolExecutor(5) as pool:
         halves = {s: pool.submit(half, s, p, stl, files) for s in assembly.SIDES}
         caps = {n: pool.submit(switches, n, stl) for n in WIDTH}
@@ -556,6 +563,7 @@ def verify(p, stl, files):
     actual = Counter(key[0] for h in report["case"].values() for key in h["keys"].values())
     want = Counter(n for k in cap_plates.ROWS if k.startswith("06") for n, _, _ in cap_plates.seats(k))
     require(actual == want and actual.total() == 40, actual, want)
-    rest = set(files) - set().union(*(h["files"] for h in report["case"].values()))
-    require(all("fit_" in n or n.startswith("keycap_") for n in rest), rest)
+    used = set().union(*(h["files"] for h in report["case"].values()))
+    rest = {(stl / path).stem for path in files.values()} - used
+    require(rest == set(CAPS.values()), "Unexpected STL coverage", rest ^ set(CAPS.values()))
     return report

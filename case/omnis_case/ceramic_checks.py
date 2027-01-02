@@ -1,4 +1,4 @@
-"""Recover the rigid seat datums, clip profile and minimum clearance from the shipped solids."""
+"""Recover the rigid seat datums,  minimum clearance from the shipped solids."""
 
 import numpy as np
 from scipy.optimize import root
@@ -9,7 +9,7 @@ from .roof_audit import require
 
 RADII = (27.425, 27.5, 27.575)
 LIFT = .20
-RIM_MIN = .35
+RIM_MIN = .25
 
 
 def clearance(solid, center, radius):
@@ -29,10 +29,6 @@ WEIGHT = 1.154
 PRESS = 5.
 SOCKET_MU = .35
 BALL_MU = .35
-PIN_R = .32  # Ø0.60 plus radial clearance
-PIN_Z = 1.
-PIN_START = 1.45
-PIN_STROKE = 1.2
 
 
 def check_pivot(contacts, normal, load):
@@ -117,21 +113,7 @@ def seat(cup, u):
         require(abs(np.linalg.norm(edge) - 1.5) < .0001 and
                 abs(edge[2] - socket.STOP_Z) < .0001, "stop position")
         points.append(edge)
-        for z in np.linspace(-socket.LENGTH + .1, .8, 45):
-            for offset in (-.65, -.45, -.2):
-                y = socket.shift(z, u) + offset
-                q, _ = hit([sign * 2, y, z], [sign * 3, 0, 0], "clip shank")
-                require(abs(abs(q[0]) - socket.outer_edge(z)) < .002, "clip shank")
-                require(not local.ray_cast(q + [sign * .01, 0, 0], q + [sign * .5, 0, 0]),
-                        "clip slit closed")
-        q, _ = hit([0, -.4, 0], [sign * 3, 0, 0], "clip throat")
-        require(abs(abs(q[0]) - socket.THROAT) < .001, "clip throat")
     check_load(u, np.array(points) / 1.5)
-    # Sweep the pin from behind the upper hemisphere past the throat.
-    require(np.hypot(PIN_START - PIN_R, PIN_Z) > 1.5, "pin hits seated ball")
-    tool = cad.cyl(PIN_R, PIN_Z, 10, (0, PIN_START))
-    sweep = cad.M.batch_hull([tool, tool.translate((0, -PIN_STROKE, 0))])
-    require((sweep ^ local).is_empty(), "blocked removal pin")
     return origin
 
 

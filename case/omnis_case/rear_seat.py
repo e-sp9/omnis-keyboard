@@ -147,20 +147,5 @@ def arm(center, seat):
 
     m -= loft(bevel, [29, 30, 32, 33, 34, 36.5])
 
-    tine = loft(blade, [H0 - 0.08, H0, -5, -4, -3, -2, -1.25, -1, TIP])
-    m += (tine + tine.mirror((0, 1, 0))).translate(origin)
-    # Clip the lower outboard corner of the spring root to clear the foot.
     m -= g.prism(g.section([(23.70, -4.9), (27, -4.9), (27, -3.0), (24.76, -3.0)]), 27.3, 37)
     return g.weld(m)
-
-
-# Keep the root wide and taper both faces along the tilted insertion path.
-def blade(z):
-    x = np.interp(z, [H0, -5, -4, -3, -2, -1, TIP], [4.45, 3.51, 2.68, 1.82, 0.91, -0.06, -0.69])
-    t = np.interp(z, [H0, -5, -4, -3, -2, -1, TIP], [0.95, 1.16, 1.29, 1.30, 1.27, 1.08, 0.91])
-    w = np.interp(z, [H0, -3, TIP], [3.16, 2.84, 2.18])
-    a = np.interp(z, [H0, -1.25, TIP], [1.02, 1.42, 1.330])
-    c = np.interp(z, [-1, TIP], [0.15, 0.38])
-    return g.section(
-        [(x, a + 0.12), (x + 0.24, a), (x + t - c, a), (x + t, a + c * 0.48), (x + t, w), (x, w)]
-    )

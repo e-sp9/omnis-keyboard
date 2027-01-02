@@ -82,7 +82,7 @@ def resolve(kind: str, name: str, *, root: Path | None = None) -> dict:
 BEZELS = ("left_foot", "right_foot")
 UPPER_CASES = ("left_base", "right_base")
 CORNER = ("left_corner_module", "left_encoder_retainer")
-BAYONET = ("right_ball_cup", "right_ball_bezel")
+BAYONET = ("right_ball_cup", "right_ball_bezel", "right_ball_keeper")
 LOCK = ("left_corner_bridge", "left_corner_latch")
 ARACHNE = (*LOCK, "left_wheel_journal", "left_wheel", "left_control_frame", *BAYONET, *manifest.BATTERY, *CORNER, *UPPER_CASES, "left_plate", "right_plate", *BEZELS)
 REINFORCED = (*LOCK, "left_control_frame", *BAYONET, "_base", "_plate", "_foot", "corner_module", "encoder_retainer")
@@ -155,6 +155,36 @@ def slice_stl(stl: Path, work: Path, settings: dict, p, support_audit=False, *, 
     from omnis_case import keycaps
     if stl.stem in keycaps.KINDS:
         return slice_cap(stl, work, settings)
+    if stl.stem == "right_ball_cup" and not support_audit:
+        # Keep the production layer schedule: a uniform 0.2 mm pitch would
+        # omit the first contact of a retaining ledge.
+        import build_3mf as bs
+        from omnis_case import cap_roads, toolpaths
+        from collections import defaultdict
+        from xml.etree import ElementTree as ET
+        bs.build(work, stl.parent, p.insert_hole_d, {stl.stem: bs.CUP_ITEMS[:1]})
+        project=work / (stl.stem + ".3mf")
+        sliced=bs.slice_project(project,work)
+        with zipfile.ZipFile(sliced) as z:
+            cap_roads.check_bed_cycle(z.read("Metadata/plate_1.gcode").decode())
+            plate=ET.fromstring(z.read("Metadata/slice_info.config")).find("plate")
+            data=bs.metadata(plate)
+            if (plate.findall(".//warning") or data["support_used"]!="false" or
+                    json.loads((work/"result.json").read_text())["sliced_plates"][0]["warning_message"]):
+                raise ValueError("Unexpected cup warning or support")
+            layers,feeds=defaultdict(list),defaultdict(list)
+            def collect(label,z,a,b,width,feature,feed):
+                if feature not in ("Prime tower","Brim","Skirt"):
+                    layers[z].append((a,b,width,feature))
+                    feeds[z].append(feed)
+            _, support=toolpaths._segments(z,(),collect=collect)
+            if support:
+                raise ValueError("Cup support")
+            lines=toolpaths.inspect(z,stl.stem,p,stl,roads=(layers,feeds),variable=True)
+        sliced.replace(project)
+        return dict(lines,seconds=int(data["prediction"]),grams=float(data["weight"]),
+                    meters=float(plate.find("filament").get("used_m")),support="false",
+                    support_sections=0,support_interface_sections=0)
     if stl.stem in ("left_control_frame", "left_corner_module"):
         # Keep the variable chamfer layers and the exact production orientation of the pins.
         import build_3mf as bs

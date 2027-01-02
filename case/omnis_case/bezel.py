@@ -330,7 +330,8 @@ def springs(travel=0.0, radial=0.0):
 
 @cache
 def bayonet(travel=0.0, radial=0.0, *, stop=STOP):
-    return g.weld(housing(stop) + springs(travel, radial))
+    from .keeper import lock
+    return lock(g.weld(housing(stop) + springs(travel, radial)))
 
 
 @cache
@@ -431,9 +432,11 @@ def trial(travel=0.0, radial=0.0, *, stop=STOP):
 
 
 def printable():
+    from .keeper import keeper, F
     # Reflect exactly once, as for the assembled right half. The stop
     # correction belongs to print tooling, never to installed geometry.
     return {
+        "right_ball_keeper": keeper().translate((0,0,-F)),
         "right_ball_cup": bayonet(stop=PRINT_STOP).mirror((1, 0, 0)),
         "right_ball_bezel": bezel().translate((0, 0, HEIGHT)).mirror((1, 0, 0)),
     }

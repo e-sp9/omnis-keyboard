@@ -331,6 +331,24 @@ class Paths(unittest.TestCase):
 
 
 class Fit(unittest.TestCase):
+    def test_all_three_keepers_clear_every_right_key(self):
+        stl = ROOT / "stl"
+        _, p, files = manifest.load_set(stl)
+        right = fit.verify(p, stl, files)["case"]["right"]
+        self.assertIn("right_ball_keeper", right["files"])
+        for seat in range(3):
+            for prefix in ("", "edge_"):
+                label = f"{prefix}ball_keeper_{seat}"
+                self.assertEqual(right["comparisons"][label], len(right["keys"]))
+                self.assertEqual(right["overlap_mm3"][label], 0)
+
+    def test_unknown_stl_is_rejected_even_with_a_cap_or_fit_name(self):
+        stl = ROOT / "stl"
+        _, p, files = manifest.load_set(stl)
+        for name in ("right_unknown", "keycap_unknown", "fit_unknown"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                fit.verify(p, stl, files | {name: f"{name}.stl"})
+
     def test_overlap(self):
         a = Manifold.cube((1, 1, 1))
         self.assertAlmostEqual(fit.spacing(a, a.translate((1.25, 0, 0)))[1], 0.25)

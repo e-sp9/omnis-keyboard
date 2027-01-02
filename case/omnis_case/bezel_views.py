@@ -71,7 +71,7 @@ def mounted(h, step=0):
             m = world(bayonet())
         color = materials[k]
         if step == 3:
-            if k not in ("base", "ball_cup", "sensor_chip", "ball_pcb", "foot"):
+            if k not in ("base", "ball_cup", "ball_keeper", "sensor_chip", "ball_pcb", "foot"):
                 continue
             color = {"sensor_chip": "aqua", "ball_pcb": "board"}.get(k, "pla")
         if k == "ball_cup":
@@ -92,7 +92,7 @@ def section(h):
         "八角ベゼルの裏の爪を、カップのばねで円錐受けに引き付ける",
         "橙は一体型のベゼル、青緑はばねを含むカップです。光軸断面の黄はセンサー、緑は基板を示します。",
     )
-    v = {"bezel": local(h["ball_bezel"]), "cup": local(h["ball_cup"])}
+    v = {"bezel": local(h["ball_bezel"]), "cup": local(h["ball_cup"] + h["ball_keeper"])}
     palette = {"cup": "aqua", "bezel": "orange"}
     axis = AX[:, 1]
     y = g.unit(np.cross(xyz(START[0] - 10, 29, 2.6) - C, axis))
@@ -301,6 +301,7 @@ def render(h, renderer, colors, groups, spp):
         if i == 2:
             group = [(h[k], c) for k, c in (("base", "pla"), ("foot", "pla"),
                      ("ball_cup", "pla"), ("ball", "ball"), ("ball_bezel", "pla"))]
+        group.append((world(local(h["ball_keeper"]).translate(tuple(translation))), "aqua"))
         view = [-.4, 1, -.6] if i < 2 else [.75, -1, .32]
         group = [(m.translate((0, 0, 55)).mirror((1, 0, 0)), mat) for m, mat in group]
         if i < 2:

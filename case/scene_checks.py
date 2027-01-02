@@ -23,6 +23,18 @@ def check_items(items, references):
             raise ValueError(f"Expected a single bare part: {name}")
 
 
+def keeper_set(part, cup):
+    """Use three distinct rigid placements of one bare mesh."""
+    from omnis_case import bezel, geom, keeper
+    bare = part.translate((0, 0, keeper.F))
+    pieces = [(f"keeper_{j}", "pla", bezel.world(keeper.installed(bare, j))) for j in range(3)]
+    check_items(pieces, {f"keeper_{j}": bare for j in range(3)})
+    combined = geom.union_all(piece for _, _, piece in pieces)
+    if len(combined.decompose()) != 3 or abs((combined ^ cup).volume()) >= .0005:
+        raise ValueError("Overlapping keeper scene")
+    return combined
+
+
 def loose_parts(p, side):
     """Individual parts in the common assembly frame, before reflecting the right half."""
     parts = {"base": assembly.base_world(p, side), "foot": assembly.foot_world(p, side),

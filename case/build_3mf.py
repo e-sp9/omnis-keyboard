@@ -45,6 +45,8 @@ def battery_parts(side, x, y):
             for part, dx in (("cap", 0), ("roof", 41), ("leaf", 76))]
 
 
+KEEPER = "right_ball_keeper"
+KEEPERS = [(KEEPER, 29, 86 + 11 * i) for i in range(3)]
 PLATES = {
     "01a_left_case": row("left_base"),
     "01b_right_case": row("right_base"),
@@ -62,7 +64,8 @@ PLATES = {
         + row("left_wheel", x=61, y=124) + row("left_encoder_retainer", x=107, y=127) + row("left_wheel_journal", x=141, y=124)
     ),
     # Rear socket changes the bounding box. Keep the old bayonet centre in bed coordinates.
-    "05_right_trackball": row("right_ball_cup", y=129.43916) + row("right_ball_bezel", y=48),
+    "05_right_trackball": row("right_ball_cup", x=90.0002, y=129.43916)
+                          + row("right_ball_bezel", y=48) + KEEPERS,
     **{name: cap_plates.items(name) for name in cap_plates.ROWS},
 }
 
@@ -131,12 +134,13 @@ PROFILE = "Metadata/layer_heights_profile.txt"
 VARIABLE = estimate.UPPER_CASES
 CUPS = ("right_ball_cup",)
 CUP_45C = "right_ball_cup_45C"
-CUP_ITEMS = PLATES["05_right_trackball"][:1]
+TRACKBALL = PLATES["05_right_trackball"]
+CUP_ITEMS = TRACKBALL[:1] + KEEPERS
 
 
 def cup_presets():
     process = walls(CUP_ITEMS) | dict(curr_bed_type=cap_plates.BED, timelapse_type="1", enable_prime_tower="1",
-                   prime_tower_width="18", prime_tower_brim_width="0")
+                   prime_tower_width="8", prime_tower_brim_width="0")
     machine = {k: [v] for k, v in machine_settings(CUPS[0]).items()}
     return process, cap_plates.FILAMENT, machine
 
@@ -172,14 +176,10 @@ def key_presets():
 
 def layer_ranges(part, count=1):
     # BambuStudio uses one-based ordinal object indices for variable layers.
-    from omnis_case.params import HEIGHT, REVEAL
     root = ET.Element("objects")
     bands = ([(.2, 1., .08)],) * count if part == BEZEL else (
-        [(19.6, 20.8, .08)],
-        [(HEIGHT - .4, HEIGHT - REVEAL, .25), (HEIGHT - REVEAL, HEIGHT, .15)],
+        [(17.2, 20.8, .08), (26.4, 37.8, .10)],
     )
-    if part in CUPS:
-        bands = (bands[0] + [(26.4, 36.4, .10)], bands[1])[:count]
     for i, spans in enumerate(bands, 1):
         obj = ET.SubElement(root, "object", id=str(i))
         for lo, hi, step in spans:
@@ -251,6 +251,11 @@ def object_settings(part, values, items=None):
                         outer_wall_speed="30", inner_wall_speed="30",
                         seam_position="aligned" if part == keycaps.FILES["voice"] else "back")
         return {"min_bead_width": "75%", "min_feature_size": "85%"}
+    if part == KEEPER:
+        return dict(outer_wall_line_width="0.42", inner_wall_line_width="0.45",
+                    elefant_foot_compensation="0.018", xy_hole_compensation="0",
+                    outer_wall_speed="30", inner_wall_speed="45", initial_layer_speed="20",
+                    wall_loops="5", brim_type="no_brim", seam_gap="0%")
     if part in CUPS:
         return values | dict(xy_hole_compensation="0.035", elefant_foot_compensation="0.1",
                              outer_wall_line_width="0.59", brim_type="outer_only", brim_width="5",
@@ -273,14 +278,12 @@ def profile(part, items=None):
         return "".join(f"object_id={i}|0;0.2;0.2;0.2;0.2;0.08;1;0.08;1;0.2;{end};0.2\n"
                        for i, end in enumerate(ends, 1)).encode()
     if part in CUPS:
-        from omnis_case.bezel import HEIGHT, DEPTH, REVEAL
         first = ("object_id=1|0;0.2;"
-                 "19.6;0.2;19.6;0.08;20.8;0.08;20.8;0.2;26.4;0.2;26.4;0.1;36.4;0.1\n")
-        if items == CUP_ITEMS:
+                 "17.2;0.2;17.2;0.08;20.8;0.08;20.8;0.2;26.4;0.2;26.4;0.1;37.8000;0.1\n")
+        if len(items) == 1:
             return first.encode()
-        return (first + f"object_id=2|0;0.2;{HEIGHT - .4:.2f};0.2;{HEIGHT - .4:.2f};0.25;"
-                f"{HEIGHT - REVEAL:.2f};0.25;{HEIGHT - REVEAL:.2f};0.15;"
-                f"{HEIGHT};0.15;{HEIGHT};0.2;{HEIGHT + DEPTH:.2f};0.2\n").encode()
+        face = "" if items == CUP_ITEMS else "object_id=2|0;0.2;0.2;0.2;5.2;0.2\n"
+        return (first + face + f"object_id={3 if face else 2}|0;0.2;0.2;0.2;1.4;0.2\n").encode()
     start, end = 54, 75.6360855
     return f"object_id=1|0;0.2;{start};0.2;{start};0.12;{end};0.12\n".encode()
 
@@ -551,8 +554,9 @@ def project_entries(raw, name, items, pilot_d):
         require(items == POWER_PROJECTS[name], "Power plate contents")
         apply_presets(settings, power_presets(items, pilot_d))
         settings.update(wipe_tower_x=["156"], wipe_tower_y=["145"])
-    if name == CUP_45C:
-        require(items == CUP_ITEMS, "Replacement cup contents")
+    if part in CUPS:
+        require(items == {CUP_45C: CUP_ITEMS, "right_ball_cup": CUP_ITEMS[:1],
+                          "05_right_trackball": TRACKBALL}[name], "Trackball contents")
         apply_presets(settings, cup_presets())
         settings.update(wipe_tower_x=["135"], wipe_tower_y=["135"])
     if part == LID:
@@ -691,7 +695,7 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
     storage = part in TRAYS
     require(not corner_45c or items in (CORNER_ITEMS, LATCH_ITEMS), "Corner plate contents")
     require(not power_45c or items in POWER_PROJECTS.values(), "Power plate contents")
-    polyterra = power_45c or caps or storage or items in (KEY_ITEMS, CUP_ITEMS, LID_ITEMS) or corner_45c
+    polyterra = power_45c or caps or storage or items in (KEY_ITEMS, CUP_ITEMS, TRACKBALL, LID_ITEMS) or corner_45c
     for key, value in dict(values, printer_settings_id=estimate.MACHINE, print_settings_id=estimate.PROCESS,
                            filament_settings_id=[cap_plates.MATERIAL if polyterra else estimate.FILAMENT],
                            filament_colour=[cap_plates.CHARCOAL if polyterra else FILAMENT_COLOUR]).items():
@@ -702,7 +706,7 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
         obj, = ET.fromstring(entries[CONFIG]).findall("object")
         require(metadata(obj).keys() == {"name", "extruder"}, "Unexpected tray object overrides")
     if caps or polyterra:
-        if items == CUP_ITEMS:
+        if items in (CUP_ITEMS, TRACKBALL):
             groups = cup_presets()
             require(settings["wipe_tower_x"] == settings["wipe_tower_y"] == ["135"], "Tower position")
         elif power_45c:
@@ -751,6 +755,13 @@ def check_project(path, items, pilot_d=DEFAULT.insert_hole_d, *, corner_45c=Fals
                 and all(Path(obj["name"]).stem in keycaps.KINDS for obj in objects.values()),
                 "Mixed cap objects")
     root = ET.fromstring(entries[MODEL])
+    if part in CUPS:
+        require(items in (CUP_ITEMS, TRACKBALL), "Trackball configuration")
+        for entries_to_count, tag in [(root.findall(".//{*}build/{*}item"), "objectid"),
+                                      (plate.findall("model_instance"), None)]:
+            ids = [item.get(tag) if tag else metadata(item)["object_id"] for item in entries_to_count]
+            require(sum(objects[oid]["name"] == KEEPER + ".stl" for oid in ids) == 3,
+                    "Trackball keeper count")
     counts = Counter()
     offsets = []
     for item, instance, (part, x, y) in zip(root.findall(".//{*}build/{*}item"),
@@ -906,8 +917,8 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False, power_45c=Fals
     variable = host in VARIABLE
     boxes = list(enforcers(host))
     require(info["outside"] == "false" and info["support_used"] == str(bool(boxes)).lower(), "Bed or support")
-    if host == LID:
-        require(not plate.findall(".//warning"), "Battery plate warning")
+    if host in (*CUPS, LID):
+        require(not plate.findall(".//warning"), f"{host} plate warning")
     if host in (*POWER_HOSTS, LID):
         modifier, = ET.fromstring(z.read(CONFIG)).findall("object/part[@subtype='modifier_part']")
         require(LID_SURFACE.items() <= metadata(modifier).items(), "Lost logo modifier")
@@ -943,7 +954,7 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False, power_45c=Fals
     supports = defaultdict(list)
     gcode = z.read("Metadata/plate_1.gcode").decode()
     expected = walls(items, p.insert_hole_d)
-    if items in (KEY_ITEMS, CUP_ITEMS, LID_ITEMS) or corner_45c or power_45c:
+    if items in (KEY_ITEMS, CUP_ITEMS, TRACKBALL, LID_ITEMS) or corner_45c or power_45c:
         from omnis_case import cap_roads
         cap_roads.check_bed_cycle(gcode)
         expected.update(hot_plate_temp="45", hot_plate_temp_initial_layer="45",
@@ -969,7 +980,7 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False, power_45c=Fals
     tower = defaultdict(list)
 
     def collect(label, level, a, b, width, feature, feed):
-        if feature == "Prime tower" and (items in (KEY_ITEMS, CUP_ITEMS) or corner_45c or power_45c or host == LID):
+        if feature == "Prime tower" and (items in (KEY_ITEMS, CUP_ITEMS, TRACKBALL) or corner_45c or power_45c or host == LID):
             tower[level].append((a, b, width, feature))
             return
         if feature == "Brim":
@@ -1021,7 +1032,7 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False, power_45c=Fals
     else:
         require(not boxes, "Missing local support")
         audit = estimate.verify_support(z, **estimate.support_options(part for part, _, _ in items))
-    if power_45c or corner_45c or items == CUP_ITEMS or host == LID:
+    if power_45c or corner_45c or host in CUPS or host == LID:
         from omnis_case import layer_support
         require(tower and all(130 < pt[1] < 175 and 5 < pt[0] < 175
                               for lines in tower.values() for a, b, *_ in lines for pt in (a, b)), "Tower clearance")
@@ -1053,7 +1064,9 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False, power_45c=Fals
         audit.update(battery_logo_checks.first_layer(layers[.2]))
     if host in CUPS:
         from omnis_case import bezel_roads
-        audit["bayonet"] = bezel_roads.audit(objects, supports, brim, gcode)
+        from check import load_manifold
+        cup = load_manifold(stl / "right_ball_cup.stl")[1].mirror((1, 0, 0))
+        audit["bayonet"] = bezel_roads.audit(objects, supports, brim, gcode, cup)
     if host.endswith("_plate"):
         from omnis_case import layer_support, plate_audit
         contact = layer_support.contact(layers)
@@ -1078,7 +1091,7 @@ def inspect_plate(z, items, offsets, p, stl, *, corner_45c=False, power_45c=Fals
         lines = toolpaths.inspect(z, part, p, stl / f"{part}.stl", roads=(layers, feeds), variable=variable or host in (*CUPS, BEZEL))
         from omnis_case.layer_audit import roads as audit_layers
         from check import load_manifold
-        body = load_manifold(stl / f"{part}.stl")[1] if variable or host == BEZEL else None
+        body = load_manifold(stl / f"{part}.stl")[1] if variable or host in (*CUPS, BEZEL) else None
         lines.update(audit_layers(layers, body))
         if items == CORNER_ITEMS:
             import pin_fit
@@ -1187,7 +1200,8 @@ def verify_plate(args):
         return name, results, summary
     with zipfile.ZipFile(sliced) as archive:
         with archive.open("Metadata/plate_1.gcode") as code:
-            require(any(re.match(rb"M190 S65(?:;|\s|$)", line) for line in code), f"{name}: expected M190 S65")
+            target = 45 if items == TRACKBALL else 65
+            require(any(re.match(rb"M190 S%d(?:;|\s|$)" % target, line) for line in code), f"{name}: expected M190 S{target}")
     with zipfile.ZipFile(sliced) as z:
         results, summary = inspect_plate(z, items, offsets, p, stl)
         negative_controls(path, items, offsets, p, z.read("Metadata/plate_1.gcode").decode(), stl)
@@ -1480,7 +1494,7 @@ def right_controls(path, host, offsets):
                     count = sum(roof_audit.bends(layers[h], layers[prev])
                                 for prev, h in zip(heights, heights[1:]) if h >= 45)
                 elif key == "layer_profile":
-                    count = sum(z not in layers for z in (1.45, 19.68, 19.76))
+                    count = sum(z not in layers for z in (17.28, 19.68, 19.76))
                 else:
                     count = int(not any(r[3] == "Brim" for r in layers[.2]))
         require(count, f"Missed negative control {path.stem} {key}")
@@ -1588,7 +1602,7 @@ def render_preview(folder, readme, output):
             draw = ImageDraw.Draw(image)
             # Keep the model label and make room for the total beside the printer label.
             draw.rectangle((400, 0, image.width, 65), fill=image.getpixel((0, 0)))
-            draw.text((669, 39), "A1 mini  /  180 x 180 mm  /  PLA Basic  +  PolyTerra (06)",
+            draw.text((669, 39), "A1 mini  /  180 x 180 mm  /  PLA Basic  +  PolyTerra (05, 06)",
                       font=ImageFont.load_default(18), fill="#193344", anchor="mm")
             draw.text((1137, 39), f"Total    {duration}    {weight} g",
                       font=ImageFont.load_default(20), fill="#193344", anchor="mm")
@@ -1739,7 +1753,7 @@ def main():
     options.add_argument("--left-corner-keys-45c", nargs="?", const=True, help=argparse.SUPPRESS)
     options.add_argument("--left-corner-keycaps-45c", type=Path, help="build and audit Voice and Macro at 45 °C")
     options.add_argument("--left-upper-latch-45c", type=Path, help="build and slice all four upper latch parts at 45 °C")
-    options.add_argument("--right-ball-cup-45c", type=Path, help="build and audit one cup on Smooth PEI at 45 °C")
+    options.add_argument("--right-ball-cup-45c", type=Path, help="build and audit the cup and three keepers on Smooth PEI at 45 °C")
     options.add_argument("--left-corner-45c", type=Path, help="build and slice 04a on Smooth PEI at 45 °C")
     options.add_argument("--left-battery-cap-45c", type=Path, help="build and audit the left lid on Smooth PEI at 45 °C")
     options.add_argument("--rear-power-45c", type=Path, help="directory for both bottoms, slider pair and test at 45 °C")
@@ -1761,7 +1775,7 @@ def main():
     # --keycap-tray can consume the single STL emitted by build.py --keycap-tray.
     reference = STL if args.keycap_tray and not (stl / manifest.NAME).exists() else stl
     _, p, files = manifest.load_intact_set(reference, None, None)
-    fingerprints = {3.22: "2a516f177bb4", 3.24: "069da40edd46", 3.25: "b7deb8258821"}
+    fingerprints = {3.22: "4c046b25a50c", 3.24: "9c9e0ad9613e", 3.25: "ad65064797f3"}
     require(manifest.fingerprint(reference, files) == fingerprints.get(p.insert_hole_d),
             f"Unexpected {manifest.MODEL} STL fingerprint or pilot diameter")
     if p.insert_hole_d != DEFAULT.insert_hole_d:

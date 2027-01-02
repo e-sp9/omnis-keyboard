@@ -36,8 +36,8 @@ def test_release():
 
 def test_variable_layers():
     schedules = pf.schedules()
-    for key, a, b in [(pf.bs.BEZEL, .2, .28), ("right_ball_cup", 19.6, 19.68),
-                      ("right_ball_bezel", 1.2, 1.45), ("right_ball_bezel", 1.45, 1.6)]:
+    for key, a, b in [(pf.bs.BEZEL, .2, .28), ("right_ball_cup", 17.2, 17.28),
+                      ("right_ball_bezel", 1.2, 1.4), ("right_ball_bezel", 1.4, 1.6)]:
         assert any(lo == a and hi == b for lo, hi, _ in pf.layers(solid(key), *schedules[key]))
 
 
