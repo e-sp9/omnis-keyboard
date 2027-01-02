@@ -91,9 +91,9 @@ class PublishedGuides(unittest.TestCase):
 
     def test_plate_weight_limit(self):
         name = "05_right_trackball"
-        for grams in (19.44, 19.46):
+        for grams in (21.73, 21.75):
             estimate.verify_plate_estimate(name, self.plate(grams=grams), self.case)
-        for grams in (19.439999, 19.460001, 19.47, float("nan")):
+        for grams in (21.729999, 21.750001, 21.76, float("nan")):
             with self.subTest(grams=grams), self.assertRaisesRegex(ValueError, "0.01 g"):
                 estimate.verify_plate_estimate(name, self.plate(grams=grams), self.case)
 
@@ -107,8 +107,8 @@ class PublishedGuides(unittest.TestCase):
 
     def test_filament_limits(self):
         name = "05_right_trackball"
-        for field, limits, outside in (("length_mm", (6417.82, 6418.82), (6417.81, 6418.83)),
-                                       ("volume_raw", (15436.63, 15439.13), (15436.62, 15439.14))):
+        for field, limits, outside in (("length_mm", (6899.59, 6900.59), (6899.58, 6900.60)),
+                                       ("volume_raw", (16595.41, 16597.91), (16595.40, 16597.92))):
             for value in limits:
                 with self.subTest(field=field, value=value):
                     estimate.verify_plate_estimate(name, self.plate(**{field: value}), self.case)
@@ -120,12 +120,12 @@ class PublishedGuides(unittest.TestCase):
         name = "05_right_trackball"
         summary = self.plate()
         for field, value in (("project", "changed"), ("slicer", "other"),
-                             ("layers", 241), ("grams", 19.46), ("total", 4483.99),
+                             ("layers", 272), ("grams", 21.75), ("total", 5816.99),
                              ("travel", -1), ("travel", float("nan")), ("travel", None)):
             changed = dict(summary, timing={**summary["timing"], field: value})
             with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                 estimate.verify_plate_estimate(name, changed, self.case)
-        for old, new in (("01:14:44", "01:14:45"), ("19.45", "19.46")):
+        for old, new in (("01:36:57", "01:36:58"), ("21.74", "21.75")):
             with self.subTest(old=old), self.assertRaises(ValueError):
                 estimate.verify_plate_estimate(name, summary, self.case.replace(old, new))
         del summary["timing"]
@@ -134,15 +134,15 @@ class PublishedGuides(unittest.TestCase):
 
     def test_travel_breakdown(self):
         name = "05_right_trackball"
-        summary = dict(seconds=4490, grams=19.45)
+        summary = dict(seconds=5823, grams=21.74)
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            plate = dict(total_predication=4490.16, feature_type_times={"Travel": 1344.43})
+            plate = dict(total_predication=5823.97, feature_type_times={"Travel": 2034.89})
             (work / "result.json").write_text(json.dumps({"sliced_plates": [plate]}))
             (work / "plate_1.gcode").write_text(
-                "; HEADER_BLOCK_START\n; BambuStudio 02.09.02.65\n; total layer number: 242\n"
-                "; total filament length [mm] : 6418.32\n; total filament volume [cm^3] : 15437.88\n"
-                "; total filament weight [g] : 19.45\n")
+                "; HEADER_BLOCK_START\n; BambuStudio 02.09.02.65\n; total layer number: 273\n"
+                "; total filament length [mm] : 6900.09\n; total filament volume [cm^3] : 16596.66\n"
+                "; total filament weight [g] : 21.74\n")
             estimate.verify_plate_estimate(name, summary, self.case, work=work)
             timing = estimate.plate_timing(estimate.HERE / "3mf" / f"{name}.3mf", work)
         estimate.verify_plate_estimate(name, dict(summary, timing=timing), self.case)

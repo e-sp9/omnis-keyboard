@@ -202,11 +202,12 @@ def main() -> None:
         size = back.bounds[1] - back.bounds[0]
         print(f"  {name}.stl  {size[0]:.1f} × {size[1]:.1f} × {size[2]:.1f} mm  "
               f"{back.volume / 1000:.1f} cm³  閉じた形")
+    if not only_base:
+        write_tray(args.out)
     manifest.record(args.out, {f"{name}.stl": p for name in todo})
     print(f"寸法と版の記録: {args.out / manifest.NAME}")
     if not only_base:
         print("一式の指紋", manifest.fingerprint(args.out, {k: f"{k}.stl" for k in todo}))
-        write_tray(args.out)
     if only_base:
         print(f"確かめるには: check.py --stl {args.out} {manifest.tag_options(tag)}")
 

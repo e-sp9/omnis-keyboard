@@ -14,7 +14,7 @@
     layout   プレートを平らに置いて真上から
     foam     左右のプレート裏とボトムベースに置いたフォーム
     bezel    八角ベゼルの取付・断面・清掃
-    parts    造形部品30種類の一覧。キャップは支えを外した状態
+    parts    造形部品31種類の一覧。キャップは支えを外した状態
     sections 内部、配線、断面と電池交換
     battery  電池の交換手順と電池室の断面
     ears     左エンコーダーの組み立て順と断面
@@ -91,7 +91,7 @@ MATERIALS = {
 }
 
 GROUP_MATERIAL = {
-    **dict.fromkeys(("plate", "base", "foot", "ball_cup", "ball_bezel", "caps", "voice_cap", "wheel",
+    **dict.fromkeys(("plate", "base", "foot", "ball_cup", "ball_bezel", "ball_keeper", "caps", "voice_cap", "wheel",
                      "slider", "control_frame", "corner_module", "saddle", "journal", "clamps", "corner_bridge", "corner_latch", "click_caps"), "pla"),
     **dict.fromkeys(("switch_upper", "switch_lower", "switch_pins", "switch_leg", "stems", "sockets",
                      "sensor_chip", "encoder", "encoder_leads", "corner_sockets", "corner_switch", "corner_legs"), "switch"),
@@ -232,12 +232,18 @@ def check_exploded(p, stl, files):
     from omnis_case import fixture_checks, left_checks
 
     for side, pose in (("left", left_checks.pose), ("right", fixture_checks.pose_parts)):
-        exploded_items(p, side, pose(p, stl, files, load_manifold))
+        h = pose(p, stl, files, load_manifold)
+        exploded_items(p, side, h)
+        if side == "right":
+            scene_checks.keeper_set(load_manifold(stl / files["right_ball_keeper"])[1], h["ball_cup"])
 
 
 def populated(p, side, **kw):
     from omnis_case import battery, battery_checks, fasteners, rear
     h = assembly.half(p, side, **kw)
+    if side == "right":
+        from omnis_case import bezel, keeper
+        h["ball_keeper"] = bezel.world(keeper.assembly(keeper.keeper()))
     h["foot"] += battery.lid(side) + battery.roof() + battery_checks.bent(battery_checks.catch()(0) + .00005)
     h["battery"] += battery.screws() + geom.union_all(battery.contacts().values())
     frame = fasteners.rear_frame(p, assembly.layout(p, side))
@@ -473,11 +479,11 @@ def layout(p: Params, spp: int | None = None) -> Image.Image:
             ("right", "右コーナー　55 mmトラックボール"),
         )
     ):
-        h = assembly.half(p, side)
+        h = populated(p, side) if side == "right" else assembly.half(p, side)
         r, origin = shell.ball_cup_frame(p, assembly.layout(p, side))
         names = (
             ("corner_module", "control_frame", "wheel", "journal", "voice_cap", "click_caps", "corner_switch", "encoder")
-            if side == "left" else ("ball_cup", "ball_bezel", "ball")
+            if side == "left" else ("ball_cup", "ball_keeper", "ball_bezel", "ball")
         )
         closeup = [(k, GROUP_MATERIAL[k], h[k]) for k in names]
         centre = sum(_box(closeup)) / 2
@@ -620,6 +626,7 @@ def parts_sheet(p: Params, spp: int | None = None, *, stl=HERE / "stl", files=No
         "foot": "ボトムベース",
         "ball_cup": "ボールカップ",
         "ball_bezel": "八角ベゼル",
+        "ball_keeper": "支持球カバー ×3",
         "wheel": "スクロールドラム",
         "wheel_journal": "ドラム手前の軸受",
         "corner_module": "操作モジュール",
@@ -642,6 +649,8 @@ def parts_sheet(p: Params, spp: int | None = None, *, stl=HERE / "stl", files=No
     for i, (name, material, piece) in enumerate(items):
         row, col = divmod(i, 4)
         x, y = col * 400, row * 320
+        if name == "right_ball_keeper":
+            piece = geom.union_all(piece.translate((0, y, 0)) for y in (-9, 0, 9))
         bounds = np.array(piece.bounding_box()).reshape(2, 3)
         piece = piece.translate((0, 0, -bounds[0, 2]))
         centre = bounds.mean(0) - [0, 0, bounds[0, 2]]

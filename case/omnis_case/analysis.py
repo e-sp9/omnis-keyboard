@@ -133,6 +133,9 @@ def mass_and_cg(p: Params, side: str, loose: bool = False) -> tuple[float, np.nd
             items.append((vol * density, c))
     if side == "right":
         from . import bezel
+        from . import keeper
+        center, volume = centroid(bezel.world(keeper.assembly(keeper.keeper())))
+        items.append((volume * PLA, center))
         # Three 3 mm bearings at assumed zirconia density 6 g/cm³.
         for u in bezel.SEATS:
             items.append((.006 * 4 * math.pi * bezel.SEAT_R**3 / 3, bezel.R @ (bezel.C + 29 * u) + bezel.O))

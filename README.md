@@ -37,7 +37,7 @@ Omnisは、右手でトラックボールを転がしながら、左手でクリ
 | --- | --- |
 | ケースの外寸（片側） | 幅110.5 × 奥行き99.5 × 高さ82.45 mm。アッパーケース、スイッチプレート、ボトムベースを組み合わせた寸法で、キーキャップとゴム足を除く |
 | 傾き | 左右50°、前後0°で固定 |
-| 推定質量 | V1を含む40個を取り付けた場合は左423.71 g、右433.31 g（旧型は左422.29 g、右431.85 g）。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足、フォームを除く |
+| 推定質量 | V1を含む40個を取り付けた場合は左423.71 g、右432.97 g（旧型は左422.29 g、右431.51 g）。基板のモデル、スイッチ、ウエイト、右の球を含む。電池と交換機構、締結金具、ゴム足、フォームを除く |
 | 熱圧入インサートとネジ | uxcellのM2 × 長さ3.0 mm × 外径3.5 mmを33個、M2×5を26本、M2×6を15本使います。ネジの有効なかかりは最短1.90 mm（4.75山）です。電池受けの8本だけはM2×5を樹脂に直接ねじ込みます。[ネジの本数と組み立て方](case/README.md#ネジと熱圧入インサート) |
 | キースイッチ | Kailh Choc V2を40個 |
 | ファームウェア | Rustと[RMK](https://github.com/rmk-rs/rmk)を使用。キー入力、接続先の切り替え、トラックボール、スクロール、電源監視などを実装。実機での動作は未確認 |
@@ -48,8 +48,8 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)のうち01a〜06を各1回、計12枚印
 
 次の表はBambuStudio 02.09.02.65で実際にスライスした見積もりです。ノズル径は0.4 mmです。同じ3MFでもスライスし直すとノズルの移動経路によって時間が変わります。実際の造形時間と使用量は環境によって変わります。
 
-- 01a〜05の11枚はBambu PLA Basicを使い、`Textured PEI Plate` を65 °Cに設定します。
-- 06のキーキャップはPolymaker Panchroma Matte PLAを使います。フィラメント設定は `PolyTerra PLA @BBL A1M`、プレートは `Smooth PEI Plate / High Temp Plate` を選び、ベッド温度は初層から最後まで45 °Cにします。[積層ピッチと支えの外し方](case/README.md#キーキャップの印刷と支えの外し方)も確認してください。
+- 01a〜04cの10枚はBambu PLA Basicを使い、`Textured PEI Plate` を65 °Cに設定します。
+- 05のトラックボール部品と06のキーキャップはPolymaker Panchroma Matte PLAを使います。フィラメント設定は `PolyTerra PLA @BBL A1M`、プレートは `Smooth PEI Plate / High Temp Plate` を選び、ベッド温度は初層から最後まで45 °Cにします。[積層ピッチと支えの外し方](case/README.md#キーキャップの印刷と支えの外し方)も確認してください。
 
 | 3MF | 造形する部品 | 壁の周数・生成方法 | 時間（時:分:秒） | 重さ（g） |
 | --- | --- | --- | ---: | ---: |
@@ -63,9 +63,9 @@ Bambu Lab A1 mini用の[3MF](case/3mf/)のうち01a〜06を各1回、計12枚印
 | [04a_left_corner_module.3mf](case/3mf/04a_left_corner_module.3mf) | 左操作モジュール | 5・Arachne（上下各7層）  | 01:01:04 | 18.60 |
 | [04b_left_corner_bezel.3mf](case/3mf/04b_left_corner_bezel.3mf) | 左の八角枠 | 5・Arachne  | 00:26:04 | 3.58 |
 | [04c_small_parts.3mf](case/3mf/04c_small_parts.3mf) | ドラム・手前の軸受・エンコーダー押さえ・背当て板・かんぬき・固定部品・電源スライダー | 2・Classic | 01:02:03 | 17.12 |
-| [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップと八角ベゼル | 5・Arachne | 01:14:44 | 19.45 |
+| [05_right_trackball.3mf](case/3mf/05_right_trackball.3mf) | 右のボールカップ、八角ベゼル、支持球カバー3個 | 5・Arachne | 01:36:57 | 21.74 |
 | [06_keycaps.3mf](case/3mf/06_keycaps.3mf) | キーキャップ6種類40個（音声入力・マクロを含む） | 24・Arachne  | 08:21:49 | 66.95 |
-| **合計** | **12枚** | | **26:13:36** | **452.97** |
+| **合計** | **12枚** | | **26:35:49** | **455.26** |
 
 03cの左電池蓋の外面に `OMNIS` の刻印があります。無印の蓋も引き続き使えます。刻印を加えたい場合は `case/` で `python build_3mf.py --left-battery-cap-45c "$OMNIS_SCRATCH/left_battery_cap_45C.3mf"` を実行し、[左の電池蓋だけを印刷](case/README.md#左の電池蓋だけを印刷する)してください。全層45 °Cで14分01秒、3.38 gが目安です。
 
@@ -90,10 +90,12 @@ python build_3mf.py --left-corner-45c "$OMNIS_SCRATCH/04a_left_corner_module_45C
 
 04cの表には既定の壁設定を示しました。背当て板とかんぬきはArachneで5周、ドラムと手前の軸受はArachneで4周、ドラムの底面は16層、エンコーダー押さえはArachneで5周です。04bの八角枠は窓の面取りに合わせて積層ピッチを変えています。[部品ごとの設定](case/README.md#プレートごとの注意点)を保って造形してください。
 
-<details>
-<summary>STL全30種類の必要数と1個あたりの見積もり</summary>
+[支持球とカバーの取り付け方](case/README.md#支持球とカバーを取り付ける)も確認してください。直径3 mmの支持球を座に載せ、カバーの窓を球に合わせます。ピンセットで中央の舌だけを持ち上げ、53°回して舌を戻します。外すときは舌を持ち上げて逆に回します。奥の左右では回転方向が逆です。
 
-[部品一覧](case/preview/parts.jpg)の一式の指紋は `2a516f177bb4` です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
+<details>
+<summary>本体STL全31種類の必要数と1個あたりの見積もり</summary>
+
+[部品一覧](case/preview/parts.jpg)の一式の指紋は `4c046b25a50c` です。本体31点と保管プレートを合わせて公開STLは32点です。下表は各部品を単独でスライスした値です。アッパーケースにはサポートを付けず、キーキャップには専用の支えを付けました。1台分の所要時間と材料には上の3MFの合計を使ってください。
 
 | STL | 必要数 | 設定 | 1個の時間（時:分:秒） | 1個の重さ（g） |
 | --- | ---: | --- | ---: | ---: |
@@ -113,8 +115,9 @@ python build_3mf.py --left-corner-45c "$OMNIS_SCRATCH/04a_left_corner_module_45C
 | [`left_corner_clamp.stl`](case/stl/left_corner_clamp.stl) | 2 | 標準（既定） | 00:08:07 | 0.30 |
 | [`left_corner_bridge.stl`](case/stl/left_corner_bridge.stl) | 1 | 壁ループ5 ＋ Arachne | 00:13:59 | 2.50 |
 | [`left_corner_latch.stl`](case/stl/left_corner_latch.stl) | 1 | 壁ループ5 ＋ Arachne | 00:13:30 | 0.66 |
-| [`right_ball_cup.stl`](case/stl/right_ball_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 00:50:10 | 15.07 |
+| [`right_ball_cup.stl`](case/stl/right_ball_cup.stl) | 1 | 壁ループ5 ＋ Arachne | 01:28:06 | 17.99 |
 | [`right_ball_bezel.stl`](case/stl/right_ball_bezel.stl) | 1 | 壁ループ5 ＋ Arachne | 00:13:32 | 3.50 |
+| [`right_ball_keeper.stl`](case/stl/right_ball_keeper.stl) | 3 | 壁ループ5 ＋ Arachne | 00:06:57 | 0.15 |
 | [`left_battery_cap.stl`](case/stl/left_battery_cap.stl) | 1 | 壁ループ4 ＋ Arachne | 00:13:02 | 3.11 |
 | [`left_battery_roof.stl`](case/stl/left_battery_roof.stl) | 1 | 壁ループ4 ＋ Arachne | 00:43:03 | 7.73 |
 | [`left_battery_leaf.stl`](case/stl/left_battery_leaf.stl) | 1 | 壁ループ4 ＋ Arachne | 00:07:12 | 0.24 |

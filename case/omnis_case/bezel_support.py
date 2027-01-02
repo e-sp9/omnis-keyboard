@@ -67,8 +67,31 @@ def layer(roads, below, threshold, runs):
     normal /= np.linalg.norm(normal, axis=1)[:, None]
     w = np.array([r[2] for r in walls])[idx]
     ratio = contact_width(xy, normal[idx], w, below) / w
+    # At a multi-perimeter ledge, audit the transverse bearing width of
+    # the connected wall. A floating edge cannot borrow support through
+    # a gap. Keep testing the outer road independently for dry runs.
+    weak = np.flatnonzero(ratio < threshold - 1e-8)
+    if len(weak):
+        span = normal[idx[weak]] * 1.2
+        cuts = sh.linestrings(np.stack([xy[weak]-span, xy[weak]+span], axis=1))
+        section = sh.intersection(cuts, roof_audit.ink([r for r in roads if "wall" in r[3].lower()]))
+        pieces, origin = sh.get_parts(section, return_index=True)
+        attached = (sh.length(pieces) > 1e-8) & (sh.distance(pieces, sh.points(xy[weak][origin])) < 1e-7)
+        pieces = pieces[attached]
+        width = sh.length(pieces)
+        projected = sh.length(sh.intersection(pieces, roof_audit.ink(below)))
+        ratio[weak[origin[attached]]] = projected / width
+    # An overhanging hairpin can double back on itself. Its maximum
+    # unsupported reach is the diameter of the span, including endpoints.
+    def reach(span):
+        from scipy.spatial.distance import pdist
+        p = np.vstack([xy[span] - ds[span,None] * (b-a)[idx[span]] /
+                       np.linalg.norm((b-a)[idx[span]],axis=1)[:,None]/2,
+                       xy[span] + ds[span,None] * (b-a)[idx[span]] /
+                       np.linalg.norm((b-a)[idx[span]],axis=1)[:,None]/2])
+        return pdist(p).max()
     longest = max(
-        (ds[span].sum() for span in runs(ratio < threshold - 1e-8, idx, a, b)),
+        (reach(span) for span in runs(ratio < threshold - 1e-8, idx, a, b)),
         default=0.0,
     )
     return float(longest), float(ratio.min())

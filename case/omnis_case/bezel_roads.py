@@ -22,7 +22,7 @@ def face_beads(layers, part):
     edge = g.grow(aperture(), 0.4).to_polygons()[0]
     points = sh.points((edge + np.roll(edge, 1, axis=0)) * [-0.5, 0.5])
     step = sorted(layers)[sorted(layers).index(height) - 1]
-    assert np.isclose(height - step, REVEAL)
+    assert np.isclose(height - step, .2)
     for z in (step, height):
         ink = roof_audit.ink(layers[z])
         assert np.all(sh.covers(ink, points) == (z == step))
@@ -218,8 +218,8 @@ def ceiling_check(part, layers, supports, feeds, brim):
         else:
             failures.append("no outer brim")
         z = np.array(levels[1:])
-        height = np.where((z > 19.6) & (z <= 20.8), 0.08, 0.20)
-        from .rear_seat import TOP
+        height = np.where((z > 17.2) & (z <= 20.8), 0.08, 0.20)
+        from .keeper import TOP
         height = np.where(z > 26.4, .10, height)
         if abs(max(levels) - TOP) > .001 or not np.allclose(
             np.diff(levels), height
@@ -389,14 +389,38 @@ def layer_contact(layers):
     return contact["minimum"][0]
 
 
-def audit(objects, supports, brim, gcode):
+def travel_check(objects, gcode):
+    import re
+    levels = {round(float(z), 4) for z in re.findall(r"^; Z_HEIGHT: (.+)$", gcode, re.M)}
+    flat = defaultdict(list)
+    for _, z, _, _, _, _, a, b, args, _ in ceiling.moves(gcode):
+        if a[:2] != b[:2] and args.get("E", 0) <= 0 and z >= 8 and max(a[2], b[2]) <= z+.001:
+            flat[z].append((a[:2], b[:2]))
+    for part, _, roads, _ in objects.values():
+        roof_audit.require(set(roads) == {z for z in levels if z <= max(roads)}, f"Empty layer in {part}")
+    for z, moves in flat.items():
+        walls = [np.array(r[:2])+offset for _, offset, roads, _ in objects.values()
+                 for r in roads.get(z, ()) if "wall" in r[3].lower()]
+        if walls:
+            tree = sh.STRtree(sh.linestrings(walls))
+            roof_audit.require(not tree.query(sh.linestrings(moves), predicate="crosses").size,
+                               f"High unlifted wall crossing at {z}")
+
+
+def audit(objects, supports, brim, gcode, cup_solid):
+    travel_check(objects, gcode)
     from .bezel_checks import sliced_mechanics
 
     roof_audit.require(not any(z>=8 and d>1 for z,d in ceiling.flat_travel(gcode)), "High flat travel")
     labels = {label: (part, origin) for label, (part, origin, *_) in objects.items()}
     paths = profile_paths(gcode, labels)
     cup_layers, = [layers for part, _, layers, _ in objects.values() if part == CUP]
-    clips, seats = ceramic_roads.clips(cup_layers)
+    from . import keeper_roads, ceramic_checks, bezel
+    keepers = [roads for name, _, roads, _ in objects.values() if name == "right_ball_keeper"]
+    roof_audit.require(len(keepers) == 3, "keeper count")
+    centers, lock = keeper_roads.audit(cup_layers, keepers, cup_solid)
+    seats = list(ceramic_checks.focus(centers, bezel.p))
+    keeper_reports = []
     positions = [position for _, position, _, _ in seats]
     parts = {}
     for part, origin, layers, feeds in objects.values():
@@ -406,6 +430,11 @@ def audit(objects, supports, brim, gcode):
         roof_audit.require(stats["passed"] and air["passed"], str(stats["failures"] + air["failures"]))
         parts[part] = dict(min_contact=layer_contact(layers), layers=len(layers), air_mm=air["total_mm"],
                            weak_mm=stats["longest_weak"]["weak_mm"])
+        if part == "right_ball_keeper":
+            report = parts.pop(part)
+            report["worst_column"] = ceramic_roads.column_stress(layers)
+            keeper_reports.append(report)
+            continue
         clearance = ceramic_roads.gaps(layers, part == FACE, positions)
         parts[part]["sphere_gaps"] = clearance
         roof_audit.require(min(clearance["worst_mm"]) > 0, f"Locked pinch: {part} {clearance}")
@@ -413,7 +442,7 @@ def audit(objects, supports, brim, gcode):
             parts[part]["worst_column"] = ceramic_roads.column_stress(layers)
             roof_audit.require(min(clearance["seated_mm"] + clearance["raised_mm"]) >= RIM_MIN,
                                f"Socket rim too close: {clearance}")
-            parts[part]["clips"] = clips
+            parts[part].update(lock, keepers=keeper_reports)
             parts[part]["focus_mm"] = [[lens, pcb] for _, _, lens, pcb in seats]
             parts[part]["brim_gap_mm"] = stats["brim_gap_mm"]
             roof_audit.require(stats["brim_gap_mm"] < .25, "Cup brim too far away")

@@ -35,16 +35,6 @@ class CeramicTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "rim clearance"):
             check.inspect(self.cup + ridge, self.face, cad.p)
 
-    def test_missing_capture(self):
-        cut = self.at_center(cad.box(1, 3.2, -1, .1, .3, 1.5))
-        with self.assertRaisesRegex(ValueError, "clip"):
-            check.inspect(self.cup - cut, self.face, cad.p)
-
-    def test_welded_spring(self):
-        tie = self.at_center(cad.box(2.5, 4.2, -.25, .5, -2, -1))
-        with self.assertRaisesRegex(ValueError, "clip"):
-            check.inspect(self.cup + tie, self.face, cad.p)
-
     def test_back_edge_pinches_only_with_lift(self):
         # A narrow ledge is clear at normal seating. Only the positive
         # tolerance stack should reveal the collision at maximum diameter.
@@ -122,16 +112,6 @@ class CeramicTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stop torque"):
             check.equilibrium(stops, np.array([0., 1., 0.]), .47, socket_mu=0.)
 
-    def test_clogged_release_slot(self):
-        tie = self.at_center(cad.box(-.9, .9, 1.4, 2, 2, 3))
-        with self.assertRaisesRegex(ValueError, "removal pin"):
-            check.inspect(self.cup + tie, self.face, cad.p)
-
-    def test_slot_fits_thin_pin_only(self):
-        lip = self.at_center(cad.box(.24, .7, 1.25, 1.75, 1.2, 2))
-        with self.assertRaisesRegex(ValueError, "removal pin"):
-            check.inspect(self.cup + lip, self.face, cad.p)
-
     def test_unsupported_short_inner_road(self):
         road = [(np.array([0., 0.]), np.array([.13, 0.]), .35, "Inner wall")]
         below = [(np.array([0., .25]), np.array([.13, .25]), .35, "Inner wall")]
@@ -143,37 +123,6 @@ class CeramicTest(unittest.TestCase):
         inverse, fibers = roads.section_properties(sh.box(4, -2, 6, -1))
         self.assertAlmostEqual(inverse[0, 0], 1.5)
         self.assertAlmostEqual(abs(fibers[:, 0]).max(), 1.5)
-
-    def test_tolerance_limits(self):
-        def spring(x, width):
-            return roads.clip_response([(-ceramic.LENGTH, .9, sh.box(x, -.90, x + width, -.33))])
-
-        with self.assertRaisesRegex(ValueError, "play"):
-            spring(1.42, 1.6)
-        with self.assertRaisesRegex(ValueError, "weak capture"):
-            spring(1.39, 1.6)
-        with self.assertRaisesRegex(ValueError, "clip strain"):
-            spring(1.28, 2.)
-        limits = roads.solid_clips(self.cup)
-        self.assertGreaterEqual(limits["seated_N"][0], .10)
-        self.assertGreater(limits["preload_mm"][0], 0)
-        self.assertLessEqual(limits["strain_pct"][1], .70)
-
-    def test_split_gauge_backbone(self):
-        for z, count in [(12, 2), (30, 4)]:
-            with self.subTest(z=z):
-                self.split_at(z, count)
-
-    def split_at(self, z, count):
-        leaves = [p.buffer(.68) for p in roads.leaf_points(z)]
-        self.assertEqual(len(leaves), count)
-        body = sh.box(-30, 4, 30, 8)
-        self.assertEqual(roads.gauge_backbone(sh.union_all([body, *leaves]), z), 1)
-        with self.assertRaisesRegex(ValueError, "separate gauge"):
-            roads.gauge_backbone(sh.union_all([body - sh.box(-1, 3, 1, 9), *leaves]), z)
-        with self.assertRaisesRegex(ValueError, "leaf"):
-            roads.gauge_backbone(sh.union_all([body, *leaves[1:]]), z)
-
 
 if __name__ == "__main__":
     unittest.main()

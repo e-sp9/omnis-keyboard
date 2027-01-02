@@ -25,6 +25,38 @@ def wall_samples(body, points, normals, z):
             yield float(angle)
 
 
+def braced(body, point, normal, z):
+    """Distinguish a short rib between cheeks or a low boss on a foot
+    from a free-standing wall. Probe through the STL perpendicular to
+    the road. A remote solid across a slot cannot serve as a brace.
+    """
+    q=np.r_[point,z]
+    n=np.r_[normal,0.]
+    if len(body.ray_cast(q, q+200*n)) % 2 == 0:
+        return False
+    tangent=np.cross(n,[0,0,1])
+    down=np.array([0.,0.,-1.])
+    def reach(along):
+        for distance in np.arange(.05,1.71,.05):
+            v=q+along*distance
+            if body.ray_cast(q,v):
+                break
+            hits=body.ray_cast(v-2*n,v+2*n)
+            edges=[(h.position-v)@n for h in hits]
+            if min((d for d in edges if d>0), default=2)-max((d for d in edges if d<0),default=-2)>=.85:
+                return distance
+        return np.inf
+    # Up to one full wall thickness above a broad root, or a web
+    # spanning up to two thicknesses between a pair of thick cheeks.
+    if reach(down)<=.85:
+        return True
+    for angle in np.deg2rad(np.arange(-90,90,5)):
+        axis=tangent*np.cos(angle)+down*np.sin(angle)
+        if reach(axis)+reach(-axis)<=1.70+1e-8:
+            return True
+    return False
+
+
 def roads(ls, body=None):
     prev = None
     single = []
@@ -155,7 +187,8 @@ def roads(ls, body=None):
                 if body is None or any(angle <= 15 for angle in wall_samples(
                     body, [np.array([x, y])], [np.array([nx, ny])], (levels[z] + levels[z + 1]) / 2
                 )):
-                    persistent.append((z, x, y))
+                    if body is None or not braced(body, [x,y], [nx,ny], (levels[z]+levels[z+1])/2):
+                        persistent.append((z, x, y))
     return dict(
         bridge_runs=nbridges,
         tied_later=later,

@@ -67,6 +67,54 @@ def layers(solid, first, step, bands=()):
         z = end
 
 
+def bridged(span, region, prior, max_bridge, max_reach):
+    """A continuous strip must cross the gap and land at both ends."""
+    corners = np.asarray(span.minimum_rotated_rectangle.exterior.coords)
+    axes = np.diff(corners, axis=0)
+    axis = axes[np.linalg.norm(axes, axis=1).argmax()]
+    axis *= max_bridge / np.linalg.norm(axis)
+    center = np.asarray(span.centroid.coords)[0]
+    line = sh.LineString([center-axis, center+axis])
+    for run in sh.get_parts(line - prior):
+        if run.length <= 0 or run.length > max_bridge or not region.covers(run):
+            continue
+        ends = sh.points(sh.get_coordinates(run)[[0, -1]])
+        if sh.distance(ends, prior).max() <= EPS and run.buffer(max_reach).covers(span):
+            return True
+    return False
+
+
+def layer_bearing(stack, max_reach, max_bridge):
+    """Check each connected cross-section in the variable-height stack.
+
+    Use a 60% bearing strip across a 0.4 mm nozzle as the CAD probe.
+    The separate G-code audit measures the full deposited roads including
+    narrow details, tiny islands, bridges and single-bead protrusions.
+    """
+    radius = .4 * .60 / 2
+    minimum = 1.
+    prior = None
+    last = 0.
+    for slab in stack:
+        require(abs(slab.lo-last) < EPS, "empty layer")
+        last = slab.hi
+        body = slab.section.buffer(-radius, quad_segs=4).buffer(radius, quad_segs=4)
+        require(not body.is_empty, "missing bearing section")
+        if prior is not None:
+            limit = prior.buffer(max_reach, quad_segs=32)
+            for region in sh.get_parts(body):
+                contact = (region & prior).area / region.area
+                require(contact >= .60, f"low bearing at {slab.hi}: {contact}")
+                if not limit.covers(region):
+                    for span in sh.get_parts(region - limit):
+                        require(bridged(span, region, prior, max_bridge, max_reach),
+                                f"overhanging edge at {slab.hi}")
+                minimum = min(minimum, contact)
+        prior = body
+    require(prior is not None, "empty stack")
+    return minimum
+
+
 def radial_layers(stack, origin, front):
     """Return closed assembly X intervals and full-turn radial bounds.
 
@@ -145,25 +193,28 @@ def sphere_gap(stack, center, radius):
 
 
 def support(stack, direction):
-    """Recover the floor and two rigid stops, excluding the two spring leaves."""
-    if abs(direction[0]) > .1:
-        from omnis_case.rear_seat_checks import printed
-        return printed(stack, direction, extrusion=False)[0]
-    rot, origin = ceramic.frame(bezel.C, direction)
+    """Recover the floor and two rigid stops in the actual print frame."""
+    rear = abs(direction[0]) > .1
+    if rear:
+        from omnis_case import rear_seat_checks
+        sign, origin = rear_seat_checks.frame(direction)
+        rot = np.diag(sign)
+    else:
+        rot, origin = ceramic.frame(bezel.C, direction)
     stock = []
     for a, b, section in stack:
         lo, hi = a - origin[2], b - origin[2]
-        if hi < -1.71 or lo > 1.51:
+        if hi < -3.6 or lo > 1.51:
             continue
         local = sh.transform(section, lambda xy: (xy * [-1, 1] - origin[:2]) @ rot[:2, :2])
-        mid = (lo + hi) / 2
         rigid = list(sh.get_parts(local))
-        if mid < .9 - EPS:
-            for sign in (-1, 1):
-                probe = sh.Point(sign * 2, ceramic.shift(mid, direction) - .45)
-                leaf, = (part for part in rigid if part.covers(probe))
-                require(leaf.area < 3.6, "支持球のばねの癒着")
-                rigid.remove(leaf)
+        if rear:
+            lands = [local & sh.box(.92, -5, 5, 5), local & sh.box(-5, -5, .92, 0),
+                     local & sh.box(-5, 0, .92, 5)]
+            shapes = np.array([land for land in lands if land.area > 0])
+            if len(shapes):
+                stock.append((lo, hi, shapes, np.zeros(len(shapes))))
+            continue
         # bearing_center accepts filled regions with zero added bead radius.
         # Split the two lands so it can solve each contact independently.
         halves = [sh.intersection(part, sh.box(x, -4, x + 4, 4))
@@ -171,6 +222,8 @@ def support(stack, direction):
         shapes = np.array([q for q in halves if q.area > 0])
         if len(shapes):
             stock.append((lo, hi, shapes, np.zeros(len(shapes))))
+    if rear:
+        return origin + rot @ rear_seat_checks.bearing(stock, direction)
     xy, contacts = ceramic_roads.bearing_center(stock)
     ceramic_checks.check_load(direction, contacts)
     return origin + rot @ [*xy, 0]

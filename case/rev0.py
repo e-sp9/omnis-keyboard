@@ -1,4 +1,4 @@
-"""Byte lock for the REV.0 release (keyboard fingerprint 2a516f177bb4)."""
+"""Byte lock for the REV.0 release (keyboard fingerprint 4c046b25a50c)."""
 
 import argparse
 import json

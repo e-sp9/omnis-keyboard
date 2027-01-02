@@ -76,6 +76,10 @@ class ReleaseGuide(unittest.TestCase):
         projects = {f"{name}.3mf" for name in build_3mf.PLATES}
         self.assertEqual(set(check_release.PILOTS), {f"{name}.stl" for name in keycaps.FILES.values()})
         meshes, plates = check_release.LOCATOR_MESHES.keys(), check_release.LOCATOR_PROJECTS.keys()
+        stls -= check_release.KEEPER_MESH.keys() | check_release.CUP_MESH.keys()
+        projects -= check_release.CUP_PROJECT.keys()
+        self.assertIn(f"支持球カバーの追加前と同じSTL {len(stls)+1}点・3MF {len(projects)+1}枚", text)
+        self.assertIn(check_release.BEFORE_KEEPER, text)
         stls -= check_release.POWER_MESH.keys()
         projects -= check_release.POWER_PROJECT.keys()
         power = re.findall(r"電源表示の追加前と同じSTL (\d+)点・3MF (\d+)枚[^\n]*?`([0-9a-f]{40})`", text)
@@ -90,9 +94,7 @@ class ReleaseGuide(unittest.TestCase):
         stls -= check_release.LOGO_MESH.keys()
         projects -= check_release.LOGO_PROJECT.keys()
         cup = re.findall(r"カップの変更前と同じSTL (\d+)点・3MF (\d+)枚・フォーム型紙4枚[^\n]*?`([0-9a-f]{40})`", text)
-        self.assertEqual(cup, [(str(len(stls - changed)), str(len(projects - revised)), check_release.BEFORE_CUP)])
-        stls -= check_release.CUP_MESH.keys()
-        projects -= check_release.CUP_PROJECT.keys()
+        self.assertEqual(cup, [(str(len(stls - changed)+1), str(len(projects - revised)+1), check_release.BEFORE_CUP)])
         counts = (str(len(stls - check_release.PILOTS.keys() - meshes)),
                   str(len(projects - check_release.PROJECTS_CHANGED.keys() - plates)))
         bars = re.findall(r"大型キーの変更前と同じSTL (\d+)点・3MF (\d+)枚[^\n]*?`([0-9a-f]{40})`", text)
@@ -123,8 +125,8 @@ class ReleaseGuide(unittest.TestCase):
         for before, after in (("STL 13点", "STL 14点"), ("3MF 4枚", "3MF 5枚"),
                               ("STL 20点", "STL 21点"), ("3MF 5枚", "3MF 6枚"),
                               ("STL 18点", "STL 19点"), ("STL 23点", "STL 24点"),
-                              ("STL 25点", "STL 26点"), (check_release.BEFORE_LOGO, check_release.BEFORE_CUP),
-                              ("STL 24点", "STL 25点"), ("STL 28点", "STL 29点"),
+                              ("STL 30点", "STL 29点"), (check_release.BEFORE_LOGO, check_release.BEFORE_CUP),
+                              ("STL 24点", "STL 25点"), ("STL 27点", "STL 28点"),
                               (check_release.BEFORE_SKIRTS, check_release.BEFORE_POWER),
                               (check_release.BEFORE_LOCK, check_release.BASE)):
             with self.subTest(before=before), self.assertRaises(AssertionError):
@@ -199,11 +201,19 @@ class EstimatedMass(unittest.TestCase):
                 self.check_specs(text.replace("1.18 mm", "0.76 mm"))
 
     def test_stale_specs(self):
-        for old, new in (("15.30 mm", "16.30 mm"), ("40キー", "39キー"), ("全30種類", "全28種類"),
-                         ("26:13:36", "25:33:02"), ("452.97", "449.58")):
+        for old, new in (("15.30 mm", "16.30 mm"), ("40キー", "39キー"), ("全31種類", "全28種類"),
+                         ("26:35:49", "25:33:02"), ("455.26", "449.58")):
             for text in (README, OVERVIEW):
                 with self.subTest(old=old), self.assertRaises(AssertionError):
                     self.check_specs(text.replace(old, new))
+
+    def test_keeper_quantities(self):
+        for text in (README, OVERVIEW):
+            self.assertIn("公開STLは32点", text)
+            self.assertRegex(text, r"(?m)^\| \[.right_ball_keeper\.stl.\]\((?:case/)?stl/right_ball_keeper\.stl\) \| 3 \|")
+            self.assertIn("53°", text)
+        self.assertNotIn("#セラミック球を圧入する", README)
+        self.assertIn("カップ1個と支持球カバー3個", README)
 
     def test_keycap_plate_and_set_totals(self):
         seconds, weight = self.check_specs(README)
@@ -256,7 +266,7 @@ class StorageGuide(unittest.TestCase):
             self.assertIn("CLICK 1", text)
             self.assertIn("CLICK 2", text)
             self.assertIn("真上へ", text)
-            self.assertIn("**26:13:36** | **452.97**", text)
+            self.assertIn("**26:35:49** | **455.26**", text)
             self.assertIn(f"下線付きの{tray.WIDTH:.2f} mm", text)
         self.assertIn("、".join(f"{w:.2f}" for w in tray.STEPS), README)
         stress, base = tray_checks.bending()

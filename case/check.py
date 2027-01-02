@@ -1151,7 +1151,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
     gauge = bezel.trial(stop=bezel.PRINT_STOP).mirror((1, 0, 0))
     bezel_checks.inspect(rep, p, build.to_trimesh(gauge), base, foot)
 
-    from omnis_case import ball_load, ceramic_checks, ceramic_roads
+    from omnis_case import ball_load, ceramic_checks, keeper, keeper_checks
 
     face = load_manifold(stl / files["right_ball_bezel"])[1].mirror((1, 0, 0))
     face = face.translate((0, 0, -bezel.HEIGHT))
@@ -1161,8 +1161,11 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
         centers, rows = ceramic_checks.inspect(cup, face, p)
         margin = _in_cone(shell.ball_cup_down(p, lay), centers - bezel.C)
         rep.expect(margin > 2, f"{part} の3点支持の重力方向の余裕 {margin:.2f}°")
-        clips = ceramic_roads.solid_clips(cup)
         if part == files["right_ball_cup"]:
+            piece = load_manifold(stl / files["right_ball_keeper"])[1].translate((0, 0, keeper.F))
+            locked = keeper_checks.inspect(cup, piece)
+            rep.add(f"共通カバー3個を53°回した位置で干渉は最大{max(a for a, _ in locked):.3f} mm³。"
+                    f"裏返し・前後逆の干渉は最小{min(b for _, b in locked):.3f} mm³。")
             bezel_checks.rear_slope(build.to_trimesh(cup))
             mount = ball_load.mount(cup, bezel.local(base), bezel.local(foot), bezel.FLANGE_COMP)
             load = ball_load.inspect(cup, face, bezel.local(foot), centers)
@@ -1178,12 +1181,7 @@ def trackball(rep: Report, p: Params, stl: Path, files: dict) -> None:
                     f"カップが{load['cup']:.3f} mm、ベゼルが{load['bezel']:.3f} mm。")
         rep.add(f"`{part}` の底と奥の上側2面から求めた直径3 mmの支持球3個の着座位置。"
                 f"重力方向の余裕は {margin:.2f}°。ロック時は大球が手前に0.20 mm浮く条件。")
-        rep.add(f"3座で自重1.154 N、追加押下5 N、接線72方向、摩擦係数0〜0.35の荷重を剛体で支持。"
-                f"下中央座のSTL断面で片側±0.05 mmを見込んだ引き抜き力は最小{clips['pull_N'][0]:.3f} N、"
-                f"着座時の締め代は片側最小{clips['preload_mm'][0]:.3f} mm、"
-                f"最大曲げひずみは{clips['strain_pct'][1]:.3f}%。")
-        rep.add(f"奥の2座で片側±0.05 mmを見込んだ保持力は最小{clips['rear']['seated_N'][0]:.3f} N、"
-                f"最大主ひずみは{clips['rear']['principal_pct'][1]:.3f}%。")
+        rep.add("支持球は固定した3面で受ける。3座の接触と光学距離を以下に示す。")
         rep.table(["球径 mm", "レンズ mm", "基板 mm", "リム最小 mm", "ロック時最小 mm"],
                   [[f"{v:.3f}" for v in row] for row in rows])
 
@@ -1300,7 +1298,22 @@ def printing(rep: Report, meshes: dict, files: dict) -> None:
                      f"{oh.cantilever:.2f}" if oh.cantilever > 0 else "なし"])
         rep.expect(oh.bridge <= BRIDGE_MAX + 1e-6, f"{files[name]} に {oh.bridge:.1f} mm の橋がある")
         rep.expect(oh.cantilever <= CANTILEVER_MAX + 1e-6, f"{files[name]} に {oh.cantilever:.2f} mm の張り出しがある")
-        rep.expect(oh.over_limit <= 20.0, f"{files[name]} に 47.5° を超える斜面が {oh.over_limit:.0f} mm² ある")
+        if oh.over_limit > 20.0:
+            # Total sloped area cannot distinguish a short fine-pitch ledge
+            # from a long unsupported wall. Verify the published layer stack.
+            import print_fit
+            schedule = print_fit.schedules().get(name)
+            if schedule and schedule[2]:
+                solid = Manifold(Mesh(np.asarray(mesh.vertices, np.float32), np.asarray(mesh.faces, np.uint32)))
+                try:
+                    contact = print_fit.layer_bearing(print_fit.layers(solid, *schedule), CANTILEVER_MAX, BRIDGE_MAX)
+                except ValueError as error:
+                    rep.expect(False, f"{files[name]} の積層断面: {error}")
+                else:
+                    rep.add(f"- {files[name]} の可変積層を全層で照合。幅0.24 mmの断面で各領域の支持率は"
+                            f"最小{100*contact:.1f}%。張り出しは{CANTILEVER_MAX:g} mm以内、橋は{BRIDGE_MAX:g} mm以内。")
+            else:
+                rep.expect(False, f"{files[name]} に 47.5° を超える斜面が {oh.over_limit:.0f} mm² ある")
         if name.endswith("_base"):
             rep.expect(oh.steepest <= BASE_SLOPE_MAX + 0.01, f"{files[name]} の下向きの斜面が {oh.steepest:.3f}°（{BASE_SLOPE_MAX:g}° まで）")
             rep.expect(oh.ceiling <= BASE_CEILING_MAX, f"{files[name]} の天井が {oh.ceiling:.2f} mm²（{BASE_CEILING_MAX:g} mm² まで）")

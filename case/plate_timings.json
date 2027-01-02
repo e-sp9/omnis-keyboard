@@ -82,12 +82,12 @@
       "volume_raw": 13590.07
     },
     "05_right_trackball": {
-      "layers": 242,
-      "length_mm": 6418.32,
-      "grams": 19.45,
-      "total": 4484.154296875,
-      "travel": 1339.296142578125,
-      "volume_raw": 15437.88
+      "layers": 273,
+      "length_mm": 6900.09,
+      "grams": 21.74,
+      "total": 5817.970703125,
+      "travel": 2028.893798828125,
+      "volume_raw": 16596.66
     },
     "06_keycaps": {
       "layers": 196,
